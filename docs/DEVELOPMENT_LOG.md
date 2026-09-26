@@ -173,7 +173,7 @@ Classifier: `m_screen`'s w-output row (floats 48..51). Flat HUD = `[0,0,0,1]`; w
 
 `metro.exe` imports `XINPUT1_3.dll`. Hooks `XInputGetState` + `XInputGetCapabilities` in-process via `cHookMgr`. Lets the game apply its own **gamepad preset 3**, reaching actions with no keyboard binding (Equipment Inventory, Lighter). Buttons and **left-stick locomotion** are synthesised; the right stick remains functionally neutral so the mod's mouse-based aiming isn't fought (apart from the one-poll, sub-deadzone `RX=1` release sentinel documented in §5.19). Left-stick input uses a radial, rescaled deadzone and a 100 ms watchdog. `dwPacketNumber` changes only when the published state changes, so the pad reads idle when untouched.
 
-Mapping: left X/Y = Use-Reload-Interact / Weapons Inventory; left grip = Equipment Inventory; left stick click = Sprint; right A/B = Jump / Melee; right grip = Secondary; right stick click = Crouch Toggle; **LT = modifier** (never forwarded) with LT+stick = D-pad (Light / Lighter / Swap Filter / Medkit), LT+A/B = Journal / Menu. Mod controls behind the modifier: LT+right stick click = recentre; LT+left stick click (hold ~2 s) = stereo mode toggle; LT+left grip (hold ~1 s) = sight-zeroing mode.
+Mapping: left X/Y = Use-Reload-Interact / Weapons Inventory; left grip = Equipment Inventory; left stick click = Sprint; right A/B = Jump / Crouch Toggle; right grip = Secondary; right stick click = Melee; **LT = modifier** (never forwarded) with LT+stick = D-pad (Light / Lighter / Swap Filter / Medkit), LT+A/B = Journal / Menu. Mod controls behind the modifier: LT+right stick click = recentre; LT+left stick click (hold ~2 s) = stereo mode toggle; LT+left grip (hold ~1 s) = sight-zeroing mode.
 
 ### 3.7 Other fixes
 
@@ -11880,6 +11880,115 @@ remaining basic gestures have been implemented.
   death/reload/recenter transitions; and other headset/runtime configurations.
   Work is intentionally deferred until there is time for multiple instrumented
   and headset-validated iterations.
+
+### Physical crouch — Test 4 follow-up 2026-09-25
+
+- Runtime established that pulsing right-controller B from a physical HMD
+  height threshold enters Metro's native crouch state. That supplies the game
+  mechanics needed for stealth and the reduced collision capsule.
+- Candidate v14 was rejected because native crouch also lowers Metro's camera.
+  The VR render path then added the player's real HMD drop, producing two
+  vertical movements for one physical crouch. The installed game DLL was
+  restored to the verified interaction-X v12 baseline immediately.
+- Candidate v15 separated the two effects. It retained the B pulse for Metro's
+  native stance, then measures native camera height relative to the already
+  identified local-player character controller. While a physical crouch owns
+  the native stance, the render path removes the change in that relative height
+  before adding the HMD translation. Standing up remains compensated until the
+  measured native camera has returned to its standing offset.
+- The correction follows controller Y, so stairs, lifts, and other accepted
+  vertical body movement are preserved. Exact authored-camera ownership pauses
+  compensation and resumes it if physical crouch is still active afterward.
+  Manual B presses retain Metro's unmodified behavior and take ownership away
+  from the physical-crouch synchronizer.
+- Performance work is bounded: the existing selected-player movement hook
+  publishes one cached controller Y value; the camera/controller comparison is
+  performed once per game frame and reused for repeated camera-buffer writes.
+  There are no searches, enumerations, allocations, physics queries, cameras,
+  GPU readbacks, formatted per-frame logs, or added rendering resources.
+- Proven before deployment: v14 activated the native state and exposed the
+  unwanted camera drop; the native camera position and selected controller
+  position are already exact values available in the current hooks; Release
+  x64 builds successfully; all eight C++ tests and the public integration,
+  camera ownership, native-camera and VR-menu guards pass.
+- Runtime v15 proved the camera compensation in ordinary levels: standing eye
+  height measured about 1.800 m, native crouch eye height about 1.260 m, and
+  the applied correction about +0.540 m. It was rejected because a later level
+  transition reset Metro's real crouch state to standing while the DLL retained
+  `assumedGameCrouched=true`. The prologue log then recorded a physical crouch
+  with `pulse=0` followed by standing with `pulse=6`, exactly matching the
+  user's reversed result. The installed DLL was restored to verified v12.
+- The user's laser issue predates physical-crouch work, so it is not classified
+  as a v15 regression. The missing-watch interval is also not attributed to
+  crouch without route evidence.
+- Candidate v16 resets physical-crouch ownership once at the same exact loading
+  boundary already used by the scripted-camera classifier. Atomic camera and
+  controller measurements are invalidated immediately; the input thread clears
+  its posture, assumed native state, pending pulse and ownership after observing
+  a generation change. The HMD standing-height baseline is retained because a
+  chapter load does not change tracking space. If the player remains physically
+  crouched through a load, native crouch waits until a valid standing camera
+  height has been learned rather than guessing a compensation.
+- v16 also adds temporary bounded diagnostics for the existing watch and laser
+  paths. Watch records distinguish absent/stale hand parents, missing anchors,
+  unreadable or mismatched instances, accepted routes, and complete absence of
+  candidate draws. Laser records report its already computed corrected beam,
+  capture-view and native world origins. These records add no searches, GPU
+  readbacks, physics queries, allocations, draws, or render resources and are
+  rate limited to transition-scale samples.
+- Release x64 builds successfully with existing third-party linker warnings.
+  All eight C++ tests, the full public-source suite, native-camera play guard,
+  town camera-ownership guard, VR-menu guard and `git diff --check` pass. Runtime
+  validation remains required for the prologue transition and diagnostics.
+  Candidate and installed DLL SHA-256:
+  `EB6D641100035E999CA48FA9201697F57AE2ACC4F24041EF836BD1892FABED0B`.
+  Archive: `Builds/physical-crouch-load-reset-watch-laser-diag-v16-20260925`,
+  including symbols, source patch, test instructions and verified v12 rollback.
+- **Runtime v16 result:** physical crouch, level transitions, the watch and the
+  laser all behaved correctly in the user's test. Only the crouch transition
+  was intentionally fixed; watch and laser received observation-only logging,
+  so their successful run is preserved as a baseline rather than attributed to
+  an unmade rendering change. The log confirms correct crouch/stand pulses after
+  every loading reset and repeated native camera cancellation of about 0.540 m.
+- The remaining fault is later-level shot placement while physically crouched;
+  the prologue remains accurate. Code tracing isolates a missing term at the
+  active projectile-creation boundary. `BuildVRWorldProjectileOrigin` already
+  copies tracked HMD translation to the positively identified player projectile
+  but did not copy v15/v16's measured native-crouch camera cancellation. Thus
+  any shot using that active path stayed about 0.54 m below the rendered weapon
+  until standing. The prologue's immunity is consistent with its separate weapon
+  and firing routes, but this run did not log which route its shot used.
+- Candidate v17 publishes the render path's existing once-per-frame crouch
+  correction as one atomic scalar and adds it only to the already redirected
+  player projectile origin, including the Helsing-specific origin path. Standing,
+  manual crouch, authored-camera yield, NPC projectiles, direction, dispersion,
+  collision, input and rendering remain unchanged. No camera/controller work is
+  repeated on the gameplay hook.
+- Release x64 builds successfully. All eight C++ tests, the full public-source
+  suite, native-camera play guard, town camera-ownership guard, VR-menu guard and
+  `git diff --check` pass. Headset validation is still required because static
+  tests cannot establish shot/impact alignment. Candidate and installed DLL
+  SHA-256:
+  `FE6FB5A565EC63B5F7B86C4E7B0C9AA685C59BC44A861857CA44B6BC3386F1FF`.
+  Archive: `Builds/physical-crouch-projectile-origin-v17-20260925`, including
+  symbols, source patch, exact test instructions and verified v16 rollback.
+- **Headset accepted:** user reports v17 fixed crouched shot alignment. This
+  validates the shared render/projectile vertical correction in an affected
+  later level. The accepted binary remains archived unchanged as the rollback.
+- Release cleanup removes the temporary v16 watch-route heartbeat/rejection
+  records and laser-origin samples. They changed no behavior, and the user's
+  accepted run found both systems working. The accepted crouch transition,
+  native camera cancellation and player-projectile origin correction remain.
+  Cleanup Release build and all prior gates pass; the two temporary diagnostic
+  string families are absent. Candidate SHA-256:
+  `787C4D0F0D2BE06F2CDB74572B8ED21F4DFEF91DF29F2B4841A5BD43E822151A`.
+  Archive: `Builds/physical-crouch-release-cleanup-v18-20260925`, with the exact
+  headset-accepted v17 rollback.
+- **Headset accepted 2026-09-26:** user confirms the v18 release cleanup looks
+  good. This is the accepted Test 4 baseline for physical roomscale movement,
+  native physical crouch, loading-transition crouch synchronization, rendered
+  crouch camera cancellation, and crouched player-projectile origin alignment.
+  The installed DLL hash remains the v18 value above.
 
 ### Lightweight player crash reporting — deferred 2026-09-21
 

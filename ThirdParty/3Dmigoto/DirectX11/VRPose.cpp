@@ -1964,6 +1964,8 @@ namespace VRPose {
 	}
 	static void InstallDirectMovementHeading();
 	static volatile LONG sDirectMovementHeadingInstalled = 0;
+	static void InstallRoomscaleBodyFollow();
+	static bool GetRawHeadTranslationDelta(float out[3]);
 	static void PublishUpstreamDirectCancellation(float yaw, float pitch);
 	static void CaptureUpstreamLegacyCancellation();
 	static void RestoreUpstreamLegacyCancellation();
@@ -2429,6 +2431,7 @@ namespace VRPose {
 			InstallUpstreamCameraBasisProbe();
 			InstallDirectMovementHeading();
 		}
+		InstallRoomscaleBodyFollow();
 		PollDirectCameraConstructionProbeHotkey();
 		PollOwnershipProbeHotkeys();
 		PollControlStateSamplerHotkeys();
@@ -5363,6 +5366,274 @@ namespace VRPose {
 	// sentinel on movement release forces that callback to run with four zeros.
 	static volatile LONG sPadNeutralDispatchPulse = 0;
 	static volatile LONG sWeaponInventoryHeld = 0;
+	// Shared with the roomscale movement hook. Physical crouch consumes this
+	// already-computed ownership result instead of repeating native player and
+	// scripted-camera queries on the render/input path.
+	static volatile LONG sRoomscaleBodyFollowYielding = 0;
+	static float AtomicReadFloat(volatile LONG *bits);
+	static void AtomicWriteFloat(volatile LONG *bits, float value);
+
+	// The selected local-player character controller is already identified by
+	// the roomscale hook. Share its Y with the camera patch so crouch correction
+	// can be measured relative to the moving player body rather than a fixed
+	// world height. This preserves stairs, lifts, and ordinary vertical travel.
+	static volatile LONG sLocalControllerYBits = 0;
+	static volatile LONG sLocalControllerPositionValid = 0;
+	static volatile LONG sLocalControllerPositionTick = 0;
+	static volatile LONG sPhysicalCrouchCompensationMode = 0; // 0 off, 1 held, 2 releasing
+	static volatile LONG sPhysicalCrouchStandingEyeHeightBits = 0;
+	static volatile LONG sPhysicalCrouchStandingEyeHeightValid = 0;
+	static volatile LONG sPhysicalCrouchMayLearnStandingHeight = 0;
+	// The render camera and the positively identified player projectile origin
+	// must use the same measured native-crouch cancellation. Published as a
+	// scalar so the gameplay hook reuses the render path's once-per-frame result.
+	static volatile LONG sPhysicalCrouchCameraCorrectionYBits = 0;
+	// Loading can reset Metro's native crouch toggle without resetting this DLL.
+	// Publish that boundary to the input thread instead of mutating its state
+	// directly from the render/culling thread.
+	static volatile LONG sPhysicalCrouchResetGeneration = 0;
+
+	struct PhysicalCrouchState {
+		bool baselineValid;
+		float standingHeightMeters;
+		float lastHeightMeters;
+		unsigned recenterGeneration;
+		bool postureCrouched;
+		bool assumedGameCrouched;
+		bool candidateValid;
+		bool candidateCrouched;
+		DWORD candidateSince;
+		unsigned pulseFrames;
+		bool manualWasDown;
+		bool physicalOwnsNativeCrouch;
+		unsigned resetGeneration;
+	};
+	static PhysicalCrouchState sPhysicalCrouch = {};
+
+	static void ResetPhysicalCrouchForLevelTransition()
+	{
+		// Metro returns from a chapter/save load in its standing native stance.
+		// Invalidate every camera/controller measurement from the old level now;
+		// UpdatePhysicalCrouchPulse owns and clears the non-atomic input state when
+		// it observes the generation change. The HMD standing-height baseline is
+		// deliberately retained because a level load does not change tracking space.
+		InterlockedExchange(&sPhysicalCrouchCompensationMode, 0);
+		AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, 0.0f);
+		InterlockedExchange(&sPhysicalCrouchStandingEyeHeightValid, 0);
+		InterlockedExchange(&sPhysicalCrouchMayLearnStandingHeight, 0);
+		InterlockedExchange(&sLocalControllerPositionValid, 0);
+		InterlockedIncrement(&sPhysicalCrouchResetGeneration);
+	}
+
+	static bool UpdatePhysicalCrouchPulse(bool manualCrouchDown, bool canDispatch)
+	{
+		PhysicalCrouchState &state = sPhysicalCrouch;
+		const unsigned resetGeneration = (unsigned)InterlockedCompareExchange(
+			&sPhysicalCrouchResetGeneration, 0, 0);
+		if (state.resetGeneration != resetGeneration) {
+			state.resetGeneration = resetGeneration;
+			state.postureCrouched = false;
+			state.assumedGameCrouched = false;
+			state.candidateValid = false;
+			state.pulseFrames = 0;
+			state.manualWasDown = false;
+			state.physicalOwnsNativeCrouch = false;
+			CompatibilityLog("physical_crouch reset at chapter/loading transition generation=%u\n",
+				resetGeneration);
+		}
+		const bool manualRise = manualCrouchDown && !state.manualWasDown;
+		const bool manualRelease = !manualCrouchDown && state.manualWasDown;
+		state.manualWasDown = manualCrouchDown;
+		if (manualRise)
+			state.assumedGameCrouched = !state.assumedGameCrouched;
+		if (manualRise) {
+			// A real B press owns the native state from this point. Do not alter its
+			// camera behavior or later toggle it on the player's behalf.
+			state.physicalOwnsNativeCrouch = false;
+			InterlockedExchange(&sPhysicalCrouchCompensationMode, 0);
+			AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, 0.0f);
+		}
+
+		const bool allowed = IsGameplayModeActive()
+			&& !IsPauseMenuExpected()
+			&& InterlockedCompareExchange(
+				&sRoomscaleBodyFollowYielding, 0, 0) == 0;
+		if (!allowed || !sLastPolledPoseValid) {
+			InterlockedExchange(&sPhysicalCrouchMayLearnStandingHeight, 0);
+			state.candidateValid = false;
+			state.pulseFrames = 0;
+			return false;
+		}
+		InterlockedExchange(&sPhysicalCrouchMayLearnStandingHeight,
+			(!state.postureCrouched && !state.assumedGameCrouched) ? 1 : 0);
+
+		const float height = sLastPolledPose.m[1][3];
+		if (!isfinite(height) || height < 0.4f || height > 2.5f) {
+			state.candidateValid = false;
+			return false;
+		}
+
+		const unsigned generation = GetControllerRecenterGeneration();
+		if (!state.baselineValid) {
+			state.baselineValid = true;
+			state.standingHeightMeters = height;
+			state.lastHeightMeters = height;
+			state.recenterGeneration = generation;
+			CompatibilityLog("physical_crouch baseline=%.3fm engage_drop=0.300m "
+				"release_drop=0.180m dwell=150ms\n", height);
+			return false;
+		}
+		if (generation != state.recenterGeneration) {
+			// A tracking-origin reset can shift absolute Y. Carry that same shift
+			// into the learned standing height so recentering while crouched does
+			// not redefine the crouched pose as the new standing pose.
+			state.standingHeightMeters += height - state.lastHeightMeters;
+			state.recenterGeneration = generation;
+			state.candidateValid = false;
+		}
+		state.lastHeightMeters = height;
+
+		// Learn only upward corrections while physically standing. This adapts
+		// if initial gameplay began with the player leaning, without allowing a
+		// slow crouch to drag the reference height downward and defeat detection.
+		if (!state.postureCrouched && height > state.standingHeightMeters)
+			state.standingHeightMeters = height;
+
+		static const float kEngageDropMeters = 0.30f;
+		static const float kReleaseDropMeters = 0.18f;
+		static const DWORD kPostureDwellMilliseconds = 150;
+		static const unsigned kButtonPulseFrames = 6;
+		const float drop = state.standingHeightMeters - height;
+		const bool desiredCrouched = state.postureCrouched
+			? drop > kReleaseDropMeters
+			: drop >= kEngageDropMeters;
+		if (desiredCrouched == state.postureCrouched) {
+			state.candidateValid = false;
+		} else {
+			const DWORD now = GetTickCount();
+			if (!state.candidateValid
+				|| state.candidateCrouched != desiredCrouched) {
+				state.candidateValid = true;
+				state.candidateCrouched = desiredCrouched;
+				state.candidateSince = now;
+			} else if ((DWORD)(now - state.candidateSince)
+				>= kPostureDwellMilliseconds) {
+				state.candidateValid = false;
+				state.postureCrouched = desiredCrouched;
+				if (state.assumedGameCrouched != desiredCrouched) {
+					// Never enter native crouch until the render path has measured
+					// the standing camera-to-controller height it must preserve.
+					if (desiredCrouched && InterlockedCompareExchange(
+						&sPhysicalCrouchStandingEyeHeightValid, 0, 0) == 0) {
+						state.postureCrouched = false;
+						CompatibilityLog("physical_crouch ignored: standing native eye height unavailable\n");
+						return false;
+					}
+					state.assumedGameCrouched = desiredCrouched;
+					if (desiredCrouched) {
+						state.physicalOwnsNativeCrouch = true;
+						InterlockedExchange(&sPhysicalCrouchCompensationMode, 1);
+					} else if (state.physicalOwnsNativeCrouch) {
+						// Keep cancelling the remaining native crouch animation until
+						// Metro's camera has returned to its measured standing height.
+						state.physicalOwnsNativeCrouch = false;
+						InterlockedExchange(&sPhysicalCrouchCompensationMode, 2);
+					}
+					state.pulseFrames = kButtonPulseFrames;
+				}
+				CompatibilityLog("physical_crouch posture=%s height=%.3fm "
+					"baseline=%.3fm drop=%.3fm pulse=%u\n",
+					desiredCrouched ? "crouched" : "standing", height,
+					state.standingHeightMeters, drop, state.pulseFrames);
+			}
+		}
+
+		// Never merge a synthetic pulse with a held manual B press. Leave one
+		// all-buttons-up input update after release so Metro receives a new edge.
+		if (!canDispatch || manualCrouchDown || manualRelease)
+			return false;
+		if (!state.pulseFrames)
+			return false;
+		--state.pulseFrames;
+		return true;
+	}
+
+	bool CompensatePhysicalCrouchCameraPosition(float worldPos[3])
+	{
+		if (!worldPos || !isfinite(worldPos[1]))
+			return false;
+		// Authored cameras keep their exact native height. Compensation resumes
+		// automatically if the player is still physically crouched after control
+		// returns, using the same native stance and measured standing reference.
+		if (InterlockedCompareExchange(&sRoomscaleBodyFollowYielding, 0, 0) != 0) {
+			AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, 0.0f);
+			return false;
+		}
+		if (InterlockedCompareExchange(&sLocalControllerPositionValid, 0, 0) == 0)
+			return false;
+		const DWORD positionTick = (DWORD)InterlockedCompareExchange(
+			&sLocalControllerPositionTick, 0, 0);
+		if ((DWORD)(GetTickCount() - positionTick) > 100)
+			return false;
+		const float controllerY = AtomicReadFloat(&sLocalControllerYBits);
+		if (!isfinite(controllerY))
+			return false;
+
+		const float nativeEyeHeight = worldPos[1] - controllerY;
+		if (!isfinite(nativeEyeHeight))
+			return false;
+		LONG mode = InterlockedCompareExchange(&sPhysicalCrouchCompensationMode, 0, 0);
+		if (mode == 0) {
+			AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, 0.0f);
+			if (InterlockedCompareExchange(
+				&sPhysicalCrouchMayLearnStandingHeight, 0, 0) != 0) {
+				AtomicWriteFloat(&sPhysicalCrouchStandingEyeHeightBits, nativeEyeHeight);
+				InterlockedExchange(&sPhysicalCrouchStandingEyeHeightValid, 1);
+			}
+			return false;
+		}
+		if (InterlockedCompareExchange(
+			&sPhysicalCrouchStandingEyeHeightValid, 0, 0) == 0)
+			return false;
+
+		const float standingEyeHeight = AtomicReadFloat(
+			&sPhysicalCrouchStandingEyeHeightBits);
+		const float nativeCameraDrop = standingEyeHeight - nativeEyeHeight;
+		if (!isfinite(standingEyeHeight) || !isfinite(nativeCameraDrop))
+			return false;
+
+		// During stand-up, stop only after Metro's native camera has actually
+		// returned. The correction therefore cannot disappear one frame early and
+		// expose the tail of the game's crouch animation in the headset.
+		static const float kReleaseTolerance = 0.010f;
+		if (mode == 2 && fabsf(nativeCameraDrop) <= kReleaseTolerance) {
+			InterlockedCompareExchange(&sPhysicalCrouchCompensationMode, 0, 2);
+			AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, 0.0f);
+			CompatibilityLog("physical_crouch camera release complete residual=%+.4fm\n",
+				nativeCameraDrop);
+			return false;
+		}
+
+		AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, nativeCameraDrop);
+		worldPos[1] += nativeCameraDrop;
+		static LONG lastLoggedMode = 0;
+		const LONG priorLoggedMode = InterlockedExchange(&lastLoggedMode, mode);
+		if (priorLoggedMode != mode) {
+			CompatibilityLog("physical_crouch camera compensation mode=%ld "
+				"standing_eye=%.4fm native_eye=%.4fm correction=%+.4fm\n",
+				mode, standingEyeHeight, nativeEyeHeight, nativeCameraDrop);
+		}
+		return true;
+	}
+
+	float GetPhysicalCrouchCameraCorrectionY()
+	{
+		if (InterlockedCompareExchange(&sRoomscaleBodyFollowYielding, 0, 0) != 0)
+			return 0.0f;
+		const float correction = AtomicReadFloat(
+			&sPhysicalCrouchCameraCorrectionYBits);
+		return isfinite(correction) ? correction : 0.0f;
+	}
 
 	bool IsWeaponInventoryHeld()
 	{
@@ -9725,6 +9996,11 @@ namespace VRPose {
 			}
 		}
 
+		const bool manualCrouchDown = haveRight && !mod
+			&& (right.ulButtonPressed
+				& vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) != 0;
+		const bool physicalCrouchPulse = UpdatePhysicalCrouchPulse(
+			manualCrouchDown, !physicalWeaponInventory && !mod);
 		if (haveRight) {
 			const uint64_t b = right.ulButtonPressed;
 			const bool aDown = (b & vr::ButtonMaskFromId(vr::k_EButton_A)) != 0;
@@ -9770,15 +10046,18 @@ namespace VRPose {
 				}
 			} else {
 				if (aDown) out |= XINPUT_GAMEPAD_A;       // Jump
-				if (bDown) out |= XINPUT_GAMEPAD_B;       // Melee Attack
-				if (b & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad))
-					out |= XINPUT_GAMEPAD_RIGHT_THUMB;    // Crouch Toggle
+				if (manualCrouchDown || physicalCrouchPulse)
+					out |= XINPUT_GAMEPAD_B;              // Crouch Toggle
+				if (rightStickClick)
+					out |= XINPUT_GAMEPAD_RIGHT_THUMB;    // Melee Attack
 				if (!physicalWeaponInventory && rightDpadUpReady)
 					out |= XINPUT_GAMEPAD_DPAD_UP;         // Lighter
 				if (!physicalWeaponInventory && rightDpadDownReady)
 					out |= XINPUT_GAMEPAD_DPAD_DOWN;       // Medkit
 			}
 		}
+		if (!haveRight && physicalCrouchPulse)
+			out |= XINPUT_GAMEPAD_B;
 		if (journalActive) {
 			out |= XINPUT_GAMEPAD_BACK;             // Journal (clean timed pulse)
 		}
@@ -11025,7 +11304,7 @@ namespace VRPose {
 		// was worse still because it only starts once the weapon is drawn,
 		// so the player's stopwatch and the step counter had different zero
 		// points and the count came out wrong.
-		// DISABLED: the right stick click is Crouch Toggle now. Weapon scale
+		// DISABLED: the right stick click is Melee Attack now. Weapon scale
 		// was calibrated and locked in earlier, so this stepper has done its
 		// job; kept rather than deleted in case it needs revisiting, which
 		// would mean giving it a modifier combination of its own.
@@ -11060,7 +11339,7 @@ namespace VRPose {
 			// Recentre moved to MODIFIER + right stick click.
 			//
 			// It used to be the right menu button held, but that button is
-			// Melee Attack now. Behind the modifier it cannot be reached by
+			// Crouch Toggle now. Behind the modifier it cannot be reached by
 			// accident at all, which suits it better than the old hold did -
 			// and unlike every other modifier combination this one is ours,
 			// never forwarded to the game.
@@ -12687,6 +12966,325 @@ namespace VRPose {
 			!error && trampoline_DirectMovementHeading ? "installed" : "install failed");
 	}
 
+	// Collision-aware horizontal roomscale body following. Metro's local-player
+	// update has two character-controller submission branches. A separate native
+	// controller move keeps ordinary stick motion unchanged and lets us credit only
+	// the displacement physics actually accepted for roomscale.
+	static const bool kRoomscaleBodyFollowEnabled = true;
+	static const float kRoomscaleHeadFreedom = 0.04f;
+	static const float kRoomscaleMinimumMove = 0.001f;
+	static const float kRoomscaleMaximumSpeed = 4.0f;
+	typedef void (__fastcall *tNativeCharacterControllerMove)(void *, const float *,
+		float, float, void *, void *, void *, void *);
+	typedef float *(__fastcall *tWrappedCharacterControllerMove)(void *, float *,
+		const float *, float, float, bool, void *, void *, void *);
+	static tNativeCharacterControllerMove trampoline_NativeCharacterControllerMove = NULL;
+	static tWrappedCharacterControllerMove trampoline_WrappedCharacterControllerMove = NULL;
+	static void *sNativeCharacterControllerMoveReturnAddress = NULL;
+	static void *sWrappedCharacterControllerMoveReturnAddress = NULL;
+	static volatile LONG sRoomscaleBodyFollowInstalled = 0;
+	static volatile LONG sRoomscaleBodyFollowActive = 0;
+	static volatile LONG sRoomscaleAnchorXBits = 0;
+	static volatile LONG sRoomscaleAnchorZBits = 0;
+	static volatile LONG sRoomscaleBlockedXBits = 0;
+	static volatile LONG sRoomscaleBlockedZBits = 0;
+	static float sRoomscaleAcceptedWorldX = 0.0f;
+	static float sRoomscaleAcceptedWorldZ = 0.0f;
+	static unsigned sRoomscaleRecenterGeneration = 0;
+
+	static float AtomicReadFloat(volatile LONG *bits)
+	{
+		union { LONG i; float f; } value;
+		value.i = InterlockedCompareExchange(bits, 0, 0);
+		return value.f;
+	}
+
+	static void AtomicWriteFloat(volatile LONG *bits, float value)
+	{
+		union { LONG i; float f; } encoded;
+		encoded.f = value;
+		InterlockedExchange(bits, encoded.i);
+	}
+
+	static bool RoomscaleBodyFollowAllowed()
+	{
+		return IsGameplayModeActive()
+			&& InterlockedCompareExchange(&sPauseMenuExpected, 0, 0) == 0
+			&& !NativeAuthoredCameraOwnerActive()
+			&& InterlockedCompareExchange(&sObservedAuthoredViewmodel, 0, 0) == 0
+			&& !ScriptedPlayerCameraOwnerActive();
+	}
+
+	static void SetRoomscaleState(const float raw[3], float blockedX, float blockedZ)
+	{
+		AtomicWriteFloat(&sRoomscaleAnchorXBits, raw[0]);
+		AtomicWriteFloat(&sRoomscaleAnchorZBits, raw[2]);
+		AtomicWriteFloat(&sRoomscaleBlockedXBits, blockedX);
+		AtomicWriteFloat(&sRoomscaleBlockedZBits, blockedZ);
+	}
+
+	static bool ReadNativeCharacterControllerPosition(void *controller, float out[3])
+	{
+		if (!controller || !out)
+			return false;
+		__try {
+			void **vtable = *(void ***)controller;
+			typedef const float *(__fastcall *tGetPosition)(void *);
+			tGetPosition getPosition = vtable
+				? (tGetPosition)vtable[0x70 / sizeof(void *)] : NULL;
+			const float *position = getPosition ? getPosition(controller) : NULL;
+			if (!position)
+				return false;
+			out[0] = position[0];
+			out[1] = position[1];
+			out[2] = position[2];
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) {
+			return false;
+		}
+		return isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
+	}
+
+	static void PublishLocalCharacterControllerPosition(void *controller)
+	{
+		float position[3] = {};
+		if (!ReadNativeCharacterControllerPosition(controller, position))
+			return;
+		AtomicWriteFloat(&sLocalControllerYBits, position[1]);
+		InterlockedExchange(&sLocalControllerPositionTick, (LONG)GetTickCount());
+		InterlockedExchange(&sLocalControllerPositionValid, 1);
+	}
+
+	static bool PrepareRoomscaleBodyMove(float dt, float velocity[3],
+		float requestedLocal[2])
+	{
+		if (!velocity || !requestedLocal || !isfinite(dt) || dt <= 0.0001f
+			|| dt > 0.1f)
+			return false;
+		const bool allowed = RoomscaleBodyFollowAllowed();
+		if (!allowed) {
+			// A scripted camera pauses capsule following, but it must not discard
+			// the physical displacement already consumed by the capsule. The
+			// render path continues subtracting this anchor while Metro owns the
+			// camera; clearing it here reapplied the full displacement and shifted
+			// authored scenes by the player's roomscale travel.
+			if (InterlockedExchange(&sRoomscaleBodyFollowYielding, 1) == 0
+				&& InterlockedCompareExchange(
+					&sRoomscaleBodyFollowActive, 0, 0) != 0) {
+				float raw[3] = {};
+				GetRawHeadTranslationDelta(raw);
+				CompatibilityLog("roomscale_yield raw=(%+.4f %+.4f) anchor=(%+.4f %+.4f) "
+					"accepted_world=(%+.4f %+.4f) blocked=(%+.4f %+.4f)\n",
+					raw[0], raw[2], AtomicReadFloat(&sRoomscaleAnchorXBits),
+					AtomicReadFloat(&sRoomscaleAnchorZBits), sRoomscaleAcceptedWorldX,
+					sRoomscaleAcceptedWorldZ, AtomicReadFloat(&sRoomscaleBlockedXBits),
+					AtomicReadFloat(&sRoomscaleBlockedZBits));
+			}
+			return false;
+		}
+		InterlockedExchange(&sRoomscaleBodyFollowYielding, 0);
+		float raw[3] = {};
+		if (!GetRawHeadTranslationDelta(raw))
+			return false;
+		const unsigned generation = GetControllerRecenterGeneration();
+		if (InterlockedCompareExchange(&sRoomscaleBodyFollowActive, 0, 0) == 0
+			|| generation != sRoomscaleRecenterGeneration) {
+			SetRoomscaleState(raw, 0.0f, 0.0f);
+			sRoomscaleAcceptedWorldX = 0.0f;
+			sRoomscaleAcceptedWorldZ = 0.0f;
+			sRoomscaleRecenterGeneration = generation;
+			InterlockedExchange(&sRoomscaleBodyFollowActive, 1);
+			return false;
+		}
+
+		float anchorX = AtomicReadFloat(&sRoomscaleAnchorXBits);
+		float anchorZ = AtomicReadFloat(&sRoomscaleAnchorZBits);
+		float blockedX = AtomicReadFloat(&sRoomscaleBlockedXBits);
+		float blockedZ = AtomicReadFloat(&sRoomscaleBlockedZBits);
+		float residualX = raw[0] - anchorX;
+		float residualZ = raw[2] - anchorZ;
+
+		// Releasing a collision-limited physical offset must unwind the visual
+		// clamp before it can pull the capsule away from the obstacle.
+		const float blockedLength = sqrtf(blockedX * blockedX + blockedZ * blockedZ);
+		if (blockedLength > kRoomscaleMinimumMove) {
+			const float ux = blockedX / blockedLength;
+			const float uz = blockedZ / blockedLength;
+			const float opposing = -(residualX * ux + residualZ * uz);
+			if (opposing > 0.0f) {
+				const float release = opposing < blockedLength ? opposing : blockedLength;
+				anchorX -= ux * release;
+				anchorZ -= uz * release;
+				blockedX -= ux * release;
+				blockedZ -= uz * release;
+				AtomicWriteFloat(&sRoomscaleAnchorXBits, anchorX);
+				AtomicWriteFloat(&sRoomscaleAnchorZBits, anchorZ);
+				AtomicWriteFloat(&sRoomscaleBlockedXBits, blockedX);
+				AtomicWriteFloat(&sRoomscaleBlockedZBits, blockedZ);
+				residualX = raw[0] - anchorX;
+				residualZ = raw[2] - anchorZ;
+			}
+		}
+
+		const float residualLength = sqrtf(residualX * residualX + residualZ * residualZ);
+		if (!isfinite(residualLength) || residualLength <= kRoomscaleHeadFreedom)
+			return false;
+		const float desiredLength = residualLength - kRoomscaleHeadFreedom;
+		float requestLength = desiredLength;
+		const float maxFrameMove = kRoomscaleMaximumSpeed * dt;
+		if (requestLength > maxFrameMove)
+			requestLength = maxFrameMove;
+		if (requestLength < kRoomscaleMinimumMove)
+			return false;
+		requestedLocal[0] = residualX * (requestLength / residualLength);
+		requestedLocal[1] = residualZ * (requestLength / residualLength);
+
+		float bodyYaw = 0.0f;
+		if (!GetRenderedBodyHeading(&bodyYaw))
+			return false;
+		const float c = cosf(bodyYaw), s = sinf(bodyYaw);
+		velocity[0] = (c * requestedLocal[0] + s * requestedLocal[1]) / dt;
+		velocity[1] = 0.0f;
+		velocity[2] = (-s * requestedLocal[0] + c * requestedLocal[1]) / dt;
+		return isfinite(velocity[0]) && isfinite(velocity[2]);
+	}
+
+	static void CompleteRoomscaleBodyMove(const char *path,
+		const float requestedLocal[2], const float before[3], const float after[3])
+	{
+		if (!requestedLocal || !before || !after)
+			return;
+		const float worldX = after[0] - before[0];
+		const float worldZ = after[2] - before[2];
+		sRoomscaleAcceptedWorldX += worldX;
+		sRoomscaleAcceptedWorldZ += worldZ;
+		float bodyYaw = 0.0f;
+		if (!isfinite(worldX) || !isfinite(worldZ) || !GetRenderedBodyHeading(&bodyYaw))
+			return;
+		const float c = cosf(bodyYaw), s = sinf(bodyYaw);
+		const float acceptedX = c * worldX - s * worldZ;
+		const float acceptedZ = s * worldX + c * worldZ;
+		const float rejectedX = requestedLocal[0] - acceptedX;
+		const float rejectedZ = requestedLocal[1] - acceptedZ;
+		AtomicWriteFloat(&sRoomscaleAnchorXBits,
+			AtomicReadFloat(&sRoomscaleAnchorXBits) + requestedLocal[0]);
+		AtomicWriteFloat(&sRoomscaleAnchorZBits,
+			AtomicReadFloat(&sRoomscaleAnchorZBits) + requestedLocal[1]);
+		AtomicWriteFloat(&sRoomscaleBlockedXBits,
+			AtomicReadFloat(&sRoomscaleBlockedXBits) + rejectedX);
+		AtomicWriteFloat(&sRoomscaleBlockedZBits,
+			AtomicReadFloat(&sRoomscaleBlockedZBits) + rejectedZ);
+
+		static unsigned logged = 0;
+		if (logged < 120 && (++logged % 6) == 0) {
+			CompatibilityLog("roomscale_follow path=%s request=(%+.4f %+.4f) "
+				"accepted=(%+.4f %+.4f) blocked=(%+.4f %+.4f)\n", path,
+				requestedLocal[0], requestedLocal[1], acceptedX, acceptedZ,
+				AtomicReadFloat(&sRoomscaleBlockedXBits),
+				AtomicReadFloat(&sRoomscaleBlockedZBits));
+		}
+	}
+
+	static void __fastcall Hooked_NativeCharacterControllerMove(void *controller,
+		const float *displacement, float a3, float a4, void *a5, void *a6,
+		void *a7, void *a8)
+	{
+		const bool selected = _ReturnAddress()
+			== sNativeCharacterControllerMoveReturnAddress;
+		trampoline_NativeCharacterControllerMove(controller, displacement,
+			a3, a4, a5, a6, a7, a8);
+		if (!selected)
+			return;
+		PublishLocalCharacterControllerPosition(controller);
+		float velocity[3] = {}, requestedLocal[2] = {};
+		if (!PrepareRoomscaleBodyMove(a4, velocity, requestedLocal))
+			return;
+		float before[3] = {}, after[3] = {};
+		if (!ReadNativeCharacterControllerPosition(controller, before))
+			return;
+		trampoline_NativeCharacterControllerMove(controller, velocity,
+			a3, a4, a5, a6, a7, a8);
+		if (ReadNativeCharacterControllerPosition(controller, after))
+			CompleteRoomscaleBodyMove("direct", requestedLocal, before, after);
+	}
+
+	static float *__fastcall Hooked_WrappedCharacterControllerMove(void *wrapper,
+		float *outPosition, const float *displacement, float a4, float a5,
+		bool a6, void *a7, void *a8, void *a9)
+	{
+		const bool selected = _ReturnAddress()
+			== sWrappedCharacterControllerMoveReturnAddress;
+		void *controller = NULL;
+		float *result = trampoline_WrappedCharacterControllerMove(wrapper, outPosition,
+			displacement, a4, a5, a6, a7, a8, a9);
+		if (!selected)
+			return result;
+		if (selected) {
+			__try { controller = wrapper ? *(void **)((BYTE *)wrapper + 8) : NULL; }
+			__except (EXCEPTION_EXECUTE_HANDLER) { controller = NULL; }
+		}
+		PublishLocalCharacterControllerPosition(controller);
+		float velocity[3] = {}, requestedLocal[2] = {};
+		if (!PrepareRoomscaleBodyMove(a5, velocity, requestedLocal))
+			return result;
+		float before[3] = {}, after[3] = {};
+		if (!ReadNativeCharacterControllerPosition(controller, before))
+			return result;
+		float *roomscaleResult = trampoline_WrappedCharacterControllerMove(wrapper,
+			outPosition, velocity, a4, a5, a6, a7, a8, a9);
+		if (ReadNativeCharacterControllerPosition(controller, after))
+			CompleteRoomscaleBodyMove("wrapped", requestedLocal, before, after);
+		return roomscaleResult ? roomscaleResult : result;
+	}
+
+	static void InstallRoomscaleBodyFollow()
+	{
+		if (!kRoomscaleBodyFollowEnabled ||
+			InterlockedCompareExchange(&sRoomscaleBodyFollowInstalled, 0, 0) != 0)
+			return;
+		BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+		if (!base)
+			return;
+		BYTE *nativeFunction = base + 0x7669A0;
+		BYTE *nativeCall = base + 0x1F3454;
+		BYTE *wrappedFunction = base + 0x3A7260;
+		BYTE *wrappedCall = base + 0x1F3410;
+		static const BYTE expectedNative[] = {
+			0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x74,0x24,0x10,
+			0x57,0x48,0x83,0xEC,0x70
+		};
+		static const BYTE expectedWrapped[] = {
+			0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x40
+		};
+		const bool signaturesMatch =
+			memcmp(nativeFunction, expectedNative, sizeof(expectedNative)) == 0
+			&& memcmp(wrappedFunction, expectedWrapped, sizeof(expectedWrapped)) == 0
+			&& nativeCall[0] == 0xE8
+			&& nativeCall + 5 + *(INT32 *)(nativeCall + 1) == nativeFunction
+			&& wrappedCall[0] == 0xE8
+			&& wrappedCall + 5 + *(INT32 *)(wrappedCall + 1) == wrappedFunction;
+		if (!signaturesMatch)
+			return; // Metro decrypts .text after startup; retry next frame.
+
+		sNativeCharacterControllerMoveReturnAddress = nativeCall + 5;
+		sWrappedCharacterControllerMoveReturnAddress = wrappedCall + 5;
+		SIZE_T nativeHookId = 0, wrappedHookId = 0;
+		const DWORD nativeError = cHookMgr.Hook(&nativeHookId,
+			(LPVOID *)&trampoline_NativeCharacterControllerMove,
+			nativeFunction, Hooked_NativeCharacterControllerMove);
+		const DWORD wrappedError = cHookMgr.Hook(&wrappedHookId,
+			(LPVOID *)&trampoline_WrappedCharacterControllerMove,
+			wrappedFunction, Hooked_WrappedCharacterControllerMove);
+		const bool installed = !nativeError && !wrappedError
+			&& trampoline_NativeCharacterControllerMove
+			&& trampoline_WrappedCharacterControllerMove;
+		InterlockedExchange(&sRoomscaleBodyFollowInstalled, installed ? 1 : -1);
+		CompatibilityLog("roomscale_follow_install=%s native=+0x7669A0 err=0x%x "
+			"wrapped=+0x3A7260 err=0x%x head_freedom=%.3f max_speed=%.1f\n",
+			installed ? "installed" : "install failed", nativeError, wrappedError,
+			kRoomscaleHeadFreedom, kRoomscaleMaximumSpeed);
+	}
+
 	static void InstallUpstreamCameraBasisProbe()
 	{
 		if (!kUpstreamCameraBasisProbeEnabled ||
@@ -12761,6 +13359,7 @@ namespace VRPose {
 		}
 		return playerControlOwned;
 	}
+
 
 	static bool ScriptedPlayerCameraOwnerActive()
 	{
@@ -17498,7 +18097,14 @@ namespace VRPose {
 		const float c = cosf(bodyYaw);
 		const float s = sinf(bodyYaw);
 		out[0] += c * headDelta[0] + s * headDelta[2];
-		out[1] += headDelta[1];
+		// Physical crouch leaves Metro's native collision/stealth state active,
+		// but the rendered eye cancels its extra camera drop because the real HMD
+		// already moved down. Apply that same measured scalar to the player-only
+		// projectile origin; otherwise later-level firearms originate about 0.54 m
+		// below the rendered weapon until the player stands again.
+		const float crouchCameraCorrectionY =
+			GetPhysicalCrouchCameraCorrectionY();
+		out[1] += headDelta[1] + crouchCameraCorrectionY;
 		out[2] += -s * headDelta[0] + c * headDelta[2];
 
 		// Ordinary firearms already provide a muzzle-like native origin and keep
@@ -17521,7 +18127,7 @@ namespace VRPose {
 					+ controllerRelativeToHead[0] * viewBasis[0]
 					+ controllerRelativeToHead[1] * viewBasis[3]
 					+ controllerRelativeToHead[2] * viewBasis[6];
-				out[1] = camera[1] + headDelta[1]
+				out[1] = camera[1] + headDelta[1] + crouchCameraCorrectionY
 					+ controllerRelativeToHead[0] * viewBasis[1]
 					+ controllerRelativeToHead[1] * viewBasis[4]
 					+ controllerRelativeToHead[2] * viewBasis[7];
@@ -20746,6 +21352,7 @@ namespace VRPose {
 		static bool scriptedLoadResetArmed = false;
 		if (loadingAge <= 1 && !scriptedLoadResetArmed) {
 			scriptedLoadResetArmed = true;
+			ResetPhysicalCrouchForLevelTransition();
 			sScriptedCamActive = false;
 			sScriptedCamOnset = 0;
 			sScriptedCamQuiet = 0;
@@ -21856,7 +22463,7 @@ namespace VRPose {
 		return isfinite(*outYaw);
 	}
 
-	bool GetHeadTranslationDelta(float out[3])
+	static bool GetRawHeadTranslationDelta(float out[3])
 	{
 		static unsigned s6DofLogCounter = 0;
 		// Camera translation is independent of the weapon/body aiming anchor.
@@ -21888,6 +22495,27 @@ namespace VRPose {
 				sHeadReferencePos[0], sHeadReferencePos[1], sHeadReferencePos[2],
 				out[0], out[1], out[2], sBodyYaw);
 		return true;
+	}
+
+	bool GetHeadTranslationDelta(float out[3])
+	{
+		if (!GetRawHeadTranslationDelta(out))
+			return false;
+		if (InterlockedCompareExchange(&sRoomscaleBodyFollowActive, 0, 0) != 0) {
+			const unsigned generation = GetControllerRecenterGeneration();
+			if (generation != sRoomscaleRecenterGeneration) {
+				// Recenter establishes a new tracking origin. Rebase the roomscale
+				// anchor atomically with that epoch instead of subtracting an anchor
+				// expressed in the previous tracking space.
+				SetRoomscaleState(out, 0.0f, 0.0f);
+				sRoomscaleAcceptedWorldX = 0.0f;
+				sRoomscaleAcceptedWorldZ = 0.0f;
+				sRoomscaleRecenterGeneration = generation;
+			}
+			out[0] -= AtomicReadFloat(&sRoomscaleAnchorXBits);
+			out[2] -= AtomicReadFloat(&sRoomscaleAnchorZBits);
+		}
+		return isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
 	}
 
 	bool GetLeftHandRotationDelta(float out[9])

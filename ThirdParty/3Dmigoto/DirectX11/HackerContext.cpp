@@ -202,6 +202,9 @@ HackerContext::HackerContext(ID3D11Device1 *pDevice1, ID3D11DeviceContext1 *pCon
 	mUIWatchMode = false;
 	mUIJournalMode = false;
 	mUIReticleMode = false;
+	mUIInteractionPromptMode = false;
+	mUIInteractionPromptDeltaX = 0.0f;
+	mUIInteractionPromptDeltaY = 0.0f;
 	memset(mUIGameCB, 0, sizeof(mUIGameCB));
 	mWeaponMenuPreviewCB = NULL;
 	mWeaponMenuPreviewSavedCB = NULL;
@@ -1632,14 +1635,9 @@ static bool IsReticleDraw(ID3D11VertexShader *vs, ID3D11PixelShader *ps, ID3D11D
 	return isReticleSize;
 }
 
-// The same shader pair's OTHER user (see IsReticleDraw's comment: 32x32 =
-// reticle, 1024x1024 = this) - confirmed via a RenderDoc capture near a
-// door with its interaction prompt showing, drawn twice back to back with
-// identical everything, matching the live report of the door/trader
-// prompt appearing doubled. Unlike the reticle this one should stay
-// visible - see IsReticleDraw's own comment on why the reticle itself
-// gets suppressed instead - so the fix is single-eye rendering (see
-// mBigIconTwinSuppress in BeginTwinPass), not suppression.
+// Coarse candidate for the contextual interaction icon. The shader pair and
+// 1024 atlas also have unrelated UI users, so callers must additionally match
+// the measured hand-icon UV cell before changing its transform.
 static bool IsBigIconDraw(ID3D11VertexShader *vs, ID3D11PixelShader *ps, ID3D11DeviceContext1 *origContext)
 {
 	if (!vs || !ps)
@@ -1673,6 +1671,11 @@ static bool IsBigIconDraw(ID3D11VertexShader *vs, ID3D11PixelShader *ps, ID3D11D
 	}
 	return isBigIconSize;
 }
+
+static bool GetInteractionPromptIconCenter(ID3D11DeviceContext1 *ctx,
+	const DrawCallInfo &info, float *centerX, float *centerY);
+static bool GetInteractionPromptButtonCenter(ID3D11DeviceContext1 *ctx,
+	const DrawCallInfo &info, float *centerX, float *centerY);
 
 // The ammo readout is built from several separate draws, separated by
 // pixel-history probes aimed at the exact glyph and icon pixels (see
@@ -1708,55 +1711,12 @@ static bool IsJournalPresentationActive()
 	return VRPose::IsJournalPresented();
 }
 
-// The interaction prompt's "E" (or whichever key) letter: same generic
-// text shader as everything else, so it needs its own anchor the same way
-// the ammo counter and the (disabled) watch fix do. Unlike the watch's
-// anchor, this one uses IsBigIconDraw - the hand icon just above, already
-// confirmed live to behave correctly (single-eye, no menu regression
-// reported) - rather than a freshly-guessed shader, on the reasoning that
-// the hand icon only draws contextually near an interactable, not every
-// frame like the watch icon does, so it is much less likely to arm during
-// a menu the way kWatchIconVS/PS did.
-static bool sPromptBlockArmed = false;
-static unsigned sPromptBlockDrawsSince = 0;
-static unsigned sPromptBlockFrame = 0;
-static const unsigned kPromptBlockWindow = 6;   // text draws to keep looking after the icon
-
-// Pausing shortly after an interaction prompt shows left this armed with
-// draws still left in its window, so the FIRST few draws of the next
-// frame - which could be the pause menu, not gameplay at all - were
-// getting caught the same way the icon's own text is. The window counted
-// draws, never draws-within-a-frame, so nothing stopped it spanning a
-// frame boundary. Tracking G->frame_no and forcing a re-arm on any frame
-// change closes that: the window can no longer survive past the frame the
-// icon actually fired in.
-static void UpdatePromptBlockTracking(bool isBigIconDraw)
+// The controller X uses one exact atlas cell through Metro's generic text
+// shader for every interaction type. Identify that glyph directly instead of
+// depending on a preceding hand/pickup icon, since those icons vary by object.
+static bool IsPromptTextDraw(UINT64 vsHash, UINT64 psHash)
 {
-	if (sPromptBlockArmed && G->frame_no != sPromptBlockFrame)
-		sPromptBlockArmed = false;
-	if (isBigIconDraw) {
-		sPromptBlockArmed = true;
-		sPromptBlockDrawsSince = 0;
-		sPromptBlockFrame = G->frame_no;
-		return;
-	}
-	if (sPromptBlockArmed && ++sPromptBlockDrawsSince > kPromptBlockWindow)
-		sPromptBlockArmed = false;
-}
-
-static bool IsPromptTextDraw(ID3D11VertexShader *vs, ID3D11PixelShader *ps)
-{
-	if (!sPromptBlockArmed || !vs || !ps)
-		return false;
-	FastShaderHash vi = FastLookupShaderHash(vs);
-	if (vi == G->mShaders.end() || vi->second != kAmmoDigitsVS)
-		return false;
-	FastShaderHash pi = FastLookupShaderHash(ps);
-	if (pi == G->mShaders.end() || pi->second != kAmmoDigitsPS)
-		return false;
-	// NOT single-shot: the prompt could be more than one character
-	// ("Hold E", a number, etc.), so every text draw in the window counts.
-	return true;
+	return vsHash == kAmmoDigitsVS && psHash == kAmmoDigitsPS;
 }
 
 // Hiding the boxes/icons by shader identity was tried and broke
@@ -3030,6 +2990,16 @@ static void BuildViewLockedScreenMatrix(const float F[16], float *cb)
 		horizontalCorrection, verticalCorrection, authoredScale);
 }
 
+static void ApplyUIScreenPixelOffset(float *cb, float deltaX, float deltaY)
+{
+	// m_screen is affine in authored HUD pixels. Move the origin by the same
+	// two basis columns used for the sprite coordinates so size and stereo
+	// depth remain unchanged.
+	for (int row = 0; row < 4; ++row)
+		cb[36 + row * 4 + 3] += deltaX * cb[36 + row * 4 + 0]
+			+ deltaY * cb[36 + row * 4 + 1];
+}
+
 // The journal's black-ink glyphs are authored in a viewmodel projection, not
 // the scene projection used by diegetic menu labels. Centre their measured
 // canvas bounds on a stable stereo plane so the real localized objective text
@@ -3851,7 +3821,7 @@ static void NotePreCompositeFlatUI(UINT count, unsigned long long vs, unsigned l
 // eye 1's projection for the twin draw rather than this function being
 // called twice.
 void HackerContext::BeginUniversalUICB(bool matches, UINT indexCount, bool watchDigits,
-	bool reticle)
+	bool reticle, bool interactionPrompt, float promptDeltaX, float promptDeltaY)
 {
 	if (!matches)
 		return;
@@ -3902,6 +3872,9 @@ void HackerContext::BeginUniversalUICB(bool matches, UINT indexCount, bool watch
 	mUIWatchMode = false;
 	mUIJournalMode = false;
 	mUIReticleMode = reticle;
+	mUIInteractionPromptMode = false;
+	mUIInteractionPromptDeltaX = promptDeltaX;
+	mUIInteractionPromptDeltaY = promptDeltaY;
 	float cb[68];
 	memset(cb, 0, sizeof(cb));
 	FastShaderHash currentPI = FastLookupShaderHash(mCurrentPixelShaderHandle);
@@ -3952,6 +3925,20 @@ void HackerContext::BeginUniversalUICB(bool matches, UINT indexCount, bool watch
 		memcpy(mUIGameCB, sUILastCB, sizeof(mUIGameCB));
 		if (!BuildJournalScreenMatrix(0, mUIGameCB, cb, mOrigContext1))
 			return;
+	} else if (interactionPrompt) {
+		// Metro projects the interaction hand and controller glyph toward the
+		// object before submitting these UI quads. That makes their authored HUD
+		// pixels change with head direction. Rebuild both on the normal headset
+		// plane, then translate their live centres to the measured good placement.
+		mUIPreserveMode = false;
+		mUIInteractionPromptMode = true;
+		memcpy(mUIGameCB, sUILastCB, sizeof(mUIGameCB));
+		const float *eyeOff0 = G->vrEyeOffsetView[G->vrCurrentEye & 1];
+		float planeAffine0[12], F0[16];
+		BuildUIPlaneAffine(eyeOff0, planeAffine0);
+		VRPose::Multiply4x4Affine3x4(G->vrCachedProjection4x4, planeAffine0, F0);
+		BuildViewLockedScreenMatrix(F0, cb);
+		ApplyUIScreenPixelOffset(cb, promptDeltaX, promptDeltaY);
 	} else if (!IsLikelyInGameplay()) {
 		VRPose::NotifyWorldPlacedUI();
 		// World-placed UI: the diegetic main menu labels, which sit on real
@@ -7306,11 +7293,27 @@ void HackerContext::BeforeDraw(DrawContext &data)
 	// now), and ordinary menu text/panels including the pause menu, all
 	// through ONE unconditional match.
 	//
-	// mBigIconTwinSuppress is deliberately NOT set here - kept defined,
-	// along with IsBigIconDraw, for whenever a signal narrower than
-	// shader+size can separate the door/merchant icon from the menu's.
+	// IsBigIconDraw is only a coarse candidate. The vertex-shadow classifier
+	// below supplies the narrower atlas-cell identity needed to distinguish the
+	// interaction hand from pause-menu icons using the same shader and texture.
 	const bool isReticleDraw = IsReticleDraw(mCurrentVertexShaderHandle,
 		mCurrentPixelShaderHandle, mOrigContext1);
+	float promptCenterX = 0.0f, promptCenterY = 0.0f;
+	const bool interactionPromptIconCandidate = !isReticleDraw
+		&& VRPose::IsGameplayModeActive()
+		&& IsBigIconDraw(mCurrentVertexShaderHandle,
+			mCurrentPixelShaderHandle, mOrigContext1);
+	const bool interactionPromptIcon = interactionPromptIconCandidate
+		&& GetInteractionPromptIconCenter(mOrigContext1, data.call_info,
+			&promptCenterX, &promptCenterY);
+	const bool interactionPromptButton = VRPose::IsGameplayModeActive()
+		&& IsPromptTextDraw(
+			mCurrentVertexShader, mCurrentPixelShader)
+		&& GetInteractionPromptButtonCenter(mOrigContext1, data.call_info,
+			&promptCenterX, &promptCenterY);
+	const bool interactionPrompt = interactionPromptIcon || interactionPromptButton;
+	const float promptTargetX = interactionPromptButton ? 2780.4f : 2562.5f;
+	const float promptTargetY = interactionPromptButton ? 1422.7f : 1424.7f;
 	if (isReticleDraw) {
 		if (kReticleDrawTraceEnabled) {
 			static unsigned sReticleDrawLog = 0;
@@ -7385,7 +7388,9 @@ void HackerContext::BeforeDraw(DrawContext &data)
 		BeginUILayerDraw(worldLabel);
 	}
 	BeginUniversalUICB(isLeftWatchSurface || (!isReticleDraw && universalUIDraw),
-		data.call_info.IndexCount, isLeftWatchSurface, false);
+		data.call_info.IndexCount, isLeftWatchSurface, false,
+		interactionPrompt, promptTargetX - promptCenterX,
+		promptTargetY - promptCenterY);
 
 	// Moved here from DrawIndexed specifically: that gated the reticle
 	// skip on ONE draw entry point while BeginAmmoCounterCB above (which
@@ -10368,6 +10373,26 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	// and shot-origin logic remain unchanged until this camera pass is proven.
 	static const bool kHeadTranslationEnabled = true;
 	float renderedCameraPos[3] = { cameraPos[0], cameraPos[1], cameraPos[2] };
+	// A physical crouch uses Metro's native crouch state for stealth and the
+	// shorter collision capsule. Metro also lowers its camera for that state,
+	// which would be added to the HMD's real downward movement. Remove only that
+	// measured native camera-to-controller offset from the rendered base camera;
+	// cameraPos remains the exact native camera for engine-facing consumers.
+	// Compute the correction once per frame and reuse it for repeated camera
+	// constant-buffer writes. This path can run many times at headset refresh
+	// rate, while the native stance and controller height change at most once per
+	// game update.
+	static unsigned crouchCorrectionFrame = 0xFFFFFFFFu;
+	static float crouchCorrectionY = 0.0f;
+	if (crouchCorrectionFrame != G->frame_no) {
+		crouchCorrectionFrame = G->frame_no;
+		float measuredCameraPos[3] = {
+			cameraPos[0], cameraPos[1], cameraPos[2]
+		};
+		VRPose::CompensatePhysicalCrouchCameraPosition(measuredCameraPos);
+		crouchCorrectionY = measuredCameraPos[1] - cameraPos[1];
+	}
+	renderedCameraPos[1] += crouchCorrectionY;
 	// Publish the same yaw used below so projectile creation can rotate its
 	// tracked origin displacement in the exact rendered-camera frame.
 	const float renderedBodyYaw = atan2f(origR[6], origR[8]);
@@ -11583,6 +11608,103 @@ static unsigned char *ReadShadowRange(ID3D11Buffer *buffer, UINT offset, UINT by
 	if (out)
 		memcpy(out, s.mem + offset, bytes);
 	return out;
+}
+
+static const unsigned char *ViewDynamicShadowRange(ID3D11Buffer *buffer,
+	UINT offset, UINT bytes)
+{
+	auto it = sDynamicShadows.find(buffer);
+	if (it == sDynamicShadows.end()) {
+		RegisterDynamicShadow(buffer);
+		return NULL;
+	}
+	const DynamicBufferShadow &shadow = it->second;
+	if (!shadow.mem || !shadow.synced || !bytes || offset >= shadow.bytes
+		|| bytes > shadow.bytes - offset)
+		return NULL;
+	return shadow.mem + offset;
+}
+
+static bool GetInteractionPromptIconCenter(ID3D11DeviceContext1 *ctx,
+	const DrawCallInfo &info, float *centerX, float *centerY)
+{
+	const UINT count = info.VertexCount ? info.VertexCount : info.IndexCount;
+	if (!ctx || count != 6 || !centerX || !centerY)
+		return false;
+	ID3D11Buffer *vb = NULL;
+	UINT stride = 0, bindingOffset = 0;
+	ctx->IAGetVertexBuffers(0, 1, &vb, &stride, &bindingOffset);
+	if (!vb || stride != 28) {
+		if (vb) vb->Release();
+		return false;
+	}
+	const UINT sampleCount = info.VertexCount ? 6 : 4;
+	const UINT start = bindingOffset + info.FirstVertex * stride;
+	const unsigned char *vertices = ViewDynamicShadowRange(vb, start,
+		sampleCount * stride);
+	vb->Release();
+	if (!vertices)
+		return false;
+	float minX = FLT_MAX, maxX = -FLT_MAX, minY = FLT_MAX, maxY = -FLT_MAX;
+	float minU = FLT_MAX, maxU = -FLT_MAX, minV = FLT_MAX, maxV = -FLT_MAX;
+	for (UINT i = 0; i < sampleCount; ++i) {
+		const float *v = (const float *)(vertices + i * stride);
+		if (!isfinite(v[0]) || !isfinite(v[1]) || !isfinite(v[5]) || !isfinite(v[6]))
+			return false;
+		minX = min(minX, v[0]); maxX = max(maxX, v[0]);
+		minY = min(minY, v[1]); maxY = max(maxY, v[1]);
+		minU = min(minU, v[5]); maxU = max(maxU, v[5]);
+		minV = min(minV, v[6]); maxV = max(maxV, v[6]);
+	}
+	if ((int)lroundf(minU * 1024.0f) != 241
+		|| (int)lroundf(maxU * 1024.0f) != 306
+		|| (int)lroundf(minV * 1024.0f) != 516
+		|| (int)lroundf(maxV * 1024.0f) != 614)
+		return false;
+	*centerX = 0.5f * (minX + maxX);
+	*centerY = 0.5f * (minY + maxY);
+	return true;
+}
+
+static bool GetInteractionPromptButtonCenter(ID3D11DeviceContext1 *ctx,
+	const DrawCallInfo &info, float *centerX, float *centerY)
+{
+	const UINT count = info.VertexCount ? info.VertexCount : info.IndexCount;
+	if (!ctx || count != 6 || !centerX || !centerY)
+		return false;
+	ID3D11Buffer *vb = NULL;
+	UINT stride = 0, bindingOffset = 0;
+	ctx->IAGetVertexBuffers(0, 1, &vb, &stride, &bindingOffset);
+	if (!vb || stride != kAmmoTextStride) {
+		if (vb) vb->Release();
+		return false;
+	}
+	const UINT start = bindingOffset + info.FirstVertex * stride;
+	const unsigned char *vertices = ViewDynamicShadowRange(vb, start, 4 * stride);
+	vb->Release();
+	if (!vertices)
+		return false;
+	float minX = FLT_MAX, maxX = -FLT_MAX, minY = FLT_MAX, maxY = -FLT_MAX;
+	float minU = FLT_MAX, maxU = -FLT_MAX, minV = FLT_MAX, maxV = -FLT_MAX;
+	for (UINT i = 0; i < 4; ++i) {
+		const float *position = (const float *)(vertices + i * stride);
+		const float *uv = (const float *)(vertices + i * stride + kAmmoTextUVOffset);
+		if (!isfinite(position[0]) || !isfinite(position[1])
+			|| !isfinite(uv[0]) || !isfinite(uv[1]))
+			return false;
+		minX = min(minX, position[0]); maxX = max(maxX, position[0]);
+		minY = min(minY, position[1]); maxY = max(maxY, position[1]);
+		minU = min(minU, uv[0]); maxU = max(maxU, uv[0]);
+		minV = min(minV, uv[1]); maxV = max(maxV, uv[1]);
+	}
+	if (fabsf(minU - 0.000000f) > 0.002f
+		|| fabsf(maxU - 0.105469f) > 0.002f
+		|| fabsf(minV - 0.375000f) > 0.002f
+		|| fabsf(maxV - 0.482422f) > 0.002f)
+		return false;
+	*centerX = 0.5f * (minX + maxX);
+	*centerY = 0.5f * (minY + maxY);
+	return true;
 }
 
 STDMETHODIMP HackerContext::Map(THIS_
@@ -14737,6 +14859,16 @@ bool HackerContext::BeginTwinPass(bool instanced)
 		// BEGIN JOURNAL BOOK PAGE TWIN
 		sJournalBookPage.Bind(mOrigContext1, G->frame_no, 1, sJournalCalibratedBookPage);
 		// END JOURNAL BOOK PAGE TWIN
+	} else if (mUICBSwapped && mUIInteractionPromptMode) {
+		float eye1Proj[16];
+		GetEye1Projection4x4(eye1Proj);
+		float planeAffine1[12], F1[16], cb[68] = {};
+		BuildUIPlaneAffine(G->vrEyeOffsetView[1], planeAffine1);
+		VRPose::Multiply4x4Affine3x4(eye1Proj, planeAffine1, F1);
+		BuildViewLockedScreenMatrix(F1, cb);
+		ApplyUIScreenPixelOffset(cb, mUIInteractionPromptDeltaX,
+			mUIInteractionPromptDeltaY);
+		mOrigContext1->UpdateSubresource(mUICB, 0, NULL, cb, 0, 0);
 	} else if (mUICBSwapped && !mUIPreserveMode) {
 		float eye1Proj[16];
 		GetEye1Projection4x4(eye1Proj);

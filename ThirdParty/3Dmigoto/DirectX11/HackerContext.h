@@ -297,7 +297,8 @@ private:
 	// needs a fast revert. One CB slot for all of it: only one such draw
 	// is ever "in flight" at a time on this immediate context.
 	void BeginUniversalUICB(bool matches, UINT indexCount, bool watchDigits = false,
-		bool reticle = false);
+		bool reticle = false, bool interactionPrompt = false,
+		float promptDeltaX = 0.0f, float promptDeltaY = 0.0f);
 	void EndUniversalUICB();
 	ID3D11Buffer *mUICB;
 	ID3D11Buffer *mUISavedCB;
@@ -323,6 +324,9 @@ private:
 	bool mUIWatchMode;
 	bool mUIJournalMode;
 	bool mUIReticleMode;
+	bool mUIInteractionPromptMode;
+	float mUIInteractionPromptDeltaX;
+	float mUIInteractionPromptDeltaY;
 	float mUIGameCB[68];
 
 	// Metro's weapon-selection previews are real 3D meshes, not members of

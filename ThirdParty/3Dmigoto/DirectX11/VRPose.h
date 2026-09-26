@@ -22,7 +22,6 @@ struct ID3D11Texture2D;
 struct ID3D11RenderTargetView;
 
 namespace VRPose {
-
 	// The frame number of the most recent confirmed shot (RedirectShot),
 	// or 0xFFFFFFFF if none yet this session. Lets other translation
 	// units narrow diagnostics to "did this happen right after a shot"
@@ -138,6 +137,14 @@ namespace VRPose {
 	// memory search is knowing what value to look for, and we already
 	// have it to full precision. Cheap; just stores the value.
 	void NotifyCameraPosition(const float worldPos[3]);
+	// Physical crouch keeps Metro's native stance/collision state but removes
+	// the native camera-height animation, because the HMD already supplies the
+	// player's real vertical movement. Returns true when worldPos was adjusted.
+	bool CompensatePhysicalCrouchCameraPosition(float worldPos[3]);
+	// Cached scalar applied by the render camera for native physical crouch.
+	// Player projectile origins reuse it so shots and the rendered weapon remain
+	// in the same vertical frame without repeating camera/controller work.
+	float GetPhysicalCrouchCameraCorrectionY();
 
 	// The game's own view angles for this frame, in radians, derived from
 	// its unmodified view rotation. A better search target than position:
