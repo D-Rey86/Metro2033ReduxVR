@@ -377,3 +377,14 @@ Do not combine nearby camera, weapon, input and UI adjustments in one candidate.
 > scripted ownership, global interaction X, PR2 culling policy and safe scene
 > folding. Diagnose new reports to a measured runtime boundary, archive exact
 > candidates and roll back immediately after a failed hypothesis.
+
+## Repository state at closeout
+
+- `codex/test4-fixes` was fast-forward merged into local `main` on 2026-09-26.
+- Implementation commit: `f7b3645`.
+- Detailed handoff commit merged with the branch: `bcec9a8`.
+- Local `main` contains both commits and the worktree was clean after the merge.
+- `origin/main` remains at public Test 4 commit `8aae311`; no push or remote
+  release action was performed.
+- The installed game DLL still matches accepted v18 SHA-256
+  `787C4D0F0D2BE06F2CDB74572B8ED21F4DFEF91DF29F2B4841A5BD43E822151A`.
