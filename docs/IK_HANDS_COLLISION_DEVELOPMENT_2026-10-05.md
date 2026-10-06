@@ -1,5 +1,10 @@
 # Articulated hands, weapon drawing, IK arms and world collision
 
+For current installed hand status and the user-confirmed analog update, see
+[Analog hands handoff](HANDOFF_ANALOG_HANDS_2026-10-06.md). The opening status
+below describes the historical first investigation. The later interaction-design
+direction appears at the end of this document.
+
 Status: first offline investigation completed on `codex/ik-hands-collision`.
 The user authorized starting these features while they use the computer. This
 session used source, existing captures and read-only asset/binary inspection.
@@ -166,3 +171,43 @@ Passed in this session: focused decoder tests, all 18 mesh inventories, all
 three skeleton decodes, and exact normal-hand vertex/index capture comparison.
 Native inventories are STATIC candidate reports, not runtime tests. No release
 DLL build, deployment, whole-suite rerun or new headset test was performed.
+
+## October 6 interaction-design direction
+
+After accepting the analog hands, the user proposed body-mounted grenades and
+throwing knives, physical throwing, weapon holstering outside towns to expose
+the normal right hand, either-hand body pickups, and eventual arm-mounted items
+to reduce torso clutter. These are desired features, not implemented behavior.
+
+Source review confirms right grip currently publishes the native secondary
+action, while several body gestures and calibrated contacts explicitly assume
+the left hand. Generalization therefore needs a shared item/hand ownership
+contract, not duplicated gestures or an unconditional removal of right grip.
+One hand must own an acquired item; simultaneous grabs must not consume two
+inventory items. Native eligibility, inventory counts, equipment transitions,
+authored animations and existing support/pump controls remain authoritative.
+
+Recommended implementation order:
+
+1. Establish shared hand/item ownership and generalize body pickup admission.
+   Validate each item's actual native held-hand/animation path before promising
+   that every item can operate in either hand.
+2. Prove native weapon draw/holster completion and combat empty-right-hand
+   rendering, preserving firing, aiming, attachments, reloads and scripted states.
+3. Trace knife/grenade acquisition, arming, inventory consumption, projectile
+   creation and release. Physical release should use the acquiring hand's world
+   pose and measured motion, with frame-rate-independent sampling and tracking
+   validity. Retain Metro's projectile identity, collision, damage and fuse rules.
+   The Helsing arrow's existing native launch correction is a navigation lead;
+   its object layout and setters are not evidence for a grenade/knife ABI.
+4. Remove the old gameplay right-grip throw mapping only after its replacement
+   is verified. Grip then grabs/releases an eligible item or curls a free hand,
+   with existing menu/support/equipment ownership taking priority.
+5. Integrate measured IK arms and then evaluate arm mounts. Arm equipment must
+   follow the solved arm pose and preserve watch, sleeves and cross-hand reach.
+   Initial item placement remains a proposed layout pending physical feedback.
+
+This sequence adds throwable-specific engine investigation to the existing
+weapon/arm/collision proof gates. Physical throwing can be investigated before
+full arms are visible; arm mounts depend on stable solved arms. No new runtime
+candidate or input remapping was deployed for this design discussion.

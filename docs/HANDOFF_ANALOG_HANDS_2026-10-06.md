@@ -5,6 +5,12 @@ Candidate 03 finger prototype worked, then requested proportional grip pressure,
 a more natural closed hand, and support across controller brands. Galaxy XR is
 their current hardware. They authorized continued unattended work while away.
 
+**Later human feedback:** The user reports, "Yeah that works great," for the
+installed update. Preserve this build and its HFP2 rigs as the new user-confirmed
+hand baseline. This does not establish other controller profiles, AMD coverage
+or a measured headset performance result. The proposed next interaction design
+is recorded in the development document below.
+
 ## Installed state
 
 The new **normal analog/authored-pose candidate** is installed for the next human
