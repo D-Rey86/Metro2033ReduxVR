@@ -6,8 +6,14 @@ namespace HandFingerInput {
 class State {
     float grip_=0;
     bool valid_=false;
+    unsigned device_=~0u, origin_=~0u;
 public:
     void Reset(){grip_=0;valid_=false;}
+    // A new controller or recentered origin must not inherit a release blend.
+    void SetSource(unsigned device,unsigned origin){
+        if(device!=device_||origin!=origin_)Reset();
+        device_=device;origin_=origin;
+    }
     bool Update(bool connected,bool grip,float trigger,float seconds,float out[5]){
         if(!connected||!out||!std::isfinite(trigger)||trigger<0||trigger>1
             ||!std::isfinite(seconds)||seconds<0){Reset();return false;}

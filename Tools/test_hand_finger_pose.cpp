@@ -30,6 +30,16 @@ static void Controls(){
     Require(!input.Update(false,true,1,.01f,curls),"device loss invalidates finger input");
     Require(input.Update(true,false,0,0,curls)&&curls[0]==0,"reconnect starts without stale grip");
     Require(!input.Update(true,false,std::numeric_limits<float>::quiet_NaN(),.01f,curls),"invalid trigger invalidates input");
+    input.SetSource(1,0);
+    Require(input.Update(true,true,0,0,curls),"first controller grip");
+    input.SetSource(2,0);
+    Require(input.Update(true,false,0,0,curls)&&curls[0]==0,"replacement controller cannot inherit grip");
+    Require(input.Update(true,true,0,0,curls),"replacement controller grip");
+    input.SetSource(2,1);
+    Require(input.Update(true,false,0,0,curls)&&curls[0]==0,"recenter cannot inherit grip");
+    Require(input.Update(true,true,0,0,curls),"grip before unchanged source");
+    input.SetSource(2,1);
+    Require(input.Update(true,false,0,.06f,curls)&&std::fabs(curls[0]-.5f)<.00001f,"unchanged source retains release blend");
     Rig rig=Synthetic();Prepared prepared={};Require(Prepare(rig,prepared),"prepare rotated/translated synthetic palm");
     float source[80]={};for(unsigned row=0;row<5;++row){Affine identity=Identity();std::memcpy(source+(row*3+1)*4,identity.m,sizeof(identity.m));}
     float values[5]={.5f,.5f,.5f,.5f,.5f},candidate[80];std::memcpy(candidate,source,sizeof(source));

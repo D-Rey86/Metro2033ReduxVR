@@ -187,6 +187,11 @@ namespace {
 	bool sReferenceTiltInverseValid = false;
 	vr::TrackedDevicePose_t sFrameRenderPoses[vr::k_unMaxTrackedDeviceCount];
 	bool sFrameRenderPosesValid = false;
+#if defined(METRO_ARTICULATED_HANDS)
+    // Filled by the existing controller-state polls; no additional enumeration.
+    static vr::TrackedDeviceIndex_t sFingerControllerIndices[2] = {
+        vr::k_unTrackedDeviceIndexInvalid, vr::k_unTrackedDeviceIndexInvalid };
+#endif
 
 	void GetTrackedPosesForFrame(vr::TrackedDevicePose_t out[vr::k_unMaxTrackedDeviceCount])
 	{
@@ -5629,6 +5634,10 @@ namespace VRPose {
 		if (!sVRSystem)
 			return false;
 		vr::TrackedDeviceIndex_t idx = sVRSystem->GetTrackedDeviceIndexForControllerRole(role);
+#if defined(METRO_ARTICULATED_HANDS)
+        if (role == vr::TrackedControllerRole_LeftHand) sFingerControllerIndices[0] = idx;
+        if (role == vr::TrackedControllerRole_RightHand) sFingerControllerIndices[1] = idx;
+#endif
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 		if (role == vr::TrackedControllerRole_LeftHand) sChargerInputLeftIndex = idx;
 		if (role == vr::TrackedControllerRole_RightHand) sHealingInputRightIndex = idx;
@@ -10862,31 +10871,49 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
     }
     static void PublishFingerInput(bool haveLeft,bool haveRight,
         const vr::VRControllerState_t&left,const vr::VRControllerState_t&right){
-        LARGE_INTEGER clock={};QueryPerformanceCounter(&clock);
+        LARGE_INTEGER clock={};const bool clockValid=QueryPerformanceCounter(&clock)!=0;
         if(!TryAcquireSRWLockExclusive(&sFingerInputLock))return;
         const LONGLONG frequency=FingerClockFrequency();
         const float seconds=sFingerInputTick&&frequency>0&&clock.QuadPart>=sFingerInputTick
             ?float(double(clock.QuadPart-sFingerInputTick)/double(frequency)):0.f;
         const bool have[2]={haveLeft,haveRight};
         const vr::VRControllerState_t*states[2]={&left,&right};
+        const auto& hmd=sFrameRenderPoses[vr::k_unTrackedDeviceIndex_Hmd];
+        const bool trackingValid=sFrameRenderPosesValid&&hmd.bPoseIsValid&&hmd.bDeviceIsConnected;
+        const unsigned origin=GetControllerRecenterGeneration();
         for(unsigned side=0;side<2;++side){
+            const auto device=sFingerControllerIndices[side];
+            bool valid=have[side]&&trackingValid&&clockValid&&frequency>0
+                &&device<vr::k_unMaxTrackedDeviceCount;
+            if(valid){
+                const auto& pose=sFrameRenderPoses[device];
+                valid=pose.bPoseIsValid&&pose.bDeviceIsConnected;
+                const float* matrix=&pose.mDeviceToAbsoluteTracking.m[0][0];
+                for(unsigned i=0;i<12&&valid;++i)valid=std::isfinite(matrix[i]);
+            }
+            sFingerInputStates[side].SetSource(device,origin);
             const bool grip=have[side]&&(states[side]->ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_Grip));
             const float trigger=have[side]?states[side]->rAxis[1].x:0;
-            sFingerInputValid[side]=sFingerInputStates[side].Update(have[side],grip,trigger,seconds,sFingerCurls[side]);
+            sFingerInputValid[side]=sFingerInputStates[side].Update(valid,grip,trigger,seconds,sFingerCurls[side]);
         }
-        sFingerInputTick=clock.QuadPart;ReleaseSRWLockExclusive(&sFingerInputLock);
+        sFingerInputTick=clockValid?clock.QuadPart:0;ReleaseSRWLockExclusive(&sFingerInputLock);
     }
     bool GetFreeHandFingerCurls(bool left,float out[5]){
         if(!out||!IsGameplayModeActive()||VRMenu::IsOpen()||VRMenu::GetSettings().gamepadMode
             ||IsPauseMenuExpected()||IsEquipmentCalibrationActive()||IsJournalPresented()
             ||ScriptedHandPerformanceActive())return false;
+        // The retained charger owns its calibrated holding/pumping poses even
+        // after grip release. Reuse the existing exact native body heartbeat.
+        if(IsChargerVisualActive())return false;
         // The retained lighter is equipment even after grip release. Its native
         // body notification is already published; no object lookup is needed.
         const LONG lighter=InterlockedCompareExchange(&sLighterBodyLastSeenTick,0,0);
         if(left&&lighter&&(DWORD)(GetTickCount()-lighter)<1000)return false;
         LARGE_INTEGER now={};QueryPerformanceCounter(&now);
         if(!TryAcquireSRWLockShared(&sFingerInputLock))return false;
-        const unsigned side=left?0:1;
+        // The existing free-right pose follows WeaponControllerRole in
+        // Left-Handed Mode. Its fingers must follow that same physical device.
+        const unsigned side=left||WeaponControllerRole()==vr::TrackedControllerRole_LeftHand?0:1;
         const LONGLONG frequency=FingerClockFrequency();
         const bool valid=sFingerInputValid[side]&&frequency>0&&sFingerInputTick>0
             &&now.QuadPart>=sFingerInputTick&&now.QuadPart-sFingerInputTick<frequency/10;

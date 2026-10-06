@@ -20,6 +20,7 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 $tests = @(
     @{ Source = 'test_native_scripted_assembly.cpp'; Extra = @() },
     @{ Source = 'test_hand_finger_pose.cpp'; Extra = @() },
+    @{ Source = 'test_hand_arm_ik.cpp'; Extra = @() },
     @{ Source = 'test_equipment_layout.cpp'; Extra = @('/wd4505'); Isolated = $true; Fixture = 'fixtures/approved_vr_equipment_layout.txt' },
     @{ Source = 'test_pneumatic_pump.cpp'; Extra = @() },
     @{ Source = 'test_helsing_pump.cpp'; Extra = @() },
