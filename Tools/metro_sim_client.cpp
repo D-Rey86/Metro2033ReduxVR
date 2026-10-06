@@ -6,6 +6,9 @@
 #include <cstdio>
 #include <cstring>
 #include <cmath>
+#include <cstdlib>
+#include <vector>
+#include <io.h>
 #include <d3d11.h>
 #include <dxgi.h>
 #include <wrl/client.h>
@@ -82,6 +85,17 @@ bool SetPose(vr::TrackedDeviceIndex_t index,float x,float y,float z,float yaw,un
     vr::VRDebug()->DriverDebugRequest(index,request,response,sizeof(response));
     return !strcmp(response,"ok");
 }
+bool SetGrip(vr::TrackedDeviceIndex_t index,float pressure,unsigned buttons,unsigned ttl){
+    if(!std::isfinite(pressure)||pressure<0||pressure>1||buttons>15||ttl<1||ttl>1000)return false;
+    char response[256]{},request[256]{};
+    vr::VRDebug()->DriverDebugRequest(index,"capabilities",response,sizeof(response));
+    if(std::strcmp(response,"metro_sim_caps_1 analog_grip=1"))return false;
+    vr::VRDebug()->DriverDebugRequest(index,"status",response,sizeof(response));
+    unsigned long long session=0,sequence=0;
+    if(sscanf_s(response,"metro_sim_v1 %llu %llu",&session,&sequence)!=2)return false;
+    snprintf(request,sizeof(request),"set-grip %llu %llu %u %u 0 0 0 %.9g",session,sequence+1,ttl,buttons,pressure);
+    vr::VRDebug()->DriverDebugRequest(index,request,response,sizeof(response));return !std::strcmp(response,"ok");
+}
 void Print(vr::IVRSystem* system, vr::TrackedDeviceIndex_t index) {
     vr::VRControllerState_t state{};
     const bool read = Read(system, index, state);
@@ -120,6 +134,52 @@ int Run(int argc, char** argv, vr::IVRSystem* system) {
         return 2;
     }
     Print(system, left); Print(system, right);
+    if(argc==5&&!strcmp(argv[1],"grip-capture")){
+        const auto index=!strcmp(argv[2],"left")?left:!strcmp(argv[2],"right")?right:vr::k_unTrackedDeviceIndexInvalid;
+        char* end=nullptr;const float pressure=std::strtof(argv[3],&end);
+        if(index==vr::k_unTrackedDeviceIndexInvalid||!end||*end||end==argv[3]
+            ||!std::isfinite(pressure)||pressure<0||pressure>1
+            ||GetFileAttributesA(argv[4])!=INVALID_FILE_ATTRIBUTES
+            ||!system->IsInputAvailable()||system->ShouldApplicationPause())return 2;
+        // Only the exact private pair accepted above can receive this bounded
+        // input/pose. No lease survives for more than one second.
+        if(!SetPose(index,index==left?-.2f:.2f,-.1f,-.4f,0,1000))return 2;
+        if(!SetGrip(index,pressure,0,1000))return 2;
+        Sleep(250);vr::VRControllerState_t state{};
+        const bool measured=Read(system,index,state)&&std::isfinite(state.rAxis[2].x)
+            &&std::fabs(state.rAxis[2].x-pressure)<.00001f;
+        const int result=measured?CaptureMirror(system,vr::Eye_Left,argv[4]):2;
+        Set(index,0,0,0,0,1);Sleep(1100);
+        printf("Grip capture requested=%.9g observed=%.9g buttons=%llu measured=%d; no headset acceptance\n",
+            pressure,state.rAxis[2].x,state.ulButtonPressed,measured);
+        return result;
+    }
+    if(argc==4&&!strcmp(argv[1],"grip-sweep")){
+        const auto index=!strcmp(argv[2],"left")?left:!strcmp(argv[2],"right")?right:vr::k_unTrackedDeviceIndexInvalid;
+        if(index==vr::k_unTrackedDeviceIndexInvalid||GetFileAttributesA(argv[3])!=INVALID_FILE_ATTRIBUTES)return 2;
+        vr::ETrackedPropertyError propertyError=vr::TrackedProp_Success;
+        if(system->GetInt32TrackedDeviceProperty(index,vr::Prop_Axis2Type_Int32,&propertyError)!=vr::k_eControllerAxis_Trigger||propertyError)return 2;
+        struct Row{float requested=0,observed=0;unsigned long long buttons=0;bool read=false;};
+        std::vector<Row> rows;rows.reserve(42);bool accepted=true;
+        for(unsigned step=0;step<42&&accepted;++step){
+            const float fraction=(step<=20?step:41-step)/20.f;
+            if(!SetGrip(index,fraction,0,250)){accepted=false;break;}
+            Sleep(100);vr::VRControllerState_t state{};const bool read=Read(system,index,state);
+            rows.push_back({fraction,state.rAxis[2].x,state.ulButtonPressed,read});
+            accepted=read&&std::isfinite(state.rAxis[2].x)&&std::fabs(state.rAxis[2].x-fraction)<.00001f;
+        }
+        Set(index,0,0,0,0,1);Sleep(350);
+        vr::VRControllerState_t neutral{};const bool expired=Read(system,index,neutral)&&neutral.rAxis[2].x==0;
+        const HANDLE handle=CreateFileA(argv[3],GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(handle==INVALID_HANDLE_VALUE)return 2;
+        const int descriptor=_open_osfhandle(reinterpret_cast<intptr_t>(handle),0);
+        if(descriptor<0){CloseHandle(handle);return 2;}
+        FILE*file=_fdopen(descriptor,"w");if(!file){_close(descriptor);return 2;}
+        fprintf(file,"{\"accepted\":%s,\"neutral\":%s,\"device\":%u,\"scope\":\"Private analog-grip SDK bridge only; no physical-controller or Metro visual acceptance\",\"samples\":[",accepted?"true":"false",expired?"true":"false",index);
+        for(size_t i=0;i<rows.size();++i)fprintf(file,"%s{\"requested\":%.9g,\"observed\":%.9g,\"buttons\":%llu,\"read\":%s}",i?",":"",rows[i].requested,rows[i].observed,rows[i].buttons,rows[i].read?"true":"false");
+        fputs("]}\n",file);const bool clean=!ferror(file);const bool closed=fclose(file)==0;
+        printf("Analog sweep accepted=%d neutral=%d samples=%zu; no headset acceptance\n",accepted,expired,rows.size());return accepted&&expired&&clean&&closed?0:2;
+    }
     if(argc==3&&!strcmp(argv[1],"equipment-capture")){
         // Bounded private-controller modifier only, no inventory mutation.
         if(!system->IsInputAvailable()||system->ShouldApplicationPause())return 2;
@@ -183,9 +243,23 @@ int Run(int argc, char** argv, vr::IVRSystem* system) {
         vr::VRControllerState_t ls{},rs{};
         if(!Read(system,left,ls)||!Read(system,right,rs)||ls.ulButtonPressed||rs.ulButtonPressed
             ||ls.rAxis[1].x!=0||rs.rAxis[1].x!=0)return 2;
-        bool sent=Set(left,0,1,0,0,600);
-        if(sent){Sleep(50);sent=Set(right,8,0,0,0,300);}
-        Sleep(650);
+        // Legacy bindings initialize asynchronously for background clients.
+        // Observe both halves of the chord, renewing only bounded leases.
+        bool modifier=false,sent=false;
+        for(unsigned n=0;n<10&&!modifier;++n){
+            if(!Set(left,0,1,0,0,1000))break;
+            Sleep(150);
+            const bool l=Read(system,left,ls),r=Read(system,right,rs);
+            modifier=l&&r&&ls.rAxis[1].x==1;
+        }
+        for(unsigned n=0;modifier&&n<8&&!sent;++n){
+            if(!Set(left,0,1,0,0,1000)||!Set(right,8,0,0,0,1000))break;
+            Sleep(150);
+            const bool l=Read(system,left,ls),r=Read(system,right,rs);
+            sent=l&&r&&ls.rAxis[1].x==1
+                &&(rs.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad))!=0;
+        }
+        Sleep(250);Set(left,0,0,0,0,1);Set(right,0,0,0,0,1);Sleep(350);
         const bool neutral=Read(system,left,ls)&&Read(system,right,rs)
             &&!ls.ulButtonPressed&&!rs.ulButtonPressed&&ls.rAxis[1].x==0&&rs.rAxis[1].x==0;
         Print(system,left);Print(system,right);

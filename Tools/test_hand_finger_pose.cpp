@@ -40,6 +40,33 @@ static void Controls(){
     Require(input.Update(true,true,0,0,curls),"grip before unchanged source");
     input.SetSource(2,1);
     Require(input.Update(true,false,0,.06f,curls)&&std::fabs(curls[0]-.5f)<.00001f,"unchanged source retains release blend");
+    for(unsigned step=0;step<=20;++step){
+        const float pressure=step/20.f;
+        Require(input.UpdateAnalog(true,pressure,0,curls),"analog squeeze sample accepted");
+        for(float value:curls)Require(value==pressure,"all digits follow partial grip exactly");
+    }
+    for(int step=20;step>=0;--step){
+        const float pressure=step/20.f;
+        Require(input.UpdateAnalog(true,pressure,.8f,curls),"analog release sample accepted");
+        Require(curls[0]==pressure&&curls[2]==pressure&&curls[3]==pressure&&curls[4]==pressure,"release follows physical squeeze without digital blend");
+        Require(curls[1]==(pressure>.8f?pressure:.8f),"analog trigger remains index override");
+    }
+    Require(input.UpdateAnalog(true,.25f,0,curls)&&curls[0]==.25f,"partial grip does not become a button threshold");
+    Require(input.Update(true,false,0,0,curls)&&curls[0]==0,"switch to digital discards analog release history");
+    Require(!input.UpdateAnalog(true,std::numeric_limits<float>::quiet_NaN(),0,curls),"nonfinite grip rejected");
+    Require(!input.UpdateAnalog(true,-.01f,0,curls)&&!input.UpdateAnalog(true,1.01f,0,curls),"out-of-range grip rejected");
+    Require(!input.UpdateAnalog(false,.5f,0,curls),"disconnected analog grip rejected");
+    HandFingerInput::GripSignal signal;
+    Require(!signal.Observe(false,.5f,true),"joystick/unsupported scalar cannot supply grip");
+    Require(!signal.Observe(true,0,false)&&!signal.Observe(true,0,true),"unpopulated scalar retains digital grip");
+    Require(signal.Observe(true,.05f,false),"partial pressure below button threshold establishes signal");
+    Require(signal.Observe(true,.5f,true),"populated scalar remains analog across button threshold");
+    Require(!signal.Observe(true,0,true),"missing zero pressure cannot suppress a held digital grip");
+    Require(signal.Observe(true,0,false),"analog release reaches exact neutral");
+    Require(!signal.Observe(false,.8f,false),"capability loss clears analog signal");
+    Require(!signal.Observe(true,0,true),"new capability cannot inherit old pressure evidence");
+    Require(signal.Observe(true,.25f,false),"new capability can establish fresh signal");
+    signal.Reset();Require(!signal.Observe(true,0,false),"controller replacement clears pressure evidence");
     Rig rig=Synthetic();Prepared prepared={};Require(Prepare(rig,prepared),"prepare rotated/translated synthetic palm");
     float source[80]={};for(unsigned row=0;row<5;++row){Affine identity=Identity();std::memcpy(source+(row*3+1)*4,identity.m,sizeof(identity.m));}
     float values[5]={.5f,.5f,.5f,.5f,.5f},candidate[80];std::memcpy(candidate,source,sizeof(source));

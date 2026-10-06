@@ -191,6 +191,12 @@ namespace {
     // Filled by the existing controller-state polls; no additional enumeration.
     static vr::TrackedDeviceIndex_t sFingerControllerIndices[2] = {
         vr::k_unTrackedDeviceIndexInvalid, vr::k_unTrackedDeviceIndexInvalid };
+    struct FingerGripSource {
+        vr::TrackedDeviceIndex_t device=vr::k_unTrackedDeviceIndexInvalid;
+        bool dirty=true,analog=false;
+        HandFingerInput::GripSignal signal;
+    };
+    static FingerGripSource sFingerGripSources[2];
 #endif
 
 	void GetTrackedPosesForFrame(vr::TrackedDevicePose_t out[vr::k_unMaxTrackedDeviceCount])
@@ -5635,8 +5641,22 @@ namespace VRPose {
 			return false;
 		vr::TrackedDeviceIndex_t idx = sVRSystem->GetTrackedDeviceIndexForControllerRole(role);
 #if defined(METRO_ARTICULATED_HANDS)
-        if (role == vr::TrackedControllerRole_LeftHand) sFingerControllerIndices[0] = idx;
-        if (role == vr::TrackedControllerRole_RightHand) sFingerControllerIndices[1] = idx;
+        const unsigned fingerSide=role==vr::TrackedControllerRole_LeftHand?0:1;
+        if(role==vr::TrackedControllerRole_LeftHand||role==vr::TrackedControllerRole_RightHand){
+            sFingerControllerIndices[fingerSide]=idx;
+            auto& source=sFingerGripSources[fingerSide];
+            if(source.dirty||source.device!=idx){
+                source.device=idx;source.dirty=false;source.analog=false;
+                source.signal.Reset();
+                if(idx<vr::k_unMaxTrackedDeviceCount){
+                    vr::ETrackedPropertyError error=vr::TrackedProp_Success;
+                    const auto type=sVRSystem->GetInt32TrackedDeviceProperty(idx,vr::Prop_Axis2Type_Int32,&error);
+                    // SteamVR's legacy scalar axis 2 is Grip Value. A second
+                    // joystick/trackpad uses vector2 instead; never treat it as grip.
+                    source.analog=error==vr::TrackedProp_Success&&type==vr::k_eControllerAxis_Trigger;
+                }
+            }
+        }
 #endif
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 		if (role == vr::TrackedControllerRole_LeftHand) sChargerInputLeftIndex = idx;
@@ -10845,6 +10865,15 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		bool recentered = false;
 		uint32_t lastRecenterEvent = 0;
 		while (sVRSystem && sVRSystem->PollNextEvent(&event, sizeof(event))) {
+#if defined(METRO_ARTICULATED_HANDS)
+            if(event.eventType==vr::VREvent_TrackedDeviceActivated
+                ||event.eventType==vr::VREvent_TrackedDeviceDeactivated
+                ||event.eventType==vr::VREvent_TrackedDeviceUpdated
+                ||(event.eventType==vr::VREvent_PropertyChanged&&event.data.property.prop==vr::Prop_Axis2Type_Int32)){
+                for(auto& source:sFingerGripSources)
+                    if(source.device==event.trackedDeviceIndex)source.dirty=true;
+            }
+#endif
 			if (event.eventType != vr::VREvent_SeatedZeroPoseReset
 				&& event.eventType != vr::VREvent_StandingZeroPoseReset
 				&& event.eventType != vr::VREvent_ChaperoneUniverseHasChanged)
@@ -10864,6 +10893,7 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
     static HandFingerInput::State sFingerInputStates[2];
     static float sFingerCurls[2][5]={};
     static bool sFingerInputValid[2]={};
+    static volatile LONG sFingerEquipmentOwnsLeft=0;
     static LONGLONG sFingerInputTick=0;
     static LONGLONG FingerClockFrequency(){
         static const LONGLONG frequency=[](){LARGE_INTEGER value={};QueryPerformanceFrequency(&value);return value.QuadPart;}();
@@ -10894,7 +10924,12 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
             sFingerInputStates[side].SetSource(device,origin);
             const bool grip=have[side]&&(states[side]->ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_Grip));
             const float trigger=have[side]?states[side]->rAxis[1].x:0;
-            sFingerInputValid[side]=sFingerInputStates[side].Update(valid,grip,trigger,seconds,sFingerCurls[side]);
+            const float pressure=have[side]?states[side]->rAxis[2].x:0;
+            auto& source=sFingerGripSources[side];
+            const bool analog=valid&&source.signal.Observe(source.device==device&&source.analog,pressure,grip);
+            sFingerInputValid[side]=analog
+                ?sFingerInputStates[side].UpdateAnalog(valid,pressure,trigger,sFingerCurls[side])
+                :sFingerInputStates[side].Update(valid,grip,trigger,seconds,sFingerCurls[side]);
         }
         sFingerInputTick=clockValid?clock.QuadPart:0;ReleaseSRWLockExclusive(&sFingerInputLock);
     }
@@ -10905,6 +10940,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
         // The retained charger owns its calibrated holding/pumping poses even
         // after grip release. Reuse the existing exact native body heartbeat.
         if(IsChargerVisualActive())return false;
+        // Reuse ownership already resolved by the gesture/support systems.
+        // Their calibrated grasp takes precedence over partial free-hand curl.
+        if(left&&InterlockedCompareExchange(&sFingerEquipmentOwnsLeft,0,0))return false;
         // The retained lighter is equipment even after grip release. Its native
         // body notification is already published; no object lookup is needed.
         const LONG lighter=InterlockedCompareExchange(&sLighterBodyLastSeenTick,0,0);
@@ -10923,6 +10961,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 #endif
 	void UpdateControllerInput()
 	{
+#if defined(METRO_ARTICULATED_HANDS)
+        InterlockedExchange(&sFingerEquipmentOwnsLeft,0);
+#endif
 		// All early returns (lost controllers, menus, real-gamepad mode) revoke
 		// an unconsumed turn request. They must not leave a deferred body turn.
 		NativeBodyTurnInputScope nativeBodyTurnInput;
@@ -11054,6 +11095,12 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
         // Always update edges/cancellation, including when another item owns grip.
         UpdateNativeFlashlightGesture(leftGrip,pumpGripConsumed||calibrationOwnsInput||lighterGripConsumed
             ||chargerGripConsumed||filterGripConsumed||gasMaskGripConsumed||healingGripConsumed);
+#if defined(METRO_ARTICULATED_HANDS)
+        const bool supportOwns=leftGrip&&InterlockedCompareExchange(&sTwoHandGripAcquireAuthorized,0,0)!=0;
+        InterlockedExchange(&sFingerEquipmentOwnsLeft,calibrationOwnsInput||pumpGripConsumed
+            ||lighterGripConsumed||chargerGripConsumed||filterGripConsumed||gasMaskGripConsumed
+            ||healingGripConsumed||supportOwns?1:0);
+#endif
 		if (!haveGamepad)
 			VRMenu::UpdateToggleInput(leftStickClick, rightStickClick, leftGrip, rightGrip);
 		const bool menuConfirm = haveRight &&

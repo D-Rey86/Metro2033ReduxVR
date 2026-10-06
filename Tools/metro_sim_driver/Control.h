@@ -7,7 +7,7 @@
 namespace metro_sim {
 struct Input {
     unsigned buttons = 0; // A, application menu, grip, pad click
-    float trigger = 0, x = 0, y = 0;
+    float trigger = 0, x = 0, y = 0, grip = 0;
 };
 struct Pose { bool valid=false; float x=0,y=0,z=0,yaw=0,pitch=0,roll=0; };
 class Control {
@@ -17,7 +17,7 @@ public:
         if (!request || strlen(request) > 240) return false;
         unsigned long long session = 0, sequence = 0;
         unsigned ttl = 0, buttons = 0;
-        float trigger = 0, x = 0, y = 0;
+        float trigger = 0, x = 0, y = 0, grip = 0;
         char extra = 0;
         if (!strncmp(request,"pose6 ",6)) {
             float px=0,py=0,pz=0,yaw=0,pitch=0,roll=0;
@@ -39,15 +39,20 @@ public:
                 ||std::fabs(px)>2||std::fabs(py)>2||std::fabs(pz)>2||std::fabs(yaw)>3.141593f)return false;
             sequence_=sequence;poseExpires_=now+ttl;pose_={true,px,py,pz,yaw};return true;
         }
-        const int count = sscanf_s(request, "set %llu %llu %u %u %f %f %f %c",
-            &session, &sequence, &ttl, &buttons, &trigger, &x, &y, &extra, 1u);
-        if (count != 7 || session != session_ || sequence <= sequence_ ||
+        const bool analog=!strncmp(request,"set-grip ",9);
+        const int count=analog
+            ?sscanf_s(request,"set-grip %llu %llu %u %u %f %f %f %f %c",
+                &session,&sequence,&ttl,&buttons,&trigger,&x,&y,&grip,&extra,1u)
+            :sscanf_s(request, "set %llu %llu %u %u %f %f %f %c",
+                &session, &sequence, &ttl, &buttons, &trigger, &x, &y, &extra, 1u);
+        if (count != (analog?8:7) || session != session_ || sequence <= sequence_ ||
             ttl < 1 || ttl > 1000 || buttons > 15 ||
             !std::isfinite(trigger) || !std::isfinite(x) || !std::isfinite(y) ||
+            !std::isfinite(grip)||grip<0||grip>1||
             trigger < 0 || trigger > 1 || x < -1 || x > 1 || y < -1 || y > 1) return false;
         sequence_ = sequence;
         expires_ = now + ttl;
-        input_ = {buttons, trigger, x, y};
+        input_ = {buttons, trigger, x, y, analog?grip:((buttons&4)?1.f:0.f)};
         return true;
     }
     Input Read(uint64_t now) const { return now < expires_ ? input_ : Input{}; }

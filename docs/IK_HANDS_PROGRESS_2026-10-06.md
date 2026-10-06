@@ -1,5 +1,10 @@
 # Articulated hands development — October 6
 
+For the later user-confirmed prototype, analog grip update, improved closed-pose
+candidate, current installed files and recovery, start
+[Analog hands handoff](HANDOFF_ANALOG_HANDS_2026-10-06.md). It supersedes the
+historical restored-baseline statement at the end of this earlier checkpoint.
+
 The user authorized unattended work, including use of the computer and runtime
 when necessary. Work continues on `codex/ik-hands-collision`. The October 5
 release closeout remains the accepted gameplay baseline. New work is development

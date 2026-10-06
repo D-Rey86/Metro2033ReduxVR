@@ -6,7 +6,7 @@ namespace HandArticulation {
 // Immutable measured rig, read once. Optional development assets never replace
 // native poses if absent or malformed. No graphics resource is created here.
 class Runtime {
-    bool attempted_=false,ready_=false;
+    bool attempted_=false,ready_=false,authoredClosed_=false;
     HandFingerPose::Prepared prepared_={};
     HandFingerPose::FrameCache cache_;
     static bool Read(FILE*file,void*data,size_t bytes){return std::fread(data,1,bytes,file)==bytes;}
@@ -18,7 +18,12 @@ public:
         char tag[4];uint32_t count=0,palm=0,floats=0;
         HandFingerPose::Rig rig={};
         bool ok=Read(file,tag,4)&&Read(file,&count,4)&&Read(file,&palm,4)&&Read(file,&floats,4)
-            &&!std::memcmp(tag,"HFP1",4)&&count==15&&palm==expectedPalm&&floats<=1040;
+            &&(!std::memcmp(tag,"HFP1",4)||!std::memcmp(tag,"HFP2",4))
+            &&count==15&&palm==expectedPalm&&floats<=1040;
+        // HFP1 retains the native left-hand closed endpoint exactly. HFP2
+        // explicitly supplies an authored free-hand endpoint. Equipment owners
+        // reject free-hand input before this adapter is reached.
+        if(ok)authoredClosed_=!std::memcmp(tag,"HFP2",4);
         if(ok){rig.count=count;rig.palmBaseRow=palm;ok=Read(file,&rig.bindPalm,48);}
         for(unsigned i=0;ok&&i<count;++i){
             auto &joint=rig.joints[i];
@@ -37,7 +42,8 @@ public:
         return ready_;
     }
     bool Apply(unsigned frame,const float curls[5],float*palette,size_t floats,bool exactClosed){
-        return ready_&&cache_.Update(frame,prepared_,curls)&&cache_.ApplyTo(palette,floats,exactClosed);
+        return ready_&&cache_.Update(frame,prepared_,curls)
+            &&cache_.ApplyTo(palette,floats,exactClosed&&!authoredClosed_);
     }
     bool Ready()const{return ready_;}
 };

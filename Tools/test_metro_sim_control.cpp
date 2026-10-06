@@ -58,5 +58,22 @@ int main() {
     CHECK(!c.ReadPose(1401).valid);
     CHECK(c.Apply("pose 42 8 500 .2 -.3 -.4 .5",1401));
     CHECK(c.ReadPose(1401).pitch==0&&c.ReadPose(1401).roll==0);
+    CHECK(!c.Apply("set-grip 41 9 500 0 0 0 0 .25",1401));
+    CHECK(!c.Apply("set-grip 42 8 500 0 0 0 0 .25",1401));
+    CHECK(!c.Apply("set-grip 42 9 1001 0 0 0 0 .25",1401));
+    CHECK(!c.Apply("set-grip 42 9 500 0 0 0 0 nan",1401));
+    CHECK(!c.Apply("set-grip 42 9 500 0 0 0 0 1.01",1401));
+    CHECK(!c.Apply("set-grip 42 9 500 0 0 0 0 -.01",1401));
+    CHECK(!c.Apply("set-grip 42 9 500 0 0 0 0 .25 extra",1401));
+    CHECK(c.Sequence()==8);
+    CHECK(c.Apply("set-grip 42 9 500 0 0 0 0 .25",1401));
+    CHECK(c.Read(1900).grip==.25f&&c.Read(1900).buttons==0);
+    CHECK(c.Read(1901).grip==0&&c.ReadPose(1900).valid);
+    CHECK(c.Apply("set-grip 42 10 500 4 .75 0 0 .5",1901));
+    CHECK(c.Read(1901).buttons==4&&c.Read(1901).grip==.5f&&c.Read(1901).trigger==.75f);
+    CHECK(c.Apply("set 42 11 500 4 0 0 0",1902));
+    CHECK(c.Read(1902).grip==1);
+    CHECK(c.Apply("set 42 12 500 0 0 0 0",1903));
+    CHECK(c.Read(1903).grip==0);
     puts("PASS: input/pose session, replay, bounds, finite and expiry gates; independent leases");
 }

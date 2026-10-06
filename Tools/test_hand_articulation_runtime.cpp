@@ -1,0 +1,66 @@
+#include "../ThirdParty/3Dmigoto/DirectX11/HandArticulationRuntime.h"
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+using namespace HandFingerPose;
+static void Require(bool ok,const char*why){if(!ok){std::fprintf(stderr,"FAIL: %s\n",why);std::exit(1);}}
+static Rig Fixture(){
+    Rig rig={};rig.count=15;rig.palmBaseRow=51;rig.bindPalm=Identity();
+    for(unsigned i=0;i<15;++i){
+        auto&joint=rig.joints[i];joint.baseRow=i*3;joint.digit=i/3;
+        joint.parent=i%3?int(i)-1:-1;
+        joint.bindLocal=Identity();joint.inverseBindGlobal=Identity();
+        joint.closedLocal={{0,-1,0,0,1,0,0,0,0,0,1,0}};
+    }
+    return rig;
+}
+static void Write(const char*tag,const Rig&rig,unsigned trailing=0){
+    FILE*f=nullptr;Require(!fopen_s(&f,"hand-articulation-fixture.bin","wb")&&f,"fixture open");
+    const uint32_t floats=256;
+    Require(std::fwrite(tag,4,1,f)==1&&std::fwrite(&rig.count,4,1,f)==1
+        &&std::fwrite(&rig.palmBaseRow,4,1,f)==1&&std::fwrite(&floats,4,1,f)==1
+        &&std::fwrite(&rig.bindPalm,48,1,f)==1,"fixture header");
+    for(unsigned i=0;i<rig.count;++i){const auto&j=rig.joints[i];
+        Require(std::fwrite(&j.baseRow,4,1,f)==1&&std::fwrite(&j.digit,4,1,f)==1
+            &&std::fwrite(&j.parent,4,1,f)==1&&std::fwrite(&j.bindLocal,48,1,f)==1
+            &&std::fwrite(&j.closedLocal,48,1,f)==1&&std::fwrite(&j.inverseBindGlobal,48,1,f)==1,"fixture joint");
+    }
+    std::array<float,256>unused{};Require(std::fwrite(unused.data(),sizeof(unused),1,f)==1,"fixture payload");
+    for(unsigned i=0;i<trailing;++i)Require(std::fputc(0,f)!=EOF,"extra byte");
+    Require(!std::fclose(f),"fixture close");
+}
+static std::array<float,256> Palette(){
+    std::array<float,256> p{};for(unsigned i=0;i<p.size();++i)p[i]=float(i)+.125f;
+    const auto identity=Identity();std::memcpy(p.data()+(51+1)*4,&identity,48);return p;
+}
+int main(){
+    const auto rig=Fixture();float curls[5]={1,1,1,1,1};
+    Write("HFP1",rig);HandArticulation::Runtime legacy;
+    Require(legacy.Initialize(L"hand-articulation-fixture.bin",51),"legacy asset accepted");
+    auto p=Palette();const auto before=p;
+    Require(legacy.Apply(1,curls,p.data(),p.size(),true)&&p==before,"legacy native closed endpoint remains byte exact");
+    Write("HFP2",rig);HandArticulation::Runtime authored;
+    Require(authored.Initialize(L"hand-articulation-fixture.bin",51),"authored asset accepted");
+    Require(authored.Apply(2,curls,p.data(),p.size(),true)&&p!=before,"authored closed endpoint reaches renderer");
+    for(unsigned i=0;i<p.size();++i){
+        const bool finger=i>=4&&i<46*4;
+        if(!finger)Require(p[i]==before[i],"authored endpoint preserves all non-finger rows");
+    }
+    for(const char*tag:{"HFP0","HFP3"}){
+        Write(tag,rig);HandArticulation::Runtime invalid;
+        Require(!invalid.Initialize(L"hand-articulation-fixture.bin",51),"unknown schema rejected");
+    }
+    Write("HFP2",rig,1);HandArticulation::Runtime oversized;
+    Require(!oversized.Initialize(L"hand-articulation-fixture.bin",51),"extra payload rejected");
+    Write("HFP2",rig);HandArticulation::Runtime wrongPalm;
+    Require(!wrongPalm.Initialize(L"hand-articulation-fixture.bin",105),"other mesh bank rejected");
+    auto malformed=rig;malformed.joints[0].closedLocal.m[0]=std::numeric_limits<float>::quiet_NaN();
+    Write("HFP2",malformed);HandArticulation::Runtime nonfinite;
+    Require(!nonfinite.Initialize(L"hand-articulation-fixture.bin",51),"nonfinite authored transform rejected");
+    Write("HFP1",rig);Require(!nonfinite.Initialize(L"hand-articulation-fixture.bin",51),"failed one-time load does not retry per frame");
+    Require(!std::remove("hand-articulation-fixture.bin"),"remove test fixture");
+    std::puts("PASS: legacy/authored closed endpoints, unrelated palette rows and bounded asset rejection");
+}
