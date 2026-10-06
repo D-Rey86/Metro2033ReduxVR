@@ -66,3 +66,85 @@ These are offline numerical results. They do not establish animation timing,
 pose appearance, controller comfort, native equip ownership, world collision,
 or GPU/headset acceptance. The public test runner includes the self-contained
 policy/math controls; raw native fixtures remain private.
+
+## Development renderer integration and live simulator results
+
+`MetroArticulatedHands=true` opts a build into the prototype. Its default is
+false. Missing or malformed private measured rig files retain existing poses.
+The first integration admits normal left and empty normal right hands only.
+Prologue, clothing right, late hand families and intentional pose overrides
+retain their existing paths. It reuses controller state already polled by the
+input update and the existing private GPU palette buffers. Rig initialization
+is once per process; joint evaluation is cached once per frame per side. There
+is no additional input enumeration, camera, texture, physics query or release
+logging. Digital grip closes immediately; release opens over 120ms. Trigger
+controls the index finger independently when grip is released.
+
+Candidate 01 SHA256:
+`8B60A94D95DCB1BE026A308ACE8D6EF8645C8BF81E1F6556BAE15231BDE8123C`.
+Feature-off control SHA256:
+`375A3D138F173DEFEE595CE8E009C791B954F836529D42F0C6D7D3F2D7B9B41C`.
+Both are x64 Release development harness builds with automatic deployment
+disabled. All 37 self-contained C++ suites and the normal Python/build guards
+passed. The combined native pose/input/loader replay passed 78,816 checks.
+
+The isolated null-HMD runtime loaded the exact private MetroSim driver. Global
+OpenVR registry and SteamVR configuration hashes remained identical to their
+backups. Feature-off and candidate sessions loaded the same backed-up Riga save.
+Both eye baseline readbacks were preserved. Synthetic controller role assignment
+and legacy button binding became ready asynchronously after activity; initial
+connected/pose-valid status alone was insufficient. No release input workaround
+was introduced. A private SDK inspector observed roles and leased input directly.
+
+LIVE simulator images show the candidate normal left fingers open and closed at
+the same controller fixture, with the palm/wrist/watch still attached. Right
+open/grip and half-trigger readbacks also show the finger changes. Read-only
+sampling of the exact candidate's symbols and decoded static rig-bank references
+confirmed both files prepared successfully and both pose caches evaluated. An
+8-second trace observed grip values of one, intermediate release values, and
+return to zero. A separate trace observed right index curl 0.5 with all other
+right curls zero, then neutral. These traces ran externally, not in the mod.
+
+An initial grip capture was actually paused after a focus change. That image was
+excluded from gameplay acceptance; Resume was observed and new comparisons were
+captured with Metro focused. This repeats the known harness limitation: input
+availability/focus/`safe=true` alone do not prove the engine is unpaused. Explicit
+pause yields to the existing pose, and startup/menu native arms remain native.
+
+Dead City was selected through the native chapter menu after the original saves
+were backed up. A native gun body is present. At render frame 48,822 the body was
+seen at 48,821 while the right articulation cache remained at 43,933, proving
+the free-right evaluation yielded during that observed combat route. This does
+not prove every weapon, reload, equipment interaction or authored scene.
+
+The simulator's deliberately raised controller fixture improves hand visibility;
+its screenshots are not a hand-size, placement or comfort calibration. Closed
+left currently means the accepted prior grasp pose, and closed right uses the
+captured gun grasp. Neither is claimed to be a newly authored anatomical fist.
+The displayed open endpoint is the actual asset bind pose, not invented joint
+angles. Headset acceptance and matched frame-time measurements are outstanding.
+
+## Native seam investigation
+
+`inspect_native_function_flow.py` follows decoded direct branches with explicit
+byte/instruction budgets. It records calls and unresolved indirect edges without
+executing anything. Six decoder controls passed. This complements the earlier
+unwind-fragment inventory: the arm/disarm descriptors each have 260 reachable
+bytes although their first unwind fragment ends much earlier. They reference
+interned `arm`/`disarm` names through a script command registry, not a proven
+direct callable equip function. Native input/equipment dispatch tracing continues.
+
+Read-only LIVE inspection found the actual `PxGetPhysics` import returns a RIP
+relative singleton. Resolving that data operand externally identified the loaded
+physics object and its vtable. Native scene creation at +6C100 independently
+uses slots +B8 for count and +B0 for creation. The loaded count/list consumers
+agree with the 3.3 API shape. The snapshot contains **three** coherent scene
+pointers, so choosing the first scene would be an unsupported guess. No native
+physics function or scene query was called by this investigation.
+
+Reference contracts: NVIDIA's [3.3 physics API](https://nvidiagameworks.github.io/PhysX/3.3/PhysXAPI/files/PxPhysics_8h_source.html),
+[scene API](https://nvidiagameworks.github.io/PhysX/3.3/PhysXAPI/files/PxScene_8h_source.html)
+and [scene-query guide](https://nvidiagameworks.github.io/PhysX/3.3/PhysXGuide/Manual/SceneQueries.html).
+These 3.3.4 references explain query/filter responsibilities; they do not prove
+the installed 3.3.1 scene ABI. World-scene identity, thread/locking contract,
+filter masks, hit layout and coordinate conversion still require native evidence.

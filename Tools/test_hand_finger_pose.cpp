@@ -1,4 +1,6 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/HandFingerPose.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/HandFingerInput.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/HandArticulationRuntime.h"
 #include <cstdio>
 #include <cstdint>
 #include <cstdlib>
@@ -21,6 +23,13 @@ static Rig Synthetic(){
     }return rig;
 }
 static void Controls(){
+    HandFingerInput::State input;float curls[5]={};
+    Require(input.Update(true,true,0,0,curls)&&curls[0]==1&&curls[1]==1,"grip closes on acquisition");
+    Require(input.Update(true,false,.2f,.06f,curls)&&std::fabs(curls[0]-.5f)<.00001f,"release opens at measured interval");
+    Require(input.Update(true,false,.8f,.06f,curls)&&curls[0]==0&&curls[1]==.8f,"trigger only overrides index");
+    Require(!input.Update(false,true,1,.01f,curls),"device loss invalidates finger input");
+    Require(input.Update(true,false,0,0,curls)&&curls[0]==0,"reconnect starts without stale grip");
+    Require(!input.Update(true,false,std::numeric_limits<float>::quiet_NaN(),.01f,curls),"invalid trigger invalidates input");
     Rig rig=Synthetic();Prepared prepared={};Require(Prepare(rig,prepared),"prepare rotated/translated synthetic palm");
     float source[80]={};for(unsigned row=0;row<5;++row){Affine identity=Identity();std::memcpy(source+(row*3+1)*4,identity.m,sizeof(identity.m));}
     float values[5]={.5f,.5f,.5f,.5f,.5f},candidate[80];std::memcpy(candidate,source,sizeof(source));
@@ -58,6 +67,15 @@ static float Native(const char *path){
     for(unsigned i=0;i<count;++i){Joint &j=rig.joints[i];Read(file,&j.baseRow,4);Read(file,&j.digit,4);Read(file,&j.parent,4);Read(file,&j.bindLocal,48);Read(file,&j.closedLocal,48);Read(file,&j.inverseBindGlobal,48);}
     std::vector<float> source(total);Read(file,source.data(),total*4);Require(std::fgetc(file)==EOF,"no trailing fixture data");std::fclose(file);
     Prepared prepared={};Require(Prepare(rig,prepared),"prepare measured native joints");
+    if(palm==51||palm==105){
+        HandArticulation::Runtime runtime;
+        const std::wstring wide(path,path+std::strlen(path));
+        Require(runtime.Initialize(wide.c_str(),palm)&&runtime.Ready(),"runtime validates private rig file");
+        float zero[5]={};std::vector<float> active=source;
+        Require(runtime.Apply(123,zero,active.data(),active.size(),false),"runtime applies prepared pose");
+        HandArticulation::Runtime wrong;
+        Require(!wrong.Initialize(wide.c_str(),palm==51?105:51),"runtime rejects wrong hand bank");
+    }
     const std::string oraclePath=std::string(path).substr(0,std::string(path).find_last_of("/\\")+1)+"oracle.bin";
     Require(!fopen_s(&file,oraclePath.c_str(),"rb")&&file,"open independent Rodrigues oracle");
     uint32_t samples=0,joints=0;Read(file,magic,4);Read(file,&samples,4);Read(file,&joints,4);

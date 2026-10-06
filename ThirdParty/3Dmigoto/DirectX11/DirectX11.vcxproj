@@ -574,6 +574,7 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <MetroVisualEquipment Condition="'$(MetroVisualEquipment)'==''">true</MetroVisualEquipment>
     <MetroGasMaskVisual Condition="'$(MetroGasMaskVisual)'==''">true</MetroGasMaskVisual>
     <MetroTestHarness Condition="'$(MetroTestHarness)'==''">false</MetroTestHarness>
+    <MetroArticulatedHands Condition="'$(MetroArticulatedHands)'==''">false</MetroArticulatedHands>
     <MetroGasMaskCapture Condition="'$(MetroGasMaskCapture)'==''">false</MetroGasMaskCapture>
     <MetroChargerCancelTrace Condition="'$(MetroChargerCancelTrace)'==''">false</MetroChargerCancelTrace>
     <MetroHealingTrace Condition="'$(MetroHealingTrace)'==''">false</MetroHealingTrace>
@@ -606,6 +607,9 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <ClCompile>
       <PreprocessorDefinitions>METRO_TEST_HARNESS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroArticulatedHands)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_ARTICULATED_HANDS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

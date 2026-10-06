@@ -1,6 +1,9 @@
 #include "PneumaticAttachmentSpace.h"
 #include "HealingGeometry.h"
 #include "VRPose.h"
+#if defined(METRO_ARTICULATED_HANDS)
+#include "HandFingerInput.h"
+#endif
 #include "NativeScriptedAssembly.h"
 #include "TempleTapGesture.h"
 #include "JournalButtonPulse.h"
@@ -10847,6 +10850,50 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		}
 	}
 
+#if defined(METRO_ARTICULATED_HANDS)
+    static SRWLOCK sFingerInputLock=SRWLOCK_INIT;
+    static HandFingerInput::State sFingerInputStates[2];
+    static float sFingerCurls[2][5]={};
+    static bool sFingerInputValid[2]={};
+    static LONGLONG sFingerInputTick=0;
+    static LONGLONG FingerClockFrequency(){
+        static const LONGLONG frequency=[](){LARGE_INTEGER value={};QueryPerformanceFrequency(&value);return value.QuadPart;}();
+        return frequency;
+    }
+    static void PublishFingerInput(bool haveLeft,bool haveRight,
+        const vr::VRControllerState_t&left,const vr::VRControllerState_t&right){
+        LARGE_INTEGER clock={};QueryPerformanceCounter(&clock);
+        if(!TryAcquireSRWLockExclusive(&sFingerInputLock))return;
+        const LONGLONG frequency=FingerClockFrequency();
+        const float seconds=sFingerInputTick&&frequency>0&&clock.QuadPart>=sFingerInputTick
+            ?float(double(clock.QuadPart-sFingerInputTick)/double(frequency)):0.f;
+        const bool have[2]={haveLeft,haveRight};
+        const vr::VRControllerState_t*states[2]={&left,&right};
+        for(unsigned side=0;side<2;++side){
+            const bool grip=have[side]&&(states[side]->ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_Grip));
+            const float trigger=have[side]?states[side]->rAxis[1].x:0;
+            sFingerInputValid[side]=sFingerInputStates[side].Update(have[side],grip,trigger,seconds,sFingerCurls[side]);
+        }
+        sFingerInputTick=clock.QuadPart;ReleaseSRWLockExclusive(&sFingerInputLock);
+    }
+    bool GetFreeHandFingerCurls(bool left,float out[5]){
+        if(!out||!IsGameplayModeActive()||VRMenu::IsOpen()||VRMenu::GetSettings().gamepadMode
+            ||IsPauseMenuExpected()||IsEquipmentCalibrationActive()||IsJournalPresented()
+            ||ScriptedHandPerformanceActive())return false;
+        // The retained lighter is equipment even after grip release. Its native
+        // body notification is already published; no object lookup is needed.
+        const LONG lighter=InterlockedCompareExchange(&sLighterBodyLastSeenTick,0,0);
+        if(left&&lighter&&(DWORD)(GetTickCount()-lighter)<1000)return false;
+        LARGE_INTEGER now={};QueryPerformanceCounter(&now);
+        if(!TryAcquireSRWLockShared(&sFingerInputLock))return false;
+        const unsigned side=left?0:1;
+        const LONGLONG frequency=FingerClockFrequency();
+        const bool valid=sFingerInputValid[side]&&frequency>0&&sFingerInputTick>0
+            &&now.QuadPart>=sFingerInputTick&&now.QuadPart-sFingerInputTick<frequency/10;
+        if(valid)memcpy(out,sFingerCurls[side],5*sizeof(float));
+        ReleaseSRWLockShared(&sFingerInputLock);return valid;
+    }
+#endif
 	void UpdateControllerInput()
 	{
 		// All early returns (lost controllers, menus, real-gamepad mode) revoke
@@ -10869,6 +10916,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		vr::VRControllerState_t left, right;
 		bool haveLeft = GetControllerState(vr::TrackedControllerRole_LeftHand, &left);
 		bool haveRight = GetControllerState(vr::TrackedControllerRole_RightHand, &right);
+#if defined(METRO_ARTICULATED_HANDS)
+        PublishFingerInput(haveLeft,haveRight,left,right);
+#endif
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 		UpdateEquipmentBodyFrame(haveLeft,haveRight);
 		UpdatePersistentChargerAttachment(haveLeft);

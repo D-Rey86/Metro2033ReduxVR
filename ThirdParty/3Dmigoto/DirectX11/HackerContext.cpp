@@ -13,6 +13,9 @@
 #include "HackerContext.h"
 #include "EmbeddedRightHandPose.h"
 #include "EmbeddedPrologueLeftHandPose.h"
+#if defined(METRO_ARTICULATED_HANDS)
+#include "HandArticulationRuntime.h"
+#endif
 #include "JournalHandRouting.h"
 #include "LateVisibleChargerRightPalm.h"
 #include "JournalBookPage.h"
@@ -22746,6 +22749,18 @@ STDMETHODIMP_(void) HackerContext::IASetIndexBuffer(THIS_
 
 static const bool kLeftHandAttachmentDiagnosticsEnabled = false;
 
+#if defined(METRO_ARTICULATED_HANDS)
+static bool ApplyFreeHandFingerPose(bool left,float*palette,size_t count,bool exactClosed){
+    float curls[5]={};
+    if(!G||!VRPose::GetFreeHandFingerCurls(left,curls))return false;
+    static HandArticulation::Runtime leftRig,rightRig;
+    HandArticulation::Runtime &rig=left?leftRig:rightRig;
+    const wchar_t*path=left?L"VisualGestures/native-hands/normal-left.rig":L"VisualGestures/native-hands/normal-right.rig";
+    if(!rig.Initialize(path,left?51:105))return false;
+    return rig.Apply(G->frame_no,curls,palette,count,exactClosed);
+}
+#endif
+
 bool HackerContext::BeginRightHandBonePalette(bool postClothingSkeleton)
 {
 	// Use the headset-validated normal right-hand pose in every non-combat area.
@@ -22788,6 +22803,9 @@ bool HackerContext::BeginRightHandBonePalette(bool postClothingSkeleton)
 	}
 	static std::vector<float> frozenPalette;
 	static bool loadAttempted = false;
+#if defined(METRO_ARTICULATED_HANDS)
+    static bool poseOverrideLoaded=false;
+#endif
 	if (!loadAttempted) {
 		loadAttempted = true;
 		frozenPalette.resize(ARRAYSIZE(kEmbeddedRightHandPoseBits));
@@ -22801,6 +22819,9 @@ bool HackerContext::BeginRightHandBonePalette(bool postClothingSkeleton)
 				&& magic == 0x52485031u
 				&& fread(overridePalette.data(), sd.ByteWidth, 1, f) == 1) {
 				frozenPalette.swap(overridePalette);
+#if defined(METRO_ARTICULATED_HANDS)
+                poseOverrideLoaded=true;
+#endif
 			}
 			fclose(f);
 		}
@@ -22831,6 +22852,14 @@ bool HackerContext::BeginRightHandBonePalette(bool postClothingSkeleton)
 		}
 		paletteData = postClothingPalette.data();
 	}
+#if defined(METRO_ARTICULATED_HANDS)
+    float articulatedPalette[ARRAYSIZE(kEmbeddedRightHandPoseBits)];
+    if(!postClothingSkeleton&&!poseOverrideLoaded){
+        memcpy(articulatedPalette,paletteData,sizeof(articulatedPalette));
+        if(ApplyFreeHandFingerPose(false,articulatedPalette,ARRAYSIZE(articulatedPalette),false))
+            paletteData=articulatedPalette;
+    }
+#endif
 	mOrigContext1->UpdateSubresource(mLeftHandBonesCB, 0, NULL,
 		paletteData, 0, 0);
 	MirrorUploadedBonePalette(mLeftHandBonesCB, paletteData);
@@ -23125,6 +23154,15 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 		}
 	}
 	// Exact dynamic centre of the left hand after skinning. These coefficients
+#if defined(METRO_ARTICULATED_HANDS)
+    static bool articulationPoseChecked=false,articulationPoseMatches=false;
+    if(!articulationPoseChecked&&preferredLeftPoseValid){
+        articulationPoseMatches=!memcmp(preferredLeftBoneRows,kEmbeddedPreferredLeftBoneRows,sizeof(preferredLeftBoneRows));
+        articulationPoseChecked=true;
+    }
+    const bool articulateNormalHand=!prologueSkeleton&&!lateGameSkeleton&&!lateVisibleSkeleton
+        &&articulationPoseMatches;
+#endif
 	// are the per-bone sums of (vertex position * normalized weight), divided
 	// by the 1177 left-hand vertices, measured from the captured mesh. Applying
 	// the current palette to them reproduces the live skinned mean without
@@ -23894,6 +23932,9 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
                     ||(!prologueSkeleton&&!lateGameSkeleton&&grabPoseMatches);
 				VRPose::PublishChargerGrabHand(desiredInstance,contactPoseSupported,prologueContact);
 #endif
+#if defined(METRO_ARTICULATED_HANDS)
+                if(articulateNormalHand)ApplyFreeHandFingerPose(true,palette.data(),palette.size(),true);
+#endif
 				mOrigContext1->UpdateSubresource(mLeftHandBonesCB, 0, NULL,
 					palette.data(), 0, 0);
 				MirrorUploadedBonePalette(mLeftHandBonesCB, palette.data());
@@ -23959,6 +24000,9 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 		}
 	}
 
+#if defined(METRO_ARTICULATED_HANDS)
+    if(articulateNormalHand)ApplyFreeHandFingerPose(true,palette.data(),palette.size(),true);
+#endif
 	mOrigContext1->UpdateSubresource(mLeftHandBonesCB, 0, NULL,
 		palette.data(), 0, 0);
 	MirrorUploadedBonePalette(mLeftHandBonesCB, palette.data());
