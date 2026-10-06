@@ -12015,3 +12015,1277 @@ remaining basic gestures have been implemented.
   clean exits, driver/device-removal failures, and installer/package rotation.
   Hard hangs, forced termination, power loss, and some driver failures will
   remain outside an in-process handler's coverage.
+
+# Visual gesture charger proxy — 2026-09-26
+
+- Reconstructed the native charger from six exact frame-analysis submissions,
+  removed the captured player hand by its measured bone usage, applied each
+  rigid child's captured instance transform, and added a 1.5 mm inward rear
+  shell in Blender. The solidified body reports zero boundary and zero
+  non-manifold edges.
+- Added a versioned 303 KB runtime asset with 5,607 vertices, 30,975 indices,
+  and two material ranges, plus the two small charger-owned DDS resources.
+  Large shared scene targets were not included.
+- Added a cached stereo D3D11 renderer and connected it to the existing charger
+  gesture state. The unchanged gesture remains authoritative; the proxy follows
+  its measured body-local pull displacement, hides when the native action is
+  queued, and never draws while Metro reports the native charger as out.
+- Release x64 built successfully. All eight offline C++ suites passed, the
+  native-camera play-build guard passed, and a complete installer package smoke
+  build included and hashed all three visual-gesture assets. The broader
+  `verify_native_only_camera.ps1` could not run because this public checkout is
+  missing its referenced `Tools/observe_native_look_state.py` helper.
+- Candidate archive:
+  `Builds/visual-gestures-charger-prototype-v1-20260926`. Installed candidate
+  DLL SHA-256:
+  `221D912B08E1743809E42970C721F1D924893284717D381299104A9D6D9ED6D2`.
+  The archive retains the previously verified DLL/config rollback pair.
+- Detailed evidence, runtime design, material limitation, and headset test
+  matrix: `docs/VISUAL_GESTURES_CHARGER_PROTOTYPE.md`.
+
+## Native charger replay correction — 2026-09-26
+
+- Headset recording `2026-09-26 02-24-23.mp4` rejected the reconstructed
+  charger: it remained visibly incomplete and gained a pale-gray detached
+  object. The installed DLL was still the proxy-enabled candidate, while an
+  appended tessellation control cage was rendered as ordinary triangles.
+- Full-capture inspection established the root cause. The 14,544-index charger
+  body uses multiple authored mechanism bones; filtering it to bone 36 removed
+  the pump, cylinder and other moving parts. The nearby 12,132-index submission
+  is the combined hands, and its bone 36 has an exactly mirrored bone 90 with
+  the same total weight. Numeric bone IDs are mesh-local and cannot be matched
+  across those submissions. The gray object was selected hand control geometry,
+  not missing charger geometry.
+- Restored the installed headset-verified Test 4 DLL
+  (`787C4D0F0D2BE06F2CDB74572B8ED21F4DFEF91DF29F2B4841A5BD43E822151A`)
+  and restored both installed and source proxy assets to the pre-experiment hash
+  (`2D9624EC40879EAE873FCB92CBD72C4D545D8EA695FD0FD7FBD5A11AA1FA44C5`).
+- Replaced the candidate path with native state replay: cache the complete
+  14,544-index body, its full bone palette, and all five exact detail passes;
+  preserve each native child transform; and reparent the six submissions to the
+  existing waist/pull transform. No extracted proxy asset participates.
+- The replay is one-time cached and adds no per-frame searches, readbacks,
+  allocations, physics queries, cameras, or render targets. It deliberately
+  remains unavailable until Metro has presented the charger once in the current
+  session; forcing the equipment action to prewarm it was not assumed safe.
+- Release x64 built successfully; all eight compiled C++ tests, the
+  native-camera play-build guard, and `git diff --check` passed. Candidate
+  archive: `Builds/visual-gestures-native-charger-replay-v1-20260926`.
+  Candidate/installed DLL SHA-256:
+  `F696C4C550DBE4D04847E8AC66636C3F9AF05111092E59E949ADC1EA5E78CF51`.
+  Runtime visual and frame-time validation remains outstanding.
+
+### Replay v1 rejected and rolled back — 09:57 headset recording
+
+- User reported broad breakage in `2026-09-26 09-57-04.mp4`. Reviewed frames
+  show separated weapon/right-hand placement and a detached watch display.
+- Restored installed DLL to verified Test 4 SHA-256
+  `787C4D0F0D2BE06F2CDB74572B8ED21F4DFEF91DF29F2B4841A5BD43E822151A`.
+  Installed configuration already matched rollback. Archived compatibility log,
+  video contact sheet and failed source under the replay-v1 `failure-095704`
+  directory. No replacement experiment was installed.
+- Primary implementation error: repeated SwapDeviceContextState capture returns
+  the same active mutable game-state object. Six references are not six
+  snapshots; saved charger draw arguments are replayed against later bindings.
+  Additional defects: generic stereo helpers consume and mutate the interrupted
+  draw's software tracking, and replay overwrites the shared weapon instance
+  buffer without preserving contents. GPU state restoration cannot undo either.
+- Disconnected both replay and capture entry calls in source. The prior passing
+  offline tests did not cover these D3D11 state-isolation invariants. Native
+  charger mounting remains unfinished; replacement resource ownership and
+  isolated stereo submission must be verified before another deployment.
+
+### Early-game watch / physically crouched laser investigation — 2026-09-26
+
+- User supplied `Video Project 99.mp4`: intermittent watch separation after the
+  prologue until the later hand family, plus a laser following head movement
+  during physical crouch. User reports the laser issue predates crouch work.
+- Existing handoff confirms v16/v17 did not change either rendering path; the
+  successful tests cannot be described as fixes. First-live-pose watch reference
+  capture and eye-relative laser ownership/history are investigation leads,
+  not established causes for this video.
+- Preserved the exact installed Test 4 DLL/config and prepared observation-only
+  logging of watch skeleton/reference/landmarks/route and laser raw origin,
+  ownership envelope, NPC history rejection and exact-draw rebuild/fallback.
+  No transform, calibration or classifier behavior changed. Charger paths stay
+  disconnected. Records are bounded; no additional GPU capture/readback.
+- Diagnostic SHA-256:
+  `925C6137701E8B2BFCD9406C1FE694A1525CE997AE43B0FF9013F4F5AEF09D66`.
+  Archive: `Builds/watch-laser-investigation-20260926`. Release build, eight C++
+  tests, native-camera guard and diff check passed. Awaiting a failing runtime
+  sample in `vr_watch_laser_diagnostic.txt`; no watch/laser fix is claimed.
+
+### Completed watch/laser observation and placement trace — 2026-09-26
+
+- Preserved the completed run under the investigation archive's
+  `run-completed-01` directory, including detailed findings. User confirmed both
+  symptoms: watch detached from startup; laser failure during physical crouch.
+- Normal watch reference permanently captured startup animation coordinates
+  `(0.41935,0.07666,-0.37931)` at frame 1319. Subsequent casing routing succeeds.
+  Source has an initialization-dependent reference predating physical crouch.
+  Original calibrated reference is not established by this run; no guessed
+  replacement landmark or calibration change was made.
+- Laser had one sampled pose-envelope rejection at frame 3156; subsequent
+  samples, including crouch, successfully rebuilt both eyes. No sampled NPC
+  rejection. This does not prove visually correct placement or rule out
+  unsampled failures. Do not broaden ownership thresholds from this evidence.
+- Added bounded observation of the actual cached laser-parent affine, producer
+  draw count/rest-instance state, age/eye, controller and reticle vectors, and
+  camera correction/view. No rendering transforms/classifiers changed, no added
+  GPU readbacks. Placement measurement capped at 240 samples every 120 frames;
+  existing frame-cached controller data reused. Temporary diagnostic only.
+- Release x64 build, eight C++ suites, native-camera guard, and diff check pass.
+  Diagnostic 02 installed after checking Metro was closed and installed DLL
+  matched diagnostic 01. SHA-256:
+  `09E1873CCB8CA11C808FE823893C43906F6842B47C561A68A9F1E8D043FDCE07`.
+  Source/DLL archive: investigation `placement-diagnostic-02`. Verified Test 4
+  baseline remains preserved; charger replay remains disabled. Neither symptom
+  is claimed fixed. Next run: standing/crouched comparison, with separate head
+  movement and controller movement while crouched.
+
+### Laser coordinate-space candidate 01 — 2026-09-26
+
+- Second run preserved as `run-completed-02`. User reports both symptoms,
+  slight left-hand calibration displacement, and weaker laser head-following
+  even standing. Paired trace proves a matrix-space mismatch: native-view gun
+  affine W is used on eye-view beam C*native. Gun renders through P*C*W;
+  beam rendered through P*W*C. Recorded origin reconstruction agrees within
+  0.000011 m; discrepancy from gun-consistent chain reaches 0.076274 m.
+- Exact player-beam rebuild now uses C*W*inverse(C)*raw for each eye before
+  existing barrel-direction alignment. Ownership envelopes, NPC history,
+  map-time shared effects, gun placement, hand/watch, and calibration unchanged.
+  Adds bounded stack-only affine arithmetic per existing beam eye rebuild;
+  no allocations, readbacks, queries, cameras, or rendering passes added.
+- Added portable production helper and 559 coordinate-space checks, including
+  eye offsets, head rotation, crouch translation, unchanged identity correction,
+  and invalid-input non-mutation. All nine compiled suites, Release x64,
+  native-camera guard, and diff check pass. Static math is not visual proof.
+- Installed with Metro closed after verifying diagnostic-02 hash. Candidate
+  SHA-256: `0C7F0224F9A830F0C264DCD78F972879386B94079B0EDD5A719E4CBDF6599417`.
+  Source/DLL archived in investigation `laser-space-candidate-01`; exact Test 4
+  baseline and both diagnostic builds retained. If rejected, restore Test 4
+  before further experiments. Temporary bounded diagnostics retained solely
+  for candidate validation, not intended for release.
+- Left hand retains startup-anchor-dependent authored basis; current embedded
+  calibration matches September history. Root cause of new slight hand shift
+  is not yet proven and no offset/basis changes made. Watch remains unresolved.
+- Await headset test of standing/crouched head and controller movement, dot
+  alignment, both eyes, firing and (where available) NPC lasers. No runtime
+  correctness or performance acceptance claimed.
+
+### Same-level watch persistence candidate — 2026-09-26
+
+- User reports laser seems better, residual motion uncertain; no full acceptance.
+  User defers other levels until watch is fixed. Run preserved as
+  `run-laser-candidate-01`. Hand recalibration was performed in both recent runs
+  but succeeded visually only in the latest; intermittent hand issue remains
+  open, not a proven glitch or reliably fixed by recalibration.
+- Confirmed normal watch reference survives hand recenter generation changes.
+  Three runs captured the same bad startup-animation landmark. Recovered exact
+  existing 147-vertex mesh coefficients from archived hand analysis. Bind-space
+  wrist is `(-.77399553541,-.010737205036,-.010164221943)`: within 0.875 mm of
+  historical normal idle captures, versus 1.25219 m from the failing startup.
+- Initialize normal watch reference from those measured coefficients rather
+  than first live animation. Do not use frozen visible-hand posed coordinates.
+  No hand offsets/basis/recenter, child routing, timer, prologue or late skeleton
+  changes. Provisionally improved laser retained. No per-frame work added.
+- Archived exact preceding source/DLL plus measured mesh evidence under
+  investigation `watch-bind-reference-candidate-01`; README details evidence,
+  limits and rollback. Build, nine C++ suites, source/reference verification,
+  native-camera guard and diff check passed. Static checks not visual proof.
+- Installed after verifying Metro closed and previous laser candidate hash.
+  SHA256 `3A7056867F52DD660A3155502EBCE0AADB0C79ECC8EEB5824876A2A712502A97`.
+  Await same-level watch inspection and process-restart persistence test.
+
+### Watch headset validation accepted — 2026-09-26
+
+- User tested Continue from game boot, Continue after gameplay, chapter restart
+  including a scripted scene, and other previously affected levels. Watch
+  remained correctly attached; user reports it seems fixed. This validates the
+  normal bind-space-reference candidate across the reported reproduction paths.
+- User also tested the laser elsewhere and reports improved crouching behavior.
+  Record laser as runtime-improved, not proof that all residual drift is gone.
+- Preserved installed DLL and latest available runtime logs in investigation
+  `watch-accepted-runtime`. Logs represent the latest available session, not
+  necessarily every test the user performed. Accepted installed SHA256 remains
+  `3A7056867F52DD660A3155502EBCE0AADB0C79ECC8EEB5824876A2A712502A97`.
+- No further behavior change or deployment made following acceptance. This is
+  the recovery checkpoint for subsequent work. Temporary bounded diagnostic
+  logging remains in this build; release cleanup is still outstanding.
+- Previously reported intermittent left-hand calibration inconsistency has
+  not been independently diagnosed or declared fixed by these watch tests.
+
+### Watch/laser diagnostic cleanup installed — 2026-09-26
+
+- User requested removing diagnostics and returning to capsule-mounted visual
+  items. Removed the temporary watch/laser log writer, all seven remaining call
+  sites, placement sampling/pose queries, parent diagnostic publications and
+  diagnostic-only include. No attachment, ownership, calibration or rendering
+  logic changed relative to the headset-accepted watch candidate.
+- Preserved previous DLL/source in investigation `release-cleanup`; accepted
+  runtime checkpoint also remains intact. Release x64, all nine C++ suites,
+  measured watch reference check, native-camera guard and diff check pass.
+  Source audit confirms temporary diagnostic symbols are absent. Archived logs
+  are retained as evidence, not erased. Cleanup has not itself had a headset run.
+- Installed with Metro closed and predecessor hash verified. DLL SHA256:
+  `B000B03014C24B241ED0E4D92FAAEA170C3A8A989885856058E56A112E71BAD7`.
+
+### Approved repairs: native input conversion and binding observation — 2026-09-26
+
+- User approved repaired Blender geometry and authorized integration. Exported
+  all native body/detail records plus 201 repair triangles in native vertex
+  format; body index count 15,147. Original records intact; measured maximum
+  patch position quantization 0.259 mm. Approved .blend remains unchanged.
+- Actual native VS stream-output tests pass 175,882 checks each on WARP/local
+  hardware, covering every vertex, original and two eye-parent poses, body
+  normals, UVs and indices. Not final pixel/phase/headset acceptance.
+- Added acquisition-only repaired geometry/canonical CB overrides to isolated
+  pass renderer. 1,067 ownership + 142 pixel/phase/override/observer checks pass
+  on each backend. All nine regular suites and watch/camera guards pass.
+- Existing t3 DDS is single-face 2D although original shader declares cube;
+  real binding/lighting identities still need runtime observation. Built and
+  installed bounded descriptor-only observer, no new visual rendering or input
+  changes. DLL F7553F2BD369DCE6832558632C273290FE93A2DC94ED7DB590790E01FE7FA2F7.
+  Exact clean baseline and pre-observer source archived under
+  `Builds/native-visual-binding-observation-20260926`. Restore/remove observer
+  immediately after collection. User needs normal charger use, holster, five
+  seconds gameplay, then exit. See native replay isolation notes for details.
+- Visual-item checkpoint reviewed: rejected native charger replay remains
+  disconnected and incomplete proxy disabled. Next implementation must replace
+  aliased mutable context states, shared weapon-instance writes, and generic
+  twin-pass tracker usage with independently owned per-pass snapshots/buffers
+  and isolated stereo submission before enabling another capsule-item build.
+
+### Native visual replay isolation foundation — 2026-09-26
+
+- User authorized continuation and outside applications where useful; emphasized
+  complete visual quality after prior failures. Installed watch/laser cleanup
+  baseline unchanged, hash checked. No charger candidate enabled/deployed.
+- Added independent D3D11 state ownership and input-buffer snapshot primitive,
+  deliberately not connected to the game yet. Real API test passes 1067 checks
+  each on WARP and local hardware, covering unique six-pass states, frozen
+  buffer contents, private instance binding and interrupted binding/content
+  restoration. Single-threaded and normal device modes tested. Not a visual
+  or cross-vendor acceptance claim.
+- Read-only exact-shader capture audit found additional v1 design defect:
+  native body draw 14 has three outputs, details 237–240 and 245 have one output
+  and a different depth view; another output rebind occurs at 241. All six
+  cannot be replayed into one arbitrary current target. Body/detail phase and
+  live scene-input handling must be resolved before integration.
+- Added `docs/NATIVE_VISUAL_REPLAY_ISOLATION.md` with reproducible tests, exact
+  evidence, limitations and remaining implementation. Full per-pass snapshots,
+  phase-aware stereo submission and complete visual validation remain pending.
+
+### Owned native pass renderer / shader observation — 2026-09-26
+
+- Added `NativeVisualPass.h`: independent VS/PS pass snapshots and material
+  copies, explicit required per-eye inputs, private instance, phase/output
+  contracts, scope restoration. Not yet connected to game rendering. Real
+  synthetic pixel tests pass 104 checks each on WARP/local hardware in addition
+  to 1067 ownership checks each. Full capture memory/used binding masks/native
+  phase classification remain integration work, not verified runtime behavior.
+- Original body instance fourth row is material data, confirmed by captured
+  bytes and body VS `v10.w` use. Added 3x4-only reparenting preserving that row;
+  generic 4x4 replay composition was another defect in the rejected v1.
+- Saved frame data lacks required native PS bytecode. Installed narrowly scoped
+  shader-creation observer gated by `capture_native_visual_shaders.txt`, ten
+  exact shader hashes only, bounded one-time original bytecode/disassembly
+  writes. No full-frame dump, replay, shader swap, or rendering changes.
+- SHA256 `EF863FFD967A91A6ACE90CA32F360BFDA27E593C66E31750DA9EA12EB6F7049E`.
+  Preserved exact clean baseline/source under
+  `Builds/native-visual-shader-observation-20260926`; deployed Metro-closed after
+  baseline hash check. Release build, nine C++ suites, native camera/reference
+  guards and diff check pass. Await one normal charger launch/use to obtain
+  missing shader bindings, then archive evidence and restore clean baseline.
+
+### Native shader observation collected and removed — 2026-09-26
+
+- User completed the requested run. All ten original VS/PS bytecodes and
+  disassemblies captured successfully; evidence and log archived under
+  `Builds/native-visual-shader-observation-20260926/captured`.
+- Added read-only `Tools/audit_native_visual_shaders.py` to verify exact
+  declaration sets. Native materials include cube reflections; the 84-index
+  pass additionally depends on projected light, scene depth, ambient and
+  dynamic-light constants. Those dependencies must be resolved, not frozen
+  indiscriminately or replaced with whatever scene bindings are current.
+- Removed temporary source observer and marker, restored installed clean
+  watch/laser DLL, verified SHA256
+  `B000B03014C24B241ED0E4D92FAAEA170C3A8A989885856058E56A112E71BAD7`.
+  No native visual replay candidate deployed and no new headset test needed
+  for this collection step. Full native visual validation remains pending.
+- User explicitly requires inspecting/approving any future Blender result
+  before in-game inclusion. Recorded this gate; no Blender work this turn.
+
+### Full native geometry inspection / revised grab handoff — 2026-09-26
+
+- User explicitly accepts hiding the waist representation on grab and showing
+  the normal native charger, with multiple body slots as the eventual gesture
+  replacement. Recorded that target without prematurely changing input paths.
+- Added offline shader-derived geometry inspection with four passing tests.
+  Complete captured body has 4,848 triangles over 13 palette row offsets;
+  previous root-only criterion drops 2,042 triangles (42.1%). All six passes
+  preserved separately, including overlapping material passes.
+- Used installed Blender 5.1.2 offline to generate a packed inspection file and
+  front/three-quarter/back previews. Viewed all three images: full cylinder,
+  squeeze mechanism and gauge face present. Base-color-only studio previews,
+  not native shader/material or runtime validation. No geometry repair or
+  modifications to the game; user can inspect before any game candidate.
+- Outputs: `Builds/native-charger-inspection-20260926`. Clean installed DLL
+  SHA256 remains B000B03014C24B241ED0E4D92FAAEA170C3A8A989885856058E56A112E71BAD7.
+  Native phase/resource routing and material rendering still pending.
+
+### Charger housing closures — user inspection candidate, 2026-09-26
+
+- User authorized closing missing real-world housing surfaces in Blender,
+  preserving the approval gate before game integration.
+- Audited welded-copy boundaries; identified authored matching cylinder rims
+  and coil rails. Added five separate patches (201 triangles): curved cylinder
+  rear shell, coil surface, two instrument covers and gauge rear disk. No
+  blanket hole filling, original reshaping, or filling moving-part clearances.
+- Saved separate packed Blender candidate under
+  `Builds/charger-housing-repair-review-20260926`, with three rendered views and
+  `repair-report.json`. Original inspection mesh/file preserved. All 121 repair
+  seam edges pass closure checks; reopened blend verifies original body count,
+  five patches, 201 added triangles and packed textures. Appearance still needs
+  user approval at that point; subsequently approved (see native integration
+  notes). Not proof of final native-material or in-game correctness.
+- Game unchanged; installed SHA256 remains
+  `B000B03014C24B241ED0E4D92FAAEA170C3A8A989885856058E56A112E71BAD7`.
+
+### Native ambient/direct-light RGB validation — 2026-09-26
+
+- Traced saved ambient change to draw 220's 21-instance particle batch,
+  preceding the charger and spanning multiple shaders. Not charger-specific
+  constants and not permission to modify the shared particle/laser path.
+- Extended captured native glow PS tests to all RGBA channels with live,
+  different-per-eye ambient/direct-light buffers, known attenuation, and both
+  stereo depth layouts. Ambient.w does not affect this shader's output.
+  WARP/hardware each: 541 pixel/native checks, 1067 ownership, 264 routing.
+- Preserved pre-test sources; installed clean B000... DLL unchanged. Still
+  need correct runtime lighting provenance; controlled shader math is not it.
+- Recorded user's preferred future continuous waist-to-hand repaired charger;
+  defer animation/interaction implementation until rendering work is ready.
+
+### Corrected phase capture completed / clean baseline restored — 2026-09-26
+
+- All 15 schema-2 records / 45 GPU reads succeeded; archived under
+  `Builds/native-lighting-phase-observation-20260926/captured`.
+- Holstered shader 15E9432033F7BF1C matches native glow RTV+nonnull DSV. Phase
+  exists while holstered, but ambient remains different from native glow.
+  Matching outputs/depth cannot stand in for native per-draw light constants.
+  Dynamic-light RGB zero in this run; environment color/cube identity match.
+- Restored exact B000... clean DLL with game closed. Removed v2 marker and
+  temporary source hooks; source hash exactly equals pre-observer backup.
+  Reports preserved, no new rendering candidate/test requested at this step.
+
+### Corrected RTV+DSV lighting observer installed — 2026-09-26
+
+- Replaced RTV-only diagnostic selection with exact learned nonnull depth-view
+  matching, based on the prior capture's proven NULL-depth false match. Added
+  acceptance/rejection tests and schema-2 route validation to read-only audit.
+- Same 15-record/120-second bound; observation only, no replay or gestures.
+  All nine regressions and D3D suites pass; 15 fixture records and 45 constant
+  readbacks verified. User warned that bounded readbacks may hitch.
+- Installed 1F47C4746AA61999FA4E6582C4D7F72F453FD4D6C91C2820E59DC409255BC992
+  after closed-game/baseline checks. Preserved clean DLL/source under
+  `Builds/native-lighting-phase-observation-20260926`. Awaiting out-five-seconds,
+  holstered-ten-seconds run. Restore clean baseline and remove hooks/marker
+  after capture; instructions in native replay isolation document.
+
+### Native material streaming refresh — 2026-09-26
+
+- Implemented transactional replacement of pass-owned material snapshots on
+  SRV/revision changes. No geometry rebuild or unchanged-texture copy; failure
+  keeps the prior complete set. Validates device/context/slot/resource types.
+- Added both-eye pixel tests for larger streamed replacements, in-place write
+  revisions, multi-slot failure, immutable copies and foreign/deferred rejection.
+  WARP/hardware each pass 435 pixel/material, 1067 ownership, 264 route checks
+  with captured native depth shader enabled. Runtime integration still pending.
+- Identified exact timing distinction: collected holstered RTV-match has NULL
+  depth, native glow has nonnull depth. Existing full-frame draw 214 precedes
+  transparent DSV setup at 215. Full route matcher already rejects it; added
+  explicit regression coverage. Collector's RTV-only gate missed later phase.
+- No installed game/model changes. Preserved sources before experiment under
+  `Builds/native-material-refresh-20260926`; clean B000... DLL hash verified.
+
+### Holstered lighting capture completed / restored — 2026-09-26
+
+- All 15 samples and 45 constant readbacks succeeded, archived under
+  `Builds/native-lighting-observation-20260926/captured`. Added read-only audit
+  for raw-word decoding, ranges, sample bounds and resource relationships.
+- Holstered hand t3 matches native body reflection cube. Actual streaming
+  replacement observed: base/bump/detail 512/64/64 -> 2048/2048/512 pixels.
+- Same transparent RTV also receives a different non-indexed shader with
+  different ambient and sometimes nonzero dynamic-light color. Target-only
+  phase/light sourcing is disproven; no speculative replay enabled.
+- Restored exact B000... baseline, removed marker and temporary source hooks;
+  source hash exactly matches pre-observer backup. Reports preserved. No new
+  headset test required for this completed capture; build-output observer is
+  not the installed DLL and must not be redeployed.
+
+### Holstered lighting observation installed — 2026-09-26
+
+- User authorized next capture. Added temporary opt-in, bounded observer: 15
+  records maximum, three per native/holstered phase and hand category, 1.5s
+  spacing; hard expiry after 120s from native body. Actual PS b2/b3/b12 bytes,
+  SRVs and outputs collected without game-state writes. Small staging reads
+  can hitch; explicitly disclosed before deployment.
+- Release build, nine regression suites, watch/camera guards and D3D tests
+  pass. Fixture verifies 15 records/45 GPU readbacks and original bindings.
+- Installed C87222A77E0D66C4AA9B504E094874885575405535E22884AED4897EEC926A73
+  while Metro closed. Clean baseline/source preserved under
+  `Builds/native-lighting-observation-20260926`. Marker and instructions in
+  `NATIVE_VISUAL_REPLAY_ISOLATION.md`; restore/remove observer after user run.
+- No visual-item replay or gesture changes enabled; approved model unchanged.
+
+### Charger lighting provenance audit — 2026-09-26
+
+- Added saved-frame audit and three passing parser tests. All 25 draws between
+  transparent target setup (215) and charger glow (239) have identical b12
+  bytes with zero dynamic-light RGB; ambient is present in b3. This narrows
+  acquisition toward phase inputs rather than an arbitrary deferred light.
+- Found hand draw 13 explicitly binds the same reflection resource used by
+  body and three reflection details. Potential live refresh source, not yet a
+  hidden-charger/cross-scene guarantee. Sticky bindings are not shader use.
+- Initial b12 binding is missing from this log; unique metadata-hash association
+  is explicitly labeled inferred, not proof. Older captures fail completeness
+  checks and were not used to claim independent verification.
+- No game/model changes or deployed candidate; continued work requires proving
+  phase-input availability while native charger is holstered.
+
+### Native charger stereo-depth shader verified — 2026-09-26
+
+- Executed captured native PS 62476B887061B62E against distinguishable eye
+  depth values, including simultaneous read-only DSV/SRV binding. Correct
+  depth-fade alpha on separate textures and individual array slices; no shader
+  rewrite or extra runtime depth copies required for this tested contract.
+- WARP/hardware each pass 209 pixel/stereo/phase, 1,067 ownership and 260
+  routing checks. Native bytecode test is opt-in via `-NativeDepthShader`;
+  portable default tests 187 pixel checks and reports the omitted native test.
+- Traced existing PS12 snapshots: recycled light buffer, snapshot after existing
+  correction, so neither cached pointer nor frame number establishes the right
+  light/space. No shared lighting, watch, laser or gameplay code modified.
+- Preserved pre-test source copies. Approved model and installed clean DLL
+  verified unchanged. Full native material/live-light integration still pending.
+
+### Charger output routing tested offline — 2026-09-26
+
+- Added `NativeVisualRoutes.h` and real D3D11 routing tests. Explicit body,
+  transparent and normal routes validate device/format/extent/subresources and
+  reject stale generations, writable sampled depth and overlapping eye outputs.
+- Tests cover separate textures and array slices with GPU target readback:
+  260 checks each WARP/hardware. Existing replay ownership (1,067) and synthetic
+  pixel/stereo (142) suites also pass each backend. Not native appearance proof.
+- No game integration/deployment, new render surfaces, or per-frame diagnostics.
+  Approved Blender file and clean installed DLL verified unchanged by hash.
+  Live materials/light/camera and shader-depth compatibility remain required.
+
+### Binding metadata collected; clean baseline restored — 2026-09-26
+
+- Collected all six native passes and three away snapshots. Archived report
+  under `Builds/native-visual-binding-observation-20260926/captured` and added
+  read-only relationship audit `Tools/audit_native_visual_bindings.py`.
+- Confirmed full six-face reflection cube, shared depth resource behind distinct
+  views, and final detail pass targeting the BODY NORMAL buffer, not the color
+  target. Away t3 is a different stereo-array input; cannot borrow it as cube.
+  Observed order differs from old capture. First-frame material sizes are lower
+  than prior dumps; no assumption of stable/full-resolution acquisition.
+- Stable CB addresses do not prove light values/freshness. Live phase/material
+  routing remains work; no rendering candidate enabled or new test requested.
+- Removed temporary include/helper/hook and capture marker. Source exactly
+  matches pre-observer backup. Restored installed clean DLL and verified hash
+  `B000B03014C24B241ED0E4D92FAAEA170C3A8A989885856058E56A112E71BAD7`.
+# 2026-09-26: bounded CPU ambient timeline prepared and installed
+
+The earlier observations sampled phase entry, while the full charger frame
+shows ambient changing later at a shared 21-instance particle draw. Added a
+temporary two-frame timeline observer to measure that later phase with charger
+out and holstered, without another GPU readback capture. Fixed storage, 256
+entries per state, missing/stale snapshot metadata, overflow/state-change/
+timeout reporting, and one final JSON write. No speculative lighting override.
+All nine C++ suites and watch/camera gates pass; WARP/hardware replay tests pass
+(1067 ownership, 541 pixel/native shader, 264 routing per backend). Recorder
+unit tests and Release x64 build pass. Approved Blender model unchanged.
+Installed observer hash 4E80E673B00DF36B6C7CD02AE78384B40B8FA6FD290C03B3C30DFD7CD70F9829;
+exact B000... baseline and pre-observer source preserved under
+Builds/native-ambient-timeline-20260926. Awaiting user run: charger out five
+seconds, holstered ten seconds, exit. See NATIVE_VISUAL_REPLAY_ISOLATION.md
+for report paths, evidence limitations and mandatory restoration steps.
+
+## Capture completed and baseline restored
+
+Archived both complete frames (1977 out / 3507 holstered), 26+31 draws,
+all valid current-frame CPU snapshots, no overflow/state change/timeout.
+Both show the same ambient transition at ordinal 5 before the charger glow;
+holstered ordinals 5-30 exactly match native glow ambient. This resolves the
+early-sample mismatch in this scene, not universal phase selection. No fixed
+lighting constants added. Added read-only audit and three passing regression
+tests. Restored exact B000... installed baseline and 924713... source hash;
+removed only temporary marker and observer hooks, retained archived report.
+Watch reference check passes; approved model unchanged. Remaining runtime
+integration must qualify phase/lifetime and live constants without assuming
+this shared particle draw exists in every scene.
+
+## Nonzero lighting coverage gap; observer rearmed
+
+Traced native glow PS b12 use against PatchMappedDeferredLightCB/Unmap order.
+Snapshots can be post-correction; no new transform applied to shared lighting.
+All 57 previous timeline samples had zero direct RGB. Audit now reports this
+explicitly, with four passing tests including nonzero detection. Requested a
+lamp/fire + flashlight-on run before drawing the charger to investigate this
+untested condition. Reinstalled exact tested 4E80... observer, baseline backed
+up and hash-verified. Source remains clean 924713...; archived observer source
+matches installed binary. Prior report archived/moved out of game report path
+to prevent stale-result confusion. No model or rendering changes. Restoration
+and user sequence documented at top of NATIVE_VISUAL_REPLAY_ISOLATION.md.
+
+## Fire/flashlight result and private acquisition integration
+
+New report: frames 3343/3732, 29/25 draws, current valid CPU samples, direct RGB
+still zero. Native/holstered late ambient matches. Transition shader differs
+in out-state (PS 74E951E588F5E7C3), disproving any reliance on the prior particle
+pair as a universal trigger. Added fifth audit regression. Restored B000... and
+removed lighting marker before new experiment; no shared-light transform changed.
+
+Implemented bounded, acquisition-only native integration: all six private Pass
+objects acquired in one frame with approved repaired packed mesh/canonical bones.
+No Replay calls, no waist visual, no native suppression. Offline 249 acquisition
+checks pass per WARP/hardware plus existing rendering/regression suites. Approved
+model unchanged, all deployed asset files hash-match export. New 0CB6C0... DLL
+installed; backups under Builds/native-private-acquisition-20260926. User step:
+hold charger out ten seconds then exit; no lighting hunt or key chord. See top
+of NATIVE_VISUAL_REPLAY_ISOLATION.md for exact hashes and restoration procedure.
+
+## Acquisition succeeded; gauge made explicit acceptance requirement
+
+User run: frame 1948, seen and ready masks 63, all six native acquisition calls
+S_OK. Archived report; restored verified B000... baseline and exact 924713...
+source; removed temporary marker/hooks, retained assets. Watch reference passes.
+Acquisition success is not rendering/animation correctness. User requires a
+working gauge for the functional custom charger. Current canonical palette is
+frozen and no charge-driven needle is implemented; must trace native driver
+and validate against actual equipment charge before calling feature functional.
+
+## Native gauge geometry identified; live motion test prepared
+
+Native needle is present in approved packed mesh: 31 original vertices / 17
+triangles, entirely bone offset12 (rows13-15), independent of housing root36.
+Read-only geometry audit and close-up saved under native-charger-gauge-audit.
+No model/Blender modifications. Added bounded 10Hz pre-patch CPU palette observer
+for needle/root, max30sec, completion on holster. Analysis cancels common pose
+using inverse(root)*needle; four math/error tests and C++ recorder tests pass.
+Nine regression suites, watch/camera guards and full Release build pass.
+Installed C96FED... gauge observer, preserving B000... baseline/source under
+Builds/native-charger-gauge-observation-20260926. User needs below-full idle5 /
+pump10 / idle5 / holster test and visible-needle observation. No special lighting
+or keyboard chord. Exact paths/hash/restoration steps at top of isolation notes.
+
+## Charger early-holster report supersedes gauge pumping test
+
+User reports one pump then automatic disappearance; charger also normally stops
+pumping when full. Removed fixed-ten-second requirement; diagnose early closure
+first. Archived existing 26-sample/2734ms CPU gauge report, all valid, relative
+needle motion max matrix delta .265937845 (not charge calibration). Restored
+B000... installed baseline and 924713... source, removed gauge marker/hooks.
+Input code inspection: right trigger SendMouseButton and front-waist left-grip
+native holster both predate visual-item changes (present daf677b); cause not yet
+proven. Awaiting below-full status, pump button and hold/release clarification;
+no guessed fix or global input change deployed.
+
+## Charger release-specific diagnosis — bounded input trace
+
+User clarified it stays out with right trigger held and holsters on release,
+below full; other players see it too. Source sends right-trigger mouse down/up,
+not a direct holster command; waist left-grip holster is separate and predates
+visual work. Encrypted on-disk native handlers prevent reliable offline engine
+disassembly. Added bounded diagnostic using existing native action hook, raw
+input/state edges, mouse requests and native toggle dispatch, plus bounded live
+handler dumps. No input filtering/latching or speculative fix. Installed
+57AE2F... diagnostic; B000... baseline and original A1A806... VRPose preserved
+under Builds/charger-release-trace-20260926. All nine regressions, recorder
+tests, watch/camera guards and build pass. Await brief hold/release before full,
+wait three seconds, exit. Full schema/restore instructions in isolation notes.
+
+## Charger native release-path investigation — 2026-09-26
+
+User confirms one pump per press (holding is not repeat). First bounded run:
+down2922ms, up7438ms, native wpn_fire29/sourceF0/flags0 queued on up, equipment
+state1->5 at7453ms, away255 at7781ms, no waist grip/mod holster. Archived report
+and code dumps; restored B000... clean installed baseline before next observer.
+Found existing private decrypted memory-layout engine image: two new live
+handler dumps match exactly. Corrected trace interpretation:3E8340 is release
+queue; presses use3E82B0. Offline charger callback348B70 handles pump-down but
+unhandled inputs can reach native holster288EE0 when input-global byte11C==0,
+listener3D!=0,state3/4. Must measure actual live flags/pending-state transition
+before fixing. No global input-mode patch, latched fire, or release filtering.
+
+Installed F84F7B... observation-only build; native callback forwards unchanged,
+full242-byte identity guard, before/after state/mode/pending closure events in
+existing bounded ring. Marker observe_charger_native_release.txt; output
+charger_native_release_trace.json. Baseline/candidate under Builds/charger-native-
+release-trace-20260926; original source A1A806... still in prior trace archive.
+Nine regressions/watch/camera/build pass; HackerContext unchanged924713... .
+Await one short below-full draw/press/release run, wait3sec then exit. Full
+evidence, schema and cleanup at top of NATIVE_VISUAL_REPLAY_ISOLATION.md.
+
+## Charger release cause confirmed; narrow candidate installed — 2026-09-26
+
+Second trace18 events confirms native listener348B70: press action29/flags1
+state3->4, equipment remains1; release action29/flags2 with mode0/dismiss1
+changes listener4->2 and equipment current/pending1->5 inside original callback.
+This is native generic unhandled-input holster, not VR waist-grip logic. Archived
+report, restored B000... DLL, removed all trace source and verified exact original
+A1A806... source hash before implementation. Removed observer marker.
+
+Added charger-only callback hook: known motion-controller VR pump release in
+states3/4 with mode0/dismiss1 returns native false without unintended holster.
+OS release/action queues, pump presses, other actions, gamepad mode unaffected.
+Native callback contains no bookkeeping on that release path. Full242-byte
+identity guard; cached stable global slot, fail-open reads, no per-frame tracing.
+All ten regression suites, watch/camera guards and build pass; source audit
+confirms preexisting logic unchanged outside new hook/include/install/blankline.
+Installed candidate archived alongside B000... baseline under Builds/charger-
+release-fix-20260926. Runtime acceptance pending repeated pumps, intentional
+holster and normal weapon trigger release. Restore baseline immediately if failed.
+
+## Charger release fix accepted in user test — 2026-09-26
+
+User: "That seems to have fixed it." Installed and archived candidate both hash
+EB9AC8D6656161574FB44A1D9A6580AE9B3F32639ED96D01260E05C3DEC055C0.
+This is the working baseline for future visual charger/gauge experiments; use
+Builds/charger-release-fix-20260926/d3d11.candidate.dll and VRPose.candidate.cpp.
+Do not routinely restore older B000..., which lacks the accepted input fix.
+User did not separately enumerate holster/weapon checks; do not overstate test
+coverage. No additional runtime changes made when recording this acceptance.
+
+## Gauge observation resumed on accepted charger baseline — 2026-09-26
+
+Preserved EB9AC8... DLL/source under Builds/native-charger-gauge-postfix-20260926.
+Accepted VRPose input correction unchanged (5DCD551...); reintroduced bounded
+HackerContext-only native needle/root observer with sampled trigger_down metadata.
+10Hz/30sec/holster completion, existing CPU snapshots only, no render/model edits.
+Old26-sample early-holster trace did not distinguish charge-dependent motion
+from pumping animation. Await below-full idle3sec / separate pumps with pauses
+until full / idle3sec / holster / exit, plus visible needle observation.
+Ten C++ suites,7 Python gauge tests, recorder/watch/camera/build checks pass.
+Marker observe_native_gauge_postfix.txt; report native_gauge_motion_postfix.json.
+After capture restore EB9AC8... (never older B000... for this experiment), remove
+temporary observer source/marker; preserve repaired mesh and accepted input fix.
+
+## Native gauge charge motion confirmed; offline transfer validated — 2026-09-26
+
+User confirms visible needle change while charging. Postfix capture240 fresh
+samples/26.281sec/0 rejected: settled relative orientations progress after six
+pumps, approximately0/12/25/38/51/63/76 degrees from initial pose, not a repeating
+stroke or common housing motion. These angles are not calibrated percentages.
+Added read-only audit_native_gauge_transfer.py and3 tests; all240 samples and31
+approved needle vertices transfer via approvedRoot*inverse(liveRoot)*liveNeedle
+with worst float32 roundoff3.002e-8; all nonneedle palette bytes unchanged.
+Seven motion tests and watch reference pass. Offline evidence only; no live
+private palette/gauge rendering integrated, no holstered source proven.
+Archived capture/transfer report, restored EB9AC8... installed baseline and
+924713... HackerContext source; removed postfix marker. Accepted VRPose unchanged.
+No mesh edits. Next private palette integration must preserve rest of repaired
+assembly and establish animation availability/lifetime, lighting/render phases.
+
+## Private gauge transfer/upload tested; full animation observer — 2026-09-26
+
+Added allocation-free C++ gauge affine transfer, verified against240 real samples
+(232826 checks) and invalid/general-affine tests. Private Pass upload method
+updates shared VS data once for both eyes without native-buffer writes; WARP
+and local hardware pixel/ownership/routes pass479/1067/264 respectively. Eleven
+standard C++ suites pass. These components are NOT wired into Metro rendering.
+Prepared/installed bounded read-only full body animation observer: first40 rows
+cover all13 original body bones, pass mask and current-body/away-body counts;
+10Hz,30sec or3sec post-holster, no assumption that reused buffer equals charger.
+Recorder/watch/camera/build checks pass. Baseline EB9AC8... and source preserved
+under Builds/native-charger-animation-observation-20260926; VRPose unchanged.
+Await below-full draw/idle2/pumps/idle2/holster/gameplay5/exit. Marker/report and
+restore924713... source steps at top of isolation notes. Approved mesh untouched.
+
+## Full animation capture missed intended pump interval — 2026-09-26
+
+User done; report42 samples/4.5sec: charger out only~1.6sec,99 out frames,
+172 away frames,98/3 identified body frames respectively. Mask63 through1641ms,
+none from1750ms onward. Sixteen valid full palettes; all sampled triggers false.
+No pump animation evidence in this capture. Could be earlier draw or unexpected
+closure; ask user before changing recorder/input. Samples alone cannot establish
+cause or prove no brief trigger press. Archived report and restored EB9AC8...
+DLL, exact924713... HackerContext; marker/hooks removed, accepted VRPose5DCD551...
+unchanged. Watch reference passes. No new candidate deployed.
+
+## User followed test; recorder premature-completion flaws corrected
+
+User confirms exact requested test, no earlier manual draw or unexpected closure.
+Investigated recorder instead of changing charger controls. Found arming before
+gameplay gate, completion without pump evidence, and noncanceling away timer.
+Cannot identify exact early engine event from report. V2 corrects these contract
+flaws and counts accepted native pump calls through existing callback; input
+behavior/return unchanged. All11 regressions plus new recorder lifecycle tests,
+watch/camera/build pass. Installed diagnostic from preserved EB9AC8... baseline;
+archives and exact source restore steps in top isolation notes. Repeat capture
+needed; do not claim user error or that full pump animation is already measured.
+
+## Full animation captured; approved repaired body visual candidate — 2026-09-27
+
+V2 captured4 native pump events,257 fresh poses/258 samples in29.937sec; discarded
+1 early no-pump session. Timed out before holstering; no new away-state evidence.
+Offsets12/15 independently move; other root-relative bones within2.04e-7. Added
+full-body affine transfer (one inverse/all bones),257 fixtures/248273 C++ checks,
+12 suites passing. Restored baseline and all temporary observer/counter edits.
+
+Implemented opt-in approved body VB0/IB replacement solely inside existing exact
+held-charger stereo route. Uses native live bones/instance/materials/lighting;
+other5 component passes unchanged. No waist replay, no extra draw or guessed
+placement. Immutable resources loaded once; original binding offsets/formats
+restored per draw, fallback on failure. Asset hashes match approved export.
+Native VS+binding tests175892 checks each WARP/hardware, watch/camera/build pass.
+Installed candidate archived with EB9AC8... baseline in Builds/native-charger-
+repaired-inhand-20260927. Await visual inspection of repaired surfaces and native
+pumping/gauge in both eyes; no more timed capture needed for this test. Restore
+baseline immediately on failure. Exact marker/status/cleanup in isolation notes.
+
+## Repaired held charger accepted; waist orientation requirement — 2026-09-27
+
+User reports "Yeah, seems to be working". Installed CBB7F392D40D63C51866E2A0B7B677666EFB0475D11F1D0612A0046095685648
+is the new accepted baseline, archived in Builds/native-charger-repaired-inhand-20260927.
+Keep test_repaired_native_charger.txt enabled and approved geometry assets intact.
+Runtime status confirms replacement draw issued and geometry ready (5193/15147).
+This is user acceptance of the held native-route repaired body, not waist replay
+or exhaustive headset/GPU/level verification. No code/model changes this turn.
+User specifically requests HANDLE FACING UP for waist placement. Measure model
+handle direction and attachment frame before choosing its transform; preserve
+this accepted build before the next experiment. Waist rendering remains pending.
+
+## Fixed-loop-up waist transform measured offline — 2026-09-27
+
+User clarified fixed loop handle, not moving pump lever. Added read-only mesh
+mount audit deriving root-space handle landmark, proper rotation and outward
+gauge face from original packed mesh/approved shader outputs. Curved crossbar's
+outermost point is used directly; no fitted/straightened geometry or Euler guess.
+Existing grab reference used for fixture only. All six component transforms
+share one parent; native instance material row preserved. Inspected generated
+geometry diagnostic: highlighted fixed loop is uppermost, gauge faces outward.
+Extended native shader tests with six mounted stereo/head poses;495522 checks
+per WARP/local hardware backend pass. Archived pre-edit test scripts and audit
+outputs under Builds/native-charger-waist-mount-20260927. Game source, installed
+CBB7F... DLL/enabling marker, input/watch/laser and approved Blender unchanged.
+Remaining waist runtime work: phase/depth/lighting/live resource qualification;
+offline geometry tests are not evidence for those or final in-headset placement.
+
+## Complete logical phase-order observer installed — 2026-09-27
+
+Prior lighting captures cannot prove universal late-phase entry; first shader
+differs across runs. Need full output-run order both out and holstered before
+choosing waist replay insertion. Added bounded read-only logical draw observer,
+not a render fix: one out/one away frame,8192 entries each,90sec bound after
+learning all6 native passes together. Existing CPU snapshots/trackers only;
+no GPU calls/readbacks or render/input changes. Full frames scheduled in advance;
+unknown/redraw cancels away timer, early holster before arming resets learning.
+Explicit invalid/overflow flags; one report write. Thirteen C++ suites,5 report
+audit tests, watch/camera gates and Release build pass (known PDB warnings).
+Installed D363E9D2AF3085F49B51CE82399EBA2B2714A6DB555312F146DFA524E5DF3118;
+accepted CBB7F... baseline/source archived in Builds/native-charger-phase-order-20260927.
+VRPose5DCD551... and approved model unchanged; repaired-body marker remains.
+Await draw/idle5sec/holster/gameplay5sec/exit. No pumping or special light needed.
+Exact report/marker/restore instructions now at top of isolation notes. Restore
+CBB7F... after capture, not older EB9AC8... which would remove accepted repairs.
+
+## Phase-order captured; actual GPU boundary validation — 2026-09-27
+
+User done. Complete out/away frames2360/3507 with7541/7613 draws, no overflow,
+expiry or state change. Exact body/transparent/normal output runs exist both
+states. Native details finish transparent and normal runs. Late ambient changes
+from(31,35,38)/255 to(231,243,247)/255 and remains through phase ends; direct RGB0.
+Archived report; removed diagnostic hooks/marker, restored verified CBB7F... DLL
+and8D7C3256... source. CPU timeline alone cannot prove raw GPU lighting at exit.
+
+Prepared bounded GPU validation, preserving baseline first. Three samples:
+native glow after3sec, same-frame transparent exit after stereo flush, and exit
+after1sec holstered. At most6 small GPU readbacks; possible hitch. Records actual
+bindings/ranges/PS3+12 words alongside CPU snapshot identity/frame/words. Does not
+bind or modify game resources, move charger, alter controls or approved mesh.
+Fourteen C++ suites,26 checks each WARP/local GPU,4 parser tests,watch/camera gates
+and build pass. Installed9D1EE005DD958323DF318338209B2436EDDB4ACB0768409FB88D750155F673C0.
+Archives/marker/report/restore instructions at top of isolation notes. Await
+draw/idle5/no pumps/holster/gameplay5/exit. Retain repaired-body marker and input fix.
+
+## GPU boundary verified; phase ordering gate implemented offline — 2026-09-27
+
+User done. Native and same-frame exit1970, away exit3627: all3 samples match
+logical/current CPU buffer identities and relevant GPU PS3/12 bytes; outputs
+match native. Out exit matches native ambient/light exactly; away position
+changes as expected for current data, RGB still0. No nonzero-light generalization.
+Archived report and restored CBB7F... installed baseline, exact8D7C3256... source;
+removed GPU marker/hooks, kept repaired-body marker/assets and accepted input fix.
+
+Added offline NativeVisualBoundary gate for qualified phase exits with explicit
+successful completion, once per stage/frame/generation, fail-closed on missing,
+duplicate or out-of-order phases and lost eligibility. No runtime call sites,
+allocations, logging, GPU work or changes to watch/laser/held rendering. Actual
+7541/7613 draw timelines exported as fixtures;15188 checks cover ordered exits
+and synthetic failures. Next is live input ownership/refresh and six-pass runtime
+coordination, not another repetition of the now-successful lighting capture.
+
+## Live constants and six-pass coordinator; no-draw integration preflight — 2026-09-27
+
+Implemented validated read-only GPU constant inputs without recurring readbacks
+or native writes; explicit frame/generation, whole-buffer/device checks. Private
+bindings restored between mixed CPU/GPU eyes and before state release. Added
+six-pass coordinator with all-pass/both-eye preflight per stage; invalid final
+transparent pass draws nothing. GPU statistics verify8 valid transparent draws
+consume24 testvertices, preflight0. Tests per WARP/local GPU739pixels/native-depth,
+1067ownership,264routes,249acquisition;15 C++ suites,4 report tests,watch/camera and
+Release build pass. No cross-vendor or native waist visual acceptance implied.
+
+Installed no-draw preflight2CEAA39FDB8AF51CF0DCD79A46943BC43519276106E3FEB4A8F55D007ECFF35D.
+BaselineCBB7F... and8D7C3256... source preserved under Builds/native-charger-preflight-20260927.
+Captures native6-pass asset set after3sec, checks actual registered eye targets,
+current camera uploads/live constants at3 holstered phase exits, emits one report.
+Only acquisition resource copies, no replay; identity matrix is a structural
+placeholder, not final mount. Reports source identity evidence separately from
+shape readiness. Await out5/no pumps/holster/gameplay5/exit; one-time copies may
+hitch. Marker/report/cleanup at top of isolation notes. Approved Blender, held
+repaired charger, VRPose5DCD551 input/watch/laser unchanged.
+
+## Preflight result and reflection-source investigation — 2026-09-27
+
+All six passes acquired; routes/assembly/camera and all14 stage-mask bits valid,
+screen14, generation50 stable. Cube-current-binding2 failed transparent-exit
+identity. Archived result, restored CBB7F baseline and EXACT8D7C3256 source,
+removed preflight marker before further work. No renderer ran. Prior complete
+timeline shows t1 carries several unrelated textures during transparent stage;
+all48 out/47 away matching reflection shader consumers use body cube in that
+older capture. Latest masks cannot distinguish changed environment from an
+unrelated last binding. No speculative source substitution deployed.
+
+Prepared targeted no-replay identity observer with native cube/exit descriptors,
+exit frame/shader, bounded same-frame reflection-consumer counters, and explicit
+DrawIndexedInstanced-only scope. Four auditor tests cover stale, missing, changed,
+null and mismatched consumer records; original preflight remains strict.
+Baseline preserved in Builds/native-charger-cube-source-20260927. No mesh, input,
+watch, laser or release-path changes; VRPose5DCD551 unchanged. See isolation notes
+for new marker, two reports and exact restoration instructions.
+
+## Cube-source observation result; baseline restored — 2026-09-27
+
+Archived both targeted reports. Frame3197 has41 current-frame reflection
+consumers, no source changes/nulls, all matching native cube view35248A68
+(resource3A28F320, dimension9, format71; full pointers in capture). Both body
+and transparent exits match. Preflight all checks pass:63 assets,14 masks,
+[1,30,32] pass sets, cube6, generation50 stable. No replay occurred. Previous
+failed exit mismatch did not reproduce, so this does NOT retrospectively identify
+its cause or prove frozen-source lifetime. No repeated capture requested.
+
+Restored accepted CBB7F DLL, exact8D7C3256 HackerContext source; VRPose5DCD551
+unchanged. Removed cube-source marker only, kept repaired model/assets/marker.
+Archived diagnostic remains recoverable; build output3D53C is still diagnostic.
+Next work: qualified live texture source ownership/invalidation and measured
+waist-parent/eye composition, not an arbitrary last-bound texture fallback.
+
+## Metro harness v1, native charger state automation — 2026-09-27
+
+User requested game-specific harness after separate playbook setup. Added
+MetroHarnessPolicy/Server and Tools/metro_harness.py: process-session-bound atomic
+command/status files, monotonic request IDs, bounded one-shot charger toggle on
+existing native input thread,500ms native-state confirmation,5second timeout,
+fresh heartbeat and stable player/gameplay/foreground/neutral-input gates.
+Client cycle observes out5sec/away5sec and writes non-overwriting evidence.
+No pumping, pose simulation, screenshot capture, runtime switching or boot-menu
+automation in v1. Playbook methodology applied to command channel and proof
+separation, not imported engine-specific code or transforms.
+
+Compile-time MetroTestHarness=true plus startup marker required. Normal source
+outside four guarded blocks is exactly the accepted VRPose; HackerContext stays
+8D7C3256.47 policy checks,5 client tests, all16 C++ suites, watch/camera gates pass.
+Normal and harness builds pass; binary signature absent from normal build.
+Installed B9B02942840BD203E6791717DC03445E68D64F348777453B16B091A99B6C54D6
+for first live test, accepted CBB7F baseline/source archived under
+Builds/metro-test-harness-20260927. Runtime result pending; details/recovery in
+docs/METRO_TEST_HARNESS.md. Approved model and held/gauge/input behavior retained.
+
+## Agent-operated launch investigation — 2026-09-27
+
+Steam -applaunch286690 successfully launched Metro independently; direct exe
+computer-use launch did not expose a window. Added guarded process-launch script
+and receipt, parser/existing-session refusal tested. Startup progressed then
+stopped visibly before usable menu, no harness heartbeat. SteamVR UI explicitly
+reports standby / put on headset to wake VR. Source places compositor pacing
+before controller input update; causal stack is not proven. Requested physical
+wake as a discriminator; no guessed runtime patch, fake pose or charger command.
+Current Metro process55576 left open awaiting user response. Launch/load and
+headset-free operation are NOT complete. Details in METRO_TEST_HARNESS.md.
+
+## Autonomous charger integration and bounded waist preview — 2026-09-27
+
+The prior headset-free blocker is superseded: private null-HMD/controller runtime
+and game-thread harness now perform native out5/away5 cycles autonomously. See
+METRO_TEST_HARNESS.md and local Playbook briefs for operating instructions.
+
+This continuation verified qualified current texture consumers in actual Metro:
+the projected-light texture at transparent exit is NOT the last bound t1 (that
+slot contains a cube). New frame/phase/generation/dimension-qualified LiveTexture
+retains the correct native source and rejects ambiguity/staleness.64 WARP/hardware
+checks pass. Existing complete-frame shader consumer audit and4 parser tests pass.
+
+Measured actual both-eye camera corrections/projections/eye offsets. Found and
+rejected a v1 half-IPD placement error BEFORE rendering: waist pose is head-centered,
+whereas the known-good weapon path already subtracts eye0. Correct shared parent
+is inverse(C0)*Translate(-eyeOffset0)*mount*measuredAnchor. Schema2 live audit and
+4 tests pass; native shaders verify all vertices/all6 approved parts on WARP and
+hardware,708598 checks each. New allocation-free mount math adds106 CPU checks.
+Approved geometry remains unchanged; fixed-loop handle orientation measured from
+the packed original mesh rather than guessed Euler angles.
+
+Combined coordinator preflight passed all3 phases/all6 parts/both eyes, frame9536.
+Explicit90-second renderer pilot then passed90 complete frames,180/720/180 actual
+draws by phase,zero failed phases,stable generation50. Native draw/holster cycle
+passed. Forward-facing synthetic headset cannot inspect waist pixels. No visual,
+motion,nonzero-light,performance,cross-vendor or headset acceptance claimed.
+
+Artifacts and accepted CBB7F rollback DLL: Builds/native-live-texture-20260927.
+Preview DLL DCADD8C201EC720B9D11139570BD1EF635D7692DA3883B95C7B7CE6DEF8779CF.
+New dev-only NativeChargerCoordinatorProbe.inl uses private approved inputs,
+qualified live sources,existing camera/depth/targets and ordered stages. Unit
+world scale only; expires90sec after first native draw. No native held-charger,
+pumping,gauge,watch,laser,VRPose or calibration changes. All18 C++ suites pass;
+ownership/pixel/routes tests pass on WARP/local GPU; watch/camera gates pass.
+
+Next action is user's HEADSET visual review of the bounded installed preview,
+not another identical fixed-forward capture. Exact current deployment/rollback,
+limitations and test steps are at top of NATIVE_VISUAL_REPLAY_ISOLATION.md.
+
+### 2026-09-27 — Headset appearance approved; body-frame scope audit
+
+User confirms waist charger visible and looks good. Preserved exact DCADD8C preview,
+source and fresh receipt in Builds/charger-approved-headset-20260927. Receipt has
+63 complete frames but56 failed phases; existing auditor correctly rejects it.
+Reason is not recorded; no speculative source/lighting fix. Restored exact verified
+CBB7F playable DLL with Metro closed and archived only coordinator test marker.
+Normal SteamVR, approved repair assets, saves and calibration unchanged.
+
+Traced headset-yaw mount, shared charger/filter helper, independent mask helper,
+charger-first arbitration and pull subtraction. Exact counterexamples demonstrate
+charger-only delayed yaw can capture a mask press at20deg relative yaw; rotating
+measurement axes can meet pull threshold with a stationary hand. No experimental
+orientation code deployed. WAIST_BODY_ORIENTATION_AUDIT.md records evidence and
+proposes consistent equipment frame, pending user choice about changing established
+mask/filter acquisition behavior. Runtime rejection investigation remains separate.
+
+### 2026-09-27 — Shared equipment policy foundation and bounded rejection reasons
+
+User approved common body orientation for all capsule equipment and replacing
+selection gestures with actual object grabs. Added pure EquipmentBodyFrame.h and
+7,012 automated frame/grip checks; all19 C++ suites pass. NOT yet integrated into
+VRPose or gameplay. No old equipment selection removed before replacements exist.
+
+Added dev-only coordinator rejection counters and once-only sidecar receipt;
+unchanged source guards, geometry, placement and native input. Archived and installed
+174E4A8212ED79E724010011423BE6E854C8067825634C5AC0B7CF7AAE612226 diagnostic preview,
+with CBB7F copied as rollback and old report archived. Normal SteamVR untouched;
+Metro closed, external harness marker absent. Need physical headset activation
+cycle to identify prior56 phase failures; fixed-forward simulator passed previously.
+WARP/local GPU ownership/pixel/routes/textures gates, watch and camera gates pass.
+Normal output rebuilt without harness; exact deployment/next steps are authoritative
+at top of NATIVE_VISUAL_REPLAY_ISOLATION.md. No claimed runtime root cause or fix yet.
+
+### 2026-09-27 — Automatic startup dependency audit and pipeline export preparation
+
+Latest diagnostic headset receipt passes103 complete frames/zero failures; earlier
+56 failures remain unexplained. User expects body item present automatically after
+load. Audited Capture dependencies, implemented one-time base-D3D11 pipeline recipe
+export under dev coordinator with additional explicit marker.37 WARP and37 hardware
+checks pass; existing renderer suites and camera binary gate pass. Export candidate
+B03F0077A47E6DEFF834727306BACE286A3643C3A9E22B87D50A18DEDFA7C259 archived, NOT installed.
+Normal output rebuilt without harness. No new game/runtime changes. Awaiting user
+permission to close currently running normal SteamVR for automated isolated capture;
+user need not wear headset. Current instructions/limitations at top of isolation doc.
+
+### 2026-09-27 — Autonomous pipeline and full-mip material capture completed
+
+With user runtime access approval, completed two isolated null-HMD Playbook sessions.
+Six native pipeline recipes exported in frame9497; eight material bindings exported
+in frame14550. Each coordinator no-draw preflight:90 complete frames, zero failures.
+NativeVisualMaterialArchive.h adds bounded BC1/2/3 Texture2D-only full-mip archive
+and immutable reconstruction; capture readback is explicitly opt-in development work,
+not a replay/per-frame path. Real recipes and entire material mip chains survived
+fresh GPU reconstruction exactly:211 checks each on WARP/local hardware. Existing
+ownership/pixel/routes/live-texture suites pass. No automatic startup rendering yet.
+
+Both sessions closed; restored installed174E4A preview/renderer marker and retired
+only new harness/export/observer markers. Verified backed-up profile files, normal
+OpenVR registry, SteamVR and mod settings unchanged. Normal build rebuilt without
+harness; normal SteamVR remains closed while autonomous work continues. Archive:
+Builds/charger-startup-resources-20260927. Remaining runtime gate is discovering
+current scene routes without a native charger draw, plus cold resource integration.
+
+### 2026-09-27 — Automatic waist charger startup: runtime gate passed
+
+Measured shared-shader scene routes before any native charger action, then compared
+them to native controls: all three exact output/depth/camera identities matched in
+the Dead City fixture, no conflicts. CachedCharger reconstructs six private passes
+from approved geometry, exact native shaders/pipeline and full material mip chains.
+Standalone267 checks each WARP/local GPU pass, including failure transactions and
+unchanged caller bindings. Asset audits prove original top-mip/layout/static-CB
+identity; full-chain roundtrip and pipeline tests223 per device pass.
+
+Cold preflight90 complete frames, zero failures. Initial pipeline compatibility
+check found body-only mismatch; restored prior preview and collected a five-point
+timeline instead of altering rendering. First native draw has no explicit raster
+state;1/2/3/4s samples exactly match cached body state. All other parts match.
+
+Cold render PID10476: no native action,61 complete stereo frames, draw counts
+122/488/122, zero failed phases; load31ms (prior preflight62ms). Command_id0 archived.
+Subsequent native out/away mechanical cycle passed. Headset waist appearance remains
+unverified. Isolated runtime closed, normal SteamVR restarted, saves/config hashes
+unchanged. Installed775755 dev build with cold renderer marker only (plus existing
+repair marker), no harness arm marker. Normal release build3087D546 rebuilt and
+harness marker excluded; no release package changed. Await user fresh-load look-down
+check without first drawing charger; bounded preview expires90s. Exact evidence,
+rollback paths and remaining production gates at top of NATIVE_VISUAL_REPLAY_ISOLATION.md.
+
+### 2026-09-27 — Startup appearance accepted; scene lifecycle candidate prepared
+
+User approved fresh-load appearance; position slightly low, to become configurable.
+Requested future VR-menu calibration mode with grip/drag item positioning after all
+equipment is implemented. Recorded separately from normal equipment-use controls.
+
+Source audit found cold coordinator retained one-shot configured state across view
+generation changes: generation guard prevented stale rendering but no rebind path
+existed. Added CPU SceneLifecycle and cold-dev integration to release scene-bound
+references/phase state on generation or gameplay eligibility change, retain assets,
+and reconfigure only after transition frame. One complete attempt per epoch avoids
+per-draw failure allocation loops; stale completion cannot publish into another epoch.
+2032 new policy checks and all20 C++ suites pass. Development DLL builds successfully;
+20 retired-report markers absent. Installed775755 remains the approved baseline.
+Candidate archived under Builds/charger-scene-lifecycle-20260927; not deployed or
+runtime-approved. Current build output is MetroTestHarness=true development artifact;
+rebuild false before packaging. Prior normal3087D546 artifact remains archived.
+No gameplay input, camera, watch, laser, calibration, anchor or pilot-timeout change.
+
+### 2026-09-27 evening — Lifecycle runtime startup passes; reload requires user action
+
+Opt-in bounded lifecycle diagnostic added (300s maximum,8 per-epoch receipts).
+Candidate2A0FAA, private PID68236, startup90 complete frames with180/720/180 draws,
+zero failures, epoch4/gen50. Receipt occurred behind loading panel; actual gameplay
+subsequently observed. Reload NOT exercised: bounded synthetic pause-menu chord
+worked, but ordinary left-down pulses and keyboard3/Down did not change selection.
+Added external-client pause-menu action with existing LT+right-stick mapping and
+neutral verification, no mod-input edits. Source inspection confirms gameplay flag
+is permanent startup latch, so native pause/loading detection remains a separate
+gate; policy tests cannot establish native menu transitions.
+
+Private session closed; normal runtime restored; all backed-up saves/configs unchanged.
+Harness marker retired; candidate remains with cold/lifecycle/repair markers for
+user startup/checkpoint-reload/native-use review within5min. Approved775755 rollback
+preserved. Archived automated receipts removed recoverably from game for freshness.
+Build output remains development-only; rebuild false before packaging, not deployed
+as a release. Evidence in Builds/charger-scene-lifecycle-20260927/runtime.
+
+### 2026-09-27 — User accepts startup, checkpoint reload and native charger use
+
+All requested headset checks worked on2A0FAA. Archived accepted DLL/markers and
+fresh receipts in charger-scene-lifecycle-20260927/headset-approved. Two scene
+epochs4/6, same generation50,93/86 complete stereo frames. Each receipt has3 body
+phase rejections solely body_cube_missing; strict zero-failure audit not passed.
+Do not conflate visual acceptance with diagnostic cleanliness. No new fix or
+deployment; retain five-minute limit and investigate source availability separately.
+
+
+### 2026-09-29 � Curved filter inventory timer candidate
+User accepted previous mouth/twist and outward pickup refinement. New total-time
+readout installed: DLL A9FD80DFCDD5D74A09153D5728097B6AB975928334F3BE12FCCFC53D028B11B2.
+See docs/FILTER_VISUAL_EQUIPMENT_2026-09-28.md and Builds/filter-time-20260929/installation.json.
+Uses native rounded reserve+active total, existing filter texture/UV/hand attachment;
+no added draw calls. Read-only live fields verified; CPU/input and hardware/WARP
+texture/state tests pass. Studio placement preview verified. Headset/runtime readout
+acceptance remains pending; do not claim in-game visual or measured performance proof.
+Normal SteamVR restored, Metro closed. Accepted baseline DLL/PDB in package/baseline.
+
+### 2026-09-29 — User-accepted filter timer; half-size refinement
+User confirmed original curved timer works well. Scaled digits and backing to50%
+width and height about the accepted centre, with shared pixel-edge rounding.
+Measured texture bounds42x144 ->21x72; centre differs by at most half a texel.
+Only FilterTime.h paint rectangle rasterization changed; data, interaction,
+attachment, texture update and render paths unchanged.22 existing checks, release
+build/audit and exact-mesh Blender placement preview pass. Headset size preference
+not yet confirmed. Installed DLL 599E0A1F92B7DF827E206475A6169BB72E50CA29F975C30B0D684B19072169BF.
+Rollback/source/receipt: Builds/filter-time-half-size-20260929 (baseline is the
+user-accepted A9FD80DFCDD5D74A09153D5728097B6AB975928334F3BE12FCCFC53D028B11B2).
+Metro was closed; no game or SteamVR launch was required.
+
+### 2026-09-29 — Held syringe finger clearance
+User accepted half-size filter timer, then requested a slight translation of the
+held syringe away from fingers to reduce pinky intersection. Examined original
+preferred-hand grip mesh and previous rejected rotation history first. Grip +Z
+points from curled finger centroids (Z -0.006..-0.014m) toward palm (Z +0.047m).
+Translated original ModelFromGrip by0.01m along that measured axis, preserving its
+entire basis. Direction is measured;1cm is artistic placement, not a proven runtime
+collision clearance. Shared render/input grip means needle contact moves with it.
+Chest row, pickup bounds, gesture/trigger, native healing/audio and other equipment
+unchanged. Only HealingGeometry.h changed in production. No added runtime work.
+163 healing checks (with pre-existing harness unused-forward C4189 suppressed),
+Release build and14-name binary audit pass. Headset pinky clearance pending.
+Installed DLL 7D6075B57F060A3684E668A368A87C8CEEE40B12E15660BD31822D179560D09B. Package/receipt/source/accepted baseline:
+Builds/syringe-grip-clearance-20260929. Baseline retains accepted half-size timer.
+Game was closed; no game/runtime launch needed.
+
+## 2026-09-29 — Chest lighter candidate
+User accepted syringe finger clearance. Added closed native lighter between filter
+and syringes; left grip opens existing native hand lighter; fresh grip on torso or
+waist stows it and consumes the press before other equipment acquisition. Native
+hand/flame/audio paths unchanged. Private runtime pickup and two stow locations
+passed; headset chest-placement acceptance pending. See
+LIGHTER_VISUAL_EQUIPMENT_2026-09-29.md for evidence, baseline and package hashes.
+
+## 2026-09-29 — temporary body equipment calibration
+Closed lighter accepted. Added Controls menu mode and reset for five body equipment
+mounts, exact retained-offset controller dragging, grouped syringe row, atomic
+saved rigid poses and shared pickup/render transforms. Existing gameplay actions
+blocked while adjusting; normal hand poses and native actions unchanged. Release,
+layout/persistence and input regression checks pass; headset acceptance pending.
+See EQUIPMENT_BODY_CALIBRATION_2026-09-29.md and candidate package receipt.
+
+## 2026-09-30 — accepted body placements as defaults
+Promoted the user's accepted five-item calibration matrices verbatim to embedded
+defaults, preserving per-user file overrides and menu calibration. Reset restores
+these defaults. Exact float comparison, layout/persistence tests, Release build
+and release-binary audit passed. Installed; see equipment-defaults-20260930 receipt.
+
+## 2026-09-30 - Night vision double-grip temple gesture
+Added double left grip at the existing flashlight temple target, using native
+nightvision action 0x2B on the input dispatch thread. Single flashlight tap waits
+350ms to distinguish it without flickering during a double tap. Native availability
+guards retained. Release/audit and 1080 timing cases pass. Dungeon private-runtime
+double taps toggle night vision on/off; single taps toggle flashlight independently.
+Compositor confirms night vision. Physical-headset acceptance pending. See
+NIGHT_VISION_GESTURE_2026-09-30.md and Builds/night-vision-gesture-20260930.
+
+## 2026-09-30 - Dungeon chest pickup check
+Night vision accepted. User reports chest pickups harder, mask/charger okay.
+Read-only current release check: dimensions and saved layout have no level branch;
+valid rendered-contact descriptor in Dungeon. Mask off blocks filter acquisition.
+Measured-center syringe pickup succeeded; lighter contact queued opening but
+opening not observed. No production changes. User physical reach issue remains
+unresolved; do not claim a level offset or deploy guessed enlargement. Receipts:
+Builds/chest-grab-check-20260930/findings.json.
+
+## 2026-09-30 - Chest pickup regression diagnostic
+User clarifies outer filter and outer syringes inaccessible; lighter never opens.
+Do not treat previous center-only test as acceptance. Baseline retained. Dungeon
+controlled outermost syringe acquired slot4; native current item lacks lighter
+auxiliary event 0x13. No speculative geometry or native-state changes. Bounded
+eight-press diagnostic built, awaiting real-headset misses. Package and next steps:
+Builds/chest-grab-regression-20260930/README.txt. This is not a fix.
+
+
+2026-09-30: User accepted chest filter/syringe priority fix (DLL44719CBA...). Lighter rejection correlated by user with flamethrower. Shared body-equipment disappearance remains unresolved; no visibility patch guessed. Fixed-pose private runtime showed valid poses and successful gates; physical-motion read-only capture prepared in Builds/equipment-visibility-20260930. Accepted DLL unchanged.
+
+- 2026-09-30: Corrected charger-only right-hand landmark for the exact late-visible 17,784-index arm mesh. Old normal-model coefficients read incompatible bone rows; measured later right-hand coefficients now use its own skeleton. Existing normal charger calibration, weapon transforms, empty hands, journal, left hand and accepted equipment visibility fix unchanged. Captured-mesh derivation reproduces historical landmark method and passes 100 direct-skinning palette checks; isolated skeleton replay corrects 15.2 cm anchor error. Release build/binary audit pass; headset acceptance pending. Baseline and evidence: Builds/charger-right-hand-20260930.
+
+- 2026-09-30: User reports late-model charger palm candidate had no effect. Restored accepted 0624DC baseline DLL/PDB and HackerContext sources immediately. Superseded palm header is not included. User requests manual recalibration instead: temporarily enabled only existing charger right-hand LT+right-grip calibration, retaining locked assembly and all original placement calculations. Saved vr_charger_right_hand_offset.txt is shared across levels; new embedded defaults await user adjustment and cross-level validation. Baseline: Builds/charger-hand-calibration-20260930/baseline.
+
+- Charger calibration clarification: user requires separate hand-model values. Added normal/clothing/late profiles selected from existing exact visible-arm classification. Both position and rotation getters take the draw profile; calibration snapshots it on entry and saves/exits if model changes. Each profile has independent lazy load, six values and filename; assembly and weapon paths unchanged. Actual loader/saver C++ round-trip/isolation test passes all three profiles. Release build/audit passed, DLL/PDB installed and hashes verified. New defaults await user calibration; no headset acceptance claimed.
+
+- 2026-09-30 charger calibration activation: found custom held-assembly renderer returns before SubstituteLeftHandChargerInstance, the sole publisher of native charger activity. Consequently calibration entry and charger-specific hand routing can remain inactive. Publish same 14544-index exact-native-body activity within existing shader/viewmodel/gameplay-qualified held render branch before its early return. Waist/custom-only draws do not publish activity; existing 250ms expiry and legacy path unchanged. No readback, scan, allocation or logging added. This restores charger-specific right-hand placement for all families, potentially differing from their previously used empty-hand path; user informed before installation. Separate per-model calibration remains. Source ordering audit/build/binary audit pass; headset activation unverified.
+
+- 2026-09-30 charger palm pivot: user confirmed calibration activates/moves hand but rotations swing. Saved late-model profile proves the active family (position .110000,-.218470,-.402130; rotation -.058,0,0). Earlier measured late palm change was ineffective because custom renderer bypassed charger activity; that independent blocker is now repaired. Reintroduced measured late-model pivot ONLY for chargerRightHand && profile==2; original other paths untouched. Preserved installed activation baseline and exact user calibration file. Mesh coefficients match direct skinning under 100 palettes; 1629 rotation/scale replays pin palm numerically. No extra reads, allocations or GPU work. Release build/binary audit pass; DLL/PDB installed and hashes verified, calibration file unchanged. User may need position readjustment because the corrected pivot replaces the wrong anatomical anchor. Headset acceptance pending. Package Builds/charger-palm-pivot-20260930.
+
+- 2026-09-30 REJECTED charger palm pivot: user reports right hand disappeared. Immediately restored pre-pivot activation build 28411054B0EE17A936B226C7F5EB595756948F016FF1112BE1723B89603469A8 and matching PDB plus HackerContext.cpp; installed hashes verified. Saved late calibration unchanged (.110000,-.218470,-.402130,-.058,0,0). No further candidate deployed. The changed pivot also feeds the placement solve, so this was not a rotation-only correction; the fixed-target numerical replay did not validate preservation of the calibrated visible pose. Future work must measure the live final hand transform and isolate rotation pivot from placement, preserving the calibrated pose, before another deployment. Per-model calibration and activation fix retained.
+
+- 2026-09-30: Charger rotation-only repair preserves original position solve and adds scale*(base*reference-calibrated)*(measuredPalm-oldPivot) to target for charger profile 2 only. Fixed reference (-.058,0,0) preserves user saved pose, including after rotation save/restart. Unlike rejected anchor replacement, reference transform is unchanged for any live palette/controller/camera. Compiled helper tests 16290 cases; release/binary audit pass. Baseline and candidate tested in private Dungeon runtime with same controller pose; hand remains visible at existing position and rotates in place through bounded calibration yaw pulses. PDB read confirms active profile 2/mode 1/changed rotation. No extra GPU reads, resources, diagnostics or allocations. User file unchanged. Package Builds/charger-rotation-preserve-20260930; installed SHA256 2D6EEE8F9E9E746A80F8504EE810C7F343042710807892104CA806259313B002. Physical headset acceptance pending.
+
+
+## 2026-09-30 - Late charger hand physical rotation
+
+User clarified physical controller rotation. Reverted rejected calibration-only build to 28411054 before diagnosis. Exact-draw palette capture proved normal bone references give a 0.416m wrong-pivot lever on the late 17784 hand. Runtime yaw 0 -> .8: baseline palm displacement 0.315453m; corrected displacement 0.002394m (live animation retained).
+Scoped correction evaluates measured late palm and rebases legacy neutral-controller placement before physical and calibration rotation. Existing saved offsets retained; no changes to other hand profiles or equipment transforms. No added GPU reads, allocations, device scans or release diagnostics. Compiled helper: 8784 rotation/scale/camera cases passed; coefficient geometry checks and release binary audit passed. Artifacts: Builds/charger-physical-pivot-20260930. User headset acceptance pending.
+Installed clean release DLL SHA256 B27D47E79C9DE8D17CDA92A0F36F8ED359646CED04AAD60BF4C1E6C04D3A9FA0. Matching DLL/PDB verified; saved late-hand calibration unchanged. Normal SteamVR restored; game closed for user test.
+
+## 2026-09-30 - Accepted charger physical pivot and final late-hand default
+
+User confirmed physical rotation fix and finalized calibration. Embedded exact saved late profile position (0.100500,-0.077639,-0.430330), rotation (-0.000001,0,0). Both missing-file initialization and malformed-file fallback use these values only for profile 2; other profiles and the fixed pivot reference remain unchanged. Local calibration overrides retained. Release build and binary audit passed; installed DLL/PDB hashes verified. DLL SHA256 0407143F2EA0F58F5DE374FB109AEF3B5EECB09F34D677D3765E2A0292C905DD. Baseline and artifacts: Builds/charger-final-default-20260930.
+
+
+## 2026-09-30 - Prologue body pickup contact support
+
+Root cause: BeginLeftHandBonePalette explicitly rejected prologueSkeleton in contactPoseSupported. Every body pickup uses that descriptor; equipment-menu actions bypass it. Captured actual prologue 21252-index draw once; the 1344 left-hand vertices reproduce the pre-existing prologueCentreCoeffs to <1e-6. The current heavy_suit archive mesh was rejected because it did not reproduce those landmarks.
+
+Added PrologueHandContact.h: native 12/32768 decode, selected embedded idle pose, existing bind wrist plane, tight oriented box covering 1223 palm/finger vertices. Contact descriptor carries the skeleton selection to charger, mask, filter, syringe, lighter and layout calibration. Preserved normal/late-visible constants and guards for unknown/scripted poses. Syringe fixed grip is retargeted through corresponding palm skin matrices (normal row 51, prologue row 54); normal grip and user offsets remain untouched. No capture/readback, mesh traversal, allocation, logging or device enumeration added to release frame paths.
+
+Validation: both geometry audits pass; 64890 contact checks, 163 healing/input checks, Release x64 build and release-binary audit pass. Private runtime continued the user's prologue save. Exact PDB-backed reads showed prologue=1, contact valid=1, mask held=1 after body grip, and lighter out=1 after chest grip. Initial filter probe did not pick up because mask worn=0; this is the unchanged existing filter rule, not a contact regression. Save had zero syringes, so no runtime syringe claim. Physical headset fit and other items still need user acceptance. All temporary capture code was removed before the installed release build.
+
+Installed and hash-verified DLL C645FCFD74F6748BEA1259780B3914EC5107C9F99EB7B3DE23A3A1C9B581734F; PDB BE46136C07B08EAA3A776FB035565FBCCF5680ACC1EDA03F7D6C99A5F2D9200F. Package/baseline/capture/probe receipts: Builds/prologue-body-grab-20260930. Previous accepted DLL preserved in baseline (0407143F...). No saved calibrations edited.
+
+2026-09-30: Body equipment cold startup (Ghosts through Outpost)
+User report: body equipment absent until native charger is brought out and stowed.
+Baseline preserved in Builds/equipment-cold-start-20260930/baseline (accepted prologue fix C645FCFD74F6748BEA1259780B3914EC5107C9F99EB7B3DE23A3A1C9B581734F).
+Baseline fresh Ghosts: known=1/out=0/assets=1, coldRoutes=1/configured=0/ready=0. Black Station positive control ready=1. Single-frame Ghosts census (339 draw records) has no charger glow 62476B887061B62E or normal material AAC376CA15A8A7B4; transparent soft-particle shader 74E951E588F5E7C3 samples t_zbuffer at slot1; normal material E128D37659CF9233 writes the exact body normal view. Camera/DSV/sampled-depth identities verified in shader-evidence.json; original glow depth slot2 and particle slot1 declarations and sampling audited from native disassembly.
+Change limited to NativeChargerCoordinatorProbe.inl startup collection: accept that additional audited depth consumer; recognize normal phase by exact already-captured normal RTV, camera and detail DSV. Existing Routes validates formats, resources, read-only depth, extents, generations and separate eyes. No per-frame searches, allocations, readbacks or logging added to final build. No input, calibration, geometry, gesture or lighting policy changes.
+Clean Release DLL 0BC647A219784E9A2D60A247BD23B4AE3996FABA9ADB5B9C3E89ED8937CBF11F; PDB 952967A6333F0432CA1FAD45B3625489FC7E80633484383565A8E8F4030EF762. Installed and hash verified. 264 hardware route/slice/GPU target checks, 22 boundary checks, 2032 lifecycle checks, release binary audit passed. Temporary census and marker logic removed; temporary strings independently checked absent.
+Actual game candidate fresh Ghosts and Outpost: known=1/out=0, coldRoutes=7/normalMatches=1/ready=1 before any charger action. Mask/filter/healing/lighter render gates complete all three stages. Charger body phase completes; its detail phase blocks on absent native glow lighting in this view, identically to the unmodified warm Ghosts control (control-before.txt); this pre-existing lighting behavior was not changed. Do not claim all charger detail passes or headset visual acceptance. Candidate startup proof is in candidate-ghosts*.txt and candidate-outpost.txt. Physical-headset appearance remains user verification.
+All 27 original save/config files restored byte-for-byte; Continue is Black Station. Game d3dx.ini restored byte-for-byte. Private runtime stopped after testing; normal SteamVR restoration recorded separately.
+
+
+## 2026-09-30: Optional grab-area sizing calibration
+
+User requested visible pickup volumes and separate live width/height/depth adjustment per body item. Implemented Controls > GRAB AREA CALIBRATION (separate from placement); left grip selects/saves, right stick X/Y changes width/height, left stick Y changes depth. All five syringes share dimensions, each retains its own box. Cyan targets, RGB selected-box edges (X/Y/Z), white rendered-hand contact box and centre cross. Mode is off at startup. RESET GRAB SIZES restores existing dimensions. Closing the menu/recentering/tracking loss cancels unsaved edits. Saved changes use atomic vr_equipment_grab_sizes.txt with backup, isolated from vr_equipment_layout.txt.
+
+EquipmentGrabGeometry shares exact existing dimensions with pickup tests and visuals. Mask/filter/lighter retain palm-centre tests, charger retains SAT plus lateral-centre restriction, syringes retain SAT. No item/hand transforms, model scale, healing/gesture rules or calibration defaults changed. Dimension multipliers .25..4 per axis, .05 steps with 350ms initial / 120ms repeat. Optional outlines reuse native transparent eye targets and private D3D11 context state; fixed arrays, one cached dynamic VB, no extra surfaces/readbacks or per-frame logging. Disabled path exits before render work.
+
+Validation: 150117 grab/default-equivalence/bounds/repeat checks; hardware + WARP GPU pixel stereo and state restoration; 42336 layout comparisons incl original default file, placement cancellation/persistence and new size persistence/malformed rejection; 64890 existing charger contact checks; 163 healing input checks; release binary audit passed. Private SteamVR live test selected filter (id 2), right X/Y and left Y independently changed scales to 1.05/1.05/.95, saved through grip, then reset all to 1 and disabled calibration. Live outline draw frame advances, mirrored hand outline visible. Whole-body headset alignment/readability still needs user acceptance (private static HMD does not look down at all body slots).
+
+Built/installed DLL SHA256 52454F73665DB312D85DC120EE40BAC5082B3F9AECD1503DB0C45DB32033897E. Package Builds/grab-area-calibration-20260930; accepted prior DLL/PDB and affected sources in baseline/. Prior DLL 0BC647A219784E9A2D60A247BD23B4AE3996FABA9ADB5B9C3E89ED8937CBF11F. Runtime test files archived, test size settings removed, all original sizes/layout preserved, saves and menu settings restored. Game closed and normal SteamVR restored. No native hooks/diagnostic capture added to production.
+
+2026-09-30 - Lighter pickup investigation after grab-size calibration
+Unchanged accepted build successfully opened the body lighter in Defense and Ghosts using measured palm-center contact with the user's saved grab sizes. No level-specific lighter failure reproduced; Outpost was not tested. User reports making the grab box exactly match the model. Lighter pickup tests palm-center inclusion, so an exact model-sized box plausibly explains difficult physical grabs; this remains for user verification. Saved lighter multipliers are width 0.50, height 1.00, depth 0.65. No code changes or replacement DLL deployed. All 27 original save files restored and hash-verified; installed DLL, grab sizes, layout, and menu settings match the baseline. Private runtime closed and normal SteamVR restarted. User will enlarge lighter width/depth; custom sizes have not been promoted to defaults. Evidence and baseline: Builds/lighter-earlier-levels-20260930.
+2026-09-30 - Approved grab defaults and wider equipment head-turn freedom
+User confirmed enlarging lighter grab area resolved pickup difficulty and requested current sizes as defaults. Embedded exact saved float values in EquipmentGrab::Settings: charger 1/1/1; mask .949999988/1/.849999964; filter .699999869/1/.649999917; syringes 1/1/1; lighter .849999964/.899999917/.649999857. Missing/invalid files and RESET GRAB SIZES now use these defaults; existing custom files still override. Calibration remains available.
+Changed only shared equipment follow start/stop angles from 45/25 degrees to 55/35; response, timing, pose publication, hit geometry, held attachment and camera/native input paths unchanged. This is a user-requested comfort choice, pending headset acceptance. No extra per-frame work or graphics resources.
+Validation: 150117 grab geometry checks, 22023 body/ownership checks, exact float match of all 15 saved dimensions, Release x64 build and binary release audit passed. These checks do not establish visual comfort. Baseline retained in Builds/equipment-defaults-follow-20260930/baseline; installed DLL/PDB hash-verified with game closed. DLL SHA256: B1EA665B2E4B5E59D0F41D3A4BE7BE900AB0306C8A7A0C593515482D43C74337. User settings left intact.
+2026-09-30 - Body menu and saved equipment turning allowance
+Added fifth tab BODY; moved equipment placement/reset and grab calibration/reset out of Controls. Added HEAD TURN FREEDOM (DEGREES), 25..80 in 5-degree steps, default 55. Existing 20-degree start/stop gap and response retained. New equipment_turn_degrees key loads with default 55 for old files, finite/range validation, immediate save on adjustment. RESET BODY TURNING only resets angle; placement and sizes have separate reset buttons. Existing custom files untouched. No additional rendering surfaces, device queries, geometry checks, or per-frame allocation/logging. Runtime reads existing cached menu settings for shared body frame.
+Verified Release x64 build, release binary audit, existing menu verification, and executable check using actual menu implementation with stubbed equipment actions: tab/row navigation, all four calibration action routes, slider limits, saved reload, isolated reset and NaN fallback. No game/headset visual test this turn. Installed DLL/PDB hash-matched with game closed; original files in Builds/body-menu-20260930/baseline. Installed DLL SHA256: 89D29BBBA58BFDCB11ED0CED17E05CFCD4E4C398C5F4924644833A3C1ED848BC.
+
+2026-09-30 - User accepted Body menu. Detailed closeout: docs/HANDOFF_BODY_EQUIPMENT_2026-09-30.md. Installed DLL 89D29BBBA58BFDCB11ED0CED17E05CFCD4E4C398C5F4924644833A3C1ED848BC; saved equipment_turn_degrees=60 (default55). Four current settings copied to Builds/handoff-body-equipment-20260930. Private archive readable on Dustins-server; old local private folder absent. Full archive comparison unperformed. No source/build/runtime changes for handoff.
+
+2026-10-02: Helsing colored parts candidate 9AD9659E installed for user test. Exact rigid shader/count coverage extended to 255A/48 and 61DA/60. Measured shared-parent/shared-palette skinned 0306/18 strip now reuses body cache. Release build/audit passed; final private interaction attempts invalid at identity guard; user requested direct headset test. Fresh 48 save/config files restored and Metro/SteamVR closed. See HELSING_PUMP_2026-10-02.md.
+
+Latest Helsing reticle candidate (2026-10-02): installed 35F5DD7C35C8C199C32556E31CB189539507A338C1B7E7088B19CFA58640709F. User rejected 9AD for the remaining green reticle. Measured VS255/count24 shares the scope glass instance exactly across 359 native-animation samples; only that selector was extended. Release build and 28-marker audit passed; final release headset acceptance pending. See docs/HELSING_PUMP_2026-10-02.md. Fresh 48 files restored, Metro/SteamVR closed; do not reopen SteamVR for the user.
+
+2026-10-02 latest Tikhar front-sight candidate: 8865B76A06BE55A570AA0ADC07A53882464B393FD1441443868C22DA0C9E291A. User video showed a missed 66-index rigid detail at the front sight. Three original native captures prove its root ownership and exact equality with corrected marker instances. Extended only VS65/count66; latest Helsing code retained. See docs/PNEUMATIC_PUMP_2026-10-01.md. Build/release audit passed; headset visual acceptance pending. Fresh save/settings files untouched, Metro/SteamVR not launched and closed.
+
+2026-10-03 pneumatic attachments investigation is awaiting a user diagnostic run. User video 00-13-41 shows Tikhar laser/reflex attachments moving during pumping and a laser beam displaced to the right. No root-cause fix has been selected or deployed. Prior installed release 8865B76A06BE55A570AA0ADC07A53882464B393FD1441443868C22DA0C9E291A is preserved in Builds/pneumatic-attachments-20261003/baseline/game; it is a candidate, not proof all attachments work. Older accepted rollback remains 3C in Builds/helsing-pump-20261002/baseline/game.
+Installed DLL is a PRIVATE DIAGNOSTIC: 2AB8C3DAE1B0CD3CAAECDDCF41345D3F86AB5CAA1C78BEE34EB2DA5F0285AD2C. F11 starts/stops pump-attachments-N.bin recording, capped at 36 seconds/100000 records. It records weapon-native instances, current CPU bone palette copies, weapon/controller affine, HMD correction/view and raw/corrected laser transforms. No native inventory, pressure or event mutation was added. Production HackerContext.cpp was restored byte-exact after building; matching diagnostic source and DLL/PDB are under the ignored build package. Release audit now forbids the diagnostic filename (29 markers). The currently built Release output is the diagnostic and MUST NOT be mistaken for a shippable build.
+User cannot save immediately after vendor purchases; no new checkpoint is necessary. User can Continue, purchase laser/reflex, press F11, hold gun still a few seconds, pump twice, release/straighten/move it slowly, then press F11 again or wait 36 seconds. Quit Metro and reply Done. No game or SteamVR was launched by this investigation. User-owned SteamVR was already running and was left in place for their capture. Finish by removing diagnostics, building/auditing the evidence-supported correction, and closing SteamVR without reopening it. Do not restore old saves/settings after the user's own purchases/checkpoint progress. Fresh current save inventory differs from earlier 27-save inventory; current files were enumerated and hash-backed-up.
+Trace format: little-endian uint32[20] plus float32[108] plus header[12] palette bytes. Header: kind, frame, indexCount, flags, VSlo, VShi, PSlo, PShi, startIndex, baseVertex, instanceBufferLo, instanceBufferHi, paletteBytes, pendingOffset, bodyOffset, eye, nativeRootFrame, bodyInstanceFrame, captureId, ordinal. Kind1 data matrices (3x4): cached body parent, native component, cached native body root, bound b8 root, dispatch weapon affine, HMD correction, reserved zeros, eye view, reserved zeros. Flags1/2 indicate available parent/component,4 fresh bound bone shadow,8 physical-pump active. Kind2 data matrices: native world beam, raw eye beam, corrected eye beam, weapon affine, HMD correction, eye view; floats72..74 reticle direction. Derive inactive/current body ownership from the current body draw's own native component and bound palette, rather than blindly using a cached owned body offset.
+
+2026-10-03 pneumatic attachment capture succeeded: two runs yielded 96618 valid records, 5082 gun frames and 397 pumping frames. Laser/reflex instances have fixed native gun-local transforms; shared shaders also include world controls, so shader-only freezing is unsafe. Laser raw origin does not track the rendered emitter. No correction deployed. A bounded automatic observation build FB456C393515CF7C4BFBD421E7303BA96B27925BD9385AEF09B88E2DB4618DEC now starts on first physical pump, requiring no keyboard, and captures the exact small emitter/housing geometry plus native instance metadata. Production source is restored byte-exact; current built Release output and game DLL are PRIVATE DIAGNOSTICS. Release audit now bans32 markers. Current user saves/settings preserved and verified against fresh after-user snapshot; SteamVR closed without reopening. Next state/evidence/format in ignored Builds/pneumatic-attachments-20261003/NEXT.md. Final fix and headset verification remain pending.
+
+
+## 2026-10-04: Shared laser emitter on player weapons
+
+User accepted D43EA8C3 Tikhar pump/attachments/laser and authorized all-weapon
+coverage. Shipped asset audit found all six laser attachment definitions share
+att_lazer, whose emitter positions/indices match the measured runtime mesh
+exactly; no competing 36-index selflight part among 165 HUD weapon assets.
+Removed Tikhar-only capture/application guards; uses each rendered mount,
+current-frame emitter data, existing eye correction and unchanged NPC guard.
+Installed CB1E29B7 release after 4306 emitter eye replays, 7984 attachment
+replays, 559 laser-space checks and release audit. No game/SteamVR launch or
+save/settings changes. Other-weapon visual verification remains unclaimed.
+See SHARED_WEAPON_LASER_2026-10-04.md for evidence and rollback.
+
+2026-10-04 current state: Depository player-laser ownership candidate AC0992C99CAD40FB5A7BEB30BF1AFF4532FE3A197A8FA1807680AFCCEDFDA445 installed; matching PDB retained. Root cause traced to player holster/raise animation seeding NPC laser history. Exact native attachment ownership plus bounded pose history added, with NPC history unchanged. Captured replay/build/release checks pass; FINAL HEADSET VERIFICATION PENDING USER TEST. User requested no more agent game launches for testing. Metro/SteamVR closed, 27 saves unchanged, fresh settings restored, normal OpenVR registry unchanged. Cutscene changes deferred. Details: docs/PLAYER_LASER_OWNERSHIP_2026-10-04.md; ignored package Builds/player-laser-face-20261004/candidate/. Restore accepted D43 baseline immediately if the user reports failure before another experiment.
+
+2026-10-04 user acceptance: User confirmed AC0992 fixes the Depository face-fixed laser in the headset. Preserved DLL/PDB/source in Builds/player-laser-face-20261004/verified-ac0992/ with acceptance receipt. Shared ownership path applies across weapons/levels; exhaustive scene coverage and frame-time measurements are not claimed. No game or SteamVR launch performed for acceptance recording.
+
+2026-10-05 chapter-opening diagnosis: Inspected opening Tower/Prologue, Armory, Trolley Combat, Riga, Front Line, Church and Black Station with bounded native-state/draw observations and both-eye private-runtime images. Camera/hand ownership coupling confirmed; look remains allowed during explicit player performance in Riga/Front Line, and initially Black Station. Church uses the exact late 17784 viewmodel that is excluded from native whole-arm routing. Working references retained. No behavioral fix deployed; AC0992 verified baseline restored with all 27 original saves/profile files, settings and exact source. Native owner receiver semantics and interaction/town controls remain prerequisites for a generalized implementation. Details: docs/CUTSCENE_COMPARISON_2026-10-05.md.
+
+2026-10-05 current cutscene candidate: Installed DLL 94CD2C2B142E90A74A53360C3BD080773A160121761B457EA9476A4D61960BA0; headset acceptance pending. Shared native inventory restriction routes whole authored arms independently of camera; live +F92 mask 2 supplies forced-look ownership. +15D0/+15D2 are inventory capacity/size, +F78 a shared look target; old performance/weapon-permission labels are incorrect. Exact native slot/config trace and caveats: docs/CUTSCENE_OWNERSHIP_2026-10-05.md. Rollback AC0992 and fresh 27 saves/settings preserved in Builds/cutscene-ownership-20261005/baseline. Build MUST use MetroVisualEquipment=true and MetroGasMaskVisual=true with all trace/capture/harness properties false (handoff exact command). Default Release failed audit and was rolled back before visual testing; correct rebuild passes. Metro and private SteamVR closed, normal registry/settings unchanged, all saves/settings restored. Do not reopen SteamVR; next step user headset check of Riga, Church and one working reference. No candidate runtime/visual acceptance or universal cutscene claim. Existing laser and vendor paths unchanged; focused adapter, owner replay, compatibility and source/binary checks pass. Aggregate native-only guard missing Tools/observe_native_look_state.py in this public checkout.
+
+2026-10-05 camera follow-up: User reports 94CD2C2B fixes hands/arms but not Riga drinking pitch; Church yaw turns, but missing upward pitch exposes geometry disappearance. Preserve 94CD as hands-accepted baseline in Builds/cutscene-camera-pitch-20261005/baseline. No new production behavior changed. Offline trace: +1F38A0 feeds camera manager from player+640 native source basis; +3AA220 fetches skeleton camera bone via parent+610 and active camera state +68/descriptor +108. Descriptor +1F selects full bone orientation vs player Euler angles. Need live measurement before treating it as a cinematic predicate. Upstream yield and rendered-pitch gates differ, which can explain culling/view disagreement. Read-only external diagnostics waiting for user to launch Metro, then play Riga drinking and Church through turn/upward view and ordinary control. Sampler --wait-for-game 900 --seconds 900, output Builds/cutscene-camera-pitch-20261005/camera-native.jsonl; owned sampler-process.json records PID. No SteamVR/game launch, no production diagnostic DLL or logging. Next user Done: stop owned sampler if still running, analyze raw camera source/state profiles vs global engine forward and ordinary controls, preserve accepted hands and working camera references. Do not broaden pitch from magnitude thresholds or pointer presence.
+
+2026-10-05 camera follow-up completed privately: Installed DLL 185C802D5A83733DEA9EB1B1F476AA2C652B0CB5BA4700A15600319A80C6A026 with matching PDB 58D84F8DB82042EFA193D3F2462328E210250E35B207DA6E89C6D72D64D47E48. User explicitly requested autonomous launch. Unchanged 94CD baseline observations traced native camera state 5 (+2878B0 entry/+287A70 release), independent of actor forced-look bit, and Church state-0 E18 first-person animation. Shared camera owner now accepts validated state 5 or native animation scoped to the accepted scripted hand assembly; generic effector/viewmodel flags and hand renderer unchanged. Riga down -54.858 degrees, Church up +83.667 degrees retained. Private visual checks passed Riga drink, Church upward/turn, ordinary simulated head pitch after both, and working Armory opening. Sequential eye captures are sampled checks, not whole-game or real-headset proof. Policy 35 cases, town/native camera release guards and release binary audit pass. Full aggregate guard still lacks Tools/observe_native_look_state.py. All 27 current saves/settings restored and verified; normal OpenVR registry/SteamVR settings unchanged. Metro, external sampler and private SteamVR closed; do not reopen. Next step user headset check of Riga and Church. Hands-accepted 94CD DLL/PDB/source baseline and isolated candidate diff in Builds/cutscene-camera-pitch-20261005/. Details docs/CUTSCENE_CAMERA_PITCH_2026-10-05.md. Correction: state +10 is position, not angles; descriptor +1F bone-orientation branch is health-gated and not a cinematic predicate.
+
+2026-10-05 release closeout: User accepted Riga/Church on 185C, then requested diagnostic/calibration cleanup, embedding, detailed handoff, commit and merge. Installed cleaned DLL F6EFE4570BDA14581FCDD5685C1DC5930F5D16ECE9FC42BCAA786FFAA7103DA3 / PDB BE2E53B97B3D1D05C583E4B93E94D2F179ADF385FAAE273949F22A1FB085300F. Exact installed body defaults embedded; grab/late-hand defaults match; temporary charger-hand and legacy weapon setup chords locked; intended Body/Advanced menu controls retained. Runtime rendering/interaction paths unchanged from verified parent. 36 C++ executables, 7 Python guards, store discovery, camera/menu guards, 36-name release audit and captured pump/laser replays pass. Plain x64 Release now includes visual equipment with harness/trace/capture off. 163 files/11 diagnostic folders archived, 88 required assets hash-unchanged. All game/audio/menu/save/SteamVR settings unchanged; no runtime launched. Staging package includes 88 explicit equipment resources and passes manifest checks; native custom-audio catalogue patch remains separate, no public release requested. Preserved 185C baseline and receipts in Builds/release-closeout-20261005. Start docs/HANDOFF_VISUAL_GESTURES_RELEASE_2026-10-05.md; supersedes older pending tasks. Commit/merge hashes in local git receipt. Do not reopen SteamVR.

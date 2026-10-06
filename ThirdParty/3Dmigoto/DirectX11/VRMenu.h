@@ -41,6 +41,7 @@ struct Settings {
 	bool swapAnalogSticks;
 	TurningMode turning;
 	int snapAngle;
+	float equipmentTurnDegrees;
 	float weaponPosition[3];
 	float weaponRotation[3];
 	bool reticleEnabled;

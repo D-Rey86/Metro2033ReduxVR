@@ -17,6 +17,9 @@ if ($ownerStart -lt 0 -or $ownerEnd -lt 0) {
 }
 $ownerBody = $source.Substring($ownerStart, $ownerEnd - $ownerStart)
 foreach ($required in @(
+    'ReadNativeScriptedAssembly()',
+    'native.forcedLook',
+    'native.scriptedCamera',
     'ScriptedPlayerPerformanceActive()',
     '!MetroNativeLookInputAllowed((BYTE *)player)')) {
     if (!$ownerBody.Contains($required)) {

@@ -1,0 +1,32 @@
+unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity){
+    if(!boxes||capacity<10||!IsEquipmentGrabCalibrationActive()||VRMenu::IsOpen()||IsPauseMenuExpected()||!IsGameplayModeActive())return 0;
+    EquipmentSnapshot snapshot;if(!GetEquipmentSnapshot(snapshot))return 0;
+    AcquireSRWLockShared(&sEquipmentGrabLock);const auto settings=sEquipmentGrabSettings;ReleaseSRWLockShared(&sEquipmentGrabLock);
+    const int selected=int(InterlockedCompareExchange(&sEquipmentGrabSelected,0,0));
+    const float scale=TrackingWorldScale();unsigned count=0;
+    for(unsigned id=0;id<EquipmentLayout::Count;++id){
+        const auto bounds=EquipmentGrab::Bounds(id,scale,settings);
+        const unsigned slots=id==EquipmentLayout::Syringes?5:1;
+        for(unsigned slot=0;slot<slots;++slot){float item[12];auto& b=boxes[count];
+            const auto anchor=id==EquipmentLayout::Syringes?HealingVisual::Anchor(slot):EquipmentLayout::Anchor(id);
+            if(!EquipmentMount(id,snapshot.body,anchor,item)
+                ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,b.mount))continue;
+            memcpy(b.low,bounds.low,sizeof(b.low));memcpy(b.high,bounds.high,sizeof(b.high));
+            b.item=id;b.selected=selected==int(id);++count;
+        }
+    }
+    HandContactDescriptor contact;
+    AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
+    float controller[12],model[12];
+    if(snapshot.leftValid&&contact.valid&&snapshot.frame-contact.frame<=1&&contact.epoch==snapshot.body.epoch
+        &&contact.recenter==snapshot.recenter&&contact.device==sChargerInputLeftIndex
+        &&NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller)){
+        NativeVisualReplay::MountMultiply(controller,contact.controllerFromModel,model);
+        for(unsigned r=0;r<3;++r)model[r*4+3]+=G->vrEyeOffsetView[0][r];
+        auto& b=boxes[count];NativeVisualReplay::MountMultiply(model,ChargerHandleGrab::ModelFromContactBox(contact.prologue),b.mount);
+        const auto h=ChargerHandleGrab::ContactHalfSize(contact.prologue);
+        b.low[0]=-h.x;b.low[1]=-h.y;b.low[2]=-h.z;b.high[0]=h.x;b.high[1]=h.y;b.high[2]=h.z;
+        b.item=EquipmentLayout::Count;b.selected=false;++count;
+    }
+    return count;
+}

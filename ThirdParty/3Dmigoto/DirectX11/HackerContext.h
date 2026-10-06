@@ -196,6 +196,8 @@ private:
 	// is visual-only: the game's ADS input and therefore its recoil/spread
 	// suppression remain enabled.
 	bool BeginADSFrozenHandPalette(UINT indexCount, UINT startIndex, INT baseVertex);
+    bool BeginPneumaticPumpPalette(UINT indexCount);
+    bool BeginPneumaticPumpHandPalette(UINT indexCount);
 	void EndADSFrozenHandPalette();
 	ID3D11Buffer *mADSFrozenHandsCB;
 	ID3D11Buffer *mADSFrozenHandsSavedCB;
@@ -356,6 +358,10 @@ private:
 	// extra draw call, not a patch to an existing one.
 	void DrawAmmoDisplay();
 	void DrawWatchDisplay();
+	void DrawHolsteredChargerVisual();
+	void CacheNativeChargerReplayPass(UINT indexCount, UINT instanceCount,
+		UINT startIndex, INT baseVertex, UINT startInstance);
+	void DrawHolsteredNativeChargerReplay();
 	void DrawVRReticle();
 	void DrawVRLaserDot();
 	void DrawVRMenu();
@@ -581,7 +587,7 @@ public:
 	// cycle itself (timing) or the specific values it writes (data).
 	void PatchInstanceXformAtOffset(ID3D11Buffer *buf, UINT offset, bool isWeaponLayout);
 	bool SubstituteWeaponInstanceBuffer(UINT indexCount, bool classifying,
-		bool leftHand = false, bool rightHandOnly = false);
+		bool leftHand = false, bool rightHandOnly = false, unsigned chargerHandProfile = 0);
 	void RestoreWeaponInstanceBuffer();
 
 	// Metro2033ReduxVR: clears the per-frame "already corrected" offset

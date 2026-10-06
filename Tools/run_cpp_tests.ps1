@@ -18,6 +18,34 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_native_scripted_assembly.cpp'; Extra = @() },
+    @{ Source = 'test_equipment_layout.cpp'; Extra = @('/wd4505'); Isolated = $true; Fixture = 'fixtures/approved_vr_equipment_layout.txt' },
+    @{ Source = 'test_pneumatic_pump.cpp'; Extra = @() },
+    @{ Source = 'test_helsing_pump.cpp'; Extra = @() },
+    @{ Source = 'test_gas_mask_damage.cpp'; Extra = @() },
+    @{ Source = 'test_gas_mask_removal_mount.cpp'; Extra = @() },
+    @{ Source = 'test_lighter_body_input.cpp'; Extra = @() },
+    @{ Source = 'test_temple_tap.cpp'; Extra = @() },
+    @{ Source = 'test_equipment_grab_sizes.cpp'; Extra = @() },
+    @{ Source = 'test_equipment_grab_renderer.cpp'; Extra = @('d3d11.lib','d3dcompiler.lib') },
+    @{ Source = 'test_filter_time.cpp'; Extra = @() },
+    @{ Source = 'test_filter_visual_input.cpp'; Extra = @() },
+    @{ Source = 'test_healing_injection.cpp'; Extra = @() },
+    @{ Source = 'test_native_charger_lifecycle.cpp'; Extra = @() },
+    @{ Source = 'test_charger_contact_trace.cpp'; Extra = @() },
+    @{ Source = 'test_charger_handle_grab.cpp'; Extra = @() },
+    @{ Source = 'test_native_visual_scene_lifecycle.cpp'; Extra = @() },
+    @{ Source = 'test_equipment_body_frame.cpp'; Extra = @() },
+    @{ Source = 'test_native_visual_mount.cpp'; Extra = @() },
+    @{ Source = 'test_metro_harness_server.cpp'; Extra = @(); Isolated = $true },
+    @{ Source = 'test_metro_harness_policy.cpp'; Extra = @() },
+    @{ Source = 'test_native_visual_boundary.cpp'; Extra = @() },
+    @{ Source = 'test_native_charger_boundary_gpu.cpp'; Extra = @('d3d11.lib') },
+    @{ Source = 'test_native_charger_phase_observation.cpp'; Extra = @() },
+    @{ Source = 'test_native_charger_body_transfer.cpp'; Extra = @() },
+    @{ Source = 'test_native_visual_gauge.cpp'; Extra = @() },
+    @{ Source = 'test_native_charger_input.cpp'; Extra = @() },
+    @{ Source = 'test_laser_attachment_space.cpp'; Extra = @() },
     @{ Source = 'test_native_visibility_coverage.cpp'; Extra = @() },
     @{ Source = 'test_native_visibility_adapter.cpp'; Extra = @('/wd4505') },
     @{ Source = 'test_native_camera_command_credits.cpp'; Extra = @() },
@@ -31,13 +59,25 @@ $tests = @(
 foreach ($test in $tests) {
     $sourcePath = Join-Path $PSScriptRoot $test.Source
     $baseName = [IO.Path]::GetFileNameWithoutExtension($test.Source)
-    $objectPath = Join-Path $outputRoot "$baseName.obj"
-    $executablePath = Join-Path $outputRoot "$baseName.exe"
+    $testOutputRoot = $outputRoot
+    if ($test.Isolated) {
+        $testOutputRoot = Join-Path $outputRoot ($baseName + '-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $testOutputRoot | Out-Null
+    }
+    $objectPath = Join-Path $testOutputRoot "$baseName.obj"
+    $executablePath = Join-Path $testOutputRoot "$baseName.exe"
     $arguments = @('/nologo', '/O2', '/EHsc', '/W4', '/WX') + $test.Extra + @($sourcePath, "/Fo$objectPath", "/Fe$executablePath")
     & cl.exe @arguments
     if ($LASTEXITCODE -ne 0) { throw "Compilation failed: $($test.Source)" }
-    & $executablePath
-    if ($LASTEXITCODE -ne 0) { throw "Test failed: $($test.Source)" }
+    $testArguments = @()
+    if ($test.Fixture) { $testArguments = @(Join-Path $PSScriptRoot $test.Fixture) }
+    Push-Location $testOutputRoot
+    try {
+        & $executablePath @testArguments
+        if ($LASTEXITCODE -ne 0) { throw "Test failed: $($test.Source)" }
+    } finally {
+        Pop-Location
+    }
 }
 
 Write-Host "All $($tests.Count) C++ tests passed."

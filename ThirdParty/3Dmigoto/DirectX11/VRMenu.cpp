@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+#include <cmath>
 #include "log.h"
 #include "VRPose.h"
 
@@ -50,13 +51,13 @@ namespace {
 	static const unsigned kNativeSceneWidth = 3620;
 	static const unsigned kNativeSceneHeight = 2009;
 
-	static const int kTabCount = 4;
+	static const int kTabCount = 5;
 	int RowCount()
 	{
-		// Picture, Controls, UI, Advanced. Display-only headings and the current
+		// Picture, Controls, UI, Advanced, Body. Display-only headings and the current
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
-		static const int rows[kTabCount] = { 8, 6, 6, 16 };
+		static const int rows[kTabCount] = { 8, 6, 6, 16, 6 };
 		return rows[sCurrentTab];
 	}
 
@@ -75,6 +76,8 @@ namespace {
 			return sSelectedRow == 4;
 		if (sCurrentTab == 2)
 			return sSelectedRow >= 1 && sSelectedRow <= 3;
+		if (sCurrentTab == 4)
+			return sSelectedRow == 4;
 		if (sCurrentTab == 3)
 			return (sSelectedRow >= 0 && sSelectedRow <= 5)
 				|| (sSelectedRow >= 7 && sSelectedRow <= 12);
@@ -107,6 +110,7 @@ namespace {
 			else if (sSelectedRow == 4) s.scopeSensitivityMeters = max(0.01f,
 				min(0.30f, s.scopeSensitivityMeters + direction * 0.01f));
 			else if (sSelectedRow == 5) ResetCurrentCategory();
+
 			break;
 		case 2:
 			if (sSelectedRow == 0) s.reticleEnabled = !s.reticleEnabled;
@@ -151,6 +155,14 @@ namespace {
 			}
 			else if (sSelectedRow == 15) ResetDefaults();
 			break;
+		case 4:
+			if (sSelectedRow == 0) VRPose::ToggleEquipmentCalibration();
+			else if (sSelectedRow == 1) VRPose::ResetEquipmentLayout();
+			else if (sSelectedRow == 2) VRPose::ToggleEquipmentGrabCalibration();
+			else if (sSelectedRow == 3) VRPose::ResetEquipmentGrabSizes();
+			else if (sSelectedRow == 4) s.equipmentTurnDegrees = max(25.f, min(80.f, s.equipmentTurnDegrees + direction * 5.f));
+			else if (sSelectedRow == 5) ResetCurrentCategory();
+			break;
 		}
 		// Advanced offsets preview live and persist only through their explicit
 		// Apply buttons. Other categories retain immediate persistence.
@@ -176,6 +188,7 @@ namespace {
 		s.scopeSensitivityMeters = 0.05f;
 		s.turning = TurningMode::Smooth;
 		s.snapAngle = 30;
+		s.equipmentTurnDegrees = 55.f;
 		s.reticleEnabled = true;
 		s.ammoCounterEnabled = true;
 		s.hudSize = 1.0f;
@@ -253,6 +266,7 @@ void Save()
 	fprintf(f, "turning=%d\nsnap_angle=%d\nreticle_enabled=%d\nammo_counter_enabled=%d\nhud_size=%.4f\n",
 		(int)s.turning, s.snapAngle, s.reticleEnabled ? 1 : 0,
 		s.ammoCounterEnabled ? 1 : 0, s.hudSize);
+	fprintf(f, "equipment_turn_degrees=%.4f\n", s.equipmentTurnDegrees);
 	fprintf(f, "weapon_position=%.5f,%.5f,%.5f\nweapon_rotation=%.5f,%.5f,%.5f\n",
 		s.weaponPosition[0], s.weaponPosition[1], s.weaponPosition[2],
 		s.weaponRotation[0], s.weaponRotation[1], s.weaponRotation[2]);
@@ -341,6 +355,7 @@ void Initialize()
 		ReadBool(f, "swap_analog_sticks", &sSettings.swapAnalogSticks);
 		ReadInt(f, "turning", (int *)&sSettings.turning);
 		ReadInt(f, "snap_angle", &sSettings.snapAngle);
+		ReadFloat(f, "equipment_turn_degrees", &sSettings.equipmentTurnDegrees);
 		ReadBool(f, "reticle_enabled", &sSettings.reticleEnabled);
 		ReadBool(f, "ammo_counter_enabled", &sSettings.ammoCounterEnabled);
 		ReadFloat(f, "hud_size", &sSettings.hudSize);
@@ -366,6 +381,8 @@ void Initialize()
 	sSettings.resolutionPreset = max(0, min(4, sSettings.resolutionPreset));
 	sSettings.scopeSensitivityMeters = max(0.01f,
 		min(0.30f, sSettings.scopeSensitivityMeters));
+	sSettings.equipmentTurnDegrees = std::isfinite(sSettings.equipmentTurnDegrees)
+		? max(25.f, min(80.f, sSettings.equipmentTurnDegrees)) : 55.f;
 	sAppliedResolutionScale = sSettings.resolutionScale;
 	LogInfo("VR resolution: startup scale latched=%.4f preset=%d\n",
 		sAppliedResolutionScale, sSettings.resolutionPreset);
@@ -592,6 +609,9 @@ void ResetCurrentCategory()
 			sizeof(sSettings.weaponPosition));
 		memcpy(sSettings.weaponRotation, defaults.weaponRotation,
 			sizeof(sSettings.weaponRotation));
+		break;
+	case 4:
+		sSettings.equipmentTurnDegrees = defaults.equipmentTurnDegrees;
 		break;
 	}
 	Save();

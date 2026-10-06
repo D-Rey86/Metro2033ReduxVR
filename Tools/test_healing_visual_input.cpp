@@ -1,0 +1,160 @@
+#include <Windows.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cmath>
+#include <initializer_list>
+#include "../ThirdParty/3Dmigoto/DirectX11/HealingGeometry.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/PrologueHandContact.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/EquipmentLayout.h"
+static bool IsEquipmentCalibrationActive(){return false;}
+static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point anchor,float out[12]){
+    static EquipmentLayout::Layout layout;return EquipmentLayout::Pose(layout,id,body,anchor,out);
+}
+struct Globals{unsigned frame_no=1;float vrEyeOffsetView[2][3]={};float vrViewCorrection3x4[12]={1,0,0,0,0,1,0,0,0,0,1,0};} globalState,*G=&globalState;
+struct EquipmentSnapshot{EquipmentBody::Frame body;float head[12]={},left[12]={},right[12]={};bool leftValid=true,rightValid=true;unsigned frame=1,recenter=1;};
+static EquipmentSnapshot sample;
+static bool gameplay=true,menu=false,contactHit=true;
+namespace VRMenu{struct Settings{bool gamepadMode=false;};static Settings settings;bool IsOpen(){return menu;}Settings& GetSettings(){return settings;}}
+static bool IsGameplayModeActive(){return gameplay;}
+static bool GetEquipmentSnapshot(EquipmentSnapshot& s){s=sample;return true;}
+static float testScale=1;static float TrackingWorldScale(){return testScale;}
+static bool IsLeftHandNearWeapon(){return false;}
+struct HandContactDescriptor{bool prologue=false;bool valid=true;unsigned frame=1,recenter=1,device=1;unsigned long long epoch=1;float controllerFromModel[12]={};};
+static HandContactDescriptor sRenderedContact;
+static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
+static unsigned sChargerInputLeftIndex=1,sHealingInputRightIndex=2,sGasMaskVisualFrame=1;
+static bool sGasMaskVisualKnown=true;
+static unsigned char playerBytes[0xc00]={},equipmentBytes[0x100]={},itemBytes[0x1000]={};
+static const BYTE* equipmentVtable[0x40]={};static const BYTE* itemVtable[0x100]={};
+static volatile PVOID sGasMaskStatePlayer=playerBytes;
+static bool ResolveMetroPlayer(void** p){*p=(void*)sGasMaskStatePlayer;return *p!=nullptr;}
+namespace ChargerHandleGrab{EquipmentBody::Point ContactHalfSize(bool=false){return {.0933529883f,.0668527393f,.0443786119f};}bool ContactInHandle(const float*,const float*,const float*,const float*,float* r,bool=false){for(int i=0;i<12;++i)r[i]=(i==0||i==5||i==10)?1.f:0.f;return contactHit;}}
+static bool EquipmentGrabHit(unsigned id,const float m[12],EquipmentBody::Point h){return id==EquipmentLayout::Syringes&&HealingVisual::PickupOverlap(m,h);}
+#include "../ThirdParty/3Dmigoto/DirectX11/HealingVisualInput.inl"
+static unsigned checks=0;
+static void check_impl(bool b,unsigned line){++checks;if(!b){std::printf("FAIL %u line %u\n",checks,line);std::exit(1);}}
+#define check(b) check_impl((b),__LINE__)
+static unsigned& bits(){return *(unsigned*)(itemBytes+0x478);}
+static void chest(){const float m[12]={1,0,0,.12f,0,1,0,1.45f,0,0,1,-.1f};memcpy(sample.left,m,sizeof(m));}
+static float rightPalmOffset=0;
+static bool publishRight=true;
+static bool tick(bool grip,bool blocked=false,bool trigger=false){
+    ++G->frame_no;sample.frame=sRenderedContact.frame=sGasMaskVisualFrame=G->frame_no;
+    if(publishRight){
+        sHealingRightKnown=true;sHealingRightFrame=G->frame_no;sHealingRightEpoch=sample.body.epoch;
+        sHealingRightRecenter=sample.recenter;sHealingRightDevice=sHealingInputRightIndex;
+        for(unsigned i=0;i<3;++i){sHealingRightBounds[i]=-.05f;sHealingRightBounds[i+3]=.05f;}
+        sHealingRightBounds[0]+=rightPalmOffset;sHealingRightBounds[3]+=rightPalmOffset;
+    }
+    return UpdateHealingVisualInput(grip,blocked,trigger);
+}
+static void prepareStroke(){
+    const float m[12]={1,0,0,.12f,0,0,-1,1.2f,0,1,0,-.4f};memcpy(sample.left,m,sizeof(m));
+    check(tick(true));check(!sHealingRequestedPlayer);
+}
+int main(){
+    check(NativeVisualReplay::MountInverse(HealingVisual::ModelFromGrip(),sRenderedContact.controllerFromModel));
+    float overlap[12]={1,0,0,.06f,0,1,0,0,0,0,1,0};
+    check(HealingVisual::PickupOverlap(overlap,ChargerHandleGrab::ContactHalfSize()));
+    overlap[3]=.2f;check(!HealingVisual::PickupOverlap(overlap,ChargerHandleGrab::ContactHalfSize()));
+    DispatchPendingHealingAction();
+    *(BYTE**)(playerBytes+0xb70)=equipmentBytes;*(unsigned*)(equipmentBytes+0xe8)=1;
+    *(const BYTE***)(equipmentBytes)=equipmentVtable;equipmentVtable[0xc8/8]=sHealingNativeBase+0x4f70d0;
+    *(BYTE**)(equipmentBytes+0x70)=itemBytes+0x430;*(const BYTE***)(itemBytes+0x430)=itemVtable;
+    itemVtable[0x448/8]=sHealingNativeBase+0x1d6440;bits()=31;
+    unsigned value=0;check(ReadHealingInventory(playerBytes,&value)&&value==31);check(HealingVisual::Count(value)==5);
+    bits()=27;check(ReadHealingInventory(playerBytes,&value)&&HealingVisual::Count(value)==4);
+    bits()=32;check(!ReadHealingInventory(playerBytes,&value));bits()=31;
+    itemVtable[0x448/8]=nullptr;check(!ReadHealingInventory(playerBytes,&value));itemVtable[0x448/8]=sHealingNativeBase+0x1d6440;
+    *(unsigned*)(equipmentBytes+0xe8)=0;check(!ReadHealingInventory(playerBytes,&value));*(unsigned*)(equipmentBytes+0xe8)=1;
+    sample.body.valid=true;sample.body.epoch=1;sample.body.origin={0,1.7f,0};
+    const float h[12]={1,0,0,0,0,1,0,1.7f,0,0,1,0};memcpy(sample.head,h,sizeof(h));
+    sample.right[0]=sample.right[5]=sample.right[10]=1;sample.right[3]=2;sample.right[7]=2;sample.right[11]=2;chest();SetHealingVisualReady(true);
+    // Render/input agreement with actual grip, nonzero eye offset, and world scales.
+    float savedContact[12];memcpy(savedContact,sRenderedContact.controllerFromModel,sizeof(savedContact));
+    const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+    memcpy(sRenderedContact.controllerFromModel,identity,sizeof(identity));
+    for(float scale : {0.75f,1.f,1.5f}){
+        testScale=scale;G->vrEyeOffsetView[0][0]=.032f;
+        float grip[12],headGrip[12],controller[12],expected[12];
+        check(HealingFixedGrip(sample,grip));
+        check(NativeVisualReplay::TrackingItemToHead(sample.head,grip,scale,headGrip));
+        check(NativeVisualReplay::TrackingItemToHead(sample.head,sample.left,scale,controller));
+        NativeVisualReplay::MountMultiply(controller,HealingVisual::ModelFromGrip(),expected);
+        for(unsigned r=0;r<3;++r)expected[r*4+3]+=G->vrEyeOffsetView[0][r];
+        for(unsigned j=0;j<12;++j)check(fabsf(expected[j]-headGrip[j])<1e-5f);
+    }
+    testScale=1;G->vrEyeOffsetView[0][0]=0;
+    memcpy(sRenderedContact.controllerFromModel,savedContact,sizeof(savedContact));
+    check(!tick(false));float poses[5][12];unsigned mask=0;int held=-1;
+    check(GetHealingVisualTransforms(poses,&mask,&held)&&mask==31&&held==-1);
+    check(tick(true));check(GetHealingVisualTransforms(poses,&mask,&held)&&mask==31&&held==0);
+    check(!sHealingRequestedPlayer);check(tick(true));check(!sHealingRequestedPlayer);
+    prepareStroke();sample.left[11]=-.07f;check(tick(true,false,true));check(sHealingRequestedPlayer==playerBytes);
+    sHealingRequestedPlayer=nullptr;check(tick(true));check(!sHealingRequestedPlayer);
+    check(GetHealingVisualTransforms(poses,&mask,&held)&&held==0); // no optimistic consumption
+    bits()=27;check(tick(true));check(GetHealingVisualTransforms(poses,&mask,&held)&&mask==15&&held==-1);
+    check(!tick(false));chest();check(tick(true));check(!tick(true,true));check(!tick(true));check(!tick(false));
+    contactHit=false;check(!tick(true));check(!tick(false));contactHit=true;
+    check(tick(true));menu=true;check(!tick(true));menu=false;check(!tick(true));check(!tick(false));
+    check(tick(true));sample.body.epoch=2;sRenderedContact.epoch=2;check(!tick(true));check(!tick(false));
+    check(tick(true));sGasMaskVisualKnown=false;check(!tick(true));sGasMaskVisualKnown=true;check(!tick(true));check(!tick(false));
+    bits()=0;check(!tick(true));check(GetHealingVisualTransforms(poses,&mask,&held)&&mask==0);check(!tick(false));bits()=31;
+    chest();check(tick(true));prepareStroke();sample.right[3]=.12f;sample.right[7]=1.2f;sample.right[11]=-.28f;
+    sample.left[11]=-.35f;check(tick(true,false,true));check(sHealingRequestedPlayer==playerBytes);check(!tick(false));check(!sHealingRequestedPlayer);
+    // The actual rendered palm is 13cm away from the controller origin.
+    sample.right[3]=2;sample.right[7]=2;sample.right[11]=2;rightPalmOffset=.13f;chest();check(tick(true));prepareStroke();
+    sample.right[3]=-.01f;sample.right[7]=1.2f;sample.right[11]=-.28f;
+    sample.left[11]=-.35f;check(tick(true,false,true));check(sHealingRequestedPlayer==playerBytes);check(!tick(false));
+    EquipmentBody::Point palm{};check(HealingRightPalm(sample,palm));check(fabsf(palm.x-.12f)<1e-5f);
+    publishRight=false;check(!tick(false));check(!tick(false));check(!HealingRightPalm(sample,palm));
+    publishRight=true;rightPalmOffset=0;
+    // No withdrawal, speed, travel, angle or left-hand-motion requirement.
+    sample.right[3]=2;sample.right[7]=2;sample.right[11]=2;
+    chest();check(tick(true));check(!sHealingRequestedPlayer);
+    auto touching=HealingVisual::Tip(sample.left);
+    sample.right[3]=touching.x;sample.right[7]=touching.y;sample.right[11]=touching.z;
+    check(tick(true,false,true));check(sHealingRequestedPlayer==playerBytes);
+    sHealingRequestedPlayer=nullptr;check(tick(true));check(!sHealingRequestedPlayer);check(!tick(false));
+    // Natural angled contact: movement opposite the needle axis still heals
+    // when the actual needle reaches the hand, after deliberate withdrawal.
+    sample.right[3]=2;sample.right[7]=2;sample.right[11]=2;
+    chest();check(tick(true));prepareStroke();
+    sample.left[11]=-.45f;sample.right[3]=.12f;sample.right[7]=1.2f;sample.right[11]=-.37f;
+    check(tick(true,false,true));check(sHealingRequestedPlayer==playerBytes);check(!tick(false));
+    // Head/body motion into a stationary needle must not heal.
+    sample.right[3]=2;sample.right[7]=2;sample.right[11]=2;chest();check(tick(true));prepareStroke();
+    sample.left[11]=-.25f;check(tick(true));check(!sHealingRequestedPlayer);
+    sample.body.origin.z=-.3f;check(tick(true));check(!sHealingRequestedPlayer);check(!tick(false));sample.body.origin.z=0;
+    check(HealingVisual::InTorso({0,-.45f,-.08f}));check(!HealingVisual::InTorso({.5f,-.45f,-.08f}));
+    check(HealingVisual::InRightHand({1,2,3},{1,2,3}));check(!HealingVisual::InRightHand({1.2f,2,3},{1,2,3}));
+    // Contact without trigger does not heal. Trigger held before pickup also
+    // cannot inject until released and pulled again.
+    sample.right[3]=2;sample.right[7]=2;sample.right[11]=2;chest();
+    check(tick(true,false,true));check(HealingSuppressEquipmentMenu());
+    auto contactTip=HealingVisual::Tip(sample.left);
+    sample.right[3]=contactTip.x;sample.right[7]=contactTip.y;sample.right[11]=contactTip.z;
+    check(tick(true,false,true));check(!sHealingRequestedPlayer);
+    check(tick(true));check(!sHealingRequestedPlayer);check(HealingSuppressEquipmentMenu());
+    check(tick(true,false,true));check(sHealingRequestedPlayer==playerBytes);
+    check(!tick(false,false,true));check(HealingSuppressEquipmentMenu());
+    check(!tick(false));check(!HealingSuppressEquipmentMenu());
+    // Torso contact alone waits for trigger as well.
+    sample.right[3]=2;sample.right[7]=2;sample.right[11]=2;chest();check(tick(true));prepareStroke();
+    sample.left[11]=-.07f;check(tick(true));check(!sHealingRequestedPlayer);
+    check(tick(true,false,true));check(sHealingRequestedPlayer==playerBytes);check(!tick(false));
+    // Full hand bounds must contain every influence-box corner, including fingers.
+    float palette[512]={};for(unsigned i=0;i<40;++i){palette[(i*3+1)*4]=1;palette[(i*3+2)*4+1]=1;palette[(i*3+3)*4+2]=1;}
+    float bounds[6];check(HealingHand::Bounds(palette,512,identity,bounds));
+    check(bounds[0]>.77f&&bounds[3]>.99f&&bounds[4]>.02f&&bounds[5]>.09f);
+    float parent[12];check(NativeVisualReplay::TrackingItemToHead(sample.head,sample.right,1,parent));
+    PublishHealingRightHand(parent,palette,512);check(sHealingRightKnown);
+    check(fabsf(sHealingRightBounds[0]-bounds[0])<1e-5f&&fabsf(sHealingRightBounds[5]-bounds[5])<1e-5f);
+    bool contains=false;EquipmentBody::Point centre{};
+    EquipmentBody::Point finger={sample.right[3]+bounds[3]-.001f,sample.right[7]+(bounds[1]+bounds[4])*.5f,sample.right[11]+(bounds[2]+bounds[5])*.5f};
+    check(HealingRightPalm(sample,centre,&finger,&contains)&&contains);
+    finger.x+=.01f;check(HealingRightPalm(sample,centre,&finger,&contains)&&!contains);
+    check(!HealingHand::Bounds(palette,16,identity,bounds));
+    std::printf("PASS %u healing inventory/input/one-shot/cancellation checks\n",checks);
+}

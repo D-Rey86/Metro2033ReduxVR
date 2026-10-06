@@ -1,10 +1,31 @@
+#include "PneumaticAttachmentSpace.h"
+#include "HealingGeometry.h"
 #include "VRPose.h"
+#include "NativeScriptedAssembly.h"
+#include "TempleTapGesture.h"
 #include "JournalButtonPulse.h"
 #include "JournalPresentation.h"
 #include "NativeCameraCommandCredits.h"
 #include "NativeBodyTurnIntent.h"
 #include "NativeVisibilityCoverage.h"
 #include "VRCompatibility.h"
+#include "NativeChargerInput.h"
+#include "EquipmentBodyFrame.h"
+#if defined(METRO_TEST_HARNESS)
+#include "MetroHarnessServer.h"
+#endif
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+#include "NativeVisualMount.h"
+#include "EquipmentLayout.h"
+#include "EquipmentGrabGeometry.h"
+#if defined(METRO_GAS_MASK_VISUAL)
+#include "GasMaskVisualMount.h"
+#include "GasMaskDamage.h"
+#include "FilterTime.h"
+#endif
+#include "ChargerContactTrace.h"
+#include "ChargerHandleGrab.h"
+#endif
 
 #include <cmath>
 #include <cstdarg>
@@ -3429,7 +3450,7 @@ namespace VRPose {
 	static bool IsLeftHandPulledAwayFromHead();
 	static bool IsLeftHandNearWaist();
 	static bool IsLeftHandNearFrontWaist();
-	static bool GetLeftHandBodyLocalMeters(float out[3]);
+	static bool GetLeftHandBodyLocalMeters(float out[3], float *controller = nullptr, float *head = nullptr);
 	static bool IsLeftHandNearChest();
 	static bool IsLeftHandNearMouth();
 	static bool GetLeftHandHeadLocalMeters(float out[3]);
@@ -3449,12 +3470,15 @@ namespace VRPose {
 	static void InstallNativeFlashlightInputManagerHook();
 	static void InstallGasMaskTransitionProbe();
 	static void InstallGasMaskClassProbe();
-	static void UpdateNativeFlashlightGesture(bool leftGrip);
+	static void UpdateNativeFlashlightGesture(bool leftGrip,bool blocked);
 	static bool UpdateNativeChargerGesture(bool leftGrip);
 	static bool UpdateNativeGasMaskGesture(bool leftGrip);
 	static bool UpdateNativeFilterGesture(bool leftGrip);
 	static bool InvokeNativeFilterReplacement();
 	static bool ResolveMetroPlayer(void **playerOut);
+#if defined(METRO_GAS_MASK_VISUAL)
+	static void DispatchPendingHealingAction();
+#endif
 	static bool QueryNativeChargerOut(void *player, bool *out,
 		unsigned *equipmentStateOut = NULL);
 	static bool QueryNativeGasMaskWorn(void *player, bool *wornOut,
@@ -4075,6 +4099,355 @@ namespace VRPose {
 	static volatile LONG sChargerAdjustMode = 0;
 	static volatile LONG sChargerRightHandAdjustMode = 0;
 	static volatile LONG sChargerBodyLastSeenTick = 0;
+	// Visual-only publication of the established charger gesture. 0=idle at
+	// the body mount, 1=grabbed/pulling, 2=native action queued (proxy hidden).
+	// The three-float pull offset is guarded because input and rendering can be
+	// submitted from different threads; no pose enumeration occurs in render.
+	static volatile LONG sHolsteredChargerVisualState = 0;
+	static SRWLOCK sHolsteredChargerVisualLock = SRWLOCK_INIT;
+	static float sHolsteredChargerPullOffsetBody[3] = { 0,0,0 };
+	// Shared by rendering and acquisition: raised height and 10cm inward placement.
+	// Still inside the established grab volume; do not expand into filter input.
+	static constexpr float sChargerWaistAnchor[3] = { 0.05f, -0.50f, 0.08f };
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+	static NativeVisualReplay::ControllerAttachment sChargerControllerAttachment;
+	static float sChargerAttachedHeadPose[12] = {};
+	static unsigned sChargerAttachedFrame = ~0u;
+	static bool sChargerAttachedValid = false;
+	static bool sChargerAttachedSession = false, sChargerAttachedSawOut = false;
+	static vr::TrackedDeviceIndex_t sChargerInputLeftIndex = vr::k_unTrackedDeviceIndexInvalid;
+	static vr::TrackedDeviceIndex_t sHealingInputRightIndex = vr::k_unTrackedDeviceIndexInvalid;
+	static vr::TrackedDeviceIndex_t sChargerAttachedDevice = vr::k_unTrackedDeviceIndexInvalid;
+	bool IsChargerAttachmentPreviewEnabled()
+	{
+#if defined(METRO_VISUAL_EQUIPMENT)
+		return true;
+#else
+		static const bool enabled = GetFileAttributesA(
+			"VisualGestures/test_charger_controller_attachment.txt") != INVALID_FILE_ATTRIBUTES;
+		return enabled;
+#endif
+	}
+	struct EquipmentSnapshot {
+		EquipmentBody::Frame body;
+		float head[12] = {}, left[12] = {}, right[12] = {};
+		bool leftValid = false, rightValid = false;
+		unsigned frame = ~0u, recenter = 0;
+	};
+	static SRWLOCK sEquipmentLock = SRWLOCK_INIT;
+	static EquipmentBody::SmoothOrientation sEquipmentOrientation;
+	static EquipmentSnapshot sEquipmentSnapshot;
+	static unsigned long long sEquipmentEpoch = 1;
+	static LONGLONG sEquipmentTick = 0;
+	void ResetEquipmentBodyFrame()
+	{
+		AcquireSRWLockExclusive(&sEquipmentLock);
+		sEquipmentOrientation.Reset();
+		sEquipmentSnapshot = EquipmentSnapshot{};
+		++sEquipmentEpoch;
+		sEquipmentTick = 0;
+		ReleaseSRWLockExclusive(&sEquipmentLock);
+	}
+	static bool GetEquipmentSnapshot(EquipmentSnapshot& snapshot)
+	{
+		AcquireSRWLockShared(&sEquipmentLock);
+		snapshot = sEquipmentSnapshot;
+		ReleaseSRWLockShared(&sEquipmentLock);
+		return snapshot.body.valid && snapshot.frame == G->frame_no
+			&& snapshot.recenter == GetControllerRecenterGeneration();
+	}
+#include "EquipmentLayoutStorage.inl"
+	struct HandContactDescriptor {
+        bool prologue=false;
+		float controllerFromModel[12]={};
+		unsigned frame=~0u,recenter=0;
+		unsigned long long epoch=0;
+		vr::TrackedDeviceIndex_t device=vr::k_unTrackedDeviceIndexInvalid;
+		bool valid=false;
+	};
+	static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
+	static HandContactDescriptor sRenderedContact;
+	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue)
+	{
+		if(!IsChargerAttachmentPreviewEnabled())return;
+		HandContactDescriptor contact;contact.prologue=prologue;EquipmentSnapshot snapshot;
+		if(supportedPose&&GetEquipmentSnapshot(snapshot)&&snapshot.leftValid){
+			float controller[12],inverse[12];
+			if(NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller)
+				&&NativeVisualReplay::MountInverse(controller,inverse)){
+				NativeVisualReplay::MountMultiply(inverse,desired,contact.controllerFromModel);
+				contact.valid=NativeVisualReplay::MountFinite(contact.controllerFromModel,12);
+				contact.frame=snapshot.frame;contact.recenter=snapshot.recenter;
+				contact.epoch=snapshot.body.epoch;contact.device=sChargerInputLeftIndex;
+			}
+		}
+		AcquireSRWLockExclusive(&sRenderedContactLock);sRenderedContact=contact;ReleaseSRWLockExclusive(&sRenderedContactLock);
+	}
+	static bool RenderedHandTouchesChargerHandle()
+	{
+		EquipmentSnapshot snapshot;if(!GetEquipmentSnapshot(snapshot)||!snapshot.leftValid||!G->vrStereoParamsValid)return false;
+		HandContactDescriptor contact;AcquireSRWLockShared(&sRenderedContactLock);
+		contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
+		// Input precedes this frame's draw. Reuse the last rendered calibration,
+		// but evaluate it with THIS frame's cached controller/HMD/body poses.
+		if(!contact.valid||snapshot.frame-contact.frame>1||contact.epoch!=snapshot.body.epoch
+			||contact.recenter!=snapshot.recenter||contact.device!=sChargerInputLeftIndex)return false;
+		float controller[12],item[12],handle[12],relative[12];
+		if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller)
+			||!EquipmentMount(EquipmentLayout::Charger,snapshot.body,{sChargerWaistAnchor[0],sChargerWaistAnchor[1],sChargerWaistAnchor[2]},item)
+			||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),handle))return false;
+		// The rendered hand pre-cancels C0 only; equipment additionally subtracts
+		// eye0. Put both in actual head-centred visual space before testing contact.
+		return ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,handle,G->vrEyeOffsetView[0],relative,contact.prologue)
+			&&EquipmentGrabHit(EquipmentLayout::Charger,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
+	}
+	static SRWLOCK sHandleContactLock = SRWLOCK_INIT;
+	static ChargerContactTrace::Gate sHandleContactGate;
+#if defined(METRO_EQUIPMENT_PICKUP_TRACE)
+    static unsigned sEquipmentPickupTraceFrame=~0u;
+#endif
+	static bool ChargerHandleContactTraceEnabled()
+	{
+#if defined(METRO_EQUIPMENT_PICKUP_TRACE)
+        return true;
+#elif defined(METRO_VISUAL_EQUIPMENT)
+		return false;
+#else
+		static const bool enabled = GetFileAttributesA(
+			"VisualGestures/measure_charger_handle_contact.txt") != INVALID_FILE_ATTRIBUTES;
+		return enabled;
+#endif
+	}
+	static void WriteContactArray(FILE* f,const char* name,const float* values,unsigned count)
+	{
+		fprintf(f,",\"%s\":[",name);
+		for(unsigned n=0;n<count;++n)fprintf(f,"%s%.9g",n?",":"",double(values[n]));
+		fprintf(f,"]");
+	}
+	static void MeasureChargerHandlePress(bool nearWeapon)
+	{
+		if(!ChargerHandleContactTraceEnabled())return;
+		EquipmentSnapshot snapshot;
+		if(!GetEquipmentSnapshot(snapshot)||!snapshot.leftValid
+			||!NativeVisualReplay::MountFinite(snapshot.left,12))return;
+		AcquireSRWLockExclusive(&sHandleContactLock);
+		const unsigned sequence=sHandleContactGate.Begin(G->frame_no);
+#if defined(METRO_EQUIPMENT_PICKUP_TRACE)
+        if(sequence)sEquipmentPickupTraceFrame=G->frame_no;
+#endif
+		FILE* f=nullptr;
+		if(sequence && !_wfopen_s(&f,L"VisualGestures/charger_handle_contact.jsonl",
+			sequence==1?L"wb":L"ab") && f) {
+			fprintf(f,"{\"schema\":1,\"kind\":\"press\",\"sequence\":%u,\"frame\":%u,\"epoch\":%llu,\"world_scale\":%.9g,\"weapon_guard\":%s",
+				sequence,G->frame_no,snapshot.body.epoch,double(TrackingWorldScale()),nearWeapon?"true":"false");
+			WriteContactArray(f,"tracking_from_controller",snapshot.left,12);
+			WriteContactArray(f,"tracking_from_head",snapshot.head,12);
+			float body[12];
+			snapshot.body.ItemTransform({0,0,0},body);
+			WriteContactArray(f,"tracking_from_body",body,12);
+			WriteContactArray(f,"charger_anchor_body",sChargerWaistAnchor,3);
+#if defined(METRO_EQUIPMENT_PICKUP_TRACE)
+            WriteContactArray(f,"tracking_from_right",snapshot.right,12);
+            WriteContactArray(f,"input_eye_offset",G->vrEyeOffsetView[0],3);
+            WriteContactArray(f,"input_correction",G->vrViewCorrection3x4,12);
+            HandContactDescriptor contact;
+            AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
+            fprintf(f,",\"contact_valid\":%u,\"contact_age\":%u,\"contact_epoch\":%llu,\"contact_device\":%u",
+                unsigned(contact.valid),snapshot.frame-contact.frame,contact.epoch,unsigned(contact.device));
+            WriteContactArray(f,"controller_from_contact_model",contact.controllerFromModel,12);
+            for(unsigned i=0;i<EquipmentLayout::Count;++i){
+                float mount[12]={};EquipmentMount(i,snapshot.body,EquipmentLayout::Anchor(i),mount);
+                char name[32];sprintf_s(name,"tracking_from_item_%u",i);WriteContactArray(f,name,mount,12);
+            }
+#endif
+			fprintf(f,"}\n");fclose(f);
+		}
+		ReleaseSRWLockExclusive(&sHandleContactLock);
+	}
+	bool WantsChargerHandleContactHand()
+	{
+		if(!ChargerHandleContactTraceEnabled())return false;
+		AcquireSRWLockShared(&sHandleContactLock);
+		const bool pending=sHandleContactGate.Pending(G->frame_no);
+		ReleaseSRWLockShared(&sHandleContactLock);
+		return pending;
+	}
+	void RecordChargerHandleContactHand(const float desired[12],const float wrist[3],
+		const float centre[3],const float offset[3],unsigned skeleton)
+	{
+		if(!ChargerHandleContactTraceEnabled()||!NativeVisualReplay::MountFinite(desired,12)
+			||!NativeVisualReplay::MountFinite(wrist,3)||!NativeVisualReplay::MountFinite(centre,3)
+			||!NativeVisualReplay::MountFinite(offset,3))return;
+		AcquireSRWLockExclusive(&sHandleContactLock);
+		const unsigned sequence=sHandleContactGate.Take(G->frame_no);
+		FILE* f=nullptr;
+		if(sequence && !_wfopen_s(&f,L"VisualGestures/charger_handle_contact.jsonl",L"ab") && f) {
+			fprintf(f,"{\"schema\":1,\"kind\":\"hand\",\"sequence\":%u,\"frame\":%u,\"skeleton\":%u",
+				sequence,G->frame_no,skeleton);
+			WriteContactArray(f,"desired_from_posed_hand",desired,12);
+			WriteContactArray(f,"posed_wrist",wrist,3);
+			WriteContactArray(f,"posed_hand_centroid",centre,3);
+			WriteContactArray(f,"saved_wrist_offset",offset,3);
+#if defined(METRO_EQUIPMENT_PICKUP_TRACE)
+            WriteContactArray(f,"draw_correction",G->vrViewCorrection3x4,12);
+            WriteContactArray(f,"draw_eye_offset",G->vrEyeOffsetView[0],3);
+            WriteContactArray(f,"draw_eye_projection",G->vrEyeProjection4x4[0],16);
+#endif
+			fprintf(f,"}\n");fclose(f);
+		}
+		ReleaseSRWLockExclusive(&sHandleContactLock);
+	}
+	static void UpdateEquipmentBodyFrame(bool haveLeft,bool haveRight)
+	{
+		if (!IsChargerAttachmentPreviewEnabled()) return;
+		// One publication per input frame, using the existing compositor cache.
+		// No runtime/device queries, allocation, render work or diagnostics.
+		const auto& hmd = sFrameRenderPoses[vr::k_unTrackedDeviceIndex_Hmd];
+		const float* h = &hmd.mDeviceToAbsoluteTracking.m[0][0];
+		if (!sFrameRenderPosesValid || !hmd.bPoseIsValid || !hmd.bDeviceIsConnected
+			|| !IsGameplayModeActive() || VRMenu::IsOpen() || VRMenu::GetSettings().gamepadMode
+			) {
+			ResetEquipmentBodyFrame(); return;
+		}
+		for (unsigned i=0;i<12;++i) if (!std::isfinite(h[i])) { ResetEquipmentBodyFrame(); return; }
+		const unsigned recenter = GetControllerRecenterGeneration();
+		// GetTickCount64 quantizes elapsed time into ~15.6ms steps on this
+		// system: at headset refresh rates that freezes some rotation frames.
+		// QPC frequency is immutable; resolve once, sample only once per update.
+		static const LONGLONG frequency = []() -> LONGLONG {
+			LARGE_INTEGER value = {};
+			return QueryPerformanceFrequency(&value) ? value.QuadPart : 0;
+		}();
+		LARGE_INTEGER counter = {};
+		if (frequency <= 0 || !QueryPerformanceCounter(&counter)) {
+			ResetEquipmentBodyFrame(); return;
+		}
+		const LONGLONG now = counter.QuadPart;
+		AcquireSRWLockExclusive(&sEquipmentLock);
+		if (sEquipmentSnapshot.frame == G->frame_no && sEquipmentSnapshot.recenter == recenter) {
+			ReleaseSRWLockExclusive(&sEquipmentLock); return;
+		}
+		if (sEquipmentSnapshot.recenter != recenter) ++sEquipmentEpoch;
+		float headYaw = 0.f;
+		if (!EquipmentBody::HeadYaw(h,&headYaw)) {
+			const auto& previous = sEquipmentOrientation.Snapshot();
+			if (!previous.valid || previous.epoch != sEquipmentEpoch) {
+				sEquipmentSnapshot = EquipmentSnapshot{};
+				ReleaseSRWLockExclusive(&sEquipmentLock); return;
+			}
+			headYaw = std::atan2(previous.rightZ,previous.rightX);
+		}
+		const float seconds = sEquipmentTick && now >= sEquipmentTick
+			? float(double(now-sEquipmentTick)/double(frequency)) : 0.f;
+		sEquipmentTick = now;
+		// The Body menu controls head-turn freedom; retain the 20-degree
+		// start/stop gap and existing response for all mounted equipment.
+		const float turnDegrees = VRMenu::GetSettings().equipmentTurnDegrees;
+		sEquipmentOrientation.Update(headYaw,{h[3],h[7],h[11]},
+			sEquipmentEpoch,true,seconds,turnDegrees*EquipmentBody::Pi/180.f,
+			(turnDegrees-20.f)*EquipmentBody::Pi/180.f,6.f);
+		sEquipmentSnapshot.body = sEquipmentOrientation.Snapshot();
+		sEquipmentSnapshot.frame = G->frame_no;
+		sEquipmentSnapshot.recenter = recenter;
+		memcpy(sEquipmentSnapshot.head,h,sizeof(sEquipmentSnapshot.head));
+		sEquipmentSnapshot.leftValid = false;
+		if (haveLeft && sChargerInputLeftIndex < vr::k_unMaxTrackedDeviceCount) {
+			const auto& hand = sFrameRenderPoses[sChargerInputLeftIndex];
+			if (hand.bPoseIsValid && hand.bDeviceIsConnected) {
+				memcpy(sEquipmentSnapshot.left,hand.mDeviceToAbsoluteTracking.m,sizeof(sEquipmentSnapshot.left));
+				sEquipmentSnapshot.leftValid = true;
+			}
+		}
+		sEquipmentSnapshot.rightValid = false;
+		if(haveRight && sHealingInputRightIndex < vr::k_unMaxTrackedDeviceCount){
+			const auto& hand=sFrameRenderPoses[sHealingInputRightIndex];
+			if(hand.bPoseIsValid && hand.bDeviceIsConnected){
+				memcpy(sEquipmentSnapshot.right,hand.mDeviceToAbsoluteTracking.m,sizeof(sEquipmentSnapshot.right));
+				sEquipmentSnapshot.rightValid=true;
+			}
+		}
+		ReleaseSRWLockExclusive(&sEquipmentLock);
+	}
+	// Shared public visual adapter: future items supply only their body-local
+	// placement. Software turning already rotates the game camera/body together;
+	// adding that yaw here in raw tracking space would double-apply the turn.
+	bool GetEquipmentBodyVisualTransform(const float local[3], float out[12])
+	{
+		EquipmentSnapshot snapshot;
+		if (!local || !out || !GetEquipmentSnapshot(snapshot)) return false;
+		float item[12];
+		return EquipmentMount(EquipmentLayout::Charger,snapshot.body,{local[0],local[1],local[2]},item)
+			&& NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out);
+	}
+	static void PublishChargerAttachment(const float *controller, const float *head, bool acquire)
+	{
+		if (!IsChargerAttachmentPreviewEnabled()) return;
+		EquipmentSnapshot snapshot;
+		const bool haveBody = !acquire || GetEquipmentSnapshot(snapshot);
+		const unsigned long long epoch = 1ull + GetControllerRecenterGeneration();
+		AcquireSRWLockExclusive(&sHolsteredChargerVisualLock);
+		if (acquire) {
+			sChargerAttachedSession = false;
+			sChargerAttachedDevice = sChargerInputLeftIndex;
+			sChargerControllerAttachment.Reset();
+			if (haveBody) {
+				float item[12];
+				sChargerAttachedSession = EquipmentMount(EquipmentLayout::Charger,snapshot.body,
+					{sChargerWaistAnchor[0],sChargerWaistAnchor[1],sChargerWaistAnchor[2]},item)
+					&& sChargerControllerAttachment.Begin(controller,item,epoch);
+			}
+			sChargerAttachedSawOut = false;
+		}
+		float item[12];
+		sChargerAttachedValid = sChargerControllerAttachment.Pose(controller,epoch,item)
+			&& NativeVisualReplay::TrackingItemToHead(head,item,TrackingWorldScale(),sChargerAttachedHeadPose);
+		if (!sChargerAttachedValid) sChargerAttachedSession = false;
+		sChargerAttachedFrame = G->frame_no;
+		ReleaseSRWLockExclusive(&sHolsteredChargerVisualLock);
+	}
+	void ResetPersistentChargerAttachment()
+	{
+		AcquireSRWLockExclusive(&sHolsteredChargerVisualLock);
+		sChargerControllerAttachment.Reset();
+		sChargerAttachedSession = sChargerAttachedSawOut = sChargerAttachedValid = false;
+		ReleaseSRWLockExclusive(&sHolsteredChargerVisualLock);
+	}
+	bool GetPersistentChargerAttachment(float out[12], bool nativeOut)
+	{
+		if (!out || !IsChargerAttachmentPreviewEnabled()) return false;
+		AcquireSRWLockExclusive(&sHolsteredChargerVisualLock);
+		if (sChargerAttachedSawOut && !nativeOut) {
+			sChargerControllerAttachment.Reset();
+			sChargerAttachedSession = sChargerAttachedSawOut = sChargerAttachedValid = false;
+		}
+		if (sChargerAttachedSession && nativeOut) sChargerAttachedSawOut = true;
+		const bool valid = sChargerAttachedSession && sChargerAttachedValid && sChargerAttachedFrame == G->frame_no;
+		if (valid) memcpy(out,sChargerAttachedHeadPose,sizeof(sChargerAttachedHeadPose));
+		ReleaseSRWLockExclusive(&sHolsteredChargerVisualLock);
+		return valid;
+	}
+	static void UpdatePersistentChargerAttachment(bool haveLeft)
+	{
+		if (!IsChargerAttachmentPreviewEnabled()) return;
+		AcquireSRWLockShared(&sHolsteredChargerVisualLock);
+		const bool active = sChargerAttachedSession;
+		const auto acquiredDevice = sChargerAttachedDevice;
+		ReleaseSRWLockShared(&sHolsteredChargerVisualLock);
+		if (!active) return;
+		// Reuse this input poll's role lookup and the already published frame poses.
+		// No new runtime query, device enumeration or pose-array copy.
+		if (!haveLeft || !sFrameRenderPosesValid || sChargerInputLeftIndex >= vr::k_unMaxTrackedDeviceCount
+			|| acquiredDevice != sChargerInputLeftIndex || VRMenu::IsOpen() || VRMenu::GetSettings().gamepadMode) {
+			ResetPersistentChargerAttachment(); return;
+		}
+		const auto& head = sFrameRenderPoses[vr::k_unTrackedDeviceIndex_Hmd];
+		const auto& hand = sFrameRenderPoses[sChargerInputLeftIndex];
+		if (!head.bPoseIsValid || !head.bDeviceIsConnected || !hand.bPoseIsValid || !hand.bDeviceIsConnected) {
+			ResetPersistentChargerAttachment(); return;
+		}
+		PublishChargerAttachment(&hand.mDeviceToAbsoluteTracking.m[0][0],&head.mDeviceToAbsoluteTracking.m[0][0],false);
+	}
+#endif
 	// Final headset-verified charger assembly and charger-only right-hand
 	// placements. Local files remain optional per-user overrides.
 	static float sChargerAdjust[3] = {
@@ -4090,7 +4463,29 @@ namespace VRPose {
 		-0.058000f, 0.000000f, 0.000000f
 	};
 	static bool sChargerAdjustLoaded = false;
-	static bool sChargerRightHandAdjustLoaded = false;
+	static bool sChargerRightHandAdjustLoaded[3] = {};
+    static float sVariantChargerRightPosition[2][3] = {
+        {0.071883f,-0.165728f,0}, {0.100500f,-0.077639f,-0.430330f}};
+    static float sVariantChargerRightRotation[2][3] = {
+        {-0.058f,0,0}, {-0.000001f,0,0}};
+    static volatile LONG sChargerRightHandProfile = 0;
+    static unsigned sChargerRightHandEditingProfile = 0;
+    static unsigned ChargerHandProfile(unsigned p) { return p < 3 ? p : 0; }
+    static float* ChargerHandPosition(unsigned p) {
+        return p ? sVariantChargerRightPosition[p-1] : sChargerRightHandAdjust;
+    }
+    static float* ChargerHandRotation(unsigned p) {
+        return p ? sVariantChargerRightRotation[p-1] : sChargerRightHandRotationAdjust;
+    }
+    static const char* ChargerHandFile(unsigned p) {
+        static const char* files[] = {"vr_charger_right_hand_offset.txt",
+            "vr_charger_right_hand_clothing_offset.txt",
+            "vr_charger_right_hand_late_offset.txt"};
+        return files[p];
+    }
+    void MarkChargerRightHandProfile(unsigned profile) {
+        InterlockedExchange(&sChargerRightHandProfile, ChargerHandProfile(profile));
+    }
 	static volatile LONG sWatchAdjustMode = 0;
 	// Final normal-game rigid wrist-watch placement. The external assembly file
 	// is an optional override, not a clean-install dependency.
@@ -4383,58 +4778,64 @@ namespace VRPose {
 		}
 	}
 
-	static void LoadChargerRightHandAdjust()
+	static void LoadChargerRightHandAdjust(unsigned profile)
 	{
-		if (sChargerRightHandAdjustLoaded)
+        float* position = ChargerHandPosition(profile);
+        float* rotation = ChargerHandRotation(profile);
+		if (sChargerRightHandAdjustLoaded[profile])
 			return;
-		sChargerRightHandAdjustLoaded = true;
+		sChargerRightHandAdjustLoaded[profile] = true;
 		FILE *f = NULL;
-		if (fopen_s(&f, "vr_charger_right_hand_offset.txt", "r") == 0 && f) {
+		if (fopen_s(&f, ChargerHandFile(profile), "r") == 0 && f) {
 			const int count = fscanf_s(f, "%f %f %f %f %f %f",
-				&sChargerRightHandAdjust[0], &sChargerRightHandAdjust[1],
-				&sChargerRightHandAdjust[2],
-				&sChargerRightHandRotationAdjust[0],
-				&sChargerRightHandRotationAdjust[1],
-				&sChargerRightHandRotationAdjust[2]);
+				&position[0], &position[1],
+				&position[2],
+				&rotation[0],
+				&rotation[1],
+				&rotation[2]);
 			fclose(f);
 			if (count != 6) {
 				const float defaultPosition[3] = {
-					0.071883f, -0.165728f, 0.000000f
+					profile == 2 ? 0.100500f : 0.071883f,
+                    profile == 2 ? -0.077639f : -0.165728f,
+                    profile == 2 ? -0.430330f : 0.000000f
 				};
 				const float defaultRotation[3] = {
-					-0.058000f, 0.000000f, 0.000000f
+					profile == 2 ? -0.000001f : -0.058000f, 0.000000f, 0.000000f
 				};
-				memcpy(sChargerRightHandAdjust, defaultPosition,
-					sizeof(sChargerRightHandAdjust));
-				memcpy(sChargerRightHandRotationAdjust, defaultRotation,
-					sizeof(sChargerRightHandRotationAdjust));
+				memcpy(position, defaultPosition,
+					sizeof(float)*3);
+				memcpy(rotation, defaultRotation,
+					sizeof(float)*3);
 			}
 		}
 		for (unsigned i = 0; i < 3; ++i) {
-			sChargerRightHandAdjust[i] = max(-0.75f,
-				min(0.75f, sChargerRightHandAdjust[i]));
-			sChargerRightHandRotationAdjust[i] = max(-3.14159f,
-				min(3.14159f, sChargerRightHandRotationAdjust[i]));
+			position[i] = max(-0.75f,
+				min(0.75f, position[i]));
+			rotation[i] = max(-3.14159f,
+				min(3.14159f, rotation[i]));
 		}
 	}
 
-	static void SaveChargerRightHandAdjust()
+	static void SaveChargerRightHandAdjust(unsigned profile)
 	{
+        float* position = ChargerHandPosition(profile);
+        float* rotation = ChargerHandRotation(profile);
 		FILE *f = NULL;
-		if (fopen_s(&f, "vr_charger_right_hand_offset.txt", "w") == 0 && f) {
+		if (fopen_s(&f, ChargerHandFile(profile), "w") == 0 && f) {
 			fprintf(f, "%.6f %.6f %.6f %.6f %.6f %.6f\n",
-				sChargerRightHandAdjust[0], sChargerRightHandAdjust[1],
-				sChargerRightHandAdjust[2],
-				sChargerRightHandRotationAdjust[0],
-				sChargerRightHandRotationAdjust[1],
-				sChargerRightHandRotationAdjust[2]);
+				position[0], position[1],
+				position[2],
+				rotation[0],
+				rotation[1],
+				rotation[2]);
 			fclose(f);
 			LogInfo("VRPose charger: saved right hand pos=(%.3f %.3f %.3f) "
-				"rot=(%.1f %.1f %.1f deg)\n", sChargerRightHandAdjust[0],
-				sChargerRightHandAdjust[1], sChargerRightHandAdjust[2],
-				sChargerRightHandRotationAdjust[0] * 57.29578f,
-				sChargerRightHandRotationAdjust[1] * 57.29578f,
-				sChargerRightHandRotationAdjust[2] * 57.29578f);
+				"rot=(%.1f %.1f %.1f deg)\n", position[0],
+				position[1], position[2],
+				rotation[0] * 57.29578f,
+				rotation[1] * 57.29578f,
+				rotation[2] * 57.29578f);
 		}
 	}
 
@@ -4940,6 +5341,72 @@ namespace VRPose {
 		return seen != 0 && (DWORD)(GetTickCount() - seen) < 250;
 	}
 
+	bool GetHolsteredChargerVisualTransform(float out[12], bool *grabbed)
+	{
+		if (!out || !sLastPolledPoseValid)
+			return false;
+		const LONG state = InterlockedCompareExchange(
+			&sHolsteredChargerVisualState, 0, 0);
+		if (state == 2)
+			return false;
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+		if (state == 1 && IsChargerAttachmentPreviewEnabled()) {
+			AcquireSRWLockShared(&sHolsteredChargerVisualLock);
+			const bool valid = sChargerAttachedValid && sChargerAttachedFrame == G->frame_no;
+			if (valid) memcpy(out,sChargerAttachedHeadPose,sizeof(sChargerAttachedHeadPose));
+			ReleaseSRWLockShared(&sHolsteredChargerVisualLock);
+			if (grabbed) *grabbed = true;
+			return valid;
+		}
+#endif
+
+		float pull[3] = {};
+		AcquireSRWLockShared(&sHolsteredChargerVisualLock);
+		memcpy(pull, sHolsteredChargerPullOffsetBody, sizeof(pull));
+		ReleaseSRWLockShared(&sHolsteredChargerVisualLock);
+		if (grabbed)
+			*grabbed = state == 1;
+
+		// User-adjusted anchor stays inside the existing acquisition volume.
+		// Use the same position for acquisition to avoid a jump on pickup.
+		const float bodyLocal[3] = {
+			sChargerWaistAnchor[0] + pull[0], sChargerWaistAnchor[1] + pull[1],
+			sChargerWaistAnchor[2] + pull[2]
+		};
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+		if (IsChargerAttachmentPreviewEnabled())
+			return GetEquipmentBodyVisualTransform(bodyLocal,out);
+#endif
+		const vr::HmdMatrix34_t &head = sLastPolledPose;
+		float rightX = head.m[0][0];
+		float rightZ = head.m[2][0];
+		const float rightLength = sqrtf(rightX * rightX + rightZ * rightZ);
+		if (rightLength < 1.0e-5f)
+			return false;
+		rightX /= rightLength;
+		rightZ /= rightLength;
+		const float bodyAxes[3][3] = {
+			{ rightX, 0.0f, rightZ },
+			{ 0.0f, 1.0f, 0.0f },
+			{ rightZ, 0.0f, -rightX },
+		};
+		const float worldScale = TrackingWorldScale();
+		for (unsigned row = 0; row < 3; ++row) {
+			const float gameSign = row == 2 ? -1.0f : 1.0f;
+			for (unsigned column = 0; column < 3; ++column) {
+				out[row * 4 + column] = gameSign * (
+					head.m[0][row] * bodyAxes[column][0]
+					+ head.m[1][row] * bodyAxes[column][1]
+					+ head.m[2][row] * bodyAxes[column][2]);
+			}
+			out[row * 4 + 3] = worldScale * (
+				out[row * 4 + 0] * bodyLocal[0]
+				+ out[row * 4 + 1] * bodyLocal[1]
+				+ out[row * 4 + 2] * bodyLocal[2]);
+		}
+		return true;
+	}
+
 	static bool IsJournalLighterRecentlyActive()
 	{
 		return IsLighterBodyRecentlyActive()
@@ -5159,6 +5626,10 @@ namespace VRPose {
 		if (!sVRSystem)
 			return false;
 		vr::TrackedDeviceIndex_t idx = sVRSystem->GetTrackedDeviceIndexForControllerRole(role);
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+		if (role == vr::TrackedControllerRole_LeftHand) sChargerInputLeftIndex = idx;
+		if (role == vr::TrackedControllerRole_RightHand) sHealingInputRightIndex = idx;
+#endif
 		if (idx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 		return sVRSystem->GetControllerState(idx, out, sizeof(*out));
@@ -7270,6 +7741,67 @@ namespace VRPose {
 			flags, alternate);
 	}
 
+
+	// Charger-only listener hook. Do not suppress SendInput or the global action
+	// queue: both still receive a complete down/up pair, including for weapons.
+	typedef bool (*tNativeChargerInputListener)(void*, int, int, int);
+	static tNativeChargerInputListener sNativeChargerInputListener = NULL;
+	static const BYTE* const* sNativeChargerInputGlobal = NULL;
+	static bool HookedNativeChargerInputListener(void* listener, int action, int flags, int value)
+	{
+		if (action == 29 && flags == 2 && sVRSystem
+			&& !VRMenu::GetSettings().gamepadMode) {
+			bool ignoreAutoHolster = false;
+			__try {
+				const BYTE* input = sNativeChargerInputGlobal ? *sNativeChargerInputGlobal : NULL;
+				if (listener && input)
+					ignoreAutoHolster = NativeChargerInput::IsUnintendedPumpReleaseHolster(
+						action, flags, *((const BYTE*)listener + 8), input[0x11C],
+						*((const BYTE*)listener + 0x3D));
+			} __except (EXCEPTION_EXECUTE_HANDLER) {
+				ignoreAutoHolster = false;
+			}
+			// The audited release path returns false after auto-holstering.
+			// Preserve that return without taking the unintended holster branch.
+			if (ignoreAutoHolster) return false;
+		}
+		return sNativeChargerInputListener(listener, action, flags, value);
+	}
+	static void InstallNativeChargerInputHook()
+	{
+		static bool attempted = false;
+		if (attempted) return;
+		static BYTE* const base = (BYTE*)GetModuleHandleA(NULL);
+		BYTE* function = base + 0x348B70;
+		// Full callback identity from the runtime-confirmed engine path.
+		static const BYTE expected[] = {
+			0x40,0x53,0x48,0x83,0xEC,0x20,0x48,0x8B,0xD9,0x83,0xFA,0x1D,0x74,0x48,0x83,0xFA,
+			0x21,0x74,0x1F,0x83,0xFA,0x4C,0x75,0x7B,0x41,0xF6,0xC0,0x02,0x74,0x75,0x48,0x8B,
+			0x01,0x44,0x8D,0x42,0xB5,0xB2,0x02,0xFF,0x50,0x28,0xB0,0x01,0x48,0x83,0xC4,0x20,
+			0x5B,0xC3,0x4C,0x8D,0x89,0xB0,0xF9,0xFF,0xFF,0xBA,0x21,0x00,0x00,0x00,0x48,0x81,
+			0xC1,0xA0,0xFE,0xFF,0xFF,0xE8,0x56,0x6A,0xF1,0xFF,0x84,0xC0,0x74,0x45,0xB0,0x01,
+			0x48,0x83,0xC4,0x20,0x5B,0xC3,0x41,0xF6,0xC0,0x01,0x74,0x37,0x0F,0xB6,0x41,0x08,
+			0x2C,0x03,0x3C,0x01,0x77,0x2D,0x48,0x81,0xC1,0xE0,0xFD,0xFF,0xFF,0x48,0x8B,0x01,
+			0xFF,0x90,0xB0,0x02,0x00,0x00,0x85,0xC0,0x74,0x19,0x48,0x8B,0x03,0x41,0xB8,0x01,
+			0x00,0x00,0x00,0xB2,0x04,0x48,0x8B,0xCB,0xFF,0x50,0x28,0xB0,0x01,0x48,0x83,0xC4,
+			0x20,0x5B,0xC3,0x48,0x8B,0x05,0x2E,0x92,0x9B,0x00,0x80,0xB8,0x1C,0x01,0x00,0x00,
+			0x00,0x75,0x47,0x80,0x7B,0x3D,0x00,0x74,0x41,0x0F,0xB6,0x43,0x08,0x2C,0x03,0x3C,
+			0x01,0x77,0x37,0x48,0x8B,0x83,0xC8,0xFA,0xFF,0xFF,0x48,0x85,0xC0,0x74,0x2B,0x48,
+			0x83,0x38,0x00,0x74,0x25,0x48,0x8B,0x08,0x48,0x85,0xC9,0x74,0x07,0x48,0x81,0xC1,
+			0x60,0xFF,0xFF,0xFF,0x48,0x8B,0x01,0xFF,0x90,0xD8,0x06,0x00,0x00,0x48,0x85,0xC0,
+			0x74,0x08,0x48,0x8B,0xC8,0xE8,0x86,0x02,0xF4,0xFF,0x32,0xC0,0x48,0x83,0xC4,0x20,
+			0x5B,0xC3
+		};
+		if (memcmp(function, expected, sizeof(expected)) != 0) return;
+		attempted = true;
+		sNativeChargerInputGlobal = (const BYTE* const*)(base + 0xD01E38);
+		SIZE_T hookId = 0;
+		const DWORD error = cHookMgr.Hook(&hookId, (LPVOID*)&sNativeChargerInputListener,
+			function, HookedNativeChargerInputListener);
+		LogInfo("VRPose charger input: native release hook error=%u installed=%u\n",
+			(unsigned)error, sNativeChargerInputListener ? 1u : 0u);
+	}
+
 	static void InstallNativeFlashlightActionHook()
 	{
 		static bool installedOrFailed = false;
@@ -8328,6 +8860,12 @@ namespace VRPose {
 		return false;
 	}
 
+#if defined(METRO_TEST_HARNESS)
+	static void PollMetroTestHarness();
+#endif
+	static void DispatchPendingLighterAction();
+	static void DispatchPendingPumpAction();
+	static void DispatchPendingNightVisionAction();
 	static void DispatchPendingNativeFlashlightAction()
 	{
 		const int action = (int)InterlockedExchange(
@@ -8336,6 +8874,9 @@ namespace VRPose {
 			&sMetroPlayerActions, NULL, NULL);
 		if (!trampoline_MetroPlayerActionQueue)
 			return;
+#if defined(METRO_TEST_HARNESS)
+		PollMetroTestHarness();
+#endif
 		if (action >= 0 && playerActions) {
 			const int flags = (int)InterlockedCompareExchange(
 				&sMetroPlayerActionFlags, 0, 0);
@@ -8343,6 +8884,12 @@ namespace VRPose {
 			LogInfo("VRPose flashlight gesture: input thread dispatched native "
 				"wpn_light action=%d (0x%X) flags=0x%X\n", action, action, flags);
 		}
+#if defined(METRO_GAS_MASK_VISUAL)
+		DispatchPendingHealingAction();
+		DispatchPendingLighterAction();
+		DispatchPendingPumpAction();
+		DispatchPendingNightVisionAction();
+#endif
 		if (InterlockedExchange(&sPendingNativeFilterAction, 0) && playerActions) {
 			InvokeNativeFilterReplacement();
 		}
@@ -8357,6 +8904,9 @@ namespace VRPose {
 			};
 			BYTE *action = base ? base + 0x288EE0 : NULL;
 			if (!player || !action || memcmp(action, expected, sizeof(expected)) != 0) {
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+				ResetPersistentChargerAttachment();
+#endif
 				LogInfo("VRPose charger gesture: direct cplayer action unavailable "
 					"player=%p action=%p\n", player, action);
 			} else {
@@ -8367,6 +8917,9 @@ namespace VRPose {
 					invoked = true;
 				}
 				__except (EXCEPTION_EXECUTE_HANDLER) {}
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+				if (!invoked) ResetPersistentChargerAttachment();
+#endif
 				LogInfo("VRPose charger gesture: direct cplayer:action_charger "
 					"invoked=%d player=%p\n", invoked ? 1 : 0, player);
 			}
@@ -8400,6 +8953,7 @@ namespace VRPose {
 	// Current and previous front-end mode bytes (+0x138 / +0x139 of the state
 	// object behind the game manager; 1 = main-menu level, 0 = gameplay), with
 	// the same executable guard as IsNativeMainMenuActive. -1 when unreadable.
+    #include "PlayerLaserNativeRead.inl"
 	static bool ReadNativeMenuMode(int *mode, int *previous)
 	{
 		if (mode) *mode = -1;
@@ -8533,6 +9087,33 @@ namespace VRPose {
 		return cachedKnown;
 	}
 
+#if defined(METRO_TEST_HARNESS)
+	static void PollMetroTestHarness()
+	{
+		static MetroHarness::Server server;
+		server.Poll([](bool& known,bool& out,uint64_t& identity){
+			DWORD foreground=0;GetWindowThreadProcessId(GetForegroundWindow(),&foreground);
+			if(foreground!=GetCurrentProcessId()||!IsGameplayModeActive()
+				||VRMenu::IsOpen()||IsNativeMainMenuActive()||IsStartupIntro()
+				||VRMenu::GetSettings().gamepadMode)return false;
+			if(InterlockedCompareExchange(&sPadButtons,0,0)
+				||InterlockedCompareExchange(&sPadLX,0,0)
+				||InterlockedCompareExchange(&sPadLY,0,0))return false;
+			void* player=nullptr;
+			known=ResolveMetroPlayer(&player)&&player&&QueryNativeChargerOut(player,&out,nullptr);
+			identity=reinterpret_cast<uint64_t>(player);
+			return known;
+		},[](){
+			// Same native action/signature and input-thread queue as the accepted
+			// waist gesture. No new arbitrary-address or synthetic-fire interface.
+			const BYTE* base=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+			static const BYTE expected[]={0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x20,
+				0x48,0x8B,0xF9,0x48,0x8B,0x89,0x70,0x0B,0x00,0x00};
+			if(!base||memcmp(base+0x288EE0,expected,sizeof(expected)))return false;
+			return InterlockedCompareExchange(&sPendingNativeChargerAction,1,0)==0;
+		});
+	}
+#endif
 	static bool InvokeNativeFilterReplacement()
 	{
 		void *player = NULL;
@@ -8878,25 +9459,29 @@ namespace VRPose {
 		}
 	}
 
-	static void UpdateNativeFlashlightGesture(bool leftGrip)
-	{
-		static bool wasHeld = false;
-		const bool pressed = leftGrip && !wasHeld;
-		wasHeld = leftGrip;
-		if (!pressed)
-			return;
-		const bool menuOpen = VRMenu::IsOpen();
-		const bool gamepadMode = VRMenu::GetSettings().gamepadMode;
-		const bool gameplayActive = InterlockedCompareExchange(
-			&sGameplayModeActive, 0, 0) != 0;
-		const bool nearHead = IsLeftHandBesideHead();
-		const bool nearWeapon = IsLeftHandNearWeapon();
-		LogInfo("VRPose flashlight gesture start: head=%d weapon=%d gameplay=%d "
-			"menu=%d gamepad=%d\n", nearHead ? 1 : 0, nearWeapon ? 1 : 0,
-			gameplayActive ? 1 : 0, menuOpen ? 1 : 0, gamepadMode ? 1 : 0);
-		if (menuOpen || gamepadMode || !gameplayActive || !nearHead || nearWeapon)
-			return;
-
+    static volatile PVOID sNightVisionRequestedPlayer=nullptr;
+    static ULONGLONG sNightVisionRequestedAt=0;
+    static void DispatchPendingNightVisionAction(){
+        void* requested=InterlockedExchangePointer(&sNightVisionRequestedPlayer,nullptr);
+        if(!requested)return;
+        void* player=nullptr;
+        if(!IsGameplayModeActive()||VRMenu::IsOpen()||IsPauseMenuExpected()
+            ||IsEquipmentCalibrationActive()||GetTickCount64()-sNightVisionRequestedAt>500
+            ||!ResolveMetroPlayer(&player)||player!=requested)return;
+        const BYTE* base=(const BYTE*)GetModuleHandleW(nullptr);
+        __try {
+            BYTE* equipment=*(BYTE**)((BYTE*)player+0xB70);
+            if(!equipment||!*(const unsigned*)(equipment+0xE8))return;
+            const BYTE* target=(*(const BYTE***)equipment)[0x48/8];
+            static const BYTE expected[]={0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57,0x48,0x83,0xEC,0x40};
+            if(target!=base+0x4F8D30||memcmp(target,expected,sizeof(expected)))return;
+            // Registered nightvision action 0x2B -> +4FA2D0. Native inventory,
+            // animation and availability guards stay owned by the game.
+            ((bool(*)(void*,int,int))target)(equipment,0x2B,1);
+        }__except(EXCEPTION_EXECUTE_HANDLER){}
+    }
+    static void ToggleGestureFlashlight()
+    {
 		void *player = NULL;
 		void *torch = NULL;
 		if (!ResolveMetroPlayerTorch(&player, &torch)) {
@@ -8938,6 +9523,39 @@ namespace VRPose {
 			wasEnabled ? "off" : "on", changed, setterDescription);
 	}
 
+    static void UpdateNativeFlashlightGesture(bool leftGrip,bool blocked)
+    {
+        static TempleTap::Gesture gesture;
+        static void* previousPlayer=nullptr;
+        static unsigned recenter=~0u,device=~0u;
+        static unsigned long long epoch=0;
+        bool allowed=!blocked&&IsGameplayModeActive()&&!VRMenu::IsOpen()
+            &&!IsPauseMenuExpected()&&!VRMenu::GetSettings().gamepadMode;
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+        EquipmentSnapshot snapshot{};
+        allowed=allowed&&GetEquipmentSnapshot(snapshot)&&snapshot.leftValid;
+        if(recenter!=snapshot.recenter||device!=sChargerInputLeftIndex||epoch!=snapshot.body.epoch){
+            gesture.Cancel(leftGrip);InterlockedExchangePointer(&sNightVisionRequestedPlayer,nullptr);
+        }
+        recenter=snapshot.recenter;device=sChargerInputLeftIndex;epoch=snapshot.body.epoch;
+#endif
+        const bool edge=gesture.NeedsTarget(leftGrip);
+        void* player=previousPlayer;
+        if(allowed&&(edge||gesture.Pending())){
+            allowed=ResolveMetroPlayer(&player)&&player;
+            if(previousPlayer&&previousPlayer!=player)gesture.Cancel(leftGrip);
+            previousPlayer=player;
+        }
+        if(!allowed){previousPlayer=nullptr;InterlockedExchangePointer(&sNightVisionRequestedPlayer,nullptr);}
+        const bool temple=allowed&&edge&&IsLeftHandBesideHead()&&!IsLeftHandNearWeapon();
+        const auto action=gesture.Update(leftGrip,allowed,temple,GetTickCount64());
+        if(action==TempleTap::Action::Flashlight)ToggleGestureFlashlight();
+        else if(action==TempleTap::Action::NightVision){
+            sNightVisionRequestedAt=GetTickCount64();
+            InterlockedExchangePointer(&sNightVisionRequestedPlayer,player);
+        }
+    }
+
 	static bool UpdateNativeChargerGesture(bool leftGrip)
 	{
 		enum GestureState { Idle, PullingOut, Completed };
@@ -8945,14 +9563,26 @@ namespace VRPose {
 		static bool wasHeld = false;
 		static bool ownsPress = false;
 		static float pullStartLocal[3] = {};
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+		static EquipmentBody::Pull equipmentPull;
+		static vr::TrackedDeviceIndex_t pullDevice = vr::k_unTrackedDeviceIndexInvalid;
+#endif
 		const bool pressed = leftGrip && !wasHeld;
 		const bool released = !leftGrip && wasHeld;
 		wasHeld = leftGrip;
 		if (released) {
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+			if (state == PullingOut) ResetPersistentChargerAttachment();
+#endif
 			if (state == PullingOut)
 				LogInfo("VRPose charger gesture: pull cancelled before threshold\n");
 			state = Idle;
 			ownsPress = false;
+			InterlockedExchange(&sHolsteredChargerVisualState, 0);
+			AcquireSRWLockExclusive(&sHolsteredChargerVisualLock);
+			memset(sHolsteredChargerPullOffsetBody, 0,
+				sizeof(sHolsteredChargerPullOffsetBody));
+			ReleaseSRWLockExclusive(&sHolsteredChargerVisualLock);
 			return false;
 		}
 		if (!leftGrip)
@@ -8961,9 +9591,10 @@ namespace VRPose {
 		if (state == Idle) {
 			if (!pressed)
 				return false;
-			const bool nearFrontWaist = IsLeftHandNearFrontWaist();
+			bool nearFrontWaist = IsLeftHandNearFrontWaist();
 			float waistLocal[3] = {};
-			const bool haveWaistLocal = GetLeftHandBodyLocalMeters(waistLocal);
+			float controllerPose[12], headPose[12];
+			const bool haveWaistLocal = GetLeftHandBodyLocalMeters(waistLocal,controllerPose,headPose);
 			const bool nearWeapon = IsLeftHandNearWeapon();
 			const bool menuOpen = VRMenu::IsOpen();
 			const bool gamepadMode = VRMenu::GetSettings().gamepadMode;
@@ -8975,6 +9606,14 @@ namespace VRPose {
 			const bool playerKnown = ResolveMetroPlayer(&player) && player;
 			const bool chargerStateKnown = playerKnown && QueryNativeChargerOut(
 				player, &chargerOut, &equipmentState);
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+			if(chargerStateKnown&&!chargerOut&&IsChargerAttachmentPreviewEnabled())
+				nearFrontWaist=RenderedHandTouchesChargerHandle();
+#if !defined(METRO_EQUIPMENT_PICKUP_TRACE)
+			if(haveWaistLocal && chargerStateKnown && !chargerOut && gameplayActive && !menuOpen && !gamepadMode)
+				MeasureChargerHandlePress(nearWeapon);
+#endif
+#endif
 			LogInfo("VRPose charger gesture start: frontWaist=%d weapon=%d "
 				"gameplay=%d menu=%d gamepad=%d local=(%.3f %.3f %.3f) "
 				"valid=%d stateKnown=%d chargerOut=%d equipmentState=0x%02X\n",
@@ -8991,11 +9630,26 @@ namespace VRPose {
 			if (chargerOut) {
 				InterlockedExchange(&sPendingNativeChargerAction, 1);
 				state = Completed;
+				InterlockedExchange(&sHolsteredChargerVisualState, 2);
 				LogInfo("VRPose charger gesture: authoritative state is out; "
 					"front-waist click queued native holster action\n");
 			} else {
 				memcpy(pullStartLocal, waistLocal, sizeof(pullStartLocal));
 				state = PullingOut;
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+				if (IsChargerAttachmentPreviewEnabled()) {
+					EquipmentSnapshot snapshot;
+					if (!GetEquipmentSnapshot(snapshot)) return ownsPress;
+					equipmentPull.Begin(snapshot.body,{controllerPose[3],controllerPose[7],controllerPose[11]});
+					pullDevice = sChargerInputLeftIndex;
+				}
+				PublishChargerAttachment(controllerPose,headPose,true);
+#endif
+				AcquireSRWLockExclusive(&sHolsteredChargerVisualLock);
+				memset(sHolsteredChargerPullOffsetBody, 0,
+					sizeof(sHolsteredChargerPullOffsetBody));
+				ReleaseSRWLockExclusive(&sHolsteredChargerVisualLock);
+				InterlockedExchange(&sHolsteredChargerVisualState, 1);
 				LogInfo("VRPose charger gesture: authoritative state is away; "
 					"pull armed at (%.3f %.3f %.3f)\n",
 					pullStartLocal[0], pullStartLocal[1], pullStartLocal[2]);
@@ -9004,16 +9658,52 @@ namespace VRPose {
 
 		if (state == PullingOut) {
 			float currentLocal[3] = {};
-			if (!GetLeftHandBodyLocalMeters(currentLocal))
+			float controllerPose[12], headPose[12];
+			if (!GetLeftHandBodyLocalMeters(currentLocal,controllerPose,headPose)) {
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+				if (IsChargerAttachmentPreviewEnabled()) {
+					ResetPersistentChargerAttachment();
+					state = Completed; // Require release after tracking/menu loss.
+					InterlockedExchange(&sHolsteredChargerVisualState,0);
+					AcquireSRWLockExclusive(&sHolsteredChargerVisualLock);
+					memset(sHolsteredChargerPullOffsetBody,0,sizeof(sHolsteredChargerPullOffsetBody));
+					ReleaseSRWLockExclusive(&sHolsteredChargerVisualLock);
+				}
+#endif
 				return ownsPress;
-			const float dx = currentLocal[0] - pullStartLocal[0];
-			const float dy = currentLocal[1] - pullStartLocal[1];
-			const float dz = currentLocal[2] - pullStartLocal[2];
+			}
+			float dx = currentLocal[0] - pullStartLocal[0];
+			float dy = currentLocal[1] - pullStartLocal[1];
+			float dz = currentLocal[2] - pullStartLocal[2];
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+			if (IsChargerAttachmentPreviewEnabled()) {
+				EquipmentSnapshot snapshot;
+				EquipmentBody::Point delta;
+				if (pullDevice != sChargerInputLeftIndex || !GetEquipmentSnapshot(snapshot) || !equipmentPull.Delta(snapshot.body,
+					{controllerPose[3],controllerPose[7],controllerPose[11]},&delta)) {
+					ResetPersistentChargerAttachment();
+					state = Completed;
+					InterlockedExchange(&sHolsteredChargerVisualState,0);
+					AcquireSRWLockExclusive(&sHolsteredChargerVisualLock);
+					memset(sHolsteredChargerPullOffsetBody,0,sizeof(sHolsteredChargerPullOffsetBody));
+					ReleaseSRWLockExclusive(&sHolsteredChargerVisualLock);
+					return ownsPress;
+				}
+				dx=delta.x;dy=delta.y;dz=delta.z;
+			}
+			PublishChargerAttachment(controllerPose,headPose,false);
+#endif
+			AcquireSRWLockExclusive(&sHolsteredChargerVisualLock);
+			sHolsteredChargerPullOffsetBody[0] = dx;
+			sHolsteredChargerPullOffsetBody[1] = dy;
+			sHolsteredChargerPullOffsetBody[2] = dz;
+			ReleaseSRWLockExclusive(&sHolsteredChargerVisualLock);
 			const float distance = sqrtf(dx * dx + dy * dy + dz * dz);
 			const bool deliberateDirection = dy >= 0.10f || dz >= 0.10f;
 			if (distance >= 0.18f && deliberateDirection) {
 				InterlockedExchange(&sPendingNativeChargerAction, 1);
 				state = Completed;
+				InterlockedExchange(&sHolsteredChargerVisualState, 2);
 				LogInfo("VRPose charger gesture: pull completed distance=%.3f "
 					"delta=(%.3f %.3f %.3f); queued native draw action\n",
 					distance, dx, dy, dz);
@@ -9130,6 +9820,7 @@ namespace VRPose {
 		}
 		return state != Idle;
 	}
+
 
 	typedef void (*tMetroGasMaskTransition)(void *player, int mode,
 		int alternateAnimation);
@@ -9554,6 +10245,33 @@ namespace VRPose {
 		return state != Idle;
 	}
 
+#if defined(METRO_GAS_MASK_VISUAL)
+#include "GasMaskVisualInput.inl"
+#include "FilterVisualInput.inl"
+#include "HealingVisualInput.inl"
+#include "LighterVisualInput.inl"
+#include "PneumaticPumpInput.inl"
+static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* player,ChestPickupContacts& contacts)
+{
+    contacts.filter=InterlockedCompareExchange(&sFilterVisualReady,0,0)
+        &&TouchesVisibleFilter(snapshot)?1:0;
+    unsigned bits=0;
+    contacts.syringe=InterlockedCompareExchange(&sHealingVisualReady,0,0)
+        &&ReadHealingInventory(player,&bits)?FindHealingPickup(snapshot,HealingVisual::Count(bits)):-1;
+}
+#include "EquipmentCalibrationInput.inl"
+#endif
+#if !defined(METRO_TEST_HARNESS) && !defined(METRO_VISUAL_EQUIPMENT)
+	bool IsEquipmentCalibrationActive(){return false;}
+    bool IsEquipmentGrabCalibrationActive(){return false;}
+    void ToggleEquipmentGrabCalibration(){}
+    void ResetEquipmentGrabSizes(){}
+    unsigned GetEquipmentGrabBoxes(EquipmentGrabBox*,unsigned){return 0;}
+	void ToggleEquipmentCalibration(){}
+	void ResetEquipmentLayout(){}
+	const char* EquipmentCalibrationStatus(){return "VISUAL EQUIPMENT UNAVAILABLE";}
+#endif
+
 	static void ScanFlashlightActionStringXrefsOnce()
 	{
 		if (!kFlashlightActionXrefProbeEnabled)
@@ -9932,8 +10650,12 @@ namespace VRPose {
 		const bool journalActive = sJournalButton.Update(mod, leftStickClick,
 			IsJournalPresented());
 		const bool menuChord = mod && rightStickClick;
-		if (mod && !journalActive && !journalChord && !menuChord)
-			sModifierOnlyHeld = min(kEquipmentHoldFrames, sModifierOnlyHeld + 1);
+		if (mod && !journalActive && !journalChord && !menuChord
+#if defined(METRO_GAS_MASK_VISUAL)
+            && !HealingSuppressEquipmentMenu()
+#endif
+            )
+            sModifierOnlyHeld = min(kEquipmentHoldFrames, sModifierOnlyHeld + 1);
 		else
 			sModifierOnlyHeld = 0;
 		const bool gameMenuNavigation =
@@ -10136,6 +10858,7 @@ namespace VRPose {
 		ProcessOpenVRRecenterEvents();
 		InstallNativeCameraOwnershipObserver();
 		InstallNativeFlashlightActionHook();
+		InstallNativeChargerInputHook();
 		InstallNativeFilterReplacementHook();
 		InstallGasMaskPlayerActionHook();
 		LONG gasMaskDispatchCountdown = InterlockedCompareExchange(
@@ -10146,9 +10869,17 @@ namespace VRPose {
 		vr::VRControllerState_t left, right;
 		bool haveLeft = GetControllerState(vr::TrackedControllerRole_LeftHand, &left);
 		bool haveRight = GetControllerState(vr::TrackedControllerRole_RightHand, &right);
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+		UpdateEquipmentBodyFrame(haveLeft,haveRight);
+		UpdatePersistentChargerAttachment(haveLeft);
+#endif
 		const bool gamepadMode = VRMenu::GetSettings().gamepadMode;
-		if (!haveLeft && !haveRight && !gamepadMode)
+		if (!haveLeft && !haveRight && !gamepadMode) {
+#if defined(METRO_GAS_MASK_VISUAL)
+            UpdatePneumaticPumpInput(false,true);
+#endif
 			return;
+        }
 		XINPUT_STATE gamepad = {};
 		bool haveGamepad = false;
 		// Use the physical pad as the menu-toggle source whenever Gamepad Mode
@@ -10174,26 +10905,78 @@ namespace VRPose {
 			(left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
 		const bool rightGrip = haveRight &&
 			(right.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
-		static bool wasLeftGripForWeaponAcquire = false;
+#if defined(METRO_GAS_MASK_VISUAL)
+        UpdateEquipmentCalibration(leftGrip,haveRight?right.rAxis[0].x:0,haveRight?right.rAxis[0].y:0,haveLeft?left.rAxis[0].y:0);
+        const bool calibrationOwnsInput=sEquipmentCalibrationOwnsInput;
+#else
+        const bool calibrationOwnsInput=false;
+#endif
+        static bool wasLeftGripForWeaponAcquire = false;
+#if defined(METRO_GAS_MASK_VISUAL)
+        const bool pumpGripConsumed=UpdatePneumaticPumpInput(leftGrip,calibrationOwnsInput
+            ||(haveLeft&&(left.rAxis[1].x>.5f||(left.ulButtonPressed&(vr::ButtonMaskFromId(vr::k_EButton_A)|vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)))))
+            ||rightGrip);
+#else
+        const bool pumpGripConsumed=false;
+#endif
 		const bool leftGripPressedForWeapon = leftGrip
 			&& !wasLeftGripForWeaponAcquire;
+#if defined(METRO_EQUIPMENT_PICKUP_TRACE)
+        if(leftGripPressedForWeapon&&IsGameplayModeActive()&&!VRMenu::IsOpen())
+            MeasureChargerHandlePress(IsLeftHandNearWeapon());
+#endif
 		if (leftGripPressedForWeapon) {
 			InterlockedExchange(&sTwoHandGripAcquireAuthorized,
-				IsLeftHandNearWeapon() ? 1 : 0);
+				!calibrationOwnsInput && !pumpGripConsumed && IsLeftHandNearWeapon() ? 1 : 0);
 		} else if (!leftGrip) {
 			InterlockedExchange(&sTwoHandGripAcquireAuthorized, 0);
 		}
 		wasLeftGripForWeaponAcquire = leftGrip;
+        if(calibrationOwnsInput||pumpGripConsumed)InterlockedExchange(&sTwoHandGripAcquireAuthorized,0);
 		// The explicit central front-waist volume belongs to the charger. The
 		// left-side hip remains the gas mask, and the higher chest remains the
 		// filter, so each press is routed to one piece of equipment only.
-		const bool chargerGripConsumed = UpdateNativeChargerGesture(leftGrip);
+		#if defined(METRO_GAS_MASK_VISUAL)
+        const bool lighterGripConsumed=UpdateLighterVisualInput(leftGrip,calibrationOwnsInput||pumpGripConsumed);
+#else
+        const bool lighterGripConsumed=false;
+#endif
+        const bool equipmentGrip=leftGrip&&!lighterGripConsumed&&!calibrationOwnsInput&&!pumpGripConsumed;
+        const bool chargerGripConsumed = UpdateNativeChargerGesture(equipmentGrip);
+#if defined(METRO_GAS_MASK_VISUAL)
+        ChestPickupContacts chestPickup;
+		const bool gasMaskGripConsumed = UpdateGasMaskVisualInput(leftGrip,pumpGripConsumed||chargerGripConsumed||lighterGripConsumed||calibrationOwnsInput,chestPickup);
+#else
 		const bool gasMaskGripConsumed = chargerGripConsumed
 			? false : UpdateNativeGasMaskGesture(leftGrip);
+#endif
+#if defined(METRO_GAS_MASK_VISUAL)
+		const bool filterGripConsumed = UpdateFilterVisualInput(leftGrip,pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||lighterGripConsumed||calibrationOwnsInput,chestPickup.filter);
+#else
 		const bool filterGripConsumed = chargerGripConsumed || gasMaskGripConsumed
 			? false : UpdateNativeFilterGesture(leftGrip);
-		if (!chargerGripConsumed && !filterGripConsumed && !gasMaskGripConsumed)
-			UpdateNativeFlashlightGesture(leftGrip);
+#endif
+#if defined(METRO_GAS_MASK_VISUAL)
+		const bool healingGripConsumed=UpdateHealingVisualInput(leftGrip,pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||lighterGripConsumed||calibrationOwnsInput,haveLeft&&left.rAxis[1].x>0.5f,chestPickup.syringe);
+#if defined(METRO_EQUIPMENT_PICKUP_TRACE)
+        if(leftGripPressedForWeapon&&sEquipmentPickupTraceFrame==G->frame_no){
+            EquipmentSnapshot snapshot{};GetEquipmentSnapshot(snapshot);FILE* f=nullptr;
+            if(!fopen_s(&f,"VisualGestures/charger_handle_contact.jsonl","ab")&&f){
+                fprintf(f,"{\"kind\":\"pickup\",\"frame\":%u,\"charger_hit\":%u,\"mask_hit\":%u,\"filter_hit\":%u,\"syringe_hit\":%d,\"lighter_hit\":%u,\"mask_worn\":%u,\"syringe_count\":%u,\"syringe_held\":%d,\"lighter_out\":%u,\"calibration\":%u,\"consumed\":[%u,%u,%u,%u,%u]}\n",
+                    G->frame_no,unsigned(RenderedHandTouchesChargerHandle()),unsigned(TouchesVisibleGasMask(snapshot)),
+                    unsigned(TouchesVisibleFilter(snapshot)),FindHealingPickup(snapshot,sHealingCount),unsigned(TouchesVisibleLighter(snapshot)),
+                    unsigned(sGasMaskVisualWorn),sHealingCount,sHealingHeld,unsigned(sLighterVisualOut),unsigned(calibrationOwnsInput),
+                    unsigned(chargerGripConsumed),unsigned(gasMaskGripConsumed),unsigned(filterGripConsumed),unsigned(healingGripConsumed),unsigned(lighterGripConsumed));
+                fclose(f);
+            }
+        }
+#endif
+#else
+		const bool healingGripConsumed=false;
+#endif
+        // Always update edges/cancellation, including when another item owns grip.
+        UpdateNativeFlashlightGesture(leftGrip,pumpGripConsumed||calibrationOwnsInput||lighterGripConsumed
+            ||chargerGripConsumed||filterGripConsumed||gasMaskGripConsumed||healingGripConsumed);
 		if (!haveGamepad)
 			VRMenu::UpdateToggleInput(leftStickClick, rightStickClick, leftGrip, rightGrip);
 		const bool menuConfirm = haveRight &&
@@ -10219,7 +11002,7 @@ namespace VRPose {
 				menuConfirm, menuCancel);
 		static KeyBinding kW = { SC_W, false }, kA = { SC_A, false };
 		static KeyBinding kS = { SC_S, false }, kD = { SC_D, false };
-		if (VRMenu::IsOpen()) {
+		if (VRMenu::IsOpen() || calibrationOwnsInput) {
 			if (haveGamepad) {
 					const WORD buttons = gamepad.Gamepad.wButtons;
 					VRMenu::UpdateTabNavigation(
@@ -10525,11 +11308,20 @@ namespace VRPose {
 			// a second independent mode/file, so neither target can modify guns or
 			// the general-purpose right-hand placement.
 			static const bool kChargerCalibrationEnabled = false;
-			if (!kChargerCalibrationEnabled) {
+			// Final accepted per-skeleton hand defaults are embedded; setup is locked.
+			static const bool kChargerRightHandCalibrationEnabled = false;
+			if (!kChargerCalibrationEnabled)
 				InterlockedExchange(&sChargerAdjustMode, 0);
+			if (!kChargerRightHandCalibrationEnabled)
 				InterlockedExchange(&sChargerRightHandAdjustMode, 0);
-			}
 			const bool chargerVisible = IsChargerVisualActive();
+            const unsigned chargerHandProfile = ChargerHandProfile(
+                (unsigned)InterlockedCompareExchange(&sChargerRightHandProfile,0,0));
+            if (InterlockedCompareExchange(&sChargerRightHandAdjustMode,0,0)
+                && chargerHandProfile != sChargerRightHandEditingProfile) {
+                SaveChargerRightHandAdjust(sChargerRightHandEditingProfile);
+                InterlockedExchange(&sChargerRightHandAdjustMode,0);
+            }
 			const bool chargerWasAdjusting = InterlockedCompareExchange(
 				&sChargerAdjustMode, 0, 0) != 0;
 			const bool chargerRightWasAdjusting = InterlockedCompareExchange(
@@ -10538,7 +11330,7 @@ namespace VRPose {
 				&& modHeld && leftGrip && !rightGrip
 				&& !chargerRightWasAdjusting
 				&& (chargerVisible || chargerWasAdjusting);
-			const bool chargerRightCombo = kChargerCalibrationEnabled
+			const bool chargerRightCombo = kChargerRightHandCalibrationEnabled
 				&& modHeld && rightGrip && !leftGrip
 				&& !chargerWasAdjusting
 				&& (chargerVisible || chargerRightWasAdjusting);
@@ -10562,11 +11354,12 @@ namespace VRPose {
 			if (chargerRightCombo) {
 				if (++sChargerRightHeld == 72) {
 					const LONG next = chargerRightWasAdjusting ? 0 : 1;
-					LoadChargerRightHandAdjust();
+                    if (next) sChargerRightHandEditingProfile = chargerHandProfile;
+					LoadChargerRightHandAdjust(sChargerRightHandEditingProfile);
 					InterlockedExchange(&sChargerRightHandAdjustMode, next);
 					InterlockedExchange(&sWeaponAdjustMode, 0);
 					if (!next)
-						SaveChargerRightHandAdjust();
+						SaveChargerRightHandAdjust(sChargerRightHandEditingProfile);
 					LogInfo("VRPose charger: right-hand adjustment mode %s - "
 						"left=position, left grip=depth, right=rotation, "
 						"right grip=roll\n", next ? "ON" : "OFF (saved)");
@@ -10677,8 +11470,8 @@ namespace VRPose {
 			// grip unmodified, so nothing is lost.
 			// The temporary left-hand setup mode previously owned this chord. Its
 			// final transform is now embedded and its input is disabled, so restore
-			// the established weapon calibration control for release.
-			static const bool kWeaponCalibrationEnabled = true;
+			// user customization remains available in the Advanced menu.
+			static const bool kWeaponCalibrationEnabled = false;
 			if (kWeaponCalibrationEnabled
 				&& !chargerVisible
 				&& !chargerWasAdjusting && !chargerRightWasAdjusting
@@ -10735,11 +11528,11 @@ namespace VRPose {
 				PublishPadLeftStick(0.0f, 0.0f);
 				InterlockedExchange(&sPadButtons, 0);
 				float *activePosition = chargerRightMode
-					? sChargerRightHandAdjust : sChargerAdjust;
+					? ChargerHandPosition(sChargerRightHandEditingProfile) : sChargerAdjust;
 				float *activeRotation = chargerRightMode
-					? sChargerRightHandRotationAdjust : sChargerRotationAdjust;
+					? ChargerHandRotation(sChargerRightHandEditingProfile) : sChargerRotationAdjust;
 				if (chargerRightMode)
-					LoadChargerRightHandAdjust();
+					LoadChargerRightHandAdjust(sChargerRightHandEditingProfile);
 				else
 					LoadChargerAdjust();
 				const float rx = haveRight ? right.rAxis[0].x : 0.0f;
@@ -11354,6 +12147,9 @@ namespace VRPose {
 			// Right trigger fires.
 			static bool sFiring = false;
 			bool wantFire = right.rAxis[1].x > 0.5f;
+#if defined(METRO_GAS_MASK_VISUAL)
+            wantFire=wantFire&&!IsPneumaticPumpActive();
+#endif
 			if (wantFire != sFiring) {
 				SendMouseButton(false, wantFire);
 				sFiring = wantFire;
@@ -11571,10 +12367,22 @@ namespace VRPose {
 	// physically turning still turns the equipment layout, while raw tracking
 	// height and a flattened horizontal basis make looking up/down or tilting the
 	// head unable to move chest/waist acquisition zones.
-	static bool GetLeftHandBodyLocalMeters(float out[3])
+	static bool GetLeftHandBodyLocalMeters(float out[3], float *controller, float *headPose)
 	{
 		if (!out || !sVRSystem)
 			return false;
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+		if (IsChargerAttachmentPreviewEnabled()) {
+			EquipmentSnapshot snapshot;
+			if (!GetEquipmentSnapshot(snapshot) || !snapshot.leftValid) return false;
+			const auto p = snapshot.body.ToLocal({snapshot.left[3],snapshot.left[7],snapshot.left[11]});
+			if (!EquipmentBody::Finite(p)) return false;
+			out[0]=p.x;out[1]=p.y;out[2]=p.z;
+			if (controller) memcpy(controller,snapshot.left,sizeof(snapshot.left));
+			if (headPose) memcpy(headPose,snapshot.head,sizeof(snapshot.head));
+			return true;
+		}
+#endif
 		const vr::TrackedDeviceIndex_t leftIdx =
 			sVRSystem->GetTrackedDeviceIndexForControllerRole(
 				vr::TrackedControllerRole_LeftHand);
@@ -11603,6 +12411,8 @@ namespace VRPose {
 		out[0] = dx * rightX + dz * rightZ;
 		out[1] = dy;
 		out[2] = dx * rightZ - dz * rightX;
+		if (controller) memcpy(controller,left.mDeviceToAbsoluteTracking.m,12*sizeof(float));
+		if (headPose) memcpy(headPose,head.mDeviceToAbsoluteTracking.m,12*sizeof(float));
 		return true;
 	}
 
@@ -11649,6 +12459,13 @@ namespace VRPose {
 	// Horizontal axes follow headset yaw rather than the tracking-space axes.
 	static bool IsLeftHandNearWaist()
 	{
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+		if (IsChargerAttachmentPreviewEnabled()) {
+			float p[3];
+			return GetLeftHandBodyLocalMeters(p) && p[1]<=-.45f && p[1]>=-1.f
+				&& p[0]<=-.18f && p[0]>=-.60f && fabsf(p[2])<=.32f;
+		}
+#endif
 		if (!sVRSystem)
 			return false;
 		const vr::TrackedDeviceIndex_t leftIdx =
@@ -12407,6 +13224,7 @@ namespace VRPose {
 	static volatile LONG sNativeCameraObserverInstalled = 0;
 	static volatile LONG sObservedAuthoredCamera = 0;
 	static volatile LONG sObservedAuthoredViewmodel = 0;
+	static volatile LONG sObservedNativePerformanceCamera = 0;
 	static volatile LONG sNativeVendorCameraOwnerInstalled = 0;
 
 	static int __fastcall Hooked_NativeCameraOwnershipObserver(void *manager,
@@ -12419,6 +13237,7 @@ namespace VRPose {
 
 		bool authoredCamera = false;
 		bool authoredViewmodel = false;
+		bool performanceCamera = false;
 		__try {
 			void **entries = *(void ***)((BYTE *)manager + 0x18);
 			unsigned short count = *(unsigned short *)((BYTE *)manager + 0x22);
@@ -12436,11 +13255,18 @@ namespace VRPose {
 				if (flags == 0x0F18 || flags == 0x071C
 					|| flags == 0x0718 || flags == 0x0C7C)
 					authoredViewmodel = true;
+				// The E18 animation variant pitches Church's source camera while
+				// camera state 0 remains selected. Keep this additional signal out
+				// of generic camera/viewmodel routing: it requires the independently
+				// validated hand-performance state in the shared owner snapshot.
+				if (flags == 0x0E18)
+					performanceCamera = true;
 			}
 		}
 		__except (EXCEPTION_EXECUTE_HANDLER) {
 			authoredCamera = false;
 			authoredViewmodel = false;
+			performanceCamera = false;
 		}
 
 		const LONG camera = authoredCamera ? 1 : 0;
@@ -12449,6 +13275,8 @@ namespace VRPose {
 			&sObservedAuthoredCamera, camera);
 		InterlockedExchange(
 			&sObservedAuthoredViewmodel, viewmodel);
+		InterlockedExchange(&sObservedNativePerformanceCamera,
+			(performanceCamera || authoredViewmodel) ? 1 : 0);
 		return result;
 	}
 
@@ -13326,11 +14154,15 @@ namespace VRPose {
 			"both controller grips toggle direct HMD follow at selected +0x1F3965\n");
 	}
 
+	#include "NativeScriptedCameraRead.inl"
+	#include "NativeScriptedAssemblyRead.inl"
+
 	static bool ScriptedPlayerPerformanceActive()
 	{
-		// These exact player states were validated across Riga and the separate
-		// Armory performances. They cover authored first-person animation that
-		// does not retain a camera-manager descriptor for its full lifetime.
+		// Retain the verified legacy bone-pose hint and native-look-gated camera
+		// fallback. +15D0/+15D2 are vector capacity/size, and +F78 is a look-target
+		// handle; neither establishes general authored hand ownership. Complete
+		// assemblies use the independently traced inventory restriction above.
 		static unsigned playerStateFrame = 0xFFFFFFFF;
 		static bool playerControlOwned = false;
 		if (G && playerStateFrame != G->frame_no) {
@@ -13341,11 +14173,10 @@ namespace VRPose {
 				__try {
 					void *owner = *(void **)((BYTE *)player + 0xF78);
 					const WORD sentinel = *(WORD *)((BYTE *)player + 0xF90);
-					const WORD playerMode = *(WORD *)((BYTE *)player + 0x15D0);
-					const WORD performanceMode = *(WORD *)((BYTE *)player + 0x15D2);
+					const WORD capacity = *(WORD *)((BYTE *)player + 0x15D0);
+					const WORD count = *(WORD *)((BYTE *)player + 0x15D2);
 					const bool explicitOwner = owner != NULL && sentinel == 0xFFFF;
-					const bool layeredPerformance = playerMode == 1
-						&& performanceMode == 1;
+					const bool layeredPerformance = capacity == 1 && count == 1;
 					// +0x1850 is not a reliable ownership signal. Continue/save loads
 					// and some door transitions can leave it at zero after normal
 					// control has returned. Using that stale value preserved native
@@ -13363,12 +14194,15 @@ namespace VRPose {
 
 	static bool ScriptedPlayerCameraOwnerActive()
 	{
-		// The positive player-performance fields are shared by real forced-view
-		// performances and ordinary control in some towns. Metro's own native
-		// look gate supplies the missing ownership distinction: a performance is
-		// a camera owner only while the engine itself refuses player look. This
-		// keeps `(1,1)` available for authored hand routing without letting that
-		// persistent town state suppress HMD or right-stick input.
+		// Camera state 5 remains authoritative while the actor's forced-look bit
+		// is clear (Riga drinking and Church's animated turn). Share this owner
+		// across native input, source basis, movement and rendered/culling pitch.
+		const NativeScriptedAssemblySnapshot &native = ReadNativeScriptedAssembly();
+		if (native.scriptedCamera || native.forcedLook)
+			return true;
+		// Preserve the existing device/input-gated fallback for working scenes.
+		// It is not a general authored-view predicate; positive forced-look
+		// ownership above covers native targets while the mouse handler is eligible.
 		if (!ScriptedPlayerPerformanceActive())
 			return false;
 		void *player = NULL;
@@ -14211,16 +15045,13 @@ namespace VRPose {
 				sizeof(sChargerRotationAdjust));
 	}
 
-	void GetChargerRightHandCalibration(float position[3], float rotation[3])
-	{
-		LoadChargerRightHandAdjust();
-		if (position)
-			memcpy(position, sChargerRightHandAdjust,
-				sizeof(sChargerRightHandAdjust));
-		if (rotation)
-			memcpy(rotation, sChargerRightHandRotationAdjust,
-				sizeof(sChargerRightHandRotationAdjust));
-	}
+	void GetChargerRightHandCalibration(float position[3], float rotation[3], unsigned profile)
+    {
+        profile = ChargerHandProfile(profile);
+        LoadChargerRightHandAdjust(profile);
+        if (position) memcpy(position, ChargerHandPosition(profile), sizeof(float)*3);
+        if (rotation) memcpy(rotation, ChargerHandRotation(profile), sizeof(float)*3);
+    }
 
 	void GetLighterFlameCalibration(float groupPosition[3],
 		float secondaryPosition[3], float *scale, unsigned lighterVariant)

@@ -1,6 +1,8 @@
 # Project status
 
-Status at the initial public-source export.
+Updated for the October 5 body-equipment, pneumatic and scripted-camera closeout.
+Current installed build, acceptance limits and rollback are in
+[the detailed release handoff](HANDOFF_VISUAL_GESTURES_RELEASE_2026-10-05.md).
 
 For detailed subsystem history, exact rejected hypotheses, calibration evolution,
 and shader/native-path evidence, see `DEVELOPMENT_LOG.md`. It is historical and
@@ -19,6 +21,9 @@ chronological; later entries and current source supersede earlier candidates.
 - stereo HMD rendering and 6DOF head tracking
 - tracked-controller aiming and game input routing
 - VR hands, weapons, equipment, journal, watch, lighter, charger, scopes, reticle, and HUD treatment
+- physical body charger, gas mask, filter, syringes and lighter; editable Body placement/grab sizes and night vision gesture
+- left-hand physical Tikhar/Helsing pumps, with rigid attachment/holding-hand routing
+- shared player weapon laser ownership and scripted arm/camera ownership, including headset-verified Riga and Church pitch
 - VR main menu and configuration UI
 - resolution scaling, world/IPD controls, comfort turning, recentering, brightness, HUD, scope, and placement settings
 - main-menu/scripted-scene state separation fixes

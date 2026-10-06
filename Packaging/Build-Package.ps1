@@ -79,6 +79,23 @@ $requiredFiles = @(
     'ShaderFixes\fbb33c62c13b8556-ps_replace.bin'
 )
 
+# The body renderer loads these immutable meshes/materials at initialization.
+# Copy only the reviewed runtime list, never the development capture directory.
+$equipmentFileList = Join-Path $scriptRoot 'visual-equipment-runtime-files.txt'
+foreach ($line in Get-Content -LiteralPath $equipmentFileList) {
+    $relativePath = $line.Trim()
+    if (!$relativePath -or $relativePath.StartsWith('#')) { continue }
+    if ($relativePath -notmatch '^VisualGestures/[A-Za-z0-9_./-]+$' -or
+        $relativePath.Contains('..')) {
+        throw "Invalid equipment runtime path: $relativePath"
+    }
+    $requiredFiles += $relativePath.Replace('/', '\')
+}
+
+$binaryAudit = Join-Path $repositoryRoot 'Tools\audit_equipment_release_binary.py'
+& python $binaryAudit (Join-Path $runtimeRoot 'd3d11.dll')
+if ($LASTEXITCODE -ne 0) { throw 'Equipment release binary audit failed.' }
+
 foreach ($relativePath in $requiredFiles) {
     $sourcePath = Join-Path $runtimeRoot $relativePath
     if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {

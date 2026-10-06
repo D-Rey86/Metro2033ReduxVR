@@ -1,0 +1,44 @@
+#include "../ThirdParty/3Dmigoto/DirectX11/NativeScriptedAssembly.h"
+#include <cstdio>
+
+int main()
+{
+    struct Case { const char *name; bool layer, ui, weapon, expected; };
+    const Case cases[] = {
+        {"Riga opening", true, false, false, true},
+        {"Front Line opening", true, false, false, true},
+        {"Black Station opening", true, false, false, true},
+        {"Church ride and walk", true, false, false, true},
+        {"Riga town (two nested layers)", true, true, false, false},
+        {"Church normal play (two nested layers)", true, true, false, false},
+        {"D6 gameplay with camera effect", false, false, false, false},
+        {"Black Station after animation", false, false, false, false},
+        {"Published layer allows a weapon", true, false, true, false},
+        {"Unpublished or unknown native layer", false, false, false, false}
+    };
+    unsigned checks = 0;
+    for (const Case &c : cases) {
+        if (NativeScriptedAssembly::PreserveHands(c.layer, c.ui, c.weapon) != c.expected) {
+            std::printf("FAIL: %s\n", c.name); return 1;
+        }
+        ++checks;
+    }
+    // Native look update: targetFlags=1 persisted with delay=0 after its forced
+    // segments. Neither that retained handle nor a destroyed forced target owns
+    // the camera; flags=3/2 and a live target do (bone/root selection is separate).
+    if (NativeScriptedAssembly::ForceLook(true, 1)
+        || NativeScriptedAssembly::ForceLook(false, 2)
+        || NativeScriptedAssembly::ForceLook(false, 3)
+        || !NativeScriptedAssembly::ForceLook(true, 2)
+        || !NativeScriptedAssembly::ForceLook(true, 3)) return 2;
+    for (int state = -1; state <= 6; ++state) {
+        if (NativeScriptedAssembly::OwnsCameraState(true, state) != (state == 5)) return 3;
+        if (NativeScriptedAssembly::OwnsCameraState(false, state)) return 4;
+    }
+    if (!NativeScriptedAssembly::OwnsPerformanceCamera(true, true)
+        || NativeScriptedAssembly::OwnsPerformanceCamera(false, true)
+        || NativeScriptedAssembly::OwnsPerformanceCamera(true, false)
+        || NativeScriptedAssembly::OwnsPerformanceCamera(false, false)) return 5;
+    std::printf("PASS: %u captured control/transition cases, 5 native look cases, 16 camera-state cases and 4 performance-camera cases\n", checks);
+    return 0;
+}
