@@ -1,0 +1,15 @@
+{
+  "jsonid": "input_profile",
+  "controller_type": "metro_sim",
+  "input_bindingui_mode": "controller_handed",
+  "legacy_binding": "{metro_sim}/input/legacy.json",
+  "input_source": {
+    "/input/a": { "type": "button" },
+    "/input/application_menu": { "type": "button" },
+    "/input/grip": { "type": "button" },
+    "/input/trackpad": { "type": "trackpad", "click": true },
+    "/input/trigger": { "type": "trigger" },
+    "/output/haptic": { "type": "vibration" }
+  },
+  "default_bindings": []
+}

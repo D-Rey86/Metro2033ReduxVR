@@ -1,0 +1,67 @@
+#pragma once
+#include "EquipmentLayout.h"
+#include "ChargerHandleGrab.h"
+#include "HealingGeometry.h"
+namespace EquipmentGrab {
+struct Settings {
+    float scale[EquipmentLayout::Count][3];
+    // Headset-approved grab sizes, 2026-09-30. Custom files still override these.
+    Settings() : scale{{1.f,1.f,1.f},
+        {.949999988f,1.f,.849999964f},
+        {.699999869f,1.f,.649999917f},
+        {1.f,1.f,1.f},
+        {.849999964f,.899999917f,.649999857f}} {}
+};
+inline bool Valid(const Settings& s){
+    for(const auto& item:s.scale)for(float v:item)if(!std::isfinite(v)||v<.25f||v>4.f)return false;
+    return true;
+}
+struct Box { float low[3],high[3]; };
+inline Box Base(unsigned id,float worldScale){
+    using namespace EquipmentLayout;
+    if(id==Charger){const auto l=ChargerHandleGrab::Minimum(),h=ChargerHandleGrab::Maximum();return {{l.x,l.y,l.z},{h.x,h.y,h.z}};}
+    if(id==Mask)return {{-(.1012573242f+.025f),-(.1777954102f+.025f),-(.1948242188f+.025f)},{.1012573242f+.025f,.1777954102f+.025f,.1948242188f+.025f}};
+    if(id==Filter)return {{-.11160888671875f,-.11160888671875f,-.07681884765625f},{.11160888671875f,.11160888671875f,.07681884765625f+.05f*worldScale}};
+    if(id==Syringes)return {{-.0062255859375f*HealingVisual::Scale,-.0399169921875f*HealingVisual::Scale,-.00531005859375f*HealingVisual::Scale},
+        {.0062255859375f*HealingVisual::Scale,.0399169921875f*HealingVisual::Scale,.00531005859375f*HealingVisual::Scale}};
+    if(id==Lighter)return {{-(44.5f*3/8192+.025f),-(233.f*3/8192+.025f),-(60.f*3/8192+.025f)},
+        {44.5f*3/8192+.025f,233.f*3/8192+.025f,60.f*3/8192+.075f}};
+    return {};
+}
+inline Box Bounds(unsigned id,float worldScale,const Settings& settings){
+    Box b=Base(id,worldScale);if(id>=EquipmentLayout::Count)return b;
+    for(unsigned a=0;a<3;++a){if(settings.scale[id][a]==1.f)continue;const float c=(b.low[a]+b.high[a])*.5f,h=(b.high[a]-b.low[a])*.5f*settings.scale[id][a];b.low[a]=c-h;b.high[a]=c+h;}
+    return b;
+}
+inline bool Hit(unsigned id,const float relative[12],EquipmentBody::Point handHalf,float worldScale,const Settings& settings){
+    if(id>=EquipmentLayout::Count||!NativeVisualReplay::MountFinite(relative,12))return false;
+    if(id!=EquipmentLayout::Charger&&id!=EquipmentLayout::Syringes){
+        const Box b=Bounds(id,worldScale,settings);
+        for(unsigned a=0;a<3;++a)if(relative[a*4+3]<b.low[a]||relative[a*4+3]>b.high[a])return false;
+        return true;
+    }
+    // Transform the contact into the original box coordinates. This retains
+    // the proven SAT and charger's lateral-centre rule, including at defaults.
+    const Box base=Base(id,worldScale);float mapped[12];
+    for(unsigned r=0;r<3;++r){
+        const float s=settings.scale[id][r],c=(base.low[r]+base.high[r])*.5f;
+        if(s==1.f){for(unsigned a=0;a<4;++a)mapped[r*4+a]=relative[r*4+a];continue;}
+        for(unsigned a=0;a<3;++a)mapped[r*4+a]=relative[r*4+a]/s;
+        mapped[r*4+3]=(relative[r*4+3]-c)/s+c;
+    }
+    if(id==EquipmentLayout::Charger)return ChargerHandleGrab::CanGrab(mapped,handHalf);
+    if(id==EquipmentLayout::Syringes)return HealingVisual::PickupOverlap(mapped,handHalf);
+    for(unsigned a=0;a<3;++a)if(mapped[a*4+3]<base.low[a]||mapped[a*4+3]>base.high[a])return false;
+    return true;
+}
+// Edge-triggered resize with deliberate repeat, independent of headset rate.
+struct Repeat {
+    int direction=0;unsigned long long next=0;
+    int Step(float v,unsigned long long now){
+        const int d=v>.55f?1:v<-.55f?-1:0;
+        if(!d){direction=0;return 0;}
+        if(d!=direction){direction=d;next=now+350;return d;}
+        if(now<next)return 0;next=now+120;return d;
+    }
+};
+}

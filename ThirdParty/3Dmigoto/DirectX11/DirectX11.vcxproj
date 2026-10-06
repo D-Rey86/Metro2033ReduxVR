@@ -63,7 +63,9 @@
     <ClCompile Include="StereoTwin.cpp" />
     <ClCompile Include="VRMenu.cpp" />
     <ClCompile Include="VRPerf.cpp" />
-    <ClCompile Include="VRPose.cpp" />
+    <ClCompile Include="VRPose.cpp">
+      <PreprocessorDefinitions Condition="'$(MetroChargerCancelTrace)'=='true'">METRO_CHARGER_CANCEL_TRACE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="OpenXRBackend.cpp" />
     <ClCompile Include="lock.cpp" />
     <ClCompile Include="nvprofile.cpp" />
@@ -566,6 +568,45 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     </PostBuildEvent>
   </ItemDefinitionGroup>
   
+  <!-- A plain x64 Release build must reproduce the shipping feature set.
+       Explicit diagnostic properties remain available for separate dev builds. -->
+  <PropertyGroup Condition="'$(Platform)'=='x64' and ('$(Configuration)'=='Release' or '$(Configuration)'=='Zip Release')">
+    <MetroVisualEquipment Condition="'$(MetroVisualEquipment)'==''">true</MetroVisualEquipment>
+    <MetroGasMaskVisual Condition="'$(MetroGasMaskVisual)'==''">true</MetroGasMaskVisual>
+    <MetroTestHarness Condition="'$(MetroTestHarness)'==''">false</MetroTestHarness>
+    <MetroGasMaskCapture Condition="'$(MetroGasMaskCapture)'==''">false</MetroGasMaskCapture>
+    <MetroChargerCancelTrace Condition="'$(MetroChargerCancelTrace)'==''">false</MetroChargerCancelTrace>
+    <MetroHealingTrace Condition="'$(MetroHealingTrace)'==''">false</MetroHealingTrace>
+    <MetroHealingCrashTrace Condition="'$(MetroHealingCrashTrace)'==''">false</MetroHealingCrashTrace>
+    <MetroEquipmentPickupTrace Condition="'$(MetroEquipmentPickupTrace)'==''">false</MetroEquipmentPickupTrace>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(MetroVisualEquipment)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>METRO_VISUAL_EQUIPMENT=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroGasMaskVisual)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_GAS_MASK_VISUAL=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroHealingTrace)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_HEALING_TRACE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroEquipmentPickupTrace)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_EQUIPMENT_PICKUP_TRACE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroHealingCrashTrace)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_HEALING_CRASH_TRACE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroGasMaskCapture)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>METRO_GAS_MASK_CAPTURE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroTestHarness)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>METRO_TEST_HARNESS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

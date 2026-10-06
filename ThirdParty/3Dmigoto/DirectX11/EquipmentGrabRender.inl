@@ -1,0 +1,31 @@
+// Draw after the native transparent equipment stage, into the same eye targets.
+// Check the optional flag before any GPU work or geometry preparation.
+if(VRPose::IsEquipmentGrabCalibrationActive()&&boundary&&phase==2&&ready&&known
+    &&sceneUpdate.replay&&generation==current&&G->vrCachedViewValid&&G->vrStereoParamsValid){
+    static std::unique_ptr<EquipmentGrabRenderer> grabRenderer;
+    static ID3D11Device1* grabDevice=nullptr;
+    static unsigned grabFrame=~0u;
+    if(grabDevice!=device.Get()){grabRenderer.reset();grabDevice=device.Get();grabFrame=~0u;}
+    if(grabFrame!=frame){
+        VRPose::EquipmentGrabBox boxes[10];const unsigned count=VRPose::GetEquipmentGrabBoxes(boxes,10);
+        EyeBindings eyes[2];
+        if(count&&routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,eyes)){
+            if(!grabRenderer)grabRenderer.reset(new EquipmentGrabRenderer);
+            if(grabRenderer->Init(device.Get())){
+                // Same first-eye subtraction and correction as equipment. Eye 1
+                // retains its relative correction; never collapse both eyes to 0.
+                float inverse[12],origin[12]={1,0,0,-G->vrEyeOffsetView[0][0],0,1,0,-G->vrEyeOffsetView[0][1],0,0,1,-G->vrEyeOffsetView[0][2]};
+                float parent[12],eyeMatrix[2][16];
+                if(MountInverse(G->vrViewCorrection3x4,inverse)){
+                    MountMultiply(inverse,origin,parent);
+                    for(unsigned e=0;e<2;++e){float corrected[16];
+                        VRPose::Multiply4x4Affine3x4(G->vrEyeProjection4x4[e],e?sEye1ViewCorrection3x4:G->vrViewCorrection3x4,corrected);
+                        VRPose::Multiply4x4Affine3x4(corrected,parent,eyeMatrix[e]);
+                    }
+                    ID3D11RenderTargetView* outputs[2]={eyes[0].outputs[0],eyes[1].outputs[0]};
+                    if(grabRenderer->Draw(context,outputs,sRSViewport,eyeMatrix,boxes,count))grabFrame=frame;
+                }
+            }
+        }
+    }
+}

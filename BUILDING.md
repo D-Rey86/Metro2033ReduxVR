@@ -6,6 +6,7 @@
 - Visual Studio 2022 with **Desktop development with C++**
 - a Windows 10 or 11 SDK
 - PowerShell 5.1 or newer for the installer tooling
+- Python 3 for release audits, packaging and source tests
 - SteamVR for runtime testing
 - a legally owned Windows x64 copy of Metro 2033 Redux
 
@@ -21,6 +22,14 @@ Only the DirectXTK library for the supported `Release | x64` target is vendored;
 4. Find the output under `ThirdParty/3Dmigoto/builds/x64/Release/`.
 
 The build copies `ThirdParty/3Dmigoto/Dependencies` and `openvr_api.dll` beside `d3d11.dll`.
+
+The x64 Release and Zip Release targets now default to body equipment and gas
+mask visuals enabled, with the development harness, captures and traces disabled.
+These defaults prevent an ordinary Release build from silently omitting equipment.
+Explicit property overrides are for separate development builds only. Audit the
+shipping DLL with `Tools/audit_equipment_release_binary.py` before installation.
+See [release closeout and handoff](docs/HANDOFF_VISUAL_GESTURES_RELEASE_2026-10-05.md)
+for the exact accepted setup, rollback and verification scope.
 
 For a command-line build from a Visual Studio developer shell:
 
@@ -43,6 +52,17 @@ Do not commit generated shader bytecode, captured frames, FrameAnalysis folders,
 ## Create a test package
 
 Use `Packaging/Build-Package.ps1` with an explicit runtime directory. That directory must contain the complete, already-tested runtime payload intended for the game directory. The script never reads from a hard-coded Metro installation and refuses to overwrite an existing package directory.
+
+Compilation alone does not produce the equipment asset payload. Populate the
+runtime directory with the files in `Packaging/visual-equipment-runtime-files.txt`
+from the preserved local asset package. They are immutable meshes, textures,
+shader bytecode and pipeline data loaded at initialization. The packager requires
+all of them and audits the DLL; it excludes calibration overrides and diagnostic
+captures. Game-derived runtime assets are not stored in this public source tree.
+The optional custom healing audio has a separate archive/catalogue receipt and
+must be handled independently; do not copy an entire personal game catalogue into
+a public installer. The local closeout package is a staging artifact, not a
+published or clean-machine-tested release.
 
 ```powershell
 .\Packaging\Build-Package.ps1 `

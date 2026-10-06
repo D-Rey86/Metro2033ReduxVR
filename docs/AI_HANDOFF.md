@@ -1,6 +1,31 @@
+2026-10-05 release closeout: User accepted Riga/Church on 185C, then requested diagnostic/calibration cleanup, embedding, detailed handoff, commit and merge. Installed cleaned DLL 1DF7CE8EB5B2F32FE611E55DFD43C52C79BB28A3BAA363278B0FC83CF998B0AE / PDB 3C12F267C46A0D4EB8017A31613237C962845DC05A4010C4DD89B07F343D9F4E. Exact installed body defaults embedded; grab/late-hand defaults match; temporary charger-hand and legacy weapon setup chords locked; intended Body/Advanced menu controls retained. Runtime rendering/interaction paths unchanged from verified parent. 36 C++ executables, 7 Python guards, store discovery, camera/menu guards, 36-name release audit and captured pump/laser replays pass. Plain x64 Release now includes visual equipment with harness/trace/capture off. 163 files/11 diagnostic folders archived, 88 required assets hash-unchanged. All game/audio/menu/save/SteamVR settings unchanged; no runtime launched. Staging package includes 88 explicit equipment resources and passes manifest checks; native custom-audio catalogue patch remains separate, no public release requested. Preserved 185C baseline and receipts in Builds/release-closeout-20261005. Start docs/HANDOFF_VISUAL_GESTURES_RELEASE_2026-10-05.md; supersedes older pending tasks. Commit/merge hashes in local git receipt. Do not reopen SteamVR.
+
+2026-10-05 headset acceptance: User confirms installed 185C802D5A83733DEA9EB1B1F476AA2C652B0CB5BA4700A15600319A80C6A026 fixes Riga and Church camera behavior. This is the accepted baseline for subsequent work; matching PDB 58D84F8DB82042EFA193D3F2462328E210250E35B207DA6E89C6D72D64D47E48. Shared native state-5 and scoped first-person animation ownership apply wherever those contracts occur, without chapter checks. Unlisted scripted scenes remain unverified; no whole-game guarantee. Metro/SteamVR remain closed. Details docs/CUTSCENE_CAMERA_PITCH_2026-10-05.md.
+
+2026-10-05 camera follow-up completed privately: Installed DLL 185C802D5A83733DEA9EB1B1F476AA2C652B0CB5BA4700A15600319A80C6A026 with matching PDB 58D84F8DB82042EFA193D3F2462328E210250E35B207DA6E89C6D72D64D47E48. User explicitly requested autonomous launch. Unchanged 94CD baseline observations traced native camera state 5 (+2878B0 entry/+287A70 release), independent of actor forced-look bit, and Church state-0 E18 first-person animation. Shared camera owner now accepts validated state 5 or native animation scoped to the accepted scripted hand assembly; generic effector/viewmodel flags and hand renderer unchanged. Riga down -54.858 degrees, Church up +83.667 degrees retained. Private visual checks passed Riga drink, Church upward/turn, ordinary simulated head pitch after both, and working Armory opening. Sequential eye captures are sampled checks, not whole-game or real-headset proof. Policy 35 cases, town/native camera release guards and release binary audit pass. Full aggregate guard still lacks Tools/observe_native_look_state.py. All 27 current saves/settings restored and verified; normal OpenVR registry/SteamVR settings unchanged. Metro, external sampler and private SteamVR closed; do not reopen. Next step user headset check of Riga and Church. Hands-accepted 94CD DLL/PDB/source baseline and isolated candidate diff in Builds/cutscene-camera-pitch-20261005/. Details docs/CUTSCENE_CAMERA_PITCH_2026-10-05.md. Correction: state +10 is position, not angles; descriptor +1F bone-orientation branch is health-gated and not a cinematic predicate.
+
+2026-10-05 current cutscene candidate: Installed DLL 94CD2C2B142E90A74A53360C3BD080773A160121761B457EA9476A4D61960BA0; headset acceptance pending. Shared native inventory restriction routes whole authored arms independently of camera; live +F92 mask 2 supplies forced-look ownership. +15D0/+15D2 are inventory capacity/size, +F78 a shared look target; old performance/weapon-permission labels are incorrect. Exact native slot/config trace and caveats: docs/CUTSCENE_OWNERSHIP_2026-10-05.md. Rollback AC0992 and fresh 27 saves/settings preserved in Builds/cutscene-ownership-20261005/baseline. Build MUST use MetroVisualEquipment=true and MetroGasMaskVisual=true with all trace/capture/harness properties false (handoff exact command). Default Release failed audit and was rolled back before visual testing; correct rebuild passes. Metro and private SteamVR closed, normal registry/settings unchanged, all saves/settings restored. Do not reopen SteamVR; next step user headset check of Riga, Church and one working reference. No candidate runtime/visual acceptance or universal cutscene claim. Existing laser and vendor paths unchanged; focused adapter, owner replay, compatibility and source/binary checks pass. Aggregate native-only guard missing Tools/observe_native_look_state.py in this public checkout.
+
+2026-10-05 cutscene diagnosis: All seven requested chapter openings captured; opening Tower means Prologue, not the final Tower. Shared camera/hand ownership coupling measured in Riga, Front Line and initial Black Station; unconditional late-arm sleeve split applies to Church. No behavioral fix installed. AC0992 accepted laser DLL/PDB restored, source restored byte-for-byte, normal Release observer audit passed, saves/settings restored, Metro/private SteamVR closed. Details: docs/CUTSCENE_COMPARISON_2026-10-05.md; local evidence Builds/cutscene-comparison-20261004/. Do not broaden persistent town (1,1) ownership or infer a vtable at +F78; native ownership contract/negative controls need verification before implementation.
+
+2026-10-04 current state: AC0992C99CAD40FB5A7BEB30BF1AFF4532FE3A197A8FA1807680AFCCEDFDA445 is USER HEADSET VERIFIED for the Depository face-fixed laser and is the new accepted baseline. Shared native attachment ownership prevents player holster/raise animation from entering NPC laser history; the existing NPC path is unchanged. Every weapon/level has not been individually tested. Build/replay/release checks passed. User performs headset tests; do not launch the game or SteamVR for testing. Cutscene changes remain deferred. Details: docs/PLAYER_LASER_OWNERSHIP_2026-10-04.md. Verified DLL/PDB/source and acceptance receipt: Builds/player-laser-face-20261004/verified-ac0992/. Restore this baseline before later experiments; older D43 remains archived.
 # Maintainer and AI handoff
 
 This is the shortest reliable path to resume work without losing the project's hard-won context.
+
+For current body-mounted equipment work on `codex/visual-gestures`, start with
+[Accepted body equipment handoff (2026-09-30)](HANDOFF_BODY_EQUIPMENT_2026-09-30.md).
+It identifies the accepted Body-menu build, completed equipment, saved calibration,
+regression history, and the private project's new server path. Its status and
+hashes supersede the September 28 handoff and older baseline statements below.
+There is no outstanding equipment implementation request.
+
+For pneumatic attachments and the subsequent laser generalization, see
+[Shared weapon laser correction (2026-10-04)](SHARED_WEAPON_LASER_2026-10-04.md).
+The user accepted the October 3 Tikhar pump/attachment/laser build, then
+authorized the shared emitter correction. The October 4 candidate is installed;
+other-weapon headset spot-checks remain unverified. Its document supersedes
+older pending-acceptance statements and identifies the preserved accepted build.
 
 ## Read in this order
 
@@ -51,3 +76,111 @@ Performance is the highest-value unfinished area. Measure CPU and GPU ownership 
 ## Missing historical artifacts
 
 The development log and historical notes name private `Builds/`, `GameReferences/`, videos, captures, and memory dumps. Those artifacts are intentionally absent because they include generated binaries, copyrighted observations, large captures, or local-machine details. Their absence does not affect a clean build. If an investigation genuinely requires one, reproduce the evidence from a legally owned game copy and document the method rather than committing the artifact.
+
+
+### 2026-09-29 � Curved filter inventory timer candidate
+User accepted previous mouth/twist and outward pickup refinement. New total-time
+readout installed: DLL A9FD80DFCDD5D74A09153D5728097B6AB975928334F3BE12FCCFC53D028B11B2.
+See docs/FILTER_VISUAL_EQUIPMENT_2026-09-28.md and Builds/filter-time-20260929/installation.json.
+Uses native rounded reserve+active total, existing filter texture/UV/hand attachment;
+no added draw calls. Read-only live fields verified; CPU/input and hardware/WARP
+texture/state tests pass. Studio placement preview verified. Headset/runtime readout
+acceptance remains pending; do not claim in-game visual or measured performance proof.
+Normal SteamVR restored, Metro closed. Accepted baseline DLL/PDB in package/baseline.
+
+### 2026-09-29 — User-accepted filter timer; half-size refinement
+User confirmed original curved timer works well. Scaled digits and backing to50%
+width and height about the accepted centre, with shared pixel-edge rounding.
+Measured texture bounds42x144 ->21x72; centre differs by at most half a texel.
+Only FilterTime.h paint rectangle rasterization changed; data, interaction,
+attachment, texture update and render paths unchanged.22 existing checks, release
+build/audit and exact-mesh Blender placement preview pass. Headset size preference
+not yet confirmed. Installed DLL 599E0A1F92B7DF827E206475A6169BB72E50CA29F975C30B0D684B19072169BF.
+Rollback/source/receipt: Builds/filter-time-half-size-20260929 (baseline is the
+user-accepted A9FD80DFCDD5D74A09153D5728097B6AB975928334F3BE12FCCFC53D028B11B2).
+Metro was closed; no game or SteamVR launch was required.
+
+### 2026-09-29 — Held syringe finger clearance
+User accepted half-size filter timer, then requested a slight translation of the
+held syringe away from fingers to reduce pinky intersection. Examined original
+preferred-hand grip mesh and previous rejected rotation history first. Grip +Z
+points from curled finger centroids (Z -0.006..-0.014m) toward palm (Z +0.047m).
+Translated original ModelFromGrip by0.01m along that measured axis, preserving its
+entire basis. Direction is measured;1cm is artistic placement, not a proven runtime
+collision clearance. Shared render/input grip means needle contact moves with it.
+Chest row, pickup bounds, gesture/trigger, native healing/audio and other equipment
+unchanged. Only HealingGeometry.h changed in production. No added runtime work.
+163 healing checks (with pre-existing harness unused-forward C4189 suppressed),
+Release build and14-name binary audit pass. Headset pinky clearance pending.
+Installed DLL 7D6075B57F060A3684E668A368A87C8CEEE40B12E15660BD31822D179560D09B. Package/receipt/source/accepted baseline:
+Builds/syringe-grip-clearance-20260929. Baseline retains accepted half-size timer.
+Game was closed; no game/runtime launch needed.
+
+### Latest equipment continuation — 2026-09-29
+Syringe grip clearance accepted. Lighter candidate implemented and private runtime
+pickup/stow verified; user's chest placement/material acceptance remains pending.
+See docs/LIGHTER_VISUAL_EQUIPMENT_2026-09-29.md. Candidate package is
+Builds/lighter-implementation-20260929; accepted pre-lighter source/DLL/PDB in its
+baseline folder. Preserve existing accepted mask/filter/healing/audio paths.
+
+### Body equipment calibration — 2026-09-29
+User accepted closed lighter. Added opt-in VR menu Controls calibration: press left
+grip to pick a body item, move/rotate controller, press again to place/save. Syringes
+are one row. Normal actions suppressed; shared saved mounts drive visuals/contact.
+Release/math/persistence and filter/healing/lighter input checks pass; headset
+menu/drag acceptance pending. See docs/EQUIPMENT_BODY_CALIBRATION_2026-09-29.md.
+Installed DLL 7B55A8CE9A1505EE8CB54B3ACD5E2DA8BEC11021A7C35A2C1AACBCC13D1B649E.
+Baseline and receipt: Builds/equipment-calibration-20260929. No runtime launched.
+
+### Latest accepted equipment defaults — 2026-09-30
+User accepted calibration and requested saved placements become built-in defaults.
+All five saved rigid matrices embedded verbatim; calibration menu and external
+per-user overrides retained. Reset now returns this accepted layout. Original
+Anchor reference coordinates deliberately retained for child spacing. See
+EQUIPMENT_BODY_CALIBRATION_2026-09-29.md and Builds/equipment-defaults-20260930/
+installation.json. Installed with game closed; user's saved layout untouched.
+
+## Latest gesture candidate - 2026-09-30
+See [Night vision gesture](NIGHT_VISION_GESTURE_2026-09-30.md). Double left grip
+at the flashlight temple target toggles native night vision. Single grip toggles
+flashlight after 350ms. Private-runtime on/off checks pass for both independently;
+physical-headset acceptance pending. Accepted body equipment and calibration
+defaults retained. Baseline/candidate: Builds/night-vision-gesture-20260930.
+
+
+### Latest: prologue body pickup fix (2026-09-30)
+
+Installed `Builds/prologue-body-grab-20260930/d3d11.dll` (`C645FCFD74F6748BEA1259780B3914EC5107C9F99EB7B3DE23A3A1C9B581734F`). The shared contact publisher previously rejected prologue hands. Added separately captured/audited prologue contact geometry, selected throughout body pickup/calibration; normal and late hand routes unchanged. In-game private runtime confirmed mask body grab and lighter chest grab. Filter requires mask worn; save has no syringes. Headset acceptance pending. See final development-log entry and package receipts. No calibration changes.
+
+## Latest installed candidate: body equipment startup
+
+2026-09-30: Body equipment cold startup (Ghosts through Outpost)
+User report: body equipment absent until native charger is brought out and stowed.
+Baseline preserved in Builds/equipment-cold-start-20260930/baseline (accepted prologue fix C645FCFD74F6748BEA1259780B3914EC5107C9F99EB7B3DE23A3A1C9B581734F).
+Baseline fresh Ghosts: known=1/out=0/assets=1, coldRoutes=1/configured=0/ready=0. Black Station positive control ready=1. Single-frame Ghosts census (339 draw records) has no charger glow 62476B887061B62E or normal material AAC376CA15A8A7B4; transparent soft-particle shader 74E951E588F5E7C3 samples t_zbuffer at slot1; normal material E128D37659CF9233 writes the exact body normal view. Camera/DSV/sampled-depth identities verified in shader-evidence.json; original glow depth slot2 and particle slot1 declarations and sampling audited from native disassembly.
+Change limited to NativeChargerCoordinatorProbe.inl startup collection: accept that additional audited depth consumer; recognize normal phase by exact already-captured normal RTV, camera and detail DSV. Existing Routes validates formats, resources, read-only depth, extents, generations and separate eyes. No per-frame searches, allocations, readbacks or logging added to final build. No input, calibration, geometry, gesture or lighting policy changes.
+Clean Release DLL 0BC647A219784E9A2D60A247BD23B4AE3996FABA9ADB5B9C3E89ED8937CBF11F; PDB 952967A6333F0432CA1FAD45B3625489FC7E80633484383565A8E8F4030EF762. Installed and hash verified. 264 hardware route/slice/GPU target checks, 22 boundary checks, 2032 lifecycle checks, release binary audit passed. Temporary census and marker logic removed; temporary strings independently checked absent.
+Actual game candidate fresh Ghosts and Outpost: known=1/out=0, coldRoutes=7/normalMatches=1/ready=1 before any charger action. Mask/filter/healing/lighter render gates complete all three stages. Charger body phase completes; its detail phase blocks on absent native glow lighting in this view, identically to the unmodified warm Ghosts control (control-before.txt); this pre-existing lighting behavior was not changed. Do not claim all charger detail passes or headset visual acceptance. Candidate startup proof is in candidate-ghosts*.txt and candidate-outpost.txt. Physical-headset appearance remains user verification.
+All 27 original save/config files restored byte-for-byte; Continue is Black Station. Game d3dx.ini restored byte-for-byte. Private runtime stopped after testing; normal SteamVR restoration recorded separately.
+
+
+## 2026-09-30: Optional grab-area sizing calibration
+
+User requested visible pickup volumes and separate live width/height/depth adjustment per body item. Implemented Controls > GRAB AREA CALIBRATION (separate from placement); left grip selects/saves, right stick X/Y changes width/height, left stick Y changes depth. All five syringes share dimensions, each retains its own box. Cyan targets, RGB selected-box edges (X/Y/Z), white rendered-hand contact box and centre cross. Mode is off at startup. RESET GRAB SIZES restores existing dimensions. Closing the menu/recentering/tracking loss cancels unsaved edits. Saved changes use atomic vr_equipment_grab_sizes.txt with backup, isolated from vr_equipment_layout.txt.
+
+EquipmentGrabGeometry shares exact existing dimensions with pickup tests and visuals. Mask/filter/lighter retain palm-centre tests, charger retains SAT plus lateral-centre restriction, syringes retain SAT. No item/hand transforms, model scale, healing/gesture rules or calibration defaults changed. Dimension multipliers .25..4 per axis, .05 steps with 350ms initial / 120ms repeat. Optional outlines reuse native transparent eye targets and private D3D11 context state; fixed arrays, one cached dynamic VB, no extra surfaces/readbacks or per-frame logging. Disabled path exits before render work.
+
+Validation: 150117 grab/default-equivalence/bounds/repeat checks; hardware + WARP GPU pixel stereo and state restoration; 42336 layout comparisons incl original default file, placement cancellation/persistence and new size persistence/malformed rejection; 64890 existing charger contact checks; 163 healing input checks; release binary audit passed. Private SteamVR live test selected filter (id 2), right X/Y and left Y independently changed scales to 1.05/1.05/.95, saved through grip, then reset all to 1 and disabled calibration. Live outline draw frame advances, mirrored hand outline visible. Whole-body headset alignment/readability still needs user acceptance (private static HMD does not look down at all body slots).
+
+Built/installed DLL SHA256 52454F73665DB312D85DC120EE40BAC5082B3F9AECD1503DB0C45DB32033897E. Package Builds/grab-area-calibration-20260930; accepted prior DLL/PDB and affected sources in baseline/. Prior DLL 0BC647A219784E9A2D60A247BD23B4AE3996FABA9ADB5B9C3E89ED8937CBF11F. Runtime test files archived, test size settings removed, all original sizes/layout preserved, saves and menu settings restored. Game closed and normal SteamVR restored. No native hooks/diagnostic capture added to production.
+
+Latest Helsing colored-parts candidate (2026-10-02): installed 9AD9659E4C4EC1C2DE75D0EBD2B01834B04ACB78395C8418A4CB6C48CD791273. User is testing it directly; final runtime/visual acceptance pending. See the latest section in docs/HELSING_PUMP_2026-10-02.md. Fresh saves/settings restored; Metro and SteamVR closed, do not reopen SteamVR for the user.
+
+Latest Helsing reticle candidate (2026-10-02): installed 35F5DD7C35C8C199C32556E31CB189539507A338C1B7E7088B19CFA58640709F. User rejected 9AD for the remaining green reticle. Measured VS255/count24 shares the scope glass instance exactly across 359 native-animation samples; only that selector was extended. Release build and 28-marker audit passed; final release headset acceptance pending. See docs/HELSING_PUMP_2026-10-02.md. Fresh 48 files restored, Metro/SteamVR closed; do not reopen SteamVR for the user.
+
+2026-10-02 latest Tikhar front-sight candidate: 8865B76A06BE55A570AA0ADC07A53882464B393FD1441443868C22DA0C9E291A. User video showed a missed 66-index rigid detail at the front sight. Three original native captures prove its root ownership and exact equality with corrected marker instances. Extended only VS65/count66; latest Helsing code retained. See docs/PNEUMATIC_PUMP_2026-10-01.md. Build/release audit passed; headset visual acceptance pending. Fresh save/settings files untouched, Metro/SteamVR not launched and closed.
+
+2026-10-03 pneumatic attachments investigation is awaiting a user diagnostic run. User video 00-13-41 shows Tikhar laser/reflex attachments moving during pumping and a laser beam displaced to the right. No root-cause fix has been selected or deployed. Prior installed release 8865B76A06BE55A570AA0ADC07A53882464B393FD1441443868C22DA0C9E291A is preserved in Builds/pneumatic-attachments-20261003/baseline/game; it is a candidate, not proof all attachments work. Older accepted rollback remains 3C in Builds/helsing-pump-20261002/baseline/game.
+Installed DLL is a PRIVATE DIAGNOSTIC: 2AB8C3DAE1B0CD3CAAECDDCF41345D3F86AB5CAA1C78BEE34EB2DA5F0285AD2C. F11 starts/stops pump-attachments-N.bin recording, capped at 36 seconds/100000 records. It records weapon-native instances, current CPU bone palette copies, weapon/controller affine, HMD correction/view and raw/corrected laser transforms. No native inventory, pressure or event mutation was added. Production HackerContext.cpp was restored byte-exact after building; matching diagnostic source and DLL/PDB are under the ignored build package. Release audit now forbids the diagnostic filename (29 markers). The currently built Release output is the diagnostic and MUST NOT be mistaken for a shippable build.
+User cannot save immediately after vendor purchases; no new checkpoint is necessary. User can Continue, purchase laser/reflex, press F11, hold gun still a few seconds, pump twice, release/straighten/move it slowly, then press F11 again or wait 36 seconds. Quit Metro and reply Done. No game or SteamVR was launched by this investigation. User-owned SteamVR was already running and was left in place for their capture. Finish by removing diagnostics, building/auditing the evidence-supported correction, and closing SteamVR without reopening it. Do not restore old saves/settings after the user's own purchases/checkpoint progress. Fresh current save inventory differs from earlier 27-save inventory; current files were enumerated and hash-backed-up.
+Trace format: little-endian uint32[20] plus float32[108] plus header[12] palette bytes. Header: kind, frame, indexCount, flags, VSlo, VShi, PSlo, PShi, startIndex, baseVertex, instanceBufferLo, instanceBufferHi, paletteBytes, pendingOffset, bodyOffset, eye, nativeRootFrame, bodyInstanceFrame, captureId, ordinal. Kind1 data matrices (3x4): cached body parent, native component, cached native body root, bound b8 root, dispatch weapon affine, HMD correction, reserved zeros, eye view, reserved zeros. Flags1/2 indicate available parent/component,4 fresh bound bone shadow,8 physical-pump active. Kind2 data matrices: native world beam, raw eye beam, corrected eye beam, weapon affine, HMD correction, eye view; floats72..74 reticle direction. Derive inactive/current body ownership from the current body draw's own native component and bound palette, rather than blindly using a cached owned body offset.

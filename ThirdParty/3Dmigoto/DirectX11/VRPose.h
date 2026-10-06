@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 // Metro2033ReduxVR milestone 1: poll HMD orientation from OpenVR once per
 // frame and cache it as a game-space row-major 3x3 DELTA rotation (relative
@@ -22,6 +23,15 @@ struct ID3D11Texture2D;
 struct ID3D11RenderTargetView;
 
 namespace VRPose {
+    bool IsEquipmentCalibrationActive();
+    bool IsEquipmentGrabCalibrationActive();
+    void ToggleEquipmentGrabCalibration();
+    void ResetEquipmentGrabSizes();
+    struct EquipmentGrabBox { float mount[12],low[3],high[3]; unsigned item; bool selected; };
+    unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity);
+    void ToggleEquipmentCalibration();
+    void ResetEquipmentLayout();
+    const char* EquipmentCalibrationStatus();
 	// The frame number of the most recent confirmed shot (RedirectShot),
 	// or 0xFFFFFFFF if none yet this session. Lets other translation
 	// units narrow diagnostics to "did this happen right after a shot"
@@ -41,6 +51,8 @@ namespace VRPose {
 	// decreasing, since reserve doesn't change on every shot).
 	void *ConfirmedReserveAddress();
 	bool GetReticleDirection(float out[3]);
+    // Supported native player laser attachment, read once per render frame.
+    bool ReadOwnedPlayerLaserPose(float world[16],uintptr_t* playerIdentity);
 
 	// Metro2033ReduxVR milestone 2: copies the just-rendered frame out
 	// of the swap chain's back buffer and hands it to the OpenVR
@@ -409,8 +421,41 @@ namespace VRPose {
 	// the legacy LT+left-grip weapon chord without ever modifying a gun profile.
 	void MarkChargerBodyActive();
 	bool IsChargerVisualActive();
+	// Body-mounted visual proxy used while Metro's native charger is holstered.
+	// Returns one head-view-space affine per frame. During the already-existing
+	// waist pull gesture its translation follows the measured body-local hand
+	// displacement; input ownership and completion thresholds remain unchanged.
+	bool GetHolsteredChargerVisualTransform(float out[12], bool *grabbed);
+#if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+	bool IsChargerAttachmentPreviewEnabled();
+	bool GetPersistentChargerAttachment(float out[12], bool nativeOut);
+	void ResetPersistentChargerAttachment();
+	void ResetEquipmentBodyFrame();
+	bool WantsChargerHandleContactHand();
+	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue=false);
+	void RecordChargerHandleContactHand(const float desired[12],const float wrist[3],
+		const float centre[3],const float offset[3],unsigned skeleton);
+	bool GetEquipmentBodyVisualTransform(const float local[3], float out[12]);
+#if defined(METRO_GAS_MASK_VISUAL)
+	bool GetGasMaskVisualTransform(float out[12], bool* grabbed, bool* cracked);
+	void SetGasMaskVisualReady(bool ready);
+	bool UsesPhysicalGasMaskPresentation();
+	bool GetFilterVisualTransform(float out[12], bool* grabbed);
+	void SetFilterVisualReady(bool ready);
+	int GetFilterInventorySeconds();
+	void SetHealingVisualReady(bool ready);
+	void SetLighterVisualReady(bool ready);
+	bool GetLighterVisualTransform(float out[12]);
+	void PublishHealingRightHand(const float parent[12],const float* palette,unsigned floats);
+#if defined(METRO_HEALING_TRACE)
+	void RecordHealingRightRoute(unsigned route);
+#endif
+	bool GetHealingVisualTransforms(float out[5][12], unsigned* visible, int* held);
+#endif
+#endif
 	void GetChargerCalibration(float position[3], float rotation[3]);
-	void GetChargerRightHandCalibration(float position[3], float rotation[3]);
+	void GetChargerRightHandCalibration(float position[3], float rotation[3], unsigned profile = 0);
+	void MarkChargerRightHandProfile(unsigned profile);
 	void GetLighterFlameCalibration(float groupPosition[3],
 		float secondaryPosition[3], float *scale,
 		unsigned lighterVariant = 0);
@@ -462,6 +507,7 @@ namespace VRPose {
 	// Exact native effector ownership may route a complete viewmodel. The
 	// broader player-performance state is restricted to known hand/arm meshes.
 	bool NativeScriptedViewmodelActive();
+	bool NativeScriptedHandAssemblyActive();
 	bool ScriptedHandPerformanceActive();
 
 	// Writes the controller's aim direction straight into the game's own
@@ -636,5 +682,10 @@ namespace VRPose {
 	bool IsKnownWeaponXformInputLayout(void *inputLayout);
 
 	bool NativeStateFollowSelected();
+    bool PreparePneumaticPumpPalette(unsigned indices,float* palette,unsigned count,const float headFromModel[12]);
+    bool PreparePneumaticPumpRigidInstance(const float bodyParent[12],const float liveRoot[12],const float component[12],float out[12]);
+    bool IsPneumaticRenderWeapon(bool tikharOnly=false);
+    bool PreparePneumaticPumpHandPalette(unsigned indices,float* palette,unsigned count);
+    bool IsPneumaticPumpActive();
 
 }

@@ -1,0 +1,43 @@
+#pragma once
+#include <array>
+#include <cmath>
+#include <cstring>
+
+namespace NativeVisualReplay {
+// cb_main_matrices1 is reused for reflected views immediately before the
+// opaque phase exits. Keep the normal scene packet for equipment only;
+// native rendering and the general stereo camera cache retain their behavior.
+class EquipmentCamera {
+public:
+    static const unsigned ByteWidth=88*sizeof(float);
+    std::array<unsigned char,ByteWidth> eye0Bytes={},eye1Bytes={},eye1PSBytes={};
+    float correction[12]={};
+    const void* buffer=nullptr;
+private:
+    unsigned frame_=~0u;
+    unsigned long long generation_=0;
+public:
+    bool Capture(unsigned frame,unsigned long long generation,const void* source,
+        bool mainPerspective,const void* native,unsigned bytes,
+        const void* left,const void* right,const void* rightPS,
+        const float* viewCorrection) {
+        if(!mainPerspective||!source||!native||!left||!right||!rightPS||!viewCorrection
+            ||bytes!=ByteWidth||!generation)return false;
+        const float* v=static_cast<const float*>(native);
+        // A planar reflected camera reverses handedness even though its
+        // projection passes the ordinary main-perspective classifier.
+        const float determinant=v[0]*(v[5]*v[10]-v[6]*v[9])
+            -v[1]*(v[4]*v[10]-v[6]*v[8])+v[2]*(v[4]*v[9]-v[5]*v[8]);
+        if(!std::isfinite(determinant)||!(determinant>0))return false;
+        for(unsigned i=0;i<12;++i)
+            if(!std::isfinite(v[i])||!std::isfinite(viewCorrection[i]))return false;
+        memcpy(eye0Bytes.data(),left,ByteWidth);memcpy(eye1Bytes.data(),right,ByteWidth);
+        memcpy(eye1PSBytes.data(),rightPS,ByteWidth);memcpy(correction,viewCorrection,sizeof(correction));
+        buffer=source;frame_=frame;generation_=generation;
+        return true;
+    }
+    bool Matches(unsigned frame,unsigned long long generation,const void* source)const {
+        return source&&buffer==source&&frame_==frame&&generation&&generation_==generation;
+    }
+};
+}
