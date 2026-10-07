@@ -15,6 +15,7 @@
 #include "EmbeddedPrologueLeftHandPose.h"
 #if defined(METRO_ARTICULATED_HANDS)
 #include "HandArticulationRuntime.h"
+static unsigned sLateVisibleFreeRightFrame=~0u;
 #endif
 #include "JournalHandRouting.h"
 #include "LateVisibleChargerRightPalm.h"
@@ -17368,6 +17369,10 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 										+ row[3] * palm[b][3];
 								}
 							}
+#if defined(METRO_ARTICULATED_HANDS)
+                            if(!chargerRightHand&&chargerHandProfile==2u&&sLateVisibleFreeRightFrame==G->frame_no)
+                                LateVisibleChargerRightPalm(reinterpret_cast<const float*>(boneBytes),liveCentre);
+#endif
 							if (chargerRightHand && chargerHandProfile == 2u) {
 								LateVisibleChargerRightPalm(reinterpret_cast<const float*>(boneBytes), chargerPalm);
 								chargerPalmValid = true;
@@ -22750,18 +22755,24 @@ STDMETHODIMP_(void) HackerContext::IASetIndexBuffer(THIS_
 static const bool kLeftHandAttachmentDiagnosticsEnabled = false;
 
 #if defined(METRO_ARTICULATED_HANDS)
-static bool ApplyFreeHandFingerPose(bool left,float*palette,size_t count,bool exactClosed){
+static bool ApplyFreeHandFingerPose(bool left,float*palette,size_t count,bool exactClosed,bool lateVisible=false){
     float curls[5]={};
     if(!G||!VRPose::GetFreeHandFingerCurls(left,curls))return false;
-    static HandArticulation::Runtime leftRig,rightRig;
-    HandArticulation::Runtime &rig=left?leftRig:rightRig;
-    const wchar_t*path=left?L"VisualGestures/native-hands/normal-left.rig":L"VisualGestures/native-hands/normal-right.rig";
-    if(!rig.Initialize(path,left?51:105))return false;
-    return rig.Apply(G->frame_no,curls,palette,count,exactClosed);
+    static HandArticulation::Runtime leftRig,rightRig,lateLeftRig,lateRightRig;
+    HandArticulation::Runtime &rig=lateVisible?(left?lateLeftRig:lateRightRig):(left?leftRig:rightRig);
+    const wchar_t*path=lateVisible
+        ?(left?L"VisualGestures/native-hands/late-visible-left.rig":L"VisualGestures/native-hands/late-visible-right.rig")
+        :(left?L"VisualGestures/native-hands/normal-left.rig":L"VisualGestures/native-hands/normal-right.rig");
+    const unsigned palm=lateVisible?(left?57:126):(left?51:105);
+    const unsigned first=lateVisible?(left?3:72):(left?0:54);
+    if(!rig.Initialize(path,palm,first))return false;
+    const bool applied=rig.Apply(G->frame_no,curls,palette,count,exactClosed);
+    if(applied&&!left&&lateVisible)sLateVisibleFreeRightFrame=G->frame_no;
+    return applied;
 }
 #endif
 
-bool HackerContext::BeginRightHandBonePalette(bool postClothingSkeleton)
+bool HackerContext::BeginRightHandBonePalette(bool postClothingSkeleton,bool lateVisibleSkeleton)
 {
 	// Use the headset-validated normal right-hand pose in every non-combat area.
 	// An existing pose file remains an optional user override, but a clean install
@@ -22854,11 +22865,23 @@ bool HackerContext::BeginRightHandBonePalette(bool postClothingSkeleton)
 	}
 #if defined(METRO_ARTICULATED_HANDS)
     float articulatedPalette[ARRAYSIZE(kEmbeddedRightHandPoseBits)];
-    if(!postClothingSkeleton&&!poseOverrideLoaded){
+    if((!postClothingSkeleton||lateVisibleSkeleton)&&!poseOverrideLoaded){
         memcpy(articulatedPalette,paletteData,sizeof(articulatedPalette));
-        if(ApplyFreeHandFingerPose(false,articulatedPalette,ARRAYSIZE(articulatedPalette),false))
+        if(lateVisibleSkeleton){
+            // Exact named-bone correspondence: both skeletons have identical
+            // global binds. Right digits shift by 18 rows; twist/palm by 21.
+            // Read the immutable normal source to avoid overlapping-copy damage.
+            for(unsigned i=0;i<18;++i){
+                const unsigned source=54+i*3,target=source+(i<15?18:21);
+                memcpy(articulatedPalette+(target+1)*4,frozenPalette.data()+(source+1)*4,48);
+            }
+        }
+        if(ApplyFreeHandFingerPose(false,articulatedPalette,ARRAYSIZE(articulatedPalette),false,lateVisibleSkeleton))
             paletteData=articulatedPalette;
     }
+    // Late-visible admission is opt-in. Missing/invalid rigs, stale input or
+    // an intentional pose override must retain the prior native late route.
+    if(lateVisibleSkeleton&&paletteData!=articulatedPalette){source->Release();return false;}
 #endif
 	mOrigContext1->UpdateSubresource(mLeftHandBonesCB, 0, NULL,
 		paletteData, 0, 0);
@@ -23160,7 +23183,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
         articulationPoseMatches=!memcmp(preferredLeftBoneRows,kEmbeddedPreferredLeftBoneRows,sizeof(preferredLeftBoneRows));
         articulationPoseChecked=true;
     }
-    const bool articulateNormalHand=!prologueSkeleton&&!lateGameSkeleton&&!lateVisibleSkeleton
+    const bool articulateNormalHand=!prologueSkeleton&&!lateGameSkeleton
         &&articulationPoseMatches;
 #endif
 	// are the per-bone sums of (vertex position * normalized weight), divided
@@ -23933,7 +23956,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 				VRPose::PublishChargerGrabHand(desiredInstance,contactPoseSupported,prologueContact);
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
-                if(articulateNormalHand)ApplyFreeHandFingerPose(true,palette.data(),palette.size(),true);
+                if(articulateNormalHand)ApplyFreeHandFingerPose(true,palette.data(),palette.size(),true,lateVisibleSkeleton);
 #endif
 				mOrigContext1->UpdateSubresource(mLeftHandBonesCB, 0, NULL,
 					palette.data(), 0, 0);
@@ -24001,7 +24024,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 	}
 
 #if defined(METRO_ARTICULATED_HANDS)
-    if(articulateNormalHand)ApplyFreeHandFingerPose(true,palette.data(),palette.size(),true);
+    if(articulateNormalHand)ApplyFreeHandFingerPose(true,palette.data(),palette.size(),true,lateVisibleSkeleton);
 #endif
 	mOrigContext1->UpdateSubresource(mLeftHandBonesCB, 0, NULL,
 		palette.data(), 0, 0);
@@ -27220,12 +27243,20 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 			// transform for both the gun and right hand.
 			const bool rightHandOnly = !VRPose::IsWeaponBodyRecentlySeen();
 			const bool journalPresented = IsJournalPresentationActive();
+#if defined(METRO_ARTICULATED_HANDS)
+            const bool articulatedLateRight=lateGameVisibleArms&&rightHandOnly
+                &&!journalPresented&&VRPose::IsNativePrimaryEmptyForFreeHand();
+#endif
 			auto drawRange = [&](UINT count, UINT start, bool left) {
 				bool rightBonesEye0 = false;
 				const bool chargerRightHand = !left
 					&& VRPose::IsChargerVisualActive();
 				const JournalHandRouting journalRouting = GetJournalHandRouting(
-					left, rightHandOnly, chargerRightHand, journalPresented, lateGameVisibleArms);
+					left, rightHandOnly, chargerRightHand, journalPresented, lateGameVisibleArms
+#if defined(METRO_ARTICULATED_HANDS)
+                    ,articulatedLateRight
+#endif
+                    );
 				const bool independentRightHand = journalRouting.independentRightHand;
 #if defined(METRO_GAS_MASK_VISUAL) && defined(METRO_HEALING_TRACE)
                 if(!left)VRPose::RecordHealingRightRoute(1u|(rightHandOnly?2u:0u)|(independentRightHand?4u:0u)|(journalRouting.freezeEmptyHand?8u:0u));
@@ -27233,7 +27264,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 				// Preserve Metro's live charger-use hand animation. The frozen
 				// non-combat palette is only for a genuinely empty hand.
 				if (journalRouting.freezeEmptyHand)
-					rightBonesEye0 = BeginRightHandBonePalette(clothingHandFamily);
+					rightBonesEye0 = BeginRightHandBonePalette(clothingHandFamily,lateGameVisibleArms);
                 const unsigned chargerHandProfile = lateGameVisibleArms ? 2u : (postClothingArms ? 1u : 0u);
                 if (!left) VRPose::MarkChargerRightHandProfile(chargerHandProfile);
                 if (!SubstituteWeaponInstanceBuffer(IndexCountPerInstance, false,

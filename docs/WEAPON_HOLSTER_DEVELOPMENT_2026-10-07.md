@@ -48,8 +48,8 @@ before an empty state was observed. Equipment changes invalidate ownership.
 
 No new controller enumeration, physics query, camera, render texture, hierarchy
 scan or per-frame diagnostics were added. It reuses the shared body/controller
-snapshot. Native reads and ownership checks are bounded; rig/rendering work is
-unchanged at this checkpoint. Private native images, raw assets, disassembly,
+snapshot. Native reads and ownership checks are bounded. Private native images,
+raw assets, disassembly,
 read-only observations, captures and test drivers remain ignored under `Builds`.
 
 ## Verification checkpoint
@@ -93,19 +93,77 @@ cache to installation. The candidate 01 input test stopped before a holster
 request because the private profile's grip alias was initially unrecognized.
 The exact accepted DLL/PDB were restored between candidate deployments.
 
-## Next work
+## Clean late-visible finger checkpoint
 
-The Cave scene uses the audited late-visible 17,784-index hand family. The current
-finger adapter intentionally supports only normal palette rows, so it was not
-applied there. Offline skeleton comparison establishes identical named finger
-bind transforms but different palette rows. Free-right pose and palm placement
-must use that correspondence before enabling its fingers or using it for body
-contact. Do not remove the family guard or mirror a left-controller transform.
+Candidate 15 adds articulated free hands to the audited 17,784-index late-visible
+family used in the Cave opening. DLL SHA256:
+`8D8451609CF5C2788A27B73A02CDE40B00F1F19638FC1390E1AC17B3AF6C6CDA`;
+PDB SHA256:
+`5234A545D9596AEDBA2A2E7C8B2CF22DEC8B70BED6B1A2F027FCF02744AEA98E`.
+Its two additional private HFP2 assets are `late-visible-left.rig`
+(`DCC27432A879F78A675DE4604F05F011435E8DB1A29FFE7DA5536FC699DC8421`)
+and `late-visible-right.rig`
+(`9BF77384C7A902246F34977245FA3C73363240498BB6646A2AF15942EFC73156`).
+`Tools/remap_late_visible_hand_rig.py` reproduces these files exactly from audited
+reports and the accepted normal rigs. Named global binds must be identical;
+authored local endpoints, inverse binds and palm bind are preserved verbatim.
+Read the immutable reference palette when permuting overlapping row ranges.
+
+The right route additionally requires Metro's completed AND pending primary
+kind/state to be `FFFF/FF`, with the existing quiet-equipment contract. The
+existing native snapshot publishes this result; rendering reads its bounded
+atomic lease. Pending draw clears it before the request. Render recency alone
+does not admit the late-visible free hand. Missing/invalid rigs, stale input or
+intentional pose overrides retain the prior native late route. Journal and
+charger ownership retain their original routes. Normal hand arithmetic is
+preserved. The late free-right palm uses the already measured late-family
+coefficients; no new guessed hand calibration was introduced.
+
+Private CPU/oracle checks cover 52,788 scalar comparisons, with maximum error
+below 5.4e-7. An initially suspicious dark cuff view in Candidate 06 caused an
+immediate baseline restoration and further measurement. It was not established
+as a bone deformation: the exact submitted ranges use only the mapped influences,
+and the two islands' actual GPU palettes and parents are identical. One-shot
+diagnostics verified the audited geometry hash, unchanged native vertex/pixel
+shaders, buffer offsets, instance ID and projection. Rotating only the synthetic
+controller revealed the open wrist cuff and coherent fingers. The projected
+outline agrees with that interpretation; background/interpolation prevent an
+exact pixel-mask acceptance claim. These private diagnostic hooks and GPU reads
+are absent from Candidate 15 and public source.
+
+Clean Candidate 15 observations confirm: right rig not attempted with the gun
+equipped; native lowering followed by stable empty primary; left/right rigs
+ready with palm rows 57/126; scalar grip 0.5 produces curl 0.5; left grip 1
+produces curl 1. Captures show open, partial and closed right fingers, and closed
+left fingers. Drawing restores the same ready kind 1 gun, clears empty admission
+and stops right rig evaluations. The normal pause/quit path worked. No physical
+hand scale, shoulder comfort, Galaxy XR fit or whole-game acceptance is claimed.
+The clean candidate passes all 40 C++ suites. Synthetic remapping corruption
+controls pass; both generated real fixtures match the prior audited hashes.
+Release x64 builds with both prototypes disabled, and with hands enabled but
+holster disabled, also compile in fresh output/intermediate directories.
+
+Two clean 20-second samples compare Candidate 04 and Candidate 15 in the same
+preserved Cave checkpoint, stationary null HMD/controller poses, empty primary,
+configuration and private runtime. Each contains 1,197 consecutive records with
+stable focus and no input, submission, image readback or memory observer during
+the window. Pre-submit GPU p50/p95/p99 in milliseconds: 04 = 7.170/7.742/8.167;
+15 = 7.103/7.563/8.050. Client interval: 04 = 4.840/6.258/7.205;
+15 = 4.893/6.117/7.089. This sample finds no material increase in those values.
+Both have the identical null-runtime dropped/presentation pattern, including
+roughly 48 ms present waits every third record. This is not physical-headset FPS
+or allocation-pressure acceptance, and does not cover a sustained changing curl.
+
+## Shared grabbing investigation
 
 Either-hand body grabbing has started at contract investigation. Existing item
 state machines and attachments are tied to the left controller. The lighter also
-requires a primary native item, which must be addressed explicitly for the empty
-state. Preserve body pickup arbitration, native eligibility, exact rendered
+requires a primary native item. Tracing its native permission and getter confirms
+that an empty primary cannot dispatch the ordinary lighter action; merely
+loosening the mod's reader would not fix that. A legacy waist fixture did not
+acquire the charger while empty, but it did not establish rendered handle contact
+and is not evidence of a native charger refusal. Preserve body pickup arbitration,
+native eligibility, exact rendered
 contact, equipment finger ownership and cancellation across menu/tracking/device
 changes. Shared grabbing is not installed at this checkpoint.
 

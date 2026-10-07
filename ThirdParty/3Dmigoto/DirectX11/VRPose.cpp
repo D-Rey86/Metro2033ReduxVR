@@ -9131,6 +9131,16 @@ namespace VRPose {
 #if defined(METRO_WEAPON_HOLSTER)
     #include "WeaponHolsterNative.inl"
 #endif
+#if defined(METRO_ARTICULATED_HANDS)
+    bool IsNativePrimaryEmptyForFreeHand(){
+#if defined(METRO_WEAPON_HOLSTER)
+        return InterlockedCompareExchange(&sWeaponFreePrimaryEmpty,0,0)!=0
+            &&(DWORD)(GetTickCount()-(DWORD)InterlockedCompareExchange(&sWeaponHolsterTick,0,0))<250;
+#else
+        return false;
+#endif
+    }
+#endif
 
 #if defined(METRO_TEST_HARNESS)
 	static void PollMetroTestHarness()

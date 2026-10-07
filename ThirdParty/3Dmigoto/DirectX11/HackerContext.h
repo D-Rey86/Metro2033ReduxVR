@@ -166,7 +166,7 @@ private:
 	bool BeginLeftHandBonePalette(bool rigidInstanceOnly = false,
 		bool prologueSkeleton = false, bool lateGameSkeleton = false,
 		bool lateVisibleSkeleton = false);
-	bool BeginRightHandBonePalette(bool postClothingSkeleton = false);
+	bool BeginRightHandBonePalette(bool postClothingSkeleton = false, bool lateVisibleSkeleton = false);
 	bool SubstituteLeftHandCompletedInstance(UINT indexCount,
 		bool survivalAnalog = false, bool survivalTimerHand = false);
 	bool SubstituteLeftHandLighterInstance(unsigned lighterVariant);

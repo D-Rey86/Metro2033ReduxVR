@@ -25,6 +25,7 @@ struct ID3D11RenderTargetView;
 namespace VRPose {
 #if defined(METRO_ARTICULATED_HANDS)
     bool GetFreeHandFingerCurls(bool left,float out[5]);
+    bool IsNativePrimaryEmptyForFreeHand();
 #endif
     bool IsEquipmentCalibrationActive();
     bool IsEquipmentGrabCalibrationActive();

@@ -5,6 +5,7 @@ static volatile LONG sWeaponHolsterOwned=0;
 static volatile PVOID sWeaponHolsterEquipment=NULL;
 static volatile LONG sWeaponHolsterTick=0;
 static volatile LONG sWeaponHolsterCompleted=0;
+static volatile LONG sWeaponFreePrimaryEmpty=0;
 static volatile LONG sWeaponHolsterSavedKind=0xffff;
 // The frame poll and native input dispatcher may run on different threads.
 // Never observe or cancel a half-written request. Neither path waits on a lock.
@@ -21,6 +22,7 @@ static void ResetWeaponHolster(){
     InterlockedExchange(&sWeaponHolsterOwned,0);
     InterlockedExchange(&sWeaponHolsterPending,0);
     InterlockedExchange(&sWeaponHolsterCompleted,0);
+    InterlockedExchange(&sWeaponFreePrimaryEmpty,0);
     InterlockedExchangePointer(&sWeaponHolsterEquipment,NULL);
     InterlockedExchange(&sWeaponHolsterSavedKind,0xffff);
 }
@@ -95,6 +97,7 @@ static void DispatchWeaponHolsterLocked(){
         :(!WeaponHolster::PrimaryWeapon(native.kind)||native.state!=1||native.kind!=native.pendingKind||native.pendingState!=1))return;
     BYTE* e=(BYTE*)native.equipment;
     __try {
+        InterlockedExchange(&sWeaponFreePrimaryEmpty,0);
         if(draw){
             InterlockedExchange(&sWeaponHolsterOwned,0);
             InterlockedExchange(&sWeaponHolsterCompleted,0);
@@ -138,6 +141,8 @@ static void UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
             ResetWeaponHolster();InterlockedExchangePointer(&sWeaponHolsterEquipment,native.equipment);
         }
     }
+    InterlockedExchange(&sWeaponFreePrimaryEmpty,
+        WeaponHolster::FreeHandPrimary(native.kind,native.state,native.pendingKind,native.pendingState,native.quiet)?1:0);
     InterlockedExchange(&sWeaponHolsterTick,(LONG)GetTickCount());
     const bool poseValid=haveRight&&GetEquipmentSnapshot(pose)&&pose.rightValid&&pose.body.valid;
     const auto p=pose.body.ToLocal({pose.right[3],pose.right[7],pose.right[11]});

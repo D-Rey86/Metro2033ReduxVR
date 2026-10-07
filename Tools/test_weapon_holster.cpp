@@ -34,6 +34,12 @@ int main(){
     assert(!PrimaryWeapon(3)&&!PrimaryWeapon(0xffff));
     assert(PrimaryWeapon(0)&&PrimaryWeapon(1)&&PrimaryWeapon(2));
     assert(EmptyPrimary(0xffff,0xff)&&!EmptyPrimary(0xffff,5)&&!EmptyPrimary(0,0xff));
+    assert(FreeHandPrimary(0xffff,0xff,0xffff,0xff,true));
+    assert(!FreeHandPrimary(0xffff,0xff,0xffff,0xff,false));
+    assert(!FreeHandPrimary(0xffff,0xff,1,1,true));
+    assert(!FreeHandPrimary(1,1,0xffff,0xff,true));
+    assert(!FreeHandPrimary(1,5,0xffff,0xff,true));
+    assert(!FreeHandPrimary(0xffff,5,0xffff,0xff,true));
     assert(GripButton(true,false,false));
     assert(GripButton(false,true,true));
     assert(!GripButton(false,true,false)&&!GripButton(false,false,true));

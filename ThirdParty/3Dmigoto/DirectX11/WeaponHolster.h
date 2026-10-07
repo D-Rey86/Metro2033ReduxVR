@@ -44,4 +44,10 @@ public:
 };
 inline bool PrimaryWeapon(unsigned kind){return kind<=2;}
 inline bool EmptyPrimary(unsigned kind,unsigned state){return kind==0xffff&&state==0xff;}
+// Render admission needs completed and pending empty states. A missing weapon
+// draw alone can also mean an unrecognized gun or a selection transition.
+inline bool FreeHandPrimary(unsigned kind,unsigned state,unsigned pendingKind,
+    unsigned pendingState,bool quiet){
+    return quiet&&EmptyPrimary(kind,state)&&EmptyPrimary(pendingKind,pendingState);
+}
 }

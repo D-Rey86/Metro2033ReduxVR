@@ -11,9 +11,10 @@ class Runtime {
     HandFingerPose::FrameCache cache_;
     static bool Read(FILE*file,void*data,size_t bytes){return std::fread(data,1,bytes,file)==bytes;}
 public:
-    bool Initialize(const wchar_t*path,unsigned expectedPalm){
+    bool Initialize(const wchar_t*path,unsigned expectedPalm,unsigned firstFinger=~0u){
         if(attempted_)return ready_;
         attempted_=true;
+        if(firstFinger==~0u)firstFinger=expectedPalm==51?0:54;
         FILE *file=nullptr;if(_wfopen_s(&file,path,L"rb")||!file)return false;
         char tag[4];uint32_t count=0,palm=0,floats=0;
         HandFingerPose::Rig rig={};
@@ -29,8 +30,9 @@ public:
             auto &joint=rig.joints[i];
             ok=Read(file,&joint.baseRow,4)&&Read(file,&joint.digit,4)&&Read(file,&joint.parent,4)
                 &&Read(file,&joint.bindLocal,48)&&Read(file,&joint.closedLocal,48)&&Read(file,&joint.inverseBindGlobal,48);
-            // Only the normal mesh's exact contiguous finger rows are admitted.
-            ok=ok&&joint.baseRow==(expectedPalm==51?i*3:54+i*3)&&joint.digit==i/3;
+            // The caller supplies the geometry-audited palette layout. Never
+            // infer a mesh family or admit arbitrary row numbers from the file.
+            ok=ok&&joint.baseRow==firstFinger+i*3&&joint.digit==i/3;
         }
         if(ok){
             const long current=std::ftell(file);

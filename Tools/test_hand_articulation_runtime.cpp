@@ -1,4 +1,5 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/HandArticulationRuntime.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/JournalHandRouting.h"
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -37,6 +38,12 @@ static std::array<float,256> Palette(){
     const auto identity=Identity();std::memcpy(p.data()+(51+1)*4,&identity,48);return p;
 }
 int main(){
+    Require(!GetJournalHandRouting(false,true,false,false,true).freezeEmptyHand,"default late route remains native");
+    Require(GetJournalHandRouting(false,true,false,false,true,true).freezeEmptyHand,"opt-in empty late hand admitted");
+    Require(!GetJournalHandRouting(false,true,false,true,true,true).freezeEmptyHand,"journal retains native grip");
+    Require(!GetJournalHandRouting(false,true,true,false,true,true).freezeEmptyHand,"charger retains native animation");
+    Require(!GetJournalHandRouting(false,false,false,false,true,true).freezeEmptyHand,"equipped weapon never frozen");
+    Require(!GetJournalHandRouting(true,true,false,false,true,true).freezeEmptyHand,"right policy never owns left draw");
     const auto rig=Fixture();float curls[5]={1,1,1,1,1};
     Write("HFP1",rig);HandArticulation::Runtime legacy;
     Require(legacy.Initialize(L"hand-articulation-fixture.bin",51),"legacy asset accepted");
@@ -57,6 +64,18 @@ int main(){
     Require(!oversized.Initialize(L"hand-articulation-fixture.bin",51),"extra payload rejected");
     Write("HFP2",rig);HandArticulation::Runtime wrongPalm;
     Require(!wrongPalm.Initialize(L"hand-articulation-fixture.bin",105),"other mesh bank rejected");
+    auto late=rig;late.palmBaseRow=57;
+    for(auto&joint:late.joints)joint.baseRow+=3;
+    Write("HFP2",late);HandArticulation::Runtime lateLeft;
+    Require(lateLeft.Initialize(L"hand-articulation-fixture.bin",57,3),"audited late-left layout accepted");
+    HandArticulation::Runtime wrongRows;
+    Require(!wrongRows.Initialize(L"hand-articulation-fixture.bin",57,0),"same palm with foreign finger rows rejected");
+    auto latePalette=Palette();const auto identity=Identity();
+    std::memcpy(latePalette.data()+(57+1)*4,&identity,48);
+    const auto lateBefore=latePalette;
+    Require(lateLeft.Apply(3,curls,latePalette.data(),latePalette.size(),false),"late-left articulation applies");
+    for(unsigned i=0;i<latePalette.size();++i)
+        if(i<16||i>=196)Require(latePalette[i]==lateBefore[i],"late-left preserves wrist/palm and foreign rows");
     auto malformed=rig;malformed.joints[0].closedLocal.m[0]=std::numeric_limits<float>::quiet_NaN();
     Write("HFP2",malformed);HandArticulation::Runtime nonfinite;
     Require(!nonfinite.Initialize(L"hand-articulation-fixture.bin",51),"nonfinite authored transform rejected");
