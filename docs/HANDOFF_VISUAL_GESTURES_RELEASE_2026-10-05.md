@@ -1,6 +1,9 @@
 # Visual gestures release closeout and handoff
 
 This is the current handoff for the completed `codex/visual-gestures` branch.
+For the newer installed holster/shared-grab development candidate and recovery,
+start [October 7 development handoff](WEAPON_HOLSTER_DEVELOPMENT_2026-10-07.md).
+Its installed-state instructions supersede the release baseline below.
 **Correction discovered 2026-10-07:** the cleanup archived six required
 `VisualGestures/approved-native-charger/<part>/instance.bin` files along with
 capture-only data. Production still reads those canonical instances after the

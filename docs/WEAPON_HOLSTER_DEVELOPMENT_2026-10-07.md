@@ -1,5 +1,9 @@
 # Shoulder weapon holster and draw development
 
+Current checkpoint: clean Candidate 19 is installed for human headset testing.
+The unattended implementation and simulation checks are complete for holstering
+and the first shared mask/filter pass. See "Human checks next" below.
+
 Branch: `codex/ik-hands-collision`. The user authorized unattended game and
 desktop use, clearing right grip's Secondary binding, then starting either-hand
 body grabbing after the weapon foundation works. No release or merge is implied.
