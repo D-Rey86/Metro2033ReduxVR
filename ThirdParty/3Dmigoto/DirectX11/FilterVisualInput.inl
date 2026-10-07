@@ -65,22 +65,28 @@ static bool UpdateFilterVisualInput(bool grip,bool blocked,int pickup=-1,bool ri
     if(!InterlockedCompareExchange(&sFilterVisualReady,0,0))
         return blocked||rightHand?false:UpdateNativeFilterGesture(grip);
     EquipmentSnapshot snapshot;
-    const bool allowed=IsGameplayModeActive()&&!VRMenu::IsOpen()&&!VRMenu::GetSettings().gamepadMode
-        &&GetEquipmentSnapshot(snapshot)&&(rightHand?snapshot.rightValid:snapshot.leftValid);
+    const bool context=IsGameplayModeActive()&&!VRMenu::IsOpen()&&!VRMenu::GetSettings().gamepadMode
+        &&GetEquipmentSnapshot(snapshot);
+    const bool allowed=context&&(rightHand?snapshot.rightValid:snapshot.leftValid);
+#if defined(METRO_SHARED_BODY_GRAB)
+    const bool stateAllowed=context;
+#else
+    const bool stateAllowed=allowed;
+#endif
     const float* hand=rightHand?snapshot.right:snapshot.left;
     const unsigned handDevice=rightHand?sHealingInputRightIndex:sChargerInputLeftIndex;
     // Mask input already resolved the authoritative player/state this frame.
-    const bool known=allowed&&sGasMaskVisualFrame==G->frame_no&&sGasMaskVisualKnown;
+    const bool known=stateAllowed&&sGasMaskVisualFrame==G->frame_no&&sGasMaskVisualKnown;
     const bool worn=known&&sGasMaskVisualWorn;
     void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
     AcquireSRWLockExclusive(&sFilterVisualLock);
     sFilterInventorySeconds=known?ReadFilterInventorySeconds(player):-1;
-    if(!known||!player||!grip||!worn||blocked||snapshot.body.epoch!=epoch||player!=previousPlayer
+    if(!allowed||!known||!player||!grip||!worn||blocked||snapshot.body.epoch!=epoch||player!=previousPlayer
         ||snapshot.recenter!=recenter||handDevice!=device||handChanged){
         state=Idle;reachedMouth=false;sFilterAttachment.Reset();
     }
     epoch=snapshot.body.epoch;previousPlayer=player;recenter=snapshot.recenter;device=handDevice;
-    if(worn&&grip&&!blocked){
+    if(worn&&allowed&&grip&&!blocked){
         if(state==Idle&&pressed&&(rightHand||!IsLeftHandNearWeapon())
             &&(pickup<0?TouchesVisibleFilter(snapshot,rightHand):pickup!=0)){
             float item[12];

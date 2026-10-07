@@ -18,6 +18,8 @@ static bool IsGameplayModeActive(){return true;}
 static bool IsPauseMenuExpected(){return false;}
 static bool IsJournalPresented(){return false;}
 static bool IsNativePrimaryEmptyForFreeHand(){return true;}
+static bool fixtureShoulderReady=false;
+static bool WeaponShoulderDrawAreaOwned(const EquipmentSnapshot&){return fixtureShoulderReady;}
 static bool GetEquipmentSnapshot(EquipmentSnapshot& out){out=sample;return true;}
 static float TrackingWorldScale(){return 1;}
 static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point,float out[12]){
@@ -77,7 +79,12 @@ int main(){
     check(maskActions==0&&fixtureWorn);check(queries==1);check(SharedBodyRightPickup()==SharedBodyGrab::Pickup::Filter);
     sample.right[3]=.15f;sample.right[7]=-.25f;sample.right[11]=-.35f;
     check(tick(true));check(queries==1&&maskActions==0);check(!tick(false));check(!sFilterVisualHeld&&!sSharedBodyRightOwns);
-    // A new unoccupied face press retains removal even after leaving the face.
+    // An armed draw reach reserves the head-side press from the broad face
+    // removal sphere. It cannot remove the mask or acquire on a held press.
+    filterHit=false;sample.right[3]=.22f;sample.right[7]=-.04f;sample.right[11]=.08f;
+    fixtureShoulderReady=true;check(!tick(true));check(!sSharedBodyRightOwns&&maskActions==0&&fixtureWorn);
+    fixtureShoulderReady=false;check(!tick(true));check(!sSharedBodyRightOwns);check(!tick(false));
+    // A new unoccupied front-face press retains removal after leaving the face.
     filterHit=false;sample.right[3]=.1f;sample.right[7]=-.1f;sample.right[11]=-.15f;
     check(!tick(true));check(sSharedBodyRightOwns&&SharedBodyRightPickup()==SharedBodyGrab::Pickup::Face);
     sample.right[11]=-.65f;check(!tick(true));check(maskActions==1&&!fixtureWorn);check(!tick(false));
@@ -86,5 +93,19 @@ int main(){
     check(!tick(true));check(sGasMaskVisualHeld&&sGasMaskHandRight);check(queries==before+1);
     check(!tick(true,true));check(!sSharedBodyRightOwns&&!sGasMaskVisualHeld);
     check(!tick(true));check(!sSharedBodyRightOwns);check(!tick(false));
+    // Losing the idle left controller cannot erase body inventory state or
+    // hide the stowed filter after a right-hand release. The active right hand
+    // still requires tracking, and recovery cannot acquire a held press.
+    fixtureWorn=true;maskHit=false;filterHit=true;sample.leftValid=false;
+    check(!tick(false));check(sGasMaskVisualKnown&&sGasMaskVisualWorn&&sFilterVisualKnown);
+    check(tick(true));check(sFilterVisualHeld&&sFilterHandRight);
+    check(!tick(false));check(!sFilterVisualHeld&&!sSharedBodyRightOwns);
+    check(sGasMaskVisualKnown&&sGasMaskVisualWorn&&sFilterVisualKnown);
+    float stowed[12];bool grabbed=false,selectedRight=false;
+    check(GetFilterVisualTransform(stowed,&grabbed,&selectedRight));check(!grabbed&&!selectedRight);
+    check(tick(true));sample.rightValid=false;check(!tick(true));check(!sFilterVisualHeld&&!sSharedBodyRightOwns);
+    check(sGasMaskVisualKnown&&sGasMaskVisualWorn);
+    sample.rightValid=true;check(!tick(true));check(!sSharedBodyRightOwns);
+    check(!tick(false));check(tick(true));check(!tick(false));
     std::printf("PASS %u actual shared route / mask / filter arbitration checks\n",checks);
 }

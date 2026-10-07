@@ -165,3 +165,17 @@ static void UpdateWeaponShoulder(bool haveRight,bool grip,bool blocked){
     __try {UpdateWeaponShoulderLocked(haveRight,grip,blocked);}
     __finally {InterlockedExchange(&sWeaponHolsterBusy,0);}
 }
+#if defined(METRO_SHARED_BODY_GRAB)
+// The broad mask-removal head sphere overlaps the requested head/shoulder
+// draw area. Reserve that area while we own the holster; retained ownership and
+// measured filter contact still take priority in the shared router.
+// Only atomic ownership is read here: the press state remains behind its
+// existing busy gate. An unarmed repeat in this area must not remove the mask.
+static bool WeaponShoulderDrawAreaOwned(const EquipmentSnapshot& snapshot){
+    const WeaponHolster::Shoulder shoulder;
+    return WeaponHolsterSuppressFire()
+        &&WeaponHolster::PrimaryWeapon((unsigned)InterlockedCompareExchange(&sWeaponHolsterSavedKind,0,0))
+        &&shoulder.Contains(snapshot.body.ToLocal(
+            {snapshot.right[3],snapshot.right[7],snapshot.right[11]}),shoulder.radius);
+}
+#endif

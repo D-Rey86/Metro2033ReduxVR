@@ -19,7 +19,8 @@ static bool UpdateSharedBodyRightRoute(bool grip,bool leftGrip,bool blocked){
             if(!sGasMaskVisualWorn&&TouchesVisibleGasMask(snapshot,true))pickup=SharedBodyGrab::Pickup::Mask;
             else if(sGasMaskVisualWorn){
                 if(TouchesVisibleFilter(snapshot,true))pickup=SharedBodyGrab::Pickup::Filter;
-                else if(BodyHandNearHead(snapshot,true,.32f)&&!BodyRightNearChest(snapshot))pickup=SharedBodyGrab::Pickup::Face;
+                else if(BodyHandNearHead(snapshot,true,.32f)&&!BodyRightNearChest(snapshot)
+                    &&!WeaponShoulderDrawAreaOwned(snapshot))pickup=SharedBodyGrab::Pickup::Face;
             }
             contact=pickup!=SharedBodyGrab::Pickup::None;
         }

@@ -1,11 +1,12 @@
 # Shoulder weapon holster and draw development
 
-Current checkpoint: clean Candidate 20 is installed for human headset testing.
-It adds a right-controller shoulder-ready vibration. Dustin reported that C19
-did not holster physically; that failure remains undiagnosed. The unchanged
-Lost Tunnels Continue save accepted holstering in an isolated C19 replay and two
-C20 holster/draw cycles. Simulation is not physical-controller acceptance.
-See "Shoulder feedback follow-up" and "Human checks next" below.
+Current checkpoint: clean Candidate 23 is installed for human headset testing.
+Dustin confirmed C20 holstering works, requested a higher area beside the right
+head down to the shoulder, and reported that no body items grab with the right
+hand. C23 extends the area upward and fixes two measured mask/filter defects.
+Private in-game tests pass, including deliberately missing left tracking.
+Physical reach comfort and the cause of Dustin's controller failure still need
+a headset check; simulation does not establish those. See the C23 checkpoint.
 
 Branch: `codex/ik-hands-collision`. The user authorized unattended game and
 desktop use, clearing right grip's Secondary binding, then starting either-hand
@@ -18,9 +19,11 @@ body grabbing after the weapon foundation works. No release or merge is implied.
 press right grip to holster/draw the selected primary gun. Leave the shoulder
 volume and release grip before another toggle. Holding grip, entering while
 already gripping, or releasing/repressing inside the volume cannot retrigger it.
-The initial interaction sphere is an explicit UX placement relative to the
-existing torso/head frame: right 22 cm, down 18 cm, behind 8 cm, radius 18 cm,
-rearm radius 25 cm. These are design parameters, not measured anatomical bones.
+The interaction capsule is an explicit UX placement relative to the existing
+torso/head frame: right 22 cm, behind 8 cm, extending vertically from 18 cm below
+the head origin to 2 cm above it, radius 18 cm, rearm radius 25 cm. It preserves
+the accepted lower endpoint and extends continuously toward the ear. These are
+design parameters, not measured anatomical bones.
 Physical reach comfort and placement require Dustin's headset feedback.
 
 With C20, start with grip released and the controller away from the shoulder,
@@ -344,7 +347,92 @@ Without `-Restore` it only inspects. Do not use the obsolete October 6
 `hand_trial.ps1 Off`, which points to an older release.
 
 Before returning the machine, close our test session normally, restore all user
-saves/configuration from the latest holster-feedback baseline, verify normal runtime hashes and
-record the final installed candidate. Never restore the older October 5 hand
-release by following an obsolete handoff. Restore D77 and its matching PDB after
-an actual failed runtime hypothesis before making another nearby adjustment.
+saves/configuration from the latest `holster-head-body-20261007/baseline` receipt,
+verify normal runtime hashes and record the final installed candidate. Never
+restore older saves or settings by following a historical checkpoint. C20 and
+its matching PDB are the user-confirmed holster recovery baseline for C23 work.
+
+## C23 head-area and body-state checkpoint
+
+The source change adds a vertical capsule and reserves its draw area against
+the broad mask-removal head gesture while this mod owns a holstered gun. Actual
+filter contact and retained item ownership keep their priority. Front-of-face
+mask removal remains available. The helper reads atomic holster ownership and
+the current pose; mutable press state stays behind its existing busy gate.
+
+The second defect was a dependency on the idle default left hand. After a right
+grab released, gas-mask state queries and filter visibility required left
+tracking. Native Metro could still have a worn mask while VR presentation said
+unknown/not worn. C23 separates body-state availability from selected-hand
+tracking only in shared-grab builds. Native state and stowed items survive an
+untracked idle left controller; acquisitions and held attachments still require
+their actual hand to be tracked. Ordinary default-off behavior is preserved.
+
+Evidence under the ignored `Builds/holster-head-body-20261007` directory:
+
+- `head-draw-conflict-baseline-01.json`: C20's mask-removal route owns a draw
+  press while the native primary remains empty. `head-draw-mask-c23-01.json`
+  and `high-draw-worn-tracking-c23-01.json`: C23 draws kind 1 to ready state 1,
+  keeps the mask worn, and never gives the draw press to the body route.
+- `right-mask-wear-c22-01.json`: after release, native mask byte is 1 but VR
+  known/worn and filter-known are zero with missing left tracking. C22 used
+  unchanged C20 gas/filter code. The confirmed C20 pair and latest user files
+  were restored before implementing the body-state fix; see
+  `recovery-before-c23-01.json`.
+- `right-mask-no-left-c23-01.json`: the game observes leftTracked=false and
+  rightTracked=true; right mask acquisition succeeds, native wearing completes,
+  and known/worn/filter-known remain 1 after grip release before left tracking
+  returns. `right-filter-no-left-c23-01.json` proves right filter acquisition,
+  carrying and release under the same controlled condition.
+- `right-face-remove-c23-02.json`: front removal completes natively and the
+  right attachment carries/releases. `left-mask-regression-c23-01.json`,
+  `left-mask-wear-c23-01.json`, and `left-filter-regression-c23-01.json` prove
+  the existing left pickup/carry/wear/release routes still work.
+
+The tracking fixture is private and hash-guarded, with the null HMD, only two
+fake controllers and all physical drivers disabled. Tracking-invalid commands
+expire within one second, and the helper explicitly restores tracking. No game
+memory writes, physical bindings, normal runtime registration or normal settings
+were changed. Background-client legacy role mapping can differ from the scene
+app: evidence uses the game's read-only snapshot as well as measured SDK poses.
+The dark mirror captures in the tracking session do not establish physical
+visibility, held-item fit or headset performance.
+
+All 42 C++ suites pass, including 46 production shared-input arbitration checks.
+Fresh Release x64 opt-in and default-off builds pass. The change adds no object
+searches, device enumeration, physics queries, render surfaces, GPU readbacks or
+per-frame formatted diagnostics. It uses the existing pose/contact snapshot and
+bounded native state reads. Physical frame times were not measured for C23.
+
+Installed clean C23 identities:
+
+- DLL: `60C86A2AB0DAA779C62EBA7BD8E99B0988E4DB7FE784178B51B317C7FF47CEA6`
+- PDB: `3EC0D74DA84EDB8A1FAFA1308A90C5EC22C7D624F1A30A7C4B91B8837E47A795`
+- Built pair/source receipt: `Builds/weapon-holster-20261007/candidate-23-body-state`.
+
+The latest recovery receipt is `Builds/holster-head-body-20261007/baseline/receipt.json`.
+It preserves the confirmed C20 pair, 27 current saves, both game configs and
+normal runtime files. `final-recovery-c23-01.json` verifies all 29 non-DLL user
+files restored after normal game/runtime shutdown. Normal registry hash remains
+`45C92A1787DC6FF3797AF63E2C668A40F85EA4366C42F9FC0506C3003854F46A` and normal
+settings remain `889B86A4D5237A05A39A41EF4AF2A5A45C7C8A707FF5A870452E2DD9BF3435BE`.
+Do not restore older 148152/A789 settings. The six required canonical charger
+instances pass their runtime-input audit; that audit is not rendered proof.
+The private `restore_confirmed_holster.ps1` in that evidence directory verifies
+the C20 pair and inspects the installed pair by default. With `-Restore`, it
+restores only the DLL/PDB, requires Metro closed and an exact C23 or C20 pair,
+and never changes saves/settings. Use it for a failed C23 runtime hypothesis.
+
+Right shared grabbing currently covers the gas mask and filter only. Charger,
+syringes and lighter are not implemented for the right hand. Charger ownership
+changes native equipment state and free-hand admission, so it needs a separate
+traced ownership/presentation design. Full arm IK, collision and physical throws
+remain unfinished. Do not describe this candidate as all-item support.
+
+Next human check: on the normal runtime, release grip away from the area, reach
+beside the right head for the ready pulse, and grip once to holster. Then try the
+body mask with the right hand, wear it and try the filter. Leave the region and
+release before drawing again. Preserve a failed session for the exact C23
+read-only capture wrapper `capture_body_attempt_c23.ps1`; it refuses private
+simulators by default and does not launch apps or send input. It remains unknown
+whether missing left tracking explains Dustin's physical all-item report.

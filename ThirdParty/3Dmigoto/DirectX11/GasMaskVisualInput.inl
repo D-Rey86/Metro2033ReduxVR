@@ -72,9 +72,17 @@ static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts&
 #endif
     const bool pressed=grip&&(rightHand?(!previous||!previousRight):(!previous&&!previousRight));previous=grip;previousRight=rightHand;
     EquipmentSnapshot snapshot;void* player=nullptr;bool worn=false;unsigned nativeState=0;
-    const bool allowed=IsGameplayModeActive()&&!VRMenu::IsOpen()&&!VRMenu::GetSettings().gamepadMode
-        &&InterlockedCompareExchange(&sGasMaskVisualReady,0,0)&&GetEquipmentSnapshot(snapshot)
-        &&(rightHand?snapshot.rightValid:snapshot.leftValid);
+    const bool context=IsGameplayModeActive()&&!VRMenu::IsOpen()&&!VRMenu::GetSettings().gamepadMode
+        &&InterlockedCompareExchange(&sGasMaskVisualReady,0,0)&&GetEquipmentSnapshot(snapshot);
+    const bool allowed=context&&(rightHand?snapshot.rightValid:snapshot.leftValid);
+#if defined(METRO_SHARED_BODY_GRAB)
+    // Inventory/presentation belongs to the body, not the idle default hand.
+    // Releasing a right grab must not erase native mask state when left tracking
+    // is unavailable. Acquisition and retained attachment still require tracking.
+    const bool stateAllowed=context;
+#else
+    const bool stateAllowed=allowed;
+#endif
     const float* hand=rightHand?snapshot.right:snapshot.left;
     const unsigned device=rightHand?sHealingInputRightIndex:sChargerInputLeftIndex;
     const auto nearHead=[&](){
@@ -95,11 +103,11 @@ static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts&
 #endif
         return nearHead()&&!IsLeftHandNearChest()&&!IsLeftHandBesideHead();
     };
-    const bool known=allowed&&ResolveMetroPlayer(&player)&&player&&QueryNativeGasMaskWorn(player,&worn,&nativeState);
+    const bool known=stateAllowed&&ResolveMetroPlayer(&player)&&player&&QueryNativeGasMaskWorn(player,&worn,&nativeState);
     const bool cracked=known&&ReadGasMaskCracked(player);
     // Keep presentation ownership through native transition states and grip
     // release. Native equip callbacks/protection still run normally.
-    InterlockedExchange(&sGasMaskPhysicalPresentation,allowed&&player?1:0);
+    InterlockedExchange(&sGasMaskPhysicalPresentation,stateAllowed&&player?1:0);
     InterlockedExchange(&sGasMaskWornStateKnown,known?1:0);
     if(known){InterlockedExchange(&sGasMaskAssumedWorn,worn?1:0);InterlockedExchangePointer(&sGasMaskStatePlayer,player);}
     AcquireSRWLockExclusive(&sGasMaskVisualLock);
@@ -109,7 +117,7 @@ static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts&
         state=Idle;sGasMaskAttachment.Reset();
     }
     epoch=snapshot.body.epoch;previousPlayer=player;previousDevice=device;previousRecenter=snapshot.recenter;
-    if(known&&grip&&!blocked){
+    if(known&&allowed&&grip&&!blocked){
         if(worn&&state==Held)state=Consumed;
         if(state==Idle&&pressed&&(rightHand||!IsLeftHandNearWeapon())){
             float item[12];

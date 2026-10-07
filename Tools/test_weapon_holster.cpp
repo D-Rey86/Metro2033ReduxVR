@@ -6,6 +6,16 @@ int main(){
     Shoulder zone;Press p;
     const EquipmentBody::Point away{.2f,-.5f,.4f};
     const auto near=zone.centre;
+    // Continuous head-to-shoulder reach with the same horizontal boundary.
+    for(float y=-.18f;y<=.02f;y+=.02f)assert(zone.Contains({.22f,y,-.08f},zone.radius));
+    assert(zone.Contains({.22f,.02f,-.08f},zone.radius));
+    assert(zone.Contains({.22f,0,-.08f},zone.radius));
+    assert(!zone.Contains({-.22f,0,-.08f},zone.radius));
+    assert(!zone.Contains({.22f,.21f,-.08f},zone.radius));
+    assert(!zone.Contains({.22f,-.37f,-.08f},zone.radius));
+    assert(!zone.Contains({.22f,0,.11f},zone.radius));
+    assert(zone.Contains({.22f,0,.11f},zone.releaseRadius));
+    auto invalidZone=zone;invalidZone.headHeight=-.19f;assert(!invalidZone.Contains(near,zone.radius));
     auto tick=[&](bool valid,bool blocked,unsigned device,unsigned long long epoch,bool grip,EquipmentBody::Point pos){
         return p.Update(valid,blocked,device,epoch,grip,pos,zone);
     };

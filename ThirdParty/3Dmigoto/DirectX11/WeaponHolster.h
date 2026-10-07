@@ -13,12 +13,18 @@ inline bool GripButton(bool namedGrip,bool axisClick,bool supportedGripAxis){
 // head. This is an explicit prototype UX placement, not a measured shoulder bone.
 struct Shoulder {
     EquipmentBody::Point centre{.22f,-.18f,-.08f};
+    // Vertical capsule from shoulder height to beside the ear. Keep the
+    // accepted shoulder endpoint and horizontal reach; the upper endpoint
+    // lets the user toggle without reaching below the side of the head.
+    float headHeight=.02f;
     float radius=.18f;
     float releaseRadius=.25f;
     bool Contains(EquipmentBody::Point p,float r)const {
         if(!EquipmentBody::Finite(p)||!EquipmentBody::Finite(centre)
+            ||!std::isfinite(headHeight)||headHeight<centre.y
             ||!std::isfinite(r)||r<=0)return false;
-        const float x=p.x-centre.x,y=p.y-centre.y,z=p.z-centre.z;
+        const float nearestY=p.y<centre.y?centre.y:(p.y>headHeight?headHeight:p.y);
+        const float x=p.x-centre.x,y=p.y-nearestY,z=p.z-centre.z;
         return x*x+y*y+z*z<=r*r;
     }
 };
