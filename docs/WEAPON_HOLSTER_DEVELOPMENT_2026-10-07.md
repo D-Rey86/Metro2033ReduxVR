@@ -1,8 +1,11 @@
 # Shoulder weapon holster and draw development
 
-Current checkpoint: clean Candidate 19 is installed for human headset testing.
-The unattended implementation and simulation checks are complete for holstering
-and the first shared mask/filter pass. See "Human checks next" below.
+Current checkpoint: clean Candidate 20 is installed for human headset testing.
+It adds a right-controller shoulder-ready vibration. Dustin reported that C19
+did not holster physically; that failure remains undiagnosed. The unchanged
+Lost Tunnels Continue save accepted holstering in an isolated C19 replay and two
+C20 holster/draw cycles. Simulation is not physical-controller acceptance.
+See "Shoulder feedback follow-up" and "Human checks next" below.
 
 Branch: `codex/ik-hands-collision`. The user authorized unattended game and
 desktop use, clearing right grip's Secondary binding, then starting either-hand
@@ -19,6 +22,12 @@ The initial interaction sphere is an explicit UX placement relative to the
 existing torso/head frame: right 22 cm, down 18 cm, behind 8 cm, radius 18 cm,
 rearm radius 25 cm. These are design parameters, not measured anatomical bones.
 Physical reach comfort and placement require Dustin's headset feedback.
+
+With C20, start with grip released and the controller away from the shoulder,
+then reach back without gripping. One short right-controller pulse means the
+gesture is armed and the native weapon state permits a toggle. Press grip there,
+then leave the region and release before repeating. The cue is suppressed while
+gripping, paused, blocked, tracking is invalid, or the weapon is transitioning.
 
 The opt-in build frees right grip from Secondary everywhere. It suppresses fire,
 melee, gun support acquisition, pumping and aiming while it owns the holster.
@@ -245,6 +254,8 @@ not establish physical-headset FPS, allocation pressure, AMD behavior or the
 cost of continuously moving a held item. The older 04/15 samples above had body
 visual initialization inactive and must not be used as full-equipment timings.
 
+Historical Candidate 19 closeout (superseded by Candidate 20 below):
+
 Candidate 19 DLL SHA256:
 `94395B9F76EB84E4E18DBAE235A54423D33C4F1FB0EBC763A5D776E4E8E5454D`;
 matching PDB:
@@ -258,6 +269,54 @@ The normal OpenVR registry and SteamVR settings hashes are unchanged. Candidate
 matching the built candidate. The six required canonical instances remain
 restored; their private originals remain archived. No physical runtime was
 started, and no diagnostic build remains installed.
+
+## Shoulder feedback follow-up
+
+Candidate 20 DLL SHA256:
+`95FF0D69A572F381A86EACBAF7ED4314372655C351CE3EBC9B71EA4D915845CC`;
+matching PDB:
+`F810D2ECF1C8CFE9A8565BE2B359573F96DAA4F9CF526F2EDA66EF37EB72FF7E`.
+It retains C19's rigs, body assets, shoulder placement and grip-click mapping.
+
+The feedback reuses the cached physical-right device and body snapshot, the
+existing press rearm state, native dispatch eligibility and the existing
+OpenVR legacy haptic API (axis 0, 1800 microseconds). It emits on eligible entry,
+with a 350 ms boundary-jitter cooldown. No periodic vibration, device search,
+additional pose query, allocation, render resource or production logging was
+added. All 42 C++ suites and a fresh default-off Release build passed.
+
+Private haptic-driver observations in Lost Tunnels: neutral shoulder entry
+increased the right device's event count from 1 to 2, with the left unchanged.
+A two-second neutral hold while equipped added one right event (8 to 9); the
+same paused reach added none (9 to 9). A two-second neutral reach while holstered
+added one drawing-ready event (12 to 13). The runtime translated the legacy
+cue to a 5 ms, amplitude 0.45 event. Native lowering reached completed/pending
+FFFF/FF; drawing restored kind 1/state 1 in two cycles. Native weapon transitions
+emit other existing haptics, so their total counts are not shoulder-cue counts.
+These observations prove API delivery to the isolated driver, not felt vibration
+on Galaxy XR or another physical controller. No physical-controller failure
+was reproduced, and no speculative input or shoulder adjustment was installed.
+
+Evidence and latest recovery snapshot: `Builds/holster-feedback-20261007`.
+Its `baseline/receipt.json` preserves Dustin's newer October 7 Lost Tunnels
+Continue (12:00:51 local), C19 DLL/PDB and game configs. All 27 newer saves and
+both game configs were restored and hash-verified after normal trial shutdown.
+Metro and private SteamVR are closed; C20's clean pair remains installed.
+The normal registry retains SHA256 45C92A1787DC6FF3797AF63E2C668A40F85EA4366C42F9FC0506C3003854F46A.
+Current normal settings hash is 148152561A2526DE0C7B09A21C0029B8CFF57908649509934D61227DD933B48C;
+its last write was 12:12:56, before the first private runtime startup at 12:15:11.
+The earlier A789 settings receipt predates Dustin's latest testing. Preserve
+the current file; do not restore that older receipt. Private client logs confirm
+the isolated config paths. Six required canonical instance files still pass
+the runtime-input audit. The accepted D77 recovery helper also admits C20.
+
+Next physical check: release grip away from the shoulder, reach without
+gripping, and report whether the pulse is felt and whether the following grip
+press holsters. If it fails, retain that session for an exact pose/input/native
+observation. Do not widen the region or invent a scalar click threshold.
+Dustin explicitly overrode the readiness prerequisite and authorized autonomous
+game/UI work for this investigation; no additional launch permission is needed
+within that authorization.
 
 ## Human checks next
 
@@ -285,7 +344,7 @@ Without `-Restore` it only inspects. Do not use the obsolete October 6
 `hand_trial.ps1 Off`, which points to an older release.
 
 Before returning the machine, close our test session normally, restore all user
-saves/configuration from this task's baseline, verify normal runtime hashes and
+saves/configuration from the latest holster-feedback baseline, verify normal runtime hashes and
 record the final installed candidate. Never restore the older October 5 hand
 release by following an obsolete handoff. Restore D77 and its matching PDB after
 an actual failed runtime hypothesis before making another nearby adjustment.

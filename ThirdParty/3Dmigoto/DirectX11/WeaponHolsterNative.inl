@@ -11,6 +11,7 @@ static volatile LONG sWeaponHolsterSavedKind=0xffff;
 // Never observe or cancel a half-written request. Neither path waits on a lock.
 static volatile LONG sWeaponHolsterBusy=0;
 static WeaponHolster::Press sWeaponShoulderPress;
+static WeaponHolster::EntryFeedback sWeaponShoulderFeedback;
 static BYTE* sWeaponHolsterNativeBase=NULL;
 typedef void*(*tWeaponPrimaryFallback)(void*,void*,int,int);
 static tWeaponPrimaryFallback sWeaponPrimaryFallback=NULL;
@@ -93,8 +94,7 @@ static void DispatchWeaponHolsterLocked(){
         ||native.equipment!=InterlockedCompareExchangePointer(&sWeaponHolsterEquipment,NULL,NULL))return;
     const bool draw=WeaponHolsterSuppressFire();
     const unsigned savedKind=(unsigned)InterlockedCompareExchange(&sWeaponHolsterSavedKind,0,0);
-    if(draw?(!WeaponHolster::EmptyPrimary(native.kind,native.state)||!WeaponHolster::PrimaryWeapon(savedKind))
-        :(!WeaponHolster::PrimaryWeapon(native.kind)||native.state!=1||native.kind!=native.pendingKind||native.pendingState!=1))return;
+    if(!WeaponHolster::ToggleAllowed(draw,savedKind,native.kind,native.state,native.pendingKind,native.pendingState))return;
     BYTE* e=(BYTE*)native.equipment;
     __try {
         InterlockedExchange(&sWeaponFreePrimaryEmpty,0);
@@ -127,7 +127,8 @@ static void UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
     const bool context=!VRMenu::GetSettings().gamepadMode&&IsGameplayModeActive()&&!IsNativeMainMenuActive()
         &&!ScriptedHandPerformanceActive()
         &&ResolveMetroPlayer(&player)&&ReadWeaponNative(player,&native);
-    if(!context){ResetWeaponHolster();sWeaponShoulderPress.Update(false,true,~0u,0,grip,{},{});return;}
+    if(!context){ResetWeaponHolster();sWeaponShoulderPress.Update(false,true,~0u,0,grip,{},{});
+        sWeaponShoulderFeedback.Update(false,0);return;}
     if(native.equipment!=InterlockedCompareExchangePointer(&sWeaponHolsterEquipment,NULL,NULL)){
         ResetWeaponHolster();InterlockedExchangePointer(&sWeaponHolsterEquipment,native.equipment);
     }
@@ -143,12 +144,21 @@ static void UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
     }
     InterlockedExchange(&sWeaponFreePrimaryEmpty,
         WeaponHolster::FreeHandPrimary(native.kind,native.state,native.pendingKind,native.pendingState,native.quiet)?1:0);
-    InterlockedExchange(&sWeaponHolsterTick,(LONG)GetTickCount());
+    const DWORD now=GetTickCount();InterlockedExchange(&sWeaponHolsterTick,(LONG)now);
     const bool poseValid=haveRight&&GetEquipmentSnapshot(pose)&&pose.rightValid&&pose.body.valid;
     const auto p=pose.body.ToLocal({pose.right[3],pose.right[7],pose.right[11]});
     const bool unavailable=blocked||!native.quiet||!sWeaponEquipmentCommit||IsPauseMenuExpected()||IsJournalPresented();
     if(sWeaponShoulderPress.Update(poseValid,unavailable,sHealingInputRightIndex,pose.body.epoch,grip,p,{}))
         InterlockedCompareExchange(&sWeaponHolsterPending,1,0);
+    const bool feedbackReady=sVRSystem&&poseValid&&!unavailable
+        &&sHealingInputRightIndex<vr::k_unMaxTrackedDeviceCount
+        &&sWeaponShoulderPress.Ready(p,{})
+        &&!InterlockedCompareExchange(&sWeaponHolsterPending,0,0)
+        &&WeaponHolster::ToggleAllowed(WeaponHolsterSuppressFire(),
+            (unsigned)InterlockedCompareExchange(&sWeaponHolsterSavedKind,0,0),
+            native.kind,native.state,native.pendingKind,native.pendingState);
+    if(sWeaponShoulderFeedback.Update(feedbackReady,now))
+        sVRSystem->TriggerHapticPulse(sHealingInputRightIndex,0,1800);
 }
 static void UpdateWeaponShoulder(bool haveRight,bool grip,bool blocked){
     if(InterlockedCompareExchange(&sWeaponHolsterBusy,1,0))return;

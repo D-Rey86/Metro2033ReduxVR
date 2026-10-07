@@ -1,5 +1,6 @@
 #pragma once
 #include "EquipmentBodyFrame.h"
+#include <cstdint>
 
 namespace WeaponHolster {
 // OpenVR legacy profiles can expose the same authored grip click through the
@@ -26,6 +27,9 @@ class Press {
     unsigned device_=~0u;
     bool previous_=true,armed_=false;
 public:
+    bool Ready(EquipmentBody::Point local,const Shoulder& shoulder)const {
+        return armed_&&!previous_&&shoulder.Contains(local,shoulder.radius);
+    }
     bool Update(bool valid,bool blocked,unsigned device,unsigned long long epoch,
         bool grip,EquipmentBody::Point local,const Shoulder& shoulder) {
         if(!valid||!epoch||device==~0u||blocked||!EquipmentBody::Finite(local)) {
@@ -42,8 +46,25 @@ public:
         previous_=grip;return fire;
     }
 };
+// One brief cue per eligible entry. A cooldown suppresses boundary jitter;
+// tracking/menu/context loss clears entry without weakening press rearming.
+class EntryFeedback {
+    bool entered_=false,pulsed_=false;
+    std::uint32_t last_=0;
+public:
+    bool Update(bool ready,std::uint32_t now){
+        const bool edge=ready&&!entered_;entered_=ready;
+        if(!edge||(pulsed_&&std::uint32_t(now-last_)<350))return false;
+        pulsed_=true;last_=now;return true;
+    }
+};
 inline bool PrimaryWeapon(unsigned kind){return kind<=2;}
 inline bool EmptyPrimary(unsigned kind,unsigned state){return kind==0xffff&&state==0xff;}
+inline bool ToggleAllowed(bool owned,unsigned saved,unsigned kind,unsigned state,
+    unsigned pendingKind,unsigned pendingState){
+    return owned?EmptyPrimary(kind,state)&&PrimaryWeapon(saved)
+        :PrimaryWeapon(kind)&&state==1&&kind==pendingKind&&pendingState==1;
+}
 // Render admission needs completed and pending empty states. A missing weapon
 // draw alone can also mean an unrecognized gun or a selection transition.
 inline bool FreeHandPrimary(unsigned kind,unsigned state,unsigned pendingKind,

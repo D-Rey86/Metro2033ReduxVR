@@ -43,5 +43,29 @@ int main(){
     assert(GripButton(true,false,false));
     assert(GripButton(false,true,true));
     assert(!GripButton(false,true,false)&&!GripButton(false,false,true));
+    // Cue follows a neutral, armed reach; held entry and unavailable contexts
+    // cannot advertise a press that the actual gesture would refuse.
+    Press cuePress;EntryFeedback feedback;
+    assert(!cuePress.Update(true,false,2,1,false,away,zone));
+    assert(!cuePress.Ready(away,zone));
+    assert(!cuePress.Update(true,false,2,1,false,near,zone));
+    assert(cuePress.Ready(near,zone));assert(feedback.Update(cuePress.Ready(near,zone),100));
+    for(unsigned t=101;t<1000;++t)assert(!feedback.Update(cuePress.Ready(near,zone),t));
+    assert(cuePress.Update(true,false,2,1,true,near,zone));
+    assert(!cuePress.Ready(near,zone));assert(!feedback.Update(false,1000));
+    assert(!cuePress.Update(true,false,2,1,false,near,zone));assert(!cuePress.Ready(near,zone));
+    assert(!cuePress.Update(true,false,2,1,false,away,zone));
+    assert(!cuePress.Update(true,false,2,1,false,near,zone));assert(cuePress.Ready(near,zone));
+    assert(feedback.Update(true,1100));assert(!feedback.Update(false,1110));
+    assert(!feedback.Update(true,1120));assert(!feedback.Update(false,1130));assert(feedback.Update(true,1500));
+    assert(!cuePress.Update(true,true,2,1,false,near,zone));assert(!cuePress.Ready(near,zone));
+    assert(!cuePress.Update(true,false,2,1,true,near,zone));assert(!cuePress.Ready(near,zone));
+    assert(!cuePress.Update(true,false,2,1,false,away,zone));
+    assert(!cuePress.Update(true,false,2,2,false,near,zone));assert(!cuePress.Ready(near,zone));
+    EntryFeedback wrap;assert(wrap.Update(true,0xfffffff0u));assert(!wrap.Update(false,0xfffffff5u));
+    assert(!wrap.Update(true,10));assert(!wrap.Update(false,11));assert(wrap.Update(true,400));
+    assert(ToggleAllowed(false,0xffff,1,1,1,1));assert(ToggleAllowed(true,1,0xffff,0xff,0xffff,0xff));
+    assert(!ToggleAllowed(false,0xffff,3,1,3,1));assert(!ToggleAllowed(false,0xffff,1,5,1,1));
+    assert(!ToggleAllowed(false,0xffff,1,1,2,1));assert(!ToggleAllowed(true,0xffff,0xffff,0xff,0xffff,0xff));
     std::puts("PASS: shoulder press ownership, rearm, tracking, controller and recenter boundaries");
 }
