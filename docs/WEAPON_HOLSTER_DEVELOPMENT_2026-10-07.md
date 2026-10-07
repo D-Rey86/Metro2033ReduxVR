@@ -550,8 +550,9 @@ Installed clean C25:
 of all27 profile files and both game configs, and unchanged normal runtime files.
 The three changed experimental files were preserved before restoration. The
 latest baseline is **this continuation's** `baseline/receipt.json`; do not restore
-an older user snapshot. Normal registry/settings remain the 45C92A /889B86 pair
-listed above. C25 stays installed; SteamVR is closed. The existing six canonical
+an older user snapshot. At that restoration, normal registry/settings matched the
+45C92A /889B86 pair listed above. C25 stays installed; the owned private SteamVR
+session is closed. The existing six canonical
 charger instances remain required and pass their runtime-input audit.
 
 Private `restore_c23_baseline.ps1` inspects by default and restores only the exact
@@ -560,6 +561,19 @@ installed pair. User-confirmed C20 remains preserved in the older recovery.
 `capture_equipment_attempt_c25.ps1` records an existing 15-second physical attempt
 without launching, input or file/config changes. It requires the exact C25 pair
 and refuses the simulator by default; that refusal was verified.
+
+Subsequent external activity must be preserved: at21:43 UTC, KATGatewayOverlay.exe
+(PID5568) started a new **normal** SteamVR session (server31076, monitor2988,
+compositor7108), with physical drivers and no private simulator. It was left
+untouched. Its normal startup changed DesktopUI/GpuSpeed settings; the new settings
+hash is `3DCE0E55762315790F6D24FBDFDA9B9A8731F9A573CC3DDE2177C1E5FAECA9A0`.
+Normal registry remains45C92A. `normal-runtime-restart-01.json` records the evidence.
+At21:46:52 UTC, `2033_auto_save` changed again, after the verified restoration.
+Its new hash is `8634162511D4AB42CE89AE8E1E21EEF4AD30678D8DBD9A3E99F93668C9DBF168`.
+The other protected profile/config files still matched. No Metro process remained
+at the subsequent read. This newer autosave was preserved; its origin is pending
+Dustin's clarification. Do not restore the older snapshot over possible new play.
+`post-restart-user-file-check-01.json` records this separate read-only check.
 
 Next human check: holster, release grip, reach the right palm to a body syringe,
 hold grip and bring the needle to the torso or left hand. Pull the right trigger

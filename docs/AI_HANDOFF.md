@@ -13,7 +13,14 @@ candidates/c25-syringe-priority. Evidence Builds/shared-equipment-20261007.
 Its baseline/receipt.json is the LATEST user-save/settings snapshot; use it,
 not older snapshots. final-recovery-c25-01.json verifies all27 profile files and
 both configs restored; Metro and private SteamVR closed normally; normal runtime
-45C92A/889B86 unchanged; tested C25 remains installed.
+45C92A/889B86 unchanged AT that restoration; tested C25 remains installed.
+Later KATGatewayOverlay started a NORMAL physical-driver runtime at21:43 UTC;
+leave it untouched. Its new settings hash is3DCE0E55762315790F6D24FBDFDA9B9A8731F9A573CC3DDE2177C1E5FAECA9A0.
+At21:46:52 the autosave changed AFTER verified restoration, with no Metro left
+by the later read. New save8634162511D4AB42CE89AE8E1E21EEF4AD30678D8DBD9A3E99F93668C9DBF168
+was preserved. Dustin was asked whether he had just tested; response pending.
+Do not restore older saves over possible new play. See normal-runtime-restart-01.json
+and post-restart-user-file-check-01.json in the current private evidence folder.
 
 44 C++ suites, opt-in/default-off builds and both release-boundary audits pass.
 Normal/later right palm bounds have independent asset/weighted-vertex proofs.
