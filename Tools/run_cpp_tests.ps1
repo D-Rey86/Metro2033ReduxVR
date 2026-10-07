@@ -37,6 +37,8 @@ $tests = @(
     @{ Source = 'test_filter_time.cpp'; Extra = @() },
     @{ Source = 'test_filter_visual_input.cpp'; Extra = @() },
     @{ Source = 'test_healing_injection.cpp'; Extra = @() },
+    @{ Source = 'test_healing_visual_input.cpp'; Extra = @() },
+    @{ Source = 'test_shared_healing_input.cpp'; Extra = @() },
     @{ Source = 'test_native_charger_lifecycle.cpp'; Extra = @() },
     @{ Source = 'test_charger_contact_trace.cpp'; Extra = @() },
     @{ Source = 'test_charger_handle_grab.cpp'; Extra = @() },

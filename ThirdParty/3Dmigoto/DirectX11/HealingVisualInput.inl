@@ -18,6 +18,7 @@ static SRWLOCK sHealingVisualLock=SRWLOCK_INIT;
 static NativeVisualReplay::ControllerAttachment sHealingAttachment;
 static unsigned sHealingCount=0,sHealingFrame=~0u;
 static int sHealingHeld=-1;
+static bool sHealingHandRight=false;
 static bool sHealingKnown=false;
 static volatile PVOID sHealingRequestedPlayer=nullptr;
 void SetHealingVisualReady(bool ready){InterlockedExchange(&sHealingVisualReady,ready?1:0);}
@@ -145,19 +146,21 @@ static void DispatchPendingHealingAction()
     if(usedBit){awaitingPlayer=player;beforeBits=bits;}
 }
 
-bool GetHealingVisualTransforms(float out[5][12],unsigned* visible,int* held)
+bool GetHealingVisualTransforms(float out[5][12],unsigned* visible,int* held,bool* selectedRight)
 {
     if(!out||!visible||!held||!InterlockedCompareExchange(&sHealingVisualReady,0,0))return false;
     EquipmentSnapshot snapshot;if(!GetEquipmentSnapshot(snapshot))return false;
     AcquireSRWLockShared(&sHealingVisualLock);
     const bool known=IsEquipmentCalibrationActive()||(sHealingKnown&&sHealingFrame==G->frame_no);
     const unsigned count=IsEquipmentCalibrationActive()?5:sHealingCount;const int grabbed=sHealingHeld;
+    const bool rightHand=sHealingHandRight;
     const auto attachment=sHealingAttachment;
     ReleaseSRWLockShared(&sHealingVisualLock);
-    *visible=0;*held=grabbed;if(!known)return false;
+    *visible=0;*held=grabbed;if(selectedRight)*selectedRight=rightHand;if(!known)return false;
     for(unsigned i=0;i<count;++i){
         float item[12];
-        if(int(i)==grabbed){if(!snapshot.leftValid||!attachment.Pose(snapshot.left,snapshot.body.epoch,item))continue;}
+        if(int(i)==grabbed){if(!(rightHand?snapshot.rightValid:snapshot.leftValid)
+            ||!attachment.Pose(rightHand?snapshot.right:snapshot.left,snapshot.body.epoch,item))continue;}
         else if(!EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(i),item))continue;
         if(NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out[i]))*visible|=1u<<i;
     }
@@ -210,39 +213,105 @@ static int FindHealingPickup(const EquipmentSnapshot& snapshot,unsigned count)
 static bool sHealingSuppressEquipment=false;
 static bool HealingSuppressEquipmentMenu(){return sHealingSuppressEquipment;}
 
-static bool UpdateHealingVisualInput(bool grip,bool blocked,bool trigger,int pickup=-2)
+#if defined(METRO_SHARED_BODY_GRAB)
+static int FindSharedHealingPickup(const EquipmentSnapshot& snapshot,unsigned count){
+    float box[12];EquipmentBody::Point half{};
+    if(!SharedRightHandBox(snapshot,box,half))return -1;
+    const float scale=TrackingWorldScale();
+    if(!std::isfinite(scale)||scale<=0)return -1;
+    int best=-1;float distance=1e9f;
+    for(unsigned i=0;i<count&&i<5;++i){
+        float item[12],inverse[12],relative[12];
+        if(!EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(i),item)
+            ||!NativeVisualReplay::MountInverse(item,inverse))continue;
+        NativeVisualReplay::MountMultiply(inverse,box,relative);
+        // Submitted hand geometry scales with the hand's existing instance.
+        // Item bounds stay in native visual metres, as in the left SAT path.
+        for(float& v:relative)v*=scale;
+        if(!EquipmentGrabHit(EquipmentLayout::Syringes,relative,half))continue;
+        const float d=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
+        if(d<distance){distance=d;best=int(i);}
+    }
+    return best;
+}
+static bool HealingLeftContact(const EquipmentSnapshot& snapshot,EquipmentBody::Point tip){
+    if(!snapshot.leftValid)return false;
+    HandContactDescriptor contact;
+    AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
+    if(!contact.valid||snapshot.frame-contact.frame>1||contact.epoch!=snapshot.body.epoch
+        ||contact.recenter!=snapshot.recenter||contact.device!=sChargerInputLeftIndex)return false;
+    float controller[12],model[12],box[12],tracking[12],inverse[12];
+    const float scale=TrackingWorldScale();
+    if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller))return false;
+    NativeVisualReplay::MountMultiply(controller,contact.controllerFromModel,model);
+    NativeVisualReplay::MountMultiply(model,ChargerHandleGrab::ModelFromContactBox(contact.prologue),box);
+    for(unsigned r=0;r<3;++r){
+        box[r*4+3]=(box[r*4+3]+G->vrEyeOffsetView[0][r])/scale;
+        if(r==2)for(unsigned c=0;c<4;++c)box[r*4+c]=-box[r*4+c];
+    }
+    NativeVisualReplay::MountMultiply(snapshot.head,box,tracking);
+    if(!NativeVisualReplay::MountInverse(tracking,inverse))return false;
+    const auto half=ChargerHandleGrab::ContactHalfSize(contact.prologue);
+    const float size[3]={half.x,half.y,half.z};
+    for(unsigned r=0;r<3;++r){
+        const float v=inverse[r*4]*tip.x+inverse[r*4+1]*tip.y+inverse[r*4+2]*tip.z+inverse[r*4+3];
+        if(!std::isfinite(v)||v < -size[r]||v > size[r])return false;
+    }
+    return true;
+}
+#endif
+
+static bool UpdateHealingVisualInput(bool grip,bool blocked,bool trigger,int pickup=-2,bool rightHand=false)
 {
     enum State{Idle,Carrying,Requested,Completed};
     static State state=Idle;static bool previous=false,armed=false,wasContact=false,triggerReady=false;
     static EquipmentBody::Point grabHand{},strokeHand{},strokeTip{},previousHand{};
     static unsigned countAtGrab=0;static unsigned long long epoch=0;static void* oldPlayer=nullptr;
-    const bool pressed=grip&&!previous;previous=grip;
+    static bool previousRight=false;static unsigned oldDevice=~0u,oldRecenter=~0u;
+#if !defined(METRO_SHARED_BODY_GRAB)
+    rightHand=false;
+#endif
+    const bool handChanged=rightHand!=previousRight;
+    const bool pressed=grip&&(rightHand?(!previous||!previousRight):(!previous&&!previousRight));
+    previous=grip;previousRight=rightHand;
     EquipmentSnapshot snapshot{};
-    const bool allowed=InterlockedCompareExchange(&sHealingVisualReady,0,0)&&IsGameplayModeActive()
-        &&!VRMenu::IsOpen()&&!VRMenu::GetSettings().gamepadMode&&GetEquipmentSnapshot(snapshot)&&snapshot.leftValid;
-    void* player=allowed?InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr):nullptr;
+    const bool context=InterlockedCompareExchange(&sHealingVisualReady,0,0)&&IsGameplayModeActive()
+        &&!VRMenu::IsOpen()&&!VRMenu::GetSettings().gamepadMode&&GetEquipmentSnapshot(snapshot);
+    const bool allowed=context&&(rightHand?snapshot.rightValid:snapshot.leftValid);
+#if defined(METRO_SHARED_BODY_GRAB)
+    const bool stateAllowed=context;
+#else
+    const bool stateAllowed=allowed;
+#endif
+    const float* hand=rightHand?snapshot.right:snapshot.left;
+    const unsigned device=rightHand?sHealingInputRightIndex:sChargerInputLeftIndex;
+    void* player=stateAllowed?InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr):nullptr;
     unsigned bits=0;
-    const bool known=allowed&&sGasMaskVisualFrame==G->frame_no&&sGasMaskVisualKnown&&ReadHealingInventory(player,&bits);
+    const bool known=stateAllowed&&sGasMaskVisualFrame==G->frame_no&&sGasMaskVisualKnown&&ReadHealingInventory(player,&bits);
     const unsigned count=known?HealingVisual::Count(bits):0;
     AcquireSRWLockExclusive(&sHealingVisualLock);
-    if(!known||!grip||blocked||snapshot.body.epoch!=epoch||player!=oldPlayer){
+    if(!allowed||!known||!grip||blocked||snapshot.body.epoch!=epoch||player!=oldPlayer||handChanged
+        ||(rightHand&&(device!=oldDevice||snapshot.recenter!=oldRecenter))){
         #if defined(METRO_HEALING_TRACE)
         if(state!=Idle){HEAL_TRACE_EVENT(20u+(!known?1u:!grip?2u:blocked?3u:4u),player);HealingTraceEnd();}
 #endif
         state=Idle;armed=false;sHealingHeld=-1;sHealingAttachment.Reset();
         InterlockedExchangePointer(&sHealingRequestedPlayer,nullptr);
     }
-    epoch=snapshot.body.epoch;oldPlayer=player;
-    if(known&&grip&&!blocked){
-        if(state==Idle&&pressed&&count&&!IsLeftHandNearWeapon()){
+    epoch=snapshot.body.epoch;oldPlayer=player;oldDevice=device;oldRecenter=snapshot.recenter;
+    sHealingHandRight=rightHand;
+    if(known&&allowed&&grip&&!blocked){
+        if(state==Idle&&pressed&&count&&(rightHand||!IsLeftHandNearWeapon())){
             const int slot=pickup==-2?FindHealingPickup(snapshot,count):pickup;float item[12];
-            if(slot>=0&&HealingFixedGrip(snapshot,item)
-                &&sHealingAttachment.Begin(snapshot.left,item,epoch)){
+            const bool poseKnown=slot>=0&&unsigned(slot)<count&&(rightHand
+                ?EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(unsigned(slot)),item)
+                :HealingFixedGrip(snapshot,item));
+            if(poseKnown&&sHealingAttachment.Begin(hand,item,epoch)){
                 #if defined(METRO_HEALING_TRACE)
                 HealingTraceBegin();HEAL_TRACE_EVENT(1,player);
 #endif
                 state=Carrying;sHealingHeld=slot;countAtGrab=count;armed=false;wasContact=false;triggerReady=!trigger;
-                grabHand={snapshot.left[3],snapshot.left[7],snapshot.left[11]};previousHand=grabHand;
+                grabHand={hand[3],hand[7],hand[11]};previousHand=grabHand;
             }
         }
         if((state==Carrying||state==Requested)&&count<countAtGrab){
@@ -251,25 +320,32 @@ static bool UpdateHealingVisualInput(bool grip,bool blocked,bool trigger,int pic
         if(state==Carrying){
             if(!trigger)triggerReady=true;
             float pose[12];
-            if(HealingFixedGrip(snapshot,pose)&&sHealingAttachment.Begin(snapshot.left,pose,epoch)){
+            const bool poseKnown=rightHand?sHealingAttachment.Pose(hand,epoch,pose)
+                :(HealingFixedGrip(snapshot,pose)&&sHealingAttachment.Begin(hand,pose,epoch));
+            if(poseKnown){
                 const auto tip=HealingVisual::Tip(pose),local=snapshot.body.ToLocal(tip);
-                EquipmentBody::Point rightPalm{};bool rightContact=false;const bool rightKnown=HealingRightPalm(snapshot,rightPalm,&tip,&rightContact);
-                const bool contact=HealingVisual::InTorso(local)||(rightKnown&&rightContact);
-                const EquipmentBody::Point hand={snapshot.left[3],snapshot.left[7],snapshot.left[11]};
-                if(!armed&&!contact&&HealingVisual::DistanceSquared(hand,grabHand)>=.12f*.12f){
-                    armed=true;strokeHand=hand;strokeTip=tip;
+                EquipmentBody::Point rightPalm{};bool rightContact=false;
+                const bool rightKnown=!rightHand&&HealingRightPalm(snapshot,rightPalm,&tip,&rightContact);
+                bool oppositeContact=rightKnown&&rightContact;
+#if defined(METRO_SHARED_BODY_GRAB)
+                if(rightHand)oppositeContact=HealingLeftContact(snapshot,tip);
+#endif
+                const bool contact=HealingVisual::InTorso(local)||oppositeContact;
+                const EquipmentBody::Point handPoint={hand[3],hand[7],hand[11]};
+                if(!armed&&!contact&&HealingVisual::DistanceSquared(handPoint,grabHand)>=.12f*.12f){
+                    armed=true;strokeHand=handPoint;strokeTip=tip;
                 }
-                const float forward=(tip.x-strokeTip.x)*pose[1]+(tip.y-strokeTip.y)*pose[5]+(tip.z-strokeTip.z)*pose[9];
                 // Explicit trigger confirmation for either target. A trigger held
                 // before pickup must be released first; then it may be held during contact.
                 if(triggerReady&&trigger&&contact){
                     InterlockedExchangePointer(&sHealingRequestedPlayer,player);state=Requested;
                 }
 #if defined(METRO_HEALING_TRACE)
+                const float forward=(tip.x-strokeTip.x)*pose[1]+(tip.y-strokeTip.y)*pose[5]+(tip.z-strokeTip.z)*pose[9];
                 HealingTraceRow row={};row.event=2;row.state=unsigned(state);row.flags=(armed?1u:0u)|(contact?2u:0u)|(wasContact?4u:0u)|(rightKnown?8u:0u);
                 row.count=count;row.slot=sHealingHeld;row.value[1]=forward;
-                row.value[2]=sqrtf(HealingVisual::DistanceSquared(hand,grabHand));
-                row.value[3]=sqrtf(HealingVisual::DistanceSquared(hand,previousHand));
+                row.value[2]=sqrtf(HealingVisual::DistanceSquared(handPoint,grabHand));
+                row.value[3]=sqrtf(HealingVisual::DistanceSquared(handPoint,previousHand));
                 row.value[4]=local.x;row.value[5]=local.y;row.value[6]=local.z;
                 const auto rightLocal=snapshot.body.ToLocal(rightPalm);
                 row.value[7]=rightLocal.x;row.value[8]=rightLocal.y;row.value[9]=rightLocal.z;
@@ -279,15 +355,17 @@ static bool UpdateHealingVisualInput(bool grip,bool blocked,bool trigger,int pic
                 row.value[12]=snapshot.frame-sHealingRightRouteFrame<=1?float(sHealingRightRoute):-1.f;
                 row.value[13]=tip.x;row.value[14]=tip.y;row.value[15]=tip.z;HealingTraceWrite(row,player);
 #endif
-                previousHand=hand;wasContact=contact;
-                if(armed&&contact&&!rightContact&&state==Carrying){armed=false;}
+                previousHand=handPoint;wasContact=contact;
+                if(armed&&contact&&!oppositeContact&&state==Carrying){armed=false;}
             }
         }
     }
     // Suppress the wheel while held, and retain trigger ownership through release
     // until LT is released so dropping the syringe cannot open the wheel mid-press.
-    if(!trigger)sHealingSuppressEquipment=false;
-    if(known&&grip&&state!=Idle)sHealingSuppressEquipment=true;
+    if(!rightHand){
+        if(!trigger)sHealingSuppressEquipment=false;
+        if(known&&grip&&state!=Idle)sHealingSuppressEquipment=true;
+    }else if(handChanged)sHealingSuppressEquipment=false;
     sHealingKnown=known;sHealingCount=count;sHealingFrame=G->frame_no;
     const bool consumed=state!=Idle;ReleaseSRWLockExclusive(&sHealingVisualLock);return consumed;
 }

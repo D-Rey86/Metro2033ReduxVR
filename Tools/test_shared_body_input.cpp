@@ -31,6 +31,8 @@ static unsigned sChargerInputLeftIndex=1,sHealingInputRightIndex=2;
 static volatile LONG sGasMaskWornStateKnown=0,sGasMaskAssumedWorn=0,sPendingNativeFilterAction=0;
 static volatile PVOID sGasMaskStatePlayer=nullptr,sWeaponHolsterEquipment=(void*)1;
 static volatile LONG sSharedBodyRightOwns=0,sSharedBodyLeftBusy=0,sSharedBodyRightPickup=0;
+static volatile LONG sSharedBodyRightSyringe=-1;
+static volatile LONG sHealingVisualReady=1;
 static SharedBodyGrab::Pickup SharedBodyRightPickup(){return static_cast<SharedBodyGrab::Pickup>(sSharedBodyRightPickup);}
 static unsigned char playerStorage[4096]={};
 static bool fixtureWorn=true,filterHit=true,maskHit=false;
@@ -58,6 +60,9 @@ bool GetFilterVisualTransform(float*,bool*,bool*);
 #include "../ThirdParty/3Dmigoto/DirectX11/GasMaskVisualInput.inl"
 #include "../ThirdParty/3Dmigoto/DirectX11/FilterVisualInput.inl"
 static void ResolveChestPickupContacts(const EquipmentSnapshot&,void*,ChestPickupContacts& out){out.filter=0;out.syringe=-1;}
+static bool fixtureHealing=false;static int fixtureSyringe=-1;
+static bool ReadHealingInventory(void*,unsigned* bits){*bits=fixtureHealing?31:0;return fixtureHealing;}
+static int FindSharedHealingPickup(const EquipmentSnapshot&,unsigned){return fixtureSyringe;}
 #include "../ThirdParty/3Dmigoto/DirectX11/SharedBodyGrabInput.inl"
 static unsigned checks=0;
 static void check(bool value){++checks;if(!value){std::printf("FAIL %u\n",checks);std::exit(1);}}
@@ -107,5 +112,21 @@ int main(){
     check(sGasMaskVisualKnown&&sGasMaskVisualWorn);
     sample.rightValid=true;check(!tick(true));check(!sSharedBodyRightOwns);
     check(!tick(false));check(tick(true));check(!tick(false));
+    // A syringe press retains the selected slot through movement and cannot
+    // acquire a different slot until release. Left ownership still wins.
+    fixtureHealing=true;fixtureSyringe=3;maskHit=false;filterHit=false;
+    sample.right[3]=.6f;sample.right[7]=-.5f;sample.right[11]=-.7f;
+    check(!tick(true));check(sSharedBodyRightOwns&&SharedBodyRightPickup()==SharedBodyGrab::Pickup::Syringe);
+    check(sSharedBodyRightSyringe==3);fixtureSyringe=4;
+    check(!tick(true));check(sSharedBodyRightSyringe==3);
+    check(!tick(false));check(sSharedBodyRightSyringe==-1);
+    sSharedBodyLeftBusy=1;check(!tick(true));check(!sSharedBodyRightOwns);
+    sSharedBodyLeftBusy=0;check(!tick(true));check(!sSharedBodyRightOwns);
+    check(!tick(false));check(!tick(true));check(sSharedBodyRightSyringe==4);check(!tick(false));
+    fixtureWorn=true;sample.right[3]=.02364004f;sample.right[7]=-.04686297f;sample.right[11]=-.02905381f;
+    const auto beforeSyringeMaskActions=maskActions;
+    check(!tick(false));check(!tick(true));
+    check(SharedBodyRightPickup()==SharedBodyGrab::Pickup::Syringe&&sSharedBodyRightSyringe==4);
+    check(maskActions==beforeSyringeMaskActions&&sGasMaskVisualWorn);check(!tick(false));
     std::printf("PASS %u actual shared route / mask / filter arbitration checks\n",checks);
 }

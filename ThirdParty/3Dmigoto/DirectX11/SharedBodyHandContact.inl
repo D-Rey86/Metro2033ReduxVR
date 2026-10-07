@@ -1,27 +1,42 @@
 #include "SharedBodyGrab.h"
 static SRWLOCK sSharedRightContactLock=SRWLOCK_INIT;
 static SharedBodyGrab::Contact sSharedRightContact;
+static SharedBodyGrab::Volume sSharedRightVolume;
 static volatile LONG sSharedBodyRightOwns=0,sSharedBodyLeftBusy=0;
 static volatile LONG sSharedBodyRightPickup=0;
+static volatile LONG sSharedBodyRightSyringe=-1;
 static SharedBodyGrab::Pickup SharedBodyRightPickup(){
     return static_cast<SharedBodyGrab::Pickup>(InterlockedCompareExchange(&sSharedBodyRightPickup,0,0));
 }
 static SharedBodyGrab::OtherHandRelease sSharedLeftRelease;
-bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3]){
+bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds){
     if(VRMenu::GetSettings().leftHandedMode||!IsNativePrimaryEmptyForFreeHand()
         ||!G->vrCachedViewValid||!G->vrStereoParamsValid)return false;
     AcquireSRWLockShared(&sSharedRightContactLock);
     const bool published=sSharedRightContact.valid&&sSharedRightContact.frame==G->frame_no;
     ReleaseSRWLockShared(&sSharedRightContactLock);
     if(published)return true;
-    EquipmentSnapshot snapshot{};SharedBodyGrab::Contact contact;
+    EquipmentSnapshot snapshot{};SharedBodyGrab::Contact contact;SharedBodyGrab::Volume volume;
+    float controllerModel[12];
     if(GetEquipmentSnapshot(snapshot)&&snapshot.rightValid&&SharedBodyGrab::ControllerPoint(
-        snapshot.right,snapshot.head,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],TrackingWorldScale(),parent,palm,contact.point)){
+        snapshot.right,snapshot.head,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],TrackingWorldScale(),parent,palm,contact.point,controllerModel)){
         contact.valid=true;contact.frame=snapshot.frame;contact.epoch=snapshot.body.epoch;
         contact.recenter=snapshot.recenter;contact.device=sHealingInputRightIndex;
+        if(bounds)volume.Store(controllerModel,bounds);
     }
-    AcquireSRWLockExclusive(&sSharedRightContactLock);sSharedRightContact=contact;ReleaseSRWLockExclusive(&sSharedRightContactLock);
+    AcquireSRWLockExclusive(&sSharedRightContactLock);sSharedRightContact=contact;sSharedRightVolume=volume;ReleaseSRWLockExclusive(&sSharedRightContactLock);
     return contact.valid;
+}
+static bool SharedRightHandBox(const EquipmentSnapshot& snapshot,float trackingBox[12],EquipmentBody::Point& half){
+    if(!snapshot.rightValid||VRMenu::GetSettings().leftHandedMode)return false;
+    AcquireSRWLockShared(&sSharedRightContactLock);
+    const SharedBodyGrab::Contact contact=sSharedRightContact;
+    const SharedBodyGrab::Volume volume=sSharedRightVolume;
+    ReleaseSRWLockShared(&sSharedRightContactLock);
+    if(!volume.valid||!contact.Matches(snapshot.frame,snapshot.recenter,sHealingInputRightIndex,snapshot.body.epoch))return false;
+    NativeVisualReplay::MountMultiply(snapshot.right,volume.controllerFromBox,trackingBox);
+    half={volume.half[0],volume.half[1],volume.half[2]};
+    return NativeVisualReplay::MountFinite(trackingBox,12);
 }
 static bool SharedRightBodyContactHit(const EquipmentSnapshot& snapshot,unsigned item,EquipmentBody::Point anchor){
     if(!snapshot.rightValid||VRMenu::GetSettings().leftHandedMode)return false;

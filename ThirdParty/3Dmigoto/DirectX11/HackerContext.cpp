@@ -21,6 +21,7 @@ static unsigned sLateVisibleFreeRightFrame=~0u;
 #include "LateVisibleChargerRightPalm.h"
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "SharedBodyGrab.h"
+#include "SharedHandContactBounds.h"
 #endif
 #include "JournalBookPage.h"
 #include "NpcLaserHistory.h"
@@ -16954,7 +16955,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 	bool leftHand, bool rightHandOnly, unsigned chargerHandProfile)
 {
 #if defined(METRO_SHARED_BODY_GRAB)
-    float sharedRightPalm[3]={};bool sharedRightPalmValid=false;
+    float sharedRightPalm[3]={},sharedRightBounds[6]={};bool sharedRightPalmValid=false,sharedRightBoundsValid=false;
 #endif
 	// Exact captured flamethrower body, not a count-only world-mesh match.
 	if (indexCount == 40740 && !classifying && !leftHand && !rightHandOnly) {
@@ -17390,6 +17391,8 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                             if(!chargerRightHand&&(indexCount==12132
                                 ||(indexCount==17784&&sLateVisibleFreeRightFrame==G->frame_no))){
                                 memcpy(sharedRightPalm,liveCentre,sizeof(sharedRightPalm));sharedRightPalmValid=true;
+                                if(sSharedBodyRightSubmittedHand.frame!=G->frame_no)
+                                    sharedRightBoundsValid=SharedHandContact::Bounds(reinterpret_cast<const float*>(boneBytes),964,indexCount==17784,sharedRightBounds);
                             }
 #endif
 							free(boneBytes);
@@ -17791,7 +17794,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
                 if(rightHandOnly&&sharedRightPalmValid&&sSharedBodyRightSubmittedHand.frame!=G->frame_no
-                    &&VRPose::PublishSharedBodyRightPalm(modernInst,sharedRightPalm))
+                    &&VRPose::PublishSharedBodyRightPalm(modernInst,sharedRightPalm,sharedRightBoundsValid?sharedRightBounds:nullptr))
                     sSharedBodyRightSubmittedHand.Store(modernInst,sharedRightPalm,G->frame_no);
 #endif
 				mOrigContext1->UpdateSubresource(priv, 0, NULL, modernInst, 0, 0);

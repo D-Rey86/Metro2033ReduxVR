@@ -31,6 +31,15 @@ static volatile PVOID sGasMaskStatePlayer=playerBytes;
 static bool ResolveMetroPlayer(void** p){*p=(void*)sGasMaskStatePlayer;return *p!=nullptr;}
 namespace ChargerHandleGrab{EquipmentBody::Point ContactHalfSize(bool=false){return {.0933529883f,.0668527393f,.0443786119f};}bool ContactInHandle(const float*,const float*,const float*,const float*,float* r,bool=false){for(int i=0;i<12;++i)r[i]=(i==0||i==5||i==10)?1.f:0.f;return contactHit;}}
 static bool EquipmentGrabHit(unsigned id,const float m[12],EquipmentBody::Point h){return id==EquipmentLayout::Syringes&&HealingVisual::PickupOverlap(m,h);}
+bool GetHealingVisualTransforms(float out[5][12],unsigned* visible,int* held,bool* selectedRight=nullptr);
+#if defined(METRO_SHARED_BODY_GRAB)
+namespace ChargerHandleGrab{const float* ModelFromContactBox(bool){static const float m[12]={1,0,0,0,0,1,0,0,0,0,1,0};return m;}}
+static bool sharedBoxFresh=true;
+static bool SharedRightHandBox(const EquipmentSnapshot& s,float out[12],EquipmentBody::Point& half){
+    if(!s.rightValid||!sharedBoxFresh)return false;
+    memcpy(out,s.right,48);half={.025f,.02f,.02f};return true;
+}
+#endif
 #include "../ThirdParty/3Dmigoto/DirectX11/HealingVisualInput.inl"
 static unsigned checks=0;
 static void check_impl(bool b,unsigned line){++checks;if(!b){std::printf("FAIL %u line %u\n",checks,line);std::exit(1);}}
@@ -156,5 +165,62 @@ int main(){
     check(HealingRightPalm(sample,centre,&finger,&contains)&&contains);
     finger.x+=.01f;check(HealingRightPalm(sample,centre,&finger,&contains)&&!contains);
     check(!HealingHand::Bounds(palette,16,identity,bounds));
+#if defined(METRO_SHARED_BODY_GRAB)
+    // Exercise the included production state machine with the right source,
+    // native inventory and both anatomical targets. The left source is absent.
+    bits()=31;sample.body.epoch=3;sRenderedContact.epoch=3;sample.recenter=4;
+    sample.leftValid=false;sample.rightValid=true;sharedBoxFresh=true;
+    memcpy(sample.right,identity,48);sample.right[3]=.12f;sample.right[7]=1.45f;sample.right[11]=-.1f;
+    auto rightPickup=[&](){
+        float mount[12];check(EquipmentMount(EquipmentLayout::Syringes,sample.body,HealingVisual::Anchor(0),mount));
+        sample.right[3]=mount[3];sample.right[7]=mount[7];sample.right[11]=mount[11];
+    };
+    rightPickup();
+    auto rightTick=[&](bool grip,bool trigger=false,int slot=0){
+        ++G->frame_no;sample.frame=sGasMaskVisualFrame=sRenderedContact.frame=G->frame_no;
+        sRenderedContact.recenter=sample.recenter;
+        return UpdateHealingVisualInput(grip,false,trigger,slot,true);
+    };
+    check(!rightTick(false));check(FindSharedHealingPickup(sample,5)==0);
+    sharedBoxFresh=false;check(FindSharedHealingPickup(sample,5)==-1);sharedBoxFresh=true;
+    check(rightTick(true));bool selectedRight=false;
+    check(GetHealingVisualTransforms(poses,&mask,&held,&selectedRight)&&mask==31&&held==0&&selectedRight);
+    check(!sHealingRequestedPlayer);check(!HealingSuppressEquipmentMenu());
+    // Put the actual needle tip at an independent point inside the torso capsule.
+    float trackingItem[12],target[12];
+    check(sHealingAttachment.Pose(sample.right,sample.body.epoch,trackingItem));
+    auto tip=HealingVisual::Tip(trackingItem);sample.body.ItemTransform({.05f,-.4f,-.08f},target);
+    sample.right[3]+=target[3]-tip.x;sample.right[7]+=target[7]-tip.y;sample.right[11]+=target[11]-tip.z;
+    check(rightTick(true));check(!sHealingRequestedPlayer);
+    check(rightTick(true,true));check(sHealingRequestedPlayer==playerBytes);
+    sHealingRequestedPlayer=nullptr;check(rightTick(true,true));check(!sHealingRequestedPlayer);
+    check(!rightTick(false));
+    check(sHealingHeld==-1);
+    // A pre-held trigger must release before it can confirm this new pickup.
+    sample.right[3]=.12f;sample.right[7]=1.45f;sample.right[11]=-.1f;
+    rightPickup();
+    check(!rightTick(false,true));check(rightTick(true,true));
+    check(sHealingAttachment.Pose(sample.right,sample.body.epoch,trackingItem));tip=HealingVisual::Tip(trackingItem);
+    sample.right[3]+=target[3]-tip.x;sample.right[7]+=target[7]-tip.y;sample.right[11]+=target[11]-tip.z;
+    check(rightTick(true,true));check(!sHealingRequestedPlayer);check(rightTick(true));
+    check(rightTick(true,true));check(sHealingRequestedPlayer==playerBytes);check(!rightTick(false));
+    // Loss of the owning device cancels, preserves body inventory, and consumes
+    // a held press through tracking recovery. Recenter does the same.
+    sample.right[3]=.12f;sample.right[7]=1.45f;sample.right[11]=-.1f;
+    rightPickup();
+    check(rightTick(true));sample.rightValid=false;check(!rightTick(true));check(sHealingHeld==-1&&!sHealingRequestedPlayer);
+    check(GetHealingVisualTransforms(poses,&mask,&held,&selectedRight)&&mask==31&&held==-1);
+    sample.rightValid=true;check(!rightTick(true));check(!rightTick(false));check(rightTick(true));
+    ++sample.recenter;check(!rightTick(true));check(!rightTick(true));check(!rightTick(false));
+    // With the right needle away from the torso, only the measured left hand
+    // can be the opposite-hand target. Stale/absent left tracking cannot heal.
+    check(rightTick(true));sample.right[3]=2;sample.right[7]=2;sample.right[11]=2;
+    check(sHealingAttachment.Pose(sample.right,sample.body.epoch,trackingItem));tip=HealingVisual::Tip(trackingItem);
+    memcpy(sRenderedContact.controllerFromModel,identity,48);memcpy(sample.left,identity,48);
+    sample.left[3]=tip.x;sample.left[7]=tip.y;sample.left[11]=tip.z;
+    sample.leftValid=false;check(rightTick(true,true));check(!sHealingRequestedPlayer);
+    sample.leftValid=true;check(rightTick(true,true));check(sHealingRequestedPlayer==playerBytes);check(!rightTick(false));
+    check(!rightTick(true,false,9));check(sHealingHeld==-1);check(!rightTick(false));
+#endif
     std::printf("PASS %u healing inventory/input/one-shot/cancellation checks\n",checks);
 }

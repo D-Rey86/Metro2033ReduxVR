@@ -1,3 +1,53 @@
+# 2026-10-07 C25 shared-syringe continuation (supersedes C23 installed state below)
+
+Dustin explicitly deferred charger/lighter work and authorized desktop control
+again. Finished right-hand syringe acquisition/carry/injection on the existing
+codex/ik-hands-collision branch. Charger/lighter/pumping paths remain unchanged.
+Read docs/WEAPON_HOLSTER_DEVELOPMENT_2026-10-07.md, C25 section, for full evidence,
+limitations, recovery and the next physical check. No push, PR or merge.
+
+Installed C25 DLL 2F16352D5BB5BA51076820D773EF6231AFDAD5907015FC301805FCD01DB3B86A;
+PDB 766C1BF81230FDB33717F81B7236916D3B6B6AF7D010B4CA14D85C5D37EA0DD0.
+Private build/source receipts H:/MetroVR-private-work/shared-equipment-20261007/
+candidates/c25-syringe-priority. Evidence Builds/shared-equipment-20261007.
+Its baseline/receipt.json is the LATEST user-save/settings snapshot; use it,
+not older snapshots. final-recovery-c25-01.json verifies all27 profile files and
+both configs restored; Metro and private SteamVR closed normally; normal runtime
+45C92A/889B86 unchanged; tested C25 remains installed.
+
+44 C++ suites, opt-in/default-off builds and both release-boundary audits pass.
+Normal/later right palm bounds have independent asset/weighted-vertex proofs.
+Lost Tunnels proves own-trigger torso/opposite-hand native healing, single stock
+consumption, left regression, full-health rejection, no-trigger/preheld/opposite
+trigger negatives, tracking cancellation and right pickup without left tracking.
+Mask/filter both sides and high masked draw/holster regressions pass. D6 proves
+fresh later free-right profile pickup/carry/release. Tower was blocked by native
+script restrictions then death, not a positive pickup test. The isolated injury
+fixture wrote only transient health eligibility in the owned fake-runtime PID;
+production contains no fixture/request polling. All external observers read only.
+
+Normal rendered/input needle error measured <=1.35e-7m. D6 matching-frame residual
+reaches0.000140m with varying native camera correction, so the diagnostic
+10-micrometre equality assertion did NOT pass; precise producer not isolated.
+No transform was changed to hide it. Do not claim whole-game/physical needle
+alignment, AMD/headset performance, or exact equality under camera effects.
+
+C24 masked pickup failure was traced to Face routing before measured syringe
+contact; C23 was restored BEFORE the C25 priority correction. Preserved C23 pair
+can be inspected/restored with private restore_c23_baseline.ps1 (default inspect,
+-Restore requires Metro closed and exact C25/C23 pair). Confirmed C20 also remains
+preserved in Builds/holster-head-body-20261007/baseline/game.
+
+Next need is Dustin's actual headset test: holster, release, grab a body syringe
+with right grip, touch torso/left hand with needle and pull RIGHT trigger when
+injured; check reach/held fit/fingers/one use/release/draw. Passing a held item
+between hands is not implemented. Preserve a failure session and use private
+capture_equipment_attempt_c25.ps1; exact pair, read-only15sec, no launch/input,
+refuses simulator by default (refusal verified). Do not relaunch or change a
+nearby transform merely because physical results are reported. User-presence and
+supervised-runtime readiness rules apply when Dustin returns. Full arm IK,
+environment collision and grenade/knife physical throws remain future work.
+
 2026-10-07 C23 head-area/body-state checkpoint: Clean C23 installed on codex/ik-hands-collision. Dustin confirmed C20 holstering works, requested the right-head-to-shoulder area, and reported NONE of the body items grab with the right hand. C23 extends the shoulder sphere into a vertical capsule, reserves its draw area against worn-mask removal, and separates shared mask/filter body state from idle left tracking. Proven native/scene fixture tests: high holster/draw with mask remaining worn, right mask wear and filter carry/release while leftTracked=false, front mask removal, left mask carry/wear and filter carry/release. All 42 C++ suites (46 actual shared arbitration checks), fresh opt-in/default-off Release builds pass. This does not establish the cause of the Galaxy XR failure or physical comfort/visibility/performance. Start [Current handoff](WEAPON_HOLSTER_DEVELOPMENT_2026-10-07.md), superseding ALL older installed/recovery instructions below. DLL 60C86A2AB0DAA779C62EBA7BD8E99B0988E4DB7FE784178B51B317C7FF47CEA6; PDB 3EC0D74DA84EDB8A1FAFA1308A90C5EC22C7D624F1A30A7C4B91B8837E47A795. Evidence and NEWEST user snapshot: Builds/holster-head-body-20261007/baseline/receipt.json. All 27 latest saves and both game configs restored/verified after normal trial shutdown; normal registry/settings unchanged (45C92A... / 889B86..., NOT historical 148152/A789). C20 confirmed recovery pair preserved there; private restore_confirmed_holster.ps1 inspects by default, -Restore only exact C23/C20 pairs with Metro closed, never saves/settings. Exact C23 read-only physical capture wrapper capture_body_attempt_c23.ps1 refuses simulator by default, launches nothing/sends no input; preserve a failed physical session for it. Metro/private SteamVR closed, clean C23 remains. REQUIRED six canonical charger instances retained/audited. Right shared mask/filter only: right charger/syringes/lighter, left-handed shared mode, full IK, collision and throws unfinished. Need physical right mask/filter check and high-region comfort next; no speculative contact/input adjustment. User explicitly authorized unattended game/UI work while away; do not ask launch permission again within that authorization. No push/merge/release.
 
 2026-10-07 shoulder feedback follow-up: Clean C20 is installed on codex/ik-hands-collision. DLL 95FF0D69A572F381A86EACBAF7ED4314372655C351CE3EBC9B71EA4D915845CC; matching PDB F810D2ECF1C8CFE9A8565BE2B359573F96DAA4F9CF526F2EDA66EF37EB72FF7E. Adds a right-controller pulse on armed, native-eligible shoulder entry. All 42 C++ suites and fresh default-off Release pass. Unchanged Lost Tunnels Continue holsters in C19 replay and two C20 holster/draw cycles; driver haptic delivery, two-second single pulse and pause-negative checks pass. Dustin's reported physical failure remains undiagnosed: simulation is not headset acceptance. Next: released grip away from shoulder, reach without gripping, report pulse and subsequent grip result; retain a failed session for measurement. No shoulder or input mapping guess deployed. Start [Current holster handoff](WEAPON_HOLSTER_DEVELOPMENT_2026-10-07.md), superseding prior installed/recovery instructions. Latest 27 saves (October 7 12:00:51 Lost Tunnels) and game configs restored from Builds/holster-feedback-20261007/baseline, NEVER the older weapon-holster save snapshot. C19 pair preserved there; D77 accepted fingers recovery preserved under weapon-holster baseline and identity guard updated to admit C20. Required six canonical instances retained. Metro/private SteamVR closed. Normal registry unchanged; latest normal settings preserved (148152... hash, written before private startup); older A789 receipt predates latest user testing and must not overwrite it. Dustin explicitly overrode headset-ready prerequisite and authorized autonomous launches/UI for this task. Full IK, collision and physical throws unfinished. No push/merge/release.

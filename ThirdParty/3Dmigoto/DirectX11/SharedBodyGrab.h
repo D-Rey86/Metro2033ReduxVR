@@ -2,7 +2,7 @@
 #include "NativeVisualMount.h"
 #include <cstdint>
 namespace SharedBodyGrab {
-enum class Pickup : unsigned { None, Mask, Filter, Face };
+enum class Pickup : unsigned { None, Mask, Filter, Face, Syringe };
 class OtherHandRelease {
     bool held_=false;
 public:
@@ -34,7 +34,7 @@ public:
 // correction, first-eye offset and scale are the existing healing convention.
 inline bool ControllerPoint(const float controller[12],const float head[12],
     const float correction[12],const float eye[3],float scale,
-    const float parent[12],const float modelPoint[3],float out[3]){
+    const float parent[12],const float modelPoint[3],float out[3],float* controllerModel=nullptr){
     using namespace NativeVisualReplay;
     if(!out||!MountFinite(head,12)||!MountFinite(correction,12)||!MountFinite(eye,3)
         ||!MountFinite(parent,12)||!MountFinite(modelPoint,3)||!std::isfinite(scale)||scale<=0)return false;
@@ -48,10 +48,29 @@ inline bool ControllerPoint(const float controller[12],const float head[12],
     MountMultiply(head,headFromSubmitted,trackingFromSubmitted);
     MountMultiply(inverse,trackingFromSubmitted,relative);
     MountMultiply(relative,parent,model);
+    if(controllerModel)std::memcpy(controllerModel,model,sizeof(model));
     for(unsigned r=0;r<3;++r)out[r]=model[r*4]*modelPoint[0]+model[r*4+1]*modelPoint[1]
         +model[r*4+2]*modelPoint[2]+model[r*4+3];
     return MountFinite(out,3);
 }
+struct Volume {
+    float controllerFromBox[12]={};
+    float half[3]={};
+    bool valid=false;
+    bool Store(const float controllerModel[12],const float bounds[6]){
+        using namespace NativeVisualReplay;
+        valid=false;
+        if(!MountFinite(controllerModel,12)||!MountFinite(bounds,6))return false;
+        float modelBox[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+        for(unsigned r=0;r<3;++r){
+            if(bounds[r]>=bounds[r+3])return false;
+            modelBox[r*4+3]=(bounds[r]+bounds[r+3])*.5f;
+            half[r]=(bounds[r+3]-bounds[r])*.5f;
+        }
+        MountMultiply(controllerModel,modelBox,controllerFromBox);
+        return valid=MountFinite(controllerFromBox,12)&&MountFinite(half,3);
+    }
+};
 struct Contact {
     float point[3]={};
     unsigned frame=~0u,recenter=0,device=~0u;

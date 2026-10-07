@@ -24,7 +24,7 @@ struct ID3D11RenderTargetView;
 
 namespace VRPose {
 #if defined(METRO_SHARED_BODY_GRAB)
-    bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3]);
+    bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds=nullptr);
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
     bool GetFreeHandFingerCurls(bool left,float out[5]);
@@ -457,7 +457,7 @@ namespace VRPose {
 #if defined(METRO_HEALING_TRACE)
 	void RecordHealingRightRoute(unsigned route);
 #endif
-	bool GetHealingVisualTransforms(float out[5][12], unsigned* visible, int* held);
+	bool GetHealingVisualTransforms(float out[5][12], unsigned* visible, int* held, bool* selectedRight=nullptr);
 #endif
 #endif
 	void GetChargerCalibration(float position[3], float rotation[3]);

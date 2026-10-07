@@ -11043,6 +11043,7 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
             ChestPickupContacts chest;
             UpdateGasMaskVisualInput(false,true,chest);
             UpdateFilterVisualInput(false,true);
+            UpdateHealingVisualInput(false,true,false);
             InterlockedExchange(&sSharedBodyLeftBusy,0);
 #endif
 			return;
@@ -11174,7 +11175,16 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 			? false : UpdateNativeFilterGesture(leftGrip);
 #endif
 #if defined(METRO_GAS_MASK_VISUAL)
-		const bool healingGripConsumed=UpdateHealingVisualInput(leftGrip,pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||lighterGripConsumed||calibrationOwnsInput||sharedRightRoute||sharedLeftBlocked,haveLeft&&left.rAxis[1].x>0.5f,chestPickup.syringe);
+		const bool healingGripConsumed=UpdateHealingVisualInput(bodyGrip,
+            pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||lighterGripConsumed||calibrationOwnsInput
+            ||(!sharedRightRoute&&sharedLeftBlocked),
+            sharedRightRoute?(haveRight&&right.rAxis[1].x>.5f):(haveLeft&&left.rAxis[1].x>.5f),
+#if defined(METRO_SHARED_BODY_GRAB)
+            sharedRightRoute?int(InterlockedCompareExchange(&sSharedBodyRightSyringe,0,0)):chestPickup.syringe,sharedRightRoute
+#else
+            chestPickup.syringe
+#endif
+            );
 #if defined(METRO_EQUIPMENT_PICKUP_TRACE)
         if(leftGripPressedForWeapon&&sEquipmentPickupTraceFrame==G->frame_no){
             EquipmentSnapshot snapshot{};GetEquipmentSnapshot(snapshot);FILE* f=nullptr;

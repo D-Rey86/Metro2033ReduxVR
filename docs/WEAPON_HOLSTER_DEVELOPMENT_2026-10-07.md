@@ -423,8 +423,8 @@ the C20 pair and inspects the installed pair by default. With `-Restore`, it
 restores only the DLL/PDB, requires Metro closed and an exact C23 or C20 pair,
 and never changes saves/settings. Use it for a failed C23 runtime hypothesis.
 
-Right shared grabbing currently covers the gas mask and filter only. Charger,
-syringes and lighter are not implemented for the right hand. Charger ownership
+At C23, right shared grabbing covered the gas mask and filter only. Charger,
+syringes and lighter were not implemented for the right hand. Charger ownership
 changes native equipment state and free-hand admission, so it needs a separate
 traced ownership/presentation design. Full arm IK, collision and physical throws
 remain unfinished. Do not describe this candidate as all-item support.
@@ -436,3 +436,135 @@ release before drawing again. Preserve a failed session for the exact C23
 read-only capture wrapper `capture_body_attempt_c23.ps1`; it refuses private
 simulators by default and does not launch apps or send input. It remains unknown
 whether missing left tracking explains Dustin's physical all-item report.
+
+## C25: either-hand syringes, October 7 continuation
+
+This section supersedes C23's installed identity and item-support status above.
+Dustin clarified that charger and lighter work should be deferred because the
+charger already uses the right hand for pumping, then explicitly authorized
+desktop control again. This continuation adds right-hand syringe interaction.
+It does not change charger/lighter gestures, meshes, placements or pumping.
+
+After holstering, either hand can separately acquire a body syringe with a fresh
+grip press. Keep that grip held, bring the needle to the torso or opposite hand,
+and use the **holding hand's trigger** to confirm injection. A trigger already
+held at pickup must first be released. Native eligibility, healing, consumption
+and cue callbacks remain the existing verified implementation. Releasing grip
+returns an unused syringe without consuming it. Holding through a successful
+injection cannot consume a second syringe. Passing a held item between hands is
+not implemented; release and acquire with the other hand.
+
+Right pickup uses the actual submitted palm/finger geometry and the same SAT
+policy as left syringe pickup. The normal 12,132-index profile reuses its existing
+17 influence envelopes. The later 17,784-index ranger profile uses 17 separately
+measured envelopes, with its own palette rows. Both clip at the established
+bind-space wrist plane. `Tools/audit_shared_right_hand_bounds.py` reproduces the
+envelopes from private native assets, checks both minimum and maximum coordinates,
+and independently skins all 1,088 normal / 1,085 later palm/finger vertices under
+256 affine palettes per mesh. Every weighted vertex is enclosed. No native asset
+or decoded game binary data was added to public Git.
+
+The right attachment retains the actual selected body's pickup transform, then
+uses the existing submitted-hand rendering adapter. The accepted calibrated left
+grip stays unchanged. Tracking, device, recenter, player and body-epoch changes
+cancel right ownership. Recovery with grip still held requires release before a
+new acquisition. Left-side idle tracking loss does not hide right-side inventory
+or prevent right grabbing; injection into the opposite hand still needs its fresh
+anatomical contact.
+
+C24 first proved right pickup/carry/release, but wearing the mask made the broad
+face sphere take the same syringe press. `masked-syringe-conflict-c24-03.json`
+records Face=3 with no held syringe. The exact C23 pair and current user-file
+baseline were restored before changing arbitration. C25 preserves mask/filter
+priority, then tests measured syringe contact before broad face removal. Its
+`masked-syringe-c25-01.json` records Syringe=4, held slot0, right side and mask
+still worn. It retains the acquired slot through movement; it does not repeat
+contact queries for a held grip.
+
+Private evidence is under `Builds/shared-equipment-20261007/`:
+
+- `right-inject-injured-c25-01.json`: right torso injection changes native bits
+  7 to6 exactly once; count3 to2; health recovers to1.
+- `left-inject-regression-c25-01.json`: the existing left injection changes bits
+  6 to4 exactly once, preserving its side and native dispatch.
+- `opposite-hand-inject-c25-01.json`: a right syringe injects into the measured
+  left contact, outside the torso capsule; bits4 to0 exactly once.
+- `right-contact-no-trigger-c25-01.json`, `right-preheld-trigger-c25-01.json`,
+  `right-other-trigger-c25-01.json`: injured eligibility fixtures retain stock
+  for contact alone, a trigger held before pickup, and the opposite trigger.
+  The opposite-trigger run has actual game left tracking available.
+- `right-inject-full-c25-01.json`: full-health native rejection retains stock.
+- `right-own-loss-c25-01.json`: owning tracking loss clears the item, and tracked
+  recovery while grip stays held does not reacquire it.
+- `right-syringe-no-left-c25-01.json`: right pickup/carry/release with actual game
+  left tracking deliberately invalid, mask worn and native primary empty.
+- `left-syringe-regression-c25-01.json`, both `*-filter-regression-c25-01.json`
+  files, `wear-mask-c25-01.json`, `left-mask-wear-c25-01.json`, and
+  `front-mask-remove-c25-01.json`: both holding sides and existing mask/filter
+  routes remain operational. `masked-high-draw-c25-01.json` and
+  `masked-high-holster-c25-01.json` preserve the mask during weapon draw/holster.
+- `d6-holster-syringe-c25-01.json` and `d6-syringe-c25-01.bmp`: 41 held samples
+  have the actual later free-right profile fresh, right-side syringe, no native
+  blocks, unchanged stock and clean release. The initial Tower trial was blocked
+  by scripted restrictions, then ended at the combat death menu; its rejected
+  pickup is not a positive syringe test. D6 later ended from filter depletion
+  after this completed recording; that does not invalidate its recorded pickup.
+
+The injection tests used a strictly guarded transient injury fixture in the
+owned null-HMD process, reproducing the previously verified health-field fixture
+without fabricating an injection request or inventory consumption. Its write
+receipts are `injury-fixture-c25-01.json` through `-06.json`. It is private tooling,
+not production code. All observers are external/read-only. The simulator helper
+refuses physical devices and expires input/tracking commands within one second.
+
+`right-needle-render-proof-c25-01.json` measures normal submitted render vs input
+needle positions within 1.35e-7 metres. The later D6 measurement is different:
+`late-needle-render-measurement-c25-01.json` records up to0.000140 metres of residual
+in 33 matching-frame samples while the native camera correction varies. Its
+10-micrometre equality assertion did not pass. Rendering follows the native
+submitted palm and input follows the controller attachment; the small residual's
+precise producer has not been isolated. No transform was adjusted to hide it.
+Do not claim bitwise transform equality across scripted camera effects or physical
+needle alignment from these synthetic recordings.
+
+All **44 C++ suites** pass (`cpp-tests-c25-01.log`), including 66 shared-body
+arbitration checks, 163 existing left healing checks and 211 shared healing
+checks. Fresh opt-in and default-off Release x64 builds pass. Both pass the
+36-marker equipment release boundary audit; traces/harness are disabled. The
+20 production input hashes in each build receipt still match saved source.
+The source audit finds no new GPU readback, draw surface, camera, physics query,
+object search, device enumeration, allocation or per-frame diagnostic output.
+Bounds reuse the already-read submitted palette once per frame. Fresh pickup
+checks at most five syringe mounts. Physical frame-time, AMD and other real
+headset/controller coverage remain unmeasured.
+
+Installed clean C25:
+
+- DLL: `2F16352D5BB5BA51076820D773EF6231AFDAD5907015FC301805FCD01DB3B86A`
+- PDB: `766C1BF81230FDB33717F81B7236916D3B6B6AF7D010B4CA14D85C5D37EA0DD0`
+- Build/source receipts:
+  `H:/MetroVR-private-work/shared-equipment-20261007/candidates/c25-syringe-priority`.
+- Default-off DLL: `6E9EC0DDBC992DF873FDE939002C26CC11F60965B33107FFB3C8615584B21BEA`.
+
+`final-recovery-c25-01.json` verifies normal game/runtime shutdown, restoration
+of all27 profile files and both game configs, and unchanged normal runtime files.
+The three changed experimental files were preserved before restoration. The
+latest baseline is **this continuation's** `baseline/receipt.json`; do not restore
+an older user snapshot. Normal registry/settings remain the 45C92A /889B86 pair
+listed above. C25 stays installed; SteamVR is closed. The existing six canonical
+charger instances remain required and pass their runtime-input audit.
+
+Private `restore_c23_baseline.ps1` inspects by default and restores only the exact
+preserved C23 DLL/PDB with `-Restore`, requiring Metro closed and an exact C25/C23
+installed pair. User-confirmed C20 remains preserved in the older recovery.
+`capture_equipment_attempt_c25.ps1` records an existing 15-second physical attempt
+without launching, input or file/config changes. It requires the exact C25 pair
+and refuses the simulator by default; that refusal was verified.
+
+Next human check: holster, release grip, reach the right palm to a body syringe,
+hold grip and bring the needle to the torso or left hand. Pull the right trigger
+when injured. Confirm its reach and held fit, gradual fingers, one consumption,
+release and drawing again. If it fails, preserve the session and capture it before
+changing transforms. Normal/later fit and the higher holster area still need
+physical acceptance. Charger/lighter are deliberately deferred. Full arm IK,
+environment collision and physical grenade/knife throws remain future work.

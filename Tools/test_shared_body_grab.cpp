@@ -1,4 +1,5 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/SharedBodyGrab.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/SharedHandContactBounds.h"
 #include <cassert>
 #include <cstdio>
 #include <limits>
@@ -64,5 +65,31 @@ int main(){
             assert(!ControllerPoint(controller,head,correction,eye,scale,parent,model,actual));
         }
     }
-    puts("PASS: shared body route edges, source cancellation, contact provenance and 512 forward camera contracts");
+    // The late mesh's little finger uses row 114, not the normal row 96.
+    // Bounds must follow that exact layout and reject a malformed used row.
+    float palette[964]={},normalBounds[6],lateBounds[6];
+    for(unsigned row=0;row+4<=241;row+=3){
+        palette[(row+1)*4]=1;palette[(row+2)*4+1]=1;palette[(row+3)*4+2]=1;
+    }
+    assert(SharedHandContact::Bounds(palette,964,false,normalBounds));
+    assert(SharedHandContact::Bounds(palette,964,true,lateBounds));
+    assert(normalBounds[0]>.77f&&normalBounds[3]>.99f);
+    assert(lateBounds[0]>.77f&&lateBounds[3]>.99f);
+    const float oldNormal=normalBounds[3],oldLate=lateBounds[3];
+    palette[(114+1)*4+3]=.4f;
+    assert(SharedHandContact::Bounds(palette,964,false,normalBounds)&&normalBounds[3]==oldNormal);
+    assert(SharedHandContact::Bounds(palette,964,true,lateBounds)&&lateBounds[3]>oldLate+.2f);
+    palette[(114+1)*4]=std::numeric_limits<float>::quiet_NaN();
+    assert(!SharedHandContact::Bounds(palette,964,true,lateBounds));
+    assert(!SharedHandContact::Bounds(palette,16,false,normalBounds));
+    assert(!SharedHandContact::Bounds(nullptr,964,false,normalBounds));
+    Volume volume;float modelFromBox[12],controllerModel[12];
+    const float bounds[6]={-.02f,-.04f,-.03f,.06f,.08f,.05f};
+    const float boxCentre[3]={.02f,.02f,.01f};float expectedCentre[3];
+    pose(.8f,.1f,-.2f,.3f,controllerModel);point(controllerModel,boxCentre,expectedCentre);
+    assert(volume.Store(controllerModel,bounds));
+    for(unsigned r=0;r<3;++r){assert(std::abs(volume.controllerFromBox[r*4+3]-expectedCentre[r])<1e-6f);assert(std::abs(volume.half[r]-(bounds[r+3]-bounds[r])*.5f)<1e-6f);}
+    std::memcpy(modelFromBox,controllerModel,sizeof(modelFromBox));modelFromBox[0]=std::numeric_limits<float>::quiet_NaN();
+    assert(!volume.Store(modelFromBox,bounds)&&!volume.valid);
+    puts("PASS: shared body ownership, measured normal/late hand volumes and 512 forward camera contracts");
 }
