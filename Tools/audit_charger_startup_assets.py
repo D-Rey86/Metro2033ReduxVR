@@ -7,12 +7,43 @@ All eight bindings must match. Reports exact duplicate archives for future reuse
 import argparse
 import hashlib
 import json
+import math
 import re
 import struct
 from pathlib import Path
 
 PARTS = ('body', 'detail-99', 'detail-180-a', 'detail-84', 'detail-180-b', 'detail-180-c')
 DRAWS = (14, 237, 238, 239, 240, 245)
+
+
+def runtime_inputs(approved):
+    """The production coordinator needs these even after cached asset loading.
+
+    They are canonical transforms, not disposable capture diagnostics. A static
+    pass establishes file/affine validity only, never live rendering readiness.
+    """
+    records, instances = [], []
+    for part in PARTS:
+        relative = f'{part}/instance.bin'
+        data = (approved / relative).read_bytes()
+        require(len(data) == 64, f'{relative}: expected canonical 64-byte instance')
+        values = struct.unpack('<16f', data)
+        require(all(math.isfinite(v) for v in values), f'{relative}: nonfinite instance')
+        instances.append(values)
+        records.append(dict(path=relative, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()))
+    relative = 'body/cb8.bin'
+    data = (approved / relative).read_bytes()
+    require(len(data) >= 640 and len(data) % 16 == 0, f'{relative}: incomplete native palette')
+    palette = struct.unpack('<160f', data[:640])
+    require(all(math.isfinite(v) for v in palette), f'{relative}: nonfinite palette')
+    parent, root = instances[0], palette[148:160]
+    linear = [[sum(parent[r * 4 + k] * root[k * 4 + c] for k in range(3))
+               for c in range(3)] for r in range(3)]
+    a, b, c = linear
+    determinant = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+    require(math.isfinite(determinant) and abs(determinant) > 1e-8, 'Singular canonical capture-from-root')
+    records.append(dict(path=relative, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()))
+    return dict(schema=1, runtime_inputs_valid=True, render_ready=False, files=records)
 
 
 def require(condition, message):
@@ -101,8 +132,16 @@ def audit(capture, archives, approved):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--capture', required=True, type=Path)
-    parser.add_argument('--materials', required=True, type=Path)
+    parser.add_argument('--capture', type=Path)
+    parser.add_argument('--materials', type=Path)
     parser.add_argument('--approved', required=True, type=Path)
+    parser.add_argument('--runtime-only', action='store_true')
     args = parser.parse_args()
-    print(json.dumps(audit(args.capture, args.materials, args.approved), indent=2))
+    if args.runtime_only:
+        print(json.dumps(runtime_inputs(args.approved), indent=2))
+    else:
+        if not args.capture or not args.materials:
+            parser.error('--capture and --materials are required unless --runtime-only')
+        result = audit(args.capture, args.materials, args.approved)
+        result['runtime_inputs'] = runtime_inputs(args.approved)
+        print(json.dumps(result, indent=2))

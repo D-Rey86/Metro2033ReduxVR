@@ -1,6 +1,17 @@
 # Visual gestures release closeout and handoff
 
 This is the current handoff for the completed `codex/visual-gestures` branch.
+**Correction discovered 2026-10-07:** the cleanup archived six required
+`VisualGestures/approved-native-charger/<part>/instance.bin` files along with
+capture-only data. Production still reads those canonical instances after the
+cached charger loads. Their absence prevents the coordinator from initializing
+all body visuals. The October 7 holster investigation preserved the failure,
+traced the production reads, and restored the exact six archived originals.
+They must remain in runtime packages. The 88-file validation below did not cover
+them and was insufficient. `Tools/audit_charger_startup_assets.py --runtime-only
+--approved <approved-native-charger-directory>` now checks these inputs and the
+body root palette. Static validity alone does not establish live rendering.
+
 It supersedes older pending calibration, pump, laser and Riga/Church camera tasks.
 The user's request was to remove remaining testing setup/diagnostics, embed the
 necessary settings, write detailed notes, commit the branch and merge into `main`.
