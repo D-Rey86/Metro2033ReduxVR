@@ -1,4 +1,5 @@
 #define NOMINMAX
+#define METRO_SHARED_BODY_GRAB 1
 #include <Windows.h>
 #include <cmath>
 #include <cstring>
@@ -14,7 +15,7 @@ static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,Equipmen
     (void)id;return body.ItemTransform(anchor,out); // neutral pose fixture; calibrated layouts have separate tests
 }
 struct Globals{unsigned frame_no=1;float vrEyeOffsetView[2][3]={};} globalState,*G=&globalState;
-struct EquipmentSnapshot{EquipmentBody::Frame body;float head[12]={},left[12]={};bool leftValid=true;unsigned frame=1,recenter=1;};
+struct EquipmentSnapshot{EquipmentBody::Frame body;float head[12]={},left[12]={},right[12]={};bool leftValid=true,rightValid=true;unsigned frame=1,recenter=1;};
 static EquipmentSnapshot sample;
 static bool gameplay=true,menu=false,contactHit=true;
 static float contactDepth=0;
@@ -27,7 +28,7 @@ static bool UpdateNativeFilterGesture(bool){return false;}
 struct HandContactDescriptor{bool prologue=false;bool valid=true;unsigned frame=1,recenter=1,device=1;unsigned long long epoch=1;float controllerFromModel[12]={};};
 static HandContactDescriptor sRenderedContact;
 static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
-static unsigned sChargerInputLeftIndex=1,sGasMaskVisualFrame=1;
+static unsigned sChargerInputLeftIndex=1,sHealingInputRightIndex=2,sGasMaskVisualFrame=1;
 static bool sGasMaskVisualKnown=true,sGasMaskVisualWorn=true;
 static volatile PVOID sGasMaskStatePlayer=(void*)1;
 static volatile LONG sPendingNativeFilterAction=0;
@@ -36,7 +37,11 @@ static EquipmentBody::Point ContactHalfSize(bool prologue=false){return ChargerH
 static bool ContactInHandle(const float*,const float*,const float*,const float*,float* r,bool=false){for(int i=0;i<12;++i)r[i]=(i==0||i==5||i==10)?1.f:0.f;r[11]=contactDepth;return contactHit;}
 }
 static bool EquipmentGrabHit(unsigned id,const float relative[12],EquipmentBody::Point half){return EquipmentGrab::Hit(id,relative,half,TrackingWorldScale(),EquipmentGrab::Settings());}
+// Input-state fixture supplies a contact result. Submitted-palm conversion and
+// provenance are tested independently in test_shared_body_grab.cpp.
+static bool SharedRightBodyContactHit(const EquipmentSnapshot&,unsigned,EquipmentBody::Point){return contactHit;}
 #define ChargerHandleGrab FilterContactFixture
+bool GetFilterVisualTransform(float out[12],bool* grabbed,bool* selectedRight=nullptr);
 #include "../ThirdParty/3Dmigoto/DirectX11/FilterVisualInput.inl"
 #undef ChargerHandleGrab
 static unsigned checks=0;
@@ -107,6 +112,20 @@ int main(int argc,char** argv){
   check(!tick(true));check(sPendingNativeFilterAction==0);
   reset();check(tick(true));sample.left[7]=1.6f;sample.left[11]=-.2f;check(tick(true));
   ++sChargerInputLeftIndex;turn(sample.left,25);check(!tick(true));check(sPendingNativeFilterAction==0);
+ }
+ if(!scenario){
+  reset();check(!tick(false));memcpy(sample.right,sample.left,sizeof(sample.right));sample.leftValid=false;
+  auto rightTick=[&](bool grip,bool blocked=false){++G->frame_no;sample.frame=sGasMaskVisualFrame=G->frame_no;return UpdateFilterVisualInput(grip,blocked,-1,true);};
+  check(!rightTick(false));check(rightTick(true));check(GetFilterVisualTransform(pose,&held)&&held);
+  const float initialX=pose[3];sample.right[3]+=.2f;check(rightTick(true));
+  check(GetFilterVisualTransform(pose,&held)&&std::abs(pose[3]-initialX-.2f)<1e-5f);
+  sample.right[3]=-.15f;sample.right[7]=1.6f;sample.right[11]=-.2f;
+  check(rightTick(true));turn(sample.right,25);check(rightTick(true));check(sPendingNativeFilterAction==1);
+  sPendingNativeFilterAction=0;check(rightTick(true));check(sPendingNativeFilterAction==0);
+  check(!rightTick(false));chest();memcpy(sample.right,sample.left,sizeof(sample.right));check(rightTick(true));
+  ++sHealingInputRightIndex;check(!rightTick(true));check(!rightTick(false));check(rightTick(true));
+  sample.rightValid=false;check(!rightTick(true));sample.rightValid=true;check(!rightTick(true));
+  check(!rightTick(false));check(rightTick(true));check(!rightTick(true,true));check(!rightTick(true));check(!rightTick(false));
  }
  std::printf("PASS %u actual filter input acquisition/twist/one-shot/cancellation checks\n",checks);
 }

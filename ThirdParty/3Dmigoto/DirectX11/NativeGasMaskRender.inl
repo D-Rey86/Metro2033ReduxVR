@@ -8,6 +8,9 @@
     static bool maskPoseValid=false,maskForeground=false;
     static bool maskGrabbed=false;
     static bool maskCracked=false;
+#if defined(METRO_SHARED_BODY_GRAB)
+    static bool maskRightHand=false;
+#endif
     static RenderedHandAttachment maskHandAttachment;
     static float maskParent[12]={},maskMin=0,maskMax=1;
     if(sceneUpdate.invalidate){maskGate=Boundary{};maskFrame=~0u;maskPoseValid=false;maskHandAttachment.Reset();}
@@ -26,14 +29,24 @@
     if(maskFrame!=frame){
         maskFrame=frame;maskForeground=false;
         float mount[12];
+#if defined(METRO_SHARED_BODY_GRAB)
+        bool rightHand=false;
+#endif
         // Centre of the selected body in exact native units, decoded by the
         // existing VS (3/8192). Rotate 180 degrees around local Y after
         // centring, presenting the interior without moving the grab bounds.
         const float centre[12]={-1,0,0,-.00018310546875f,0,1,0,-.00787353515625f,0,0,-1,.02783203125f};
         maskPoseValid=mask&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid
-            &&VRPose::GetGasMaskVisualTransform(mount,&maskGrabbed,&maskCracked)
+            &&VRPose::GetGasMaskVisualTransform(mount,&maskGrabbed,&maskCracked
+#if defined(METRO_SHARED_BODY_GRAB)
+                ,&rightHand
+#endif
+                )
             &&ComposeHeadCenteredMount(mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],centre,maskParent);
         if(!maskPoseValid||!maskGrabbed)maskHandAttachment.Reset();
+#if defined(METRO_SHARED_BODY_GRAB)
+        if(maskRightHand!=rightHand)maskHandAttachment.Reset();maskRightHand=rightHand;
+#endif
     }
     const bool allowed=maskPoseValid&&generation==current;
     if(!boundary)maskGate.Draw(frame,current,phase,allowed);
@@ -47,10 +60,17 @@
                 if(phase==1)maskForeground=sEquipmentDepthRange.Get(frame,current,maskMin,maskMax);
                 bool handOK=true;
                 if(maskGrabbed){
-                    float hand[12];memcpy(hand,sLeftHandCompletedInstance,sizeof(hand));
-                    for(unsigned r=0;r<3;++r)hand[r*4+3]=sLeftHandSubmittedWristPivot[r];
-                    handOK=maskHandAttachment.Apply(frame,current,
-                        sLeftHandCompletedInstanceFrame==frame&&sLeftHandSubmittedWristPivotFrame==frame,hand,maskParent);
+                    float hand[12];bool fresh=false;
+#if defined(METRO_SHARED_BODY_GRAB)
+                    if(maskRightHand)fresh=sSharedBodyRightSubmittedHand.Get(frame,hand);
+                    else
+#endif
+                    {
+                        memcpy(hand,sLeftHandCompletedInstance,sizeof(hand));
+                        for(unsigned r=0;r<3;++r)hand[r*4+3]=sLeftHandSubmittedWristPivot[r];
+                        fresh=sLeftHandCompletedInstanceFrame==frame&&sLeftHandSubmittedWristPivotFrame==frame;
+                    }
+                    handOK=maskHandAttachment.Apply(frame,current,fresh,hand,maskParent);
                 }
                 EyeBindings eyes[2];float instance[16]={};memcpy(instance,maskParent,sizeof(maskParent));instance[15]=1;
                 const auto&camera=sEquipmentCamera;

@@ -9,6 +9,7 @@ static SRWLOCK sGasMaskVisualLock=SRWLOCK_INIT;
 static NativeVisualReplay::ControllerAttachment sGasMaskAttachment;
 static bool sGasMaskVisualKnown=false,sGasMaskVisualWorn=false,sGasMaskVisualHeld=false;
 static bool sGasMaskVisualCracked=false;
+static bool sGasMaskHandRight=false;
 static unsigned sGasMaskVisualFrame=~0u;
 static volatile LONG sGasMaskPhysicalPresentation=0;
 
@@ -19,25 +20,32 @@ bool UsesPhysicalGasMaskPresentation()
 }
 
 void SetGasMaskVisualReady(bool ready){InterlockedExchange(&sGasMaskVisualReady,ready?1:0);}
-bool GetGasMaskVisualTransform(float out[12],bool* grabbed,bool* cracked)
+bool GetGasMaskVisualTransform(float out[12],bool* grabbed,bool* cracked,bool* selectedRight)
 {
     if(!out||!InterlockedCompareExchange(&sGasMaskVisualReady,0,0))return false;
     EquipmentSnapshot snapshot;if(!GetEquipmentSnapshot(snapshot))return false;
     NativeVisualReplay::ControllerAttachment attachment;
     AcquireSRWLockShared(&sGasMaskVisualLock);
     const bool visible=IsEquipmentCalibrationActive()||(sGasMaskVisualKnown&&!sGasMaskVisualWorn&&sGasMaskVisualFrame==G->frame_no);
-    const bool held=sGasMaskVisualHeld;attachment=sGasMaskAttachment;
+    const bool held=sGasMaskVisualHeld;const bool rightHand=sGasMaskHandRight;attachment=sGasMaskAttachment;
     if(cracked)*cracked=sGasMaskVisualCracked;
     ReleaseSRWLockShared(&sGasMaskVisualLock);
     if(!visible)return false;
     if(grabbed)*grabbed=held;
+    if(selectedRight)*selectedRight=rightHand;
     float item[12];
-    if(held){if(!snapshot.leftValid||!attachment.Pose(snapshot.left,snapshot.body.epoch,item))return false;}
+    if(held){if(!(rightHand?snapshot.rightValid:snapshot.leftValid)
+        ||!attachment.Pose(rightHand?snapshot.right:snapshot.left,snapshot.body.epoch,item))return false;}
     else if(!EquipmentMount(EquipmentLayout::Mask,snapshot.body,{kGasMaskAnchor[0],kGasMaskAnchor[1],kGasMaskAnchor[2]},item))return false;
     return NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out);
 }
-static bool TouchesVisibleGasMask(const EquipmentSnapshot& snapshot)
+static bool TouchesVisibleGasMask(const EquipmentSnapshot& snapshot,bool rightHand=false)
 {
+#if defined(METRO_SHARED_BODY_GRAB)
+    if(rightHand)return SharedRightBodyContactHit(snapshot,EquipmentLayout::Mask,{kGasMaskAnchor[0],kGasMaskAnchor[1],kGasMaskAnchor[2]});
+#else
+    if(rightHand)return false;
+#endif
     HandContactDescriptor contact;
     AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
     if(!contact.valid||snapshot.frame-contact.frame>1||contact.epoch!=snapshot.body.epoch
@@ -51,15 +59,42 @@ static bool TouchesVisibleGasMask(const EquipmentSnapshot& snapshot)
     return ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue)
         &&EquipmentGrabHit(EquipmentLayout::Mask,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
 }
-static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts& chest)
+static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts& chest,bool rightHand=false)
 {
     enum State{Idle,Held,Removing,PendingOn,PendingOff,Consumed};
-    static State state=Idle;static bool previous=false;static unsigned requested=0;
+    static State state=Idle;static bool previous=false,previousRight=false;static unsigned requested=0;
     static unsigned long long epoch=0;static void* previousPlayer=nullptr;
-    const bool pressed=grip&&!previous;previous=grip;
+    static unsigned previousDevice=~0u,previousRecenter=~0u;
+    const bool handChanged=rightHand!=previousRight;
+#if defined(METRO_SHARED_BODY_GRAB)
+    const auto rightPickup=rightHand?SharedBodyRightPickup():SharedBodyGrab::Pickup::None;
+    if(rightHand)chest.filter=rightPickup==SharedBodyGrab::Pickup::Filter?1:0;
+#endif
+    const bool pressed=grip&&(rightHand?(!previous||!previousRight):(!previous&&!previousRight));previous=grip;previousRight=rightHand;
     EquipmentSnapshot snapshot;void* player=nullptr;bool worn=false;unsigned nativeState=0;
     const bool allowed=IsGameplayModeActive()&&!VRMenu::IsOpen()&&!VRMenu::GetSettings().gamepadMode
-        &&InterlockedCompareExchange(&sGasMaskVisualReady,0,0)&&GetEquipmentSnapshot(snapshot)&&snapshot.leftValid;
+        &&InterlockedCompareExchange(&sGasMaskVisualReady,0,0)&&GetEquipmentSnapshot(snapshot)
+        &&(rightHand?snapshot.rightValid:snapshot.leftValid);
+    const float* hand=rightHand?snapshot.right:snapshot.left;
+    const unsigned device=rightHand?sHealingInputRightIndex:sChargerInputLeftIndex;
+    const auto nearHead=[&](){
+#if defined(METRO_SHARED_BODY_GRAB)
+        if(rightHand)return BodyHandNearHead(snapshot,true,.32f);
+#endif
+        return IsLeftHandNearHead();
+    };
+    const auto pulledAway=[&](){
+#if defined(METRO_SHARED_BODY_GRAB)
+        if(rightHand)return BodyHandNearHead(snapshot,true,.52f);
+#endif
+        return IsLeftHandPulledAwayFromHead();
+    };
+    const auto faceAcquisition=[&](){
+#if defined(METRO_SHARED_BODY_GRAB)
+        if(rightHand)return nearHead()&&!BodyRightNearChest(snapshot);
+#endif
+        return nearHead()&&!IsLeftHandNearChest()&&!IsLeftHandBesideHead();
+    };
     const bool known=allowed&&ResolveMetroPlayer(&player)&&player&&QueryNativeGasMaskWorn(player,&worn,&nativeState);
     const bool cracked=known&&ReadGasMaskCracked(player);
     // Keep presentation ownership through native transition states and grip
@@ -69,31 +104,41 @@ static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts&
     if(known){InterlockedExchange(&sGasMaskAssumedWorn,worn?1:0);InterlockedExchangePointer(&sGasMaskStatePlayer,player);}
     AcquireSRWLockExclusive(&sGasMaskVisualLock);
     const bool pending=state==PendingOn||state==PendingOff;
-    if(!allowed||!player||(!known&&!pending)||snapshot.body.epoch!=epoch||player!=previousPlayer||!grip||blocked){
+    if(!allowed||!player||(!known&&!pending)||snapshot.body.epoch!=epoch||player!=previousPlayer||!grip||blocked
+        ||handChanged||(rightHand&&(device!=previousDevice||snapshot.recenter!=previousRecenter))){
         state=Idle;sGasMaskAttachment.Reset();
     }
-    epoch=snapshot.body.epoch;previousPlayer=player;
+    epoch=snapshot.body.epoch;previousPlayer=player;previousDevice=device;previousRecenter=snapshot.recenter;
     if(known&&grip&&!blocked){
         if(worn&&state==Held)state=Consumed;
-        if(state==Idle&&pressed&&!IsLeftHandNearWeapon()){
+        if(state==Idle&&pressed&&(rightHand||!IsLeftHandNearWeapon())){
             float item[12];
-            if(!worn&&TouchesVisibleGasMask(snapshot)
+            const bool maskContact=!worn&&(
+#if defined(METRO_SHARED_BODY_GRAB)
+                rightHand?rightPickup==SharedBodyGrab::Pickup::Mask:
+#endif
+                TouchesVisibleGasMask(snapshot));
+            if(!worn&&maskContact
                 &&EquipmentMount(EquipmentLayout::Mask,snapshot.body,{kGasMaskAnchor[0],kGasMaskAnchor[1],kGasMaskAnchor[2]},item)
-                &&sGasMaskAttachment.Begin(snapshot.left,item,epoch))state=Held;
-            else if(worn&&IsLeftHandNearHead()&&!IsLeftHandNearChest()&&!IsLeftHandBesideHead()){
+                &&sGasMaskAttachment.Begin(hand,item,epoch))state=Held;
+            else if(worn&&faceAcquisition()){
                 // A calibrated chest item can overlap the controller-based head
                 // sphere. Its measured contact owns this press before removal.
-                ResolveChestPickupContacts(snapshot,player,chest);
-                if(!chest.Any())state=Removing;
+                if(!rightHand)ResolveChestPickupContacts(snapshot,player,chest);
+                if(!chest.Any()
+#if defined(METRO_SHARED_BODY_GRAB)
+                    &&(!rightHand||rightPickup==SharedBodyGrab::Pickup::Face)
+#endif
+                    )state=Removing;
             }
         }
-        if(state==Held&&IsLeftHandNearHead()){
+        if(state==Held&&nearHead()){
             if(InvokeNativeGasMaskPlayerAction("visible mask at face")){state=PendingOn;requested=G->frame_no;}
             else state=Consumed;
-        }else if(state==Removing&&IsLeftHandPulledAwayFromHead()){
+        }else if(state==Removing&&pulledAway()){
             // The newly removed mask is centred on the grasp, retaining the
             // current controller orientation instead of an unrelated animation.
-            if(NativeVisualReplay::BeginRemovedGasMask(sGasMaskAttachment,snapshot.left,epoch)
+            if(NativeVisualReplay::BeginRemovedGasMask(sGasMaskAttachment,hand,epoch)
                 &&InvokeNativeGasMaskPlayerAction("visible mask removed")){state=PendingOff;requested=G->frame_no;}
             else state=Consumed;
         }else if(state==PendingOn&&worn)state=Consumed;
@@ -103,6 +148,7 @@ static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts&
     sGasMaskVisualKnown=known;sGasMaskVisualWorn=worn;sGasMaskVisualFrame=G->frame_no;
     sGasMaskVisualCracked=cracked;
     sGasMaskVisualHeld=state==Held||state==PendingOn||state==PendingOff;
+    sGasMaskHandRight=rightHand;
     const bool consumed=state!=Idle;
     ReleaseSRWLockExclusive(&sGasMaskVisualLock);
     return consumed;

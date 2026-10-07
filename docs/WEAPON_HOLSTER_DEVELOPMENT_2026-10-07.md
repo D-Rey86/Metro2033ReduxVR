@@ -143,7 +143,8 @@ controls pass; both generated real fixtures match the prior audited hashes.
 Release x64 builds with both prototypes disabled, and with hands enabled but
 holster disabled, also compile in fresh output/intermediate directories.
 
-Two clean 20-second samples compare Candidate 04 and Candidate 15 in the same
+Historical samples, before the runtime asset recovery described below: two clean
+20-second samples compare Candidate 04 and Candidate 15 in the same
 preserved Cave checkpoint, stationary null HMD/controller poses, empty primary,
 configuration and private runtime. Each contains 1,197 consecutive records with
 stable focus and no input, submission, image readback or memory observer during
@@ -156,8 +157,55 @@ or allocation-pressure acceptance, and does not cover a sustained changing curl.
 
 ## Shared grabbing investigation
 
-Either-hand body grabbing has started at contract investigation. Existing item
-state machines and attachments are tied to the left controller. The lighter also
+Candidate 19 adds the first shared mask/filter route, enabled only by the
+default-off `MetroSharedBodyGrab` build property. It requires articulated hands,
+holstering and visual equipment. The physical right controller can acquire these
+items while Metro's primary is confirmed empty, in right-handed mode. Left-handed
+mode deliberately retains the existing route: its free-hand rendering still
+uses the weapon-controller role, so right contact cannot safely be admitted yet.
+This is not a fully ambidextrous equipment release.
+
+The right pickup uses the submitted late-visible palm and parent, converted
+through the existing camera correction, eye offset, world scale and cached
+controller/head snapshot. Contact is valid only for the current/previous frame
+and matching device, recenter and body epoch. The renderer retains the selected
+hand's submitted parent for held items. Left attachments keep their existing
+arithmetic. There are no new device queries, physics queries, scene captures,
+cameras, surfaces, GPU readbacks or per-frame diagnostics. Right palm publication
+is bounded to once per frame; pickup queries run on fresh candidate presses.
+Retained presses never transfer items. Existing left acquisitions win; a left
+grip held during right ownership must be released before a new acquisition.
+
+Private Cave observations with Candidate 19 confirm stable native empty primary;
+right mask pickup/wear/removal; left mask pickup/wear; both hands' filter carrying;
+right filter insertion/twist completion; native draw back to the same ready gun;
+full trigger mapping enabled when drawn and suppressed while empty. The earlier
+half-trigger sample was below the existing fire threshold and does not test
+firing. Captures show each held object on its selected side. Physical fit remains
+unaccepted. The filter in this checkpoint is full (300/300); its unchanged native
+values cannot establish replenishment. Do not claim that full-filter sample as
+a successful depleted-filter replacement. A subsequent Tower trial does
+establish replenishment: the right gesture raises current time from 72.608 to
+299.949 seconds and reduces reserve from 429 to 200.176 seconds, with native
+primary `FFFF/FF` throughout. The left regression gesture similarly raises
+220.364 to 299.984 and reduces reserve from 200.176 to 119.090. Each recording
+contains one refill jump, followed by normal outdoor consumption. A prior
+Tower shoulder press occurred during a native scripted restriction; ownership
+stayed clear, no fresh right contact was admitted, and the target solver rejected
+the stale contact. After native restrictions cleared, shoulder holstering and
+both refills completed. No native state was written by the read-only observer.
+
+Candidate 18 reproduced an actual priority conflict at the calibrated filter:
+its pickup overlaps the controller face sphere, and mask removal consumed the
+right press. The accepted D77 pair was restored before changing code. Candidate
+19 retains the acquisition's item identity and shares that contact result with
+the production mask/filter state machines. The overlapping-filter integration
+test now acquires the filter without a mask action or duplicate query. All 42
+C++ suites pass, including 23 actual shared route/mask/filter checks, 106 actual
+filter checks, source/context cancellation and 512 independent forward camera
+contracts. A fresh Release x64 build with all three prototypes disabled passes.
+
+The lighter also
 requires a primary native item. Tracing its native permission and getter confirms
 that an empty primary cannot dispatch the ordinary lighter action; merely
 loosening the mod's reader would not fix that. A legacy waist fixture did not
@@ -165,7 +213,72 @@ acquire the charger while empty, but it did not establish rendered handle contac
 and is not evidence of a native charger refusal. Preserve body pickup arbitration,
 native eligibility, exact rendered
 contact, equipment finger ownership and cancellation across menu/tracking/device
-changes. Shared grabbing is not installed at this checkpoint.
+changes. Shared charger, syringes, lighter, physical throws, full arm IK and world
+collision are not implemented by this mask/filter pass.
+
+## Required runtime assets and current timing
+
+The October 5 cleanup archived six canonical charger `instance.bin` files that
+the production coordinator still requires. This failure reproduced in the
+unchanged Candidate 15: cached loading succeeded, but asset readiness and all
+three body visual readiness flags stayed false. Their exact 64-byte originals
+were restored from the private archive after hash verification. The unchanged
+Candidate 15 then initialized the coordinator and mask/filter/syringe assets.
+This was a runtime data dependency, not a hand transform or shader failure.
+`audit_charger_startup_assets.py --runtime-only` now checks these six transforms
+and the canonical root palette; its four tests include missing, truncated and
+singular inputs. Static validity does not establish live rendering readiness.
+
+With those assets restored, new clean 20-second samples compare Candidate 15
+and Candidate 19 in the preserved Cave checkpoint with empty primary, stowed
+mask/filter, identical stationary synthetic poses and settings. Each has 1,197
+consecutive records and stable focus, without input, submission, image readback,
+memory observers or heavy builds during the window. Pre-submit GPU p50/p95/p99
+(ms): 15 = 7.224/7.829/8.283; 19 = 7.197/7.711/8.197. Client interval:
+15 = 5.159/6.437/7.554; 19 = 5.123/6.475/7.755. This bounded comparison finds no
+material increase; identical null-runtime presentation waits remain. It does
+not establish physical-headset FPS, allocation pressure, AMD behavior or the
+cost of continuously moving a held item. The older 04/15 samples above had body
+visual initialization inactive and must not be used as full-equipment timings.
+
+Candidate 19 DLL SHA256:
+`94395B9F76EB84E4E18DBAE235A54423D33C4F1FB0EBC763A5D776E4E8E5454D`;
+matching PDB:
+`F98C5629BEAF33B24824046C738EE2A86459D4539430FE61F99C9421AFF23BEE`.
+It uses the same accepted normal and audited late-visible rigs as Candidate 15.
+Final recovery: the trial exited through Metro's normal Quit menu; the private
+SteamVR monitor was closed normally. All 27 original user saves and both game
+configuration files were restored and verified against this task's baseline.
+The normal OpenVR registry and SteamVR settings hashes are unchanged. Candidate
+19 and its matching PDB remain installed for human testing, with source hashes
+matching the built candidate. The six required canonical instances remain
+restored; their private originals remain archived. No physical runtime was
+started, and no diagnostic build remains installed.
+
+## Human checks next
+
+Start the normal headset runtime and Metro. In right-handed mode, move the right
+controller outside the shoulder area, release grip, then reach to the right
+shoulder and press grip once. The native weapon should lower and leave a normal
+right hand with gradual grip/trigger fingers. Release and move outside the area
+before another shoulder press to draw the same gun. Grip at the shoulder should
+not repeatedly toggle while held. Scripted inventory restrictions can refuse
+the action. The right grip's previous Secondary/grenade mapping is cleared in
+this candidate.
+
+While holstered, either hand can hold the body mask, bring it to the face to
+wear it, or grip the face and pull away to remove it. While wearing the mask,
+either hand can acquire the body filter, bring it to the mouth and turn the
+wrist at least 20 degrees. Release grip before trying another item. Check the
+actual reach, held-item fit, physical controllers, transitions back to the gun,
+and performance with your headset; the private null runtime cannot accept these.
+
+The accepted analog/natural-finger D77 DLL/PDB pair is preserved under
+`Builds/weapon-holster-20261007/baseline/game`. The private
+`restore_accepted_hands.ps1 -Restore` restores only that pair with Metro closed,
+after checking identities; it does not roll back later saves or settings.
+Without `-Restore` it only inspects. Do not use the obsolete October 6
+`hand_trial.ps1 Off`, which points to an older release.
 
 Before returning the machine, close our test session normally, restore all user
 saves/configuration from this task's baseline, verify normal runtime hashes and

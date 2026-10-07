@@ -4177,6 +4177,12 @@ namespace VRPose {
 			&& snapshot.recenter == GetControllerRecenterGeneration();
 	}
 #include "EquipmentLayoutStorage.inl"
+#if defined(METRO_SHARED_BODY_GRAB)
+#if !defined(METRO_ARTICULATED_HANDS) || !defined(METRO_WEAPON_HOLSTER) || !defined(METRO_GAS_MASK_VISUAL)
+#error Shared body grabbing requires articulated hands, weapon holstering and visual equipment
+#endif
+#include "SharedBodyHandContact.inl"
+#endif
 	struct HandContactDescriptor {
         bool prologue=false;
 		float controllerFromModel[12]={};
@@ -10314,6 +10320,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
     contacts.syringe=InterlockedCompareExchange(&sHealingVisualReady,0,0)
         &&ReadHealingInventory(player,&bits)?FindHealingPickup(snapshot,HealingVisual::Count(bits)):-1;
 }
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "SharedBodyGrabInput.inl"
+#endif
 #include "EquipmentCalibrationInput.inl"
 #endif
 #if !defined(METRO_TEST_HARNESS) && !defined(METRO_VISUAL_EQUIPMENT)
@@ -11028,6 +11037,14 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 #if defined(METRO_GAS_MASK_VISUAL)
             UpdatePneumaticPumpInput(false,true);
 #endif
+#if defined(METRO_SHARED_BODY_GRAB)
+            UpdateSharedBodyRightRoute(false,false,true);
+            sSharedLeftRelease.Update(false,false);
+            ChestPickupContacts chest;
+            UpdateGasMaskVisualInput(false,true,chest);
+            UpdateFilterVisualInput(false,true);
+            InterlockedExchange(&sSharedBodyLeftBusy,0);
+#endif
 			return;
         }
 		XINPUT_STATE gamepad = {};
@@ -11062,8 +11079,14 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
         const bool calibrationOwnsInput=false;
 #endif
         static bool wasLeftGripForWeaponAcquire = false;
+#if defined(METRO_SHARED_BODY_GRAB)
+        const bool sharedLeftBlocked=sSharedLeftRelease.Update(SharedBodyRightOwns(),leftGrip);
+#else
+        const bool sharedLeftBlocked=false;
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
         const bool pumpGripConsumed=UpdatePneumaticPumpInput(leftGrip,calibrationOwnsInput
+            ||sharedLeftBlocked
 #if defined(METRO_WEAPON_HOLSTER)
             ||WeaponHolsterSuppressFire()
 #endif
@@ -11080,7 +11103,7 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 #endif
 		if (leftGripPressedForWeapon) {
 			InterlockedExchange(&sTwoHandGripAcquireAuthorized,
-				!calibrationOwnsInput && !pumpGripConsumed && IsLeftHandNearWeapon() ? 1 : 0);
+                !calibrationOwnsInput && !pumpGripConsumed && !sharedLeftBlocked && IsLeftHandNearWeapon() ? 1 : 0);
 		} else if (!leftGrip) {
 			InterlockedExchange(&sTwoHandGripAcquireAuthorized, 0);
 		}
@@ -11093,11 +11116,19 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		// left-side hip remains the gas mask, and the higher chest remains the
 		// filter, so each press is routed to one piece of equipment only.
 		#if defined(METRO_GAS_MASK_VISUAL)
-        const bool lighterGripConsumed=UpdateLighterVisualInput(leftGrip,calibrationOwnsInput||pumpGripConsumed);
+        const bool lighterGripConsumed=UpdateLighterVisualInput(leftGrip,calibrationOwnsInput||pumpGripConsumed||sharedLeftBlocked
+#if defined(METRO_SHARED_BODY_GRAB)
+            ||SharedBodyRightOwns()
+#endif
+            );
 #else
         const bool lighterGripConsumed=false;
 #endif
-        const bool equipmentGrip=leftGrip&&!lighterGripConsumed&&!calibrationOwnsInput&&!pumpGripConsumed;
+        const bool equipmentGrip=leftGrip&&!lighterGripConsumed&&!calibrationOwnsInput&&!pumpGripConsumed&&!sharedLeftBlocked
+#if defined(METRO_SHARED_BODY_GRAB)
+            &&!SharedBodyRightOwns()
+#endif
+            ;
 #if defined(METRO_WEAPON_HOLSTER)
         bool weaponGrip=rightGrip;
 #if defined(METRO_ARTICULATED_HANDS)
@@ -11106,26 +11137,44 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
             (right.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_Axis2))!=0,
             weaponGripSource.analog&&weaponGripSource.device==sFingerControllerIndices[1]);
 #endif
+#if !defined(METRO_SHARED_BODY_GRAB)
         UpdateWeaponShoulder(haveRight,weaponGrip,calibrationOwnsInput||VRMenu::IsOpen()
             ||(haveRight&&right.rAxis[1].x>.1f)||(haveLeft&&left.rAxis[1].x>.5f)
             ||(haveLeft&&(left.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))));
 #endif
+#endif
         const bool chargerGripConsumed = UpdateNativeChargerGesture(equipmentGrip);
+#if defined(METRO_SHARED_BODY_GRAB)
+        const bool sharedRightRoute=UpdateSharedBodyRightRoute(weaponGrip,leftGrip,
+            calibrationOwnsInput||pumpGripConsumed||chargerGripConsumed||lighterGripConsumed);
+        sSharedLeftRelease.Update(sharedRightRoute,leftGrip);
+        const bool bodyGrip=sharedRightRoute?weaponGrip:leftGrip;
+        UpdateWeaponShoulder(haveRight,weaponGrip,sharedRightRoute||calibrationOwnsInput||VRMenu::IsOpen()
+            ||(haveRight&&right.rAxis[1].x>.1f)||(haveLeft&&left.rAxis[1].x>.5f)
+            ||(haveLeft&&(left.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))));
+#else
+        const bool sharedRightRoute=false;
+        const bool bodyGrip=leftGrip;
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
         ChestPickupContacts chestPickup;
-		const bool gasMaskGripConsumed = UpdateGasMaskVisualInput(leftGrip,pumpGripConsumed||chargerGripConsumed||lighterGripConsumed||calibrationOwnsInput,chestPickup);
+		const bool gasMaskGripConsumed = UpdateGasMaskVisualInput(bodyGrip,
+            pumpGripConsumed||chargerGripConsumed||lighterGripConsumed||calibrationOwnsInput
+            ||(!sharedRightRoute&&sharedLeftBlocked),chestPickup,sharedRightRoute);
 #else
 		const bool gasMaskGripConsumed = chargerGripConsumed
 			? false : UpdateNativeGasMaskGesture(leftGrip);
 #endif
 #if defined(METRO_GAS_MASK_VISUAL)
-		const bool filterGripConsumed = UpdateFilterVisualInput(leftGrip,pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||lighterGripConsumed||calibrationOwnsInput,chestPickup.filter);
+		const bool filterGripConsumed = UpdateFilterVisualInput(bodyGrip,
+            pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||lighterGripConsumed||calibrationOwnsInput
+            ||(!sharedRightRoute&&sharedLeftBlocked),chestPickup.filter,sharedRightRoute);
 #else
 		const bool filterGripConsumed = chargerGripConsumed || gasMaskGripConsumed
 			? false : UpdateNativeFilterGesture(leftGrip);
 #endif
 #if defined(METRO_GAS_MASK_VISUAL)
-		const bool healingGripConsumed=UpdateHealingVisualInput(leftGrip,pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||lighterGripConsumed||calibrationOwnsInput,haveLeft&&left.rAxis[1].x>0.5f,chestPickup.syringe);
+		const bool healingGripConsumed=UpdateHealingVisualInput(leftGrip,pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||lighterGripConsumed||calibrationOwnsInput||sharedRightRoute||sharedLeftBlocked,haveLeft&&left.rAxis[1].x>0.5f,chestPickup.syringe);
 #if defined(METRO_EQUIPMENT_PICKUP_TRACE)
         if(leftGripPressedForWeapon&&sEquipmentPickupTraceFrame==G->frame_no){
             EquipmentSnapshot snapshot{};GetEquipmentSnapshot(snapshot);FILE* f=nullptr;
@@ -11139,17 +11188,21 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
             }
         }
 #endif
+#if defined(METRO_SHARED_BODY_GRAB)
+        InterlockedExchange(&sSharedBodyLeftBusy,!sharedRightRoute
+            &&(pumpGripConsumed||lighterGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed)?1:0);
+#endif
 #else
 		const bool healingGripConsumed=false;
 #endif
         // Always update edges/cancellation, including when another item owns grip.
         UpdateNativeFlashlightGesture(leftGrip,pumpGripConsumed||calibrationOwnsInput||lighterGripConsumed
-            ||chargerGripConsumed||filterGripConsumed||gasMaskGripConsumed||healingGripConsumed);
+            ||chargerGripConsumed||filterGripConsumed||gasMaskGripConsumed||healingGripConsumed||sharedRightRoute||sharedLeftBlocked);
 #if defined(METRO_ARTICULATED_HANDS)
         const bool supportOwns=leftGrip&&InterlockedCompareExchange(&sTwoHandGripAcquireAuthorized,0,0)!=0;
-        InterlockedExchange(&sFingerEquipmentOwnsLeft,calibrationOwnsInput||pumpGripConsumed
+        InterlockedExchange(&sFingerEquipmentOwnsLeft,!sharedRightRoute&&(calibrationOwnsInput||pumpGripConsumed
             ||lighterGripConsumed||chargerGripConsumed||filterGripConsumed||gasMaskGripConsumed
-            ||healingGripConsumed||supportOwns?1:0);
+            ||healingGripConsumed||supportOwns)?1:0);
 #endif
 		if (!haveGamepad)
 			VRMenu::UpdateToggleInput(leftStickClick, rightStickClick, leftGrip, rightGrip);

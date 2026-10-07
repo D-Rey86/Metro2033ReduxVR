@@ -23,6 +23,9 @@ struct ID3D11Texture2D;
 struct ID3D11RenderTargetView;
 
 namespace VRPose {
+#if defined(METRO_SHARED_BODY_GRAB)
+    bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3]);
+#endif
 #if defined(METRO_ARTICULATED_HANDS)
     bool GetFreeHandFingerCurls(bool left,float out[5]);
     bool IsNativePrimaryEmptyForFreeHand();
@@ -441,10 +444,10 @@ namespace VRPose {
 		const float centre[3],const float offset[3],unsigned skeleton);
 	bool GetEquipmentBodyVisualTransform(const float local[3], float out[12]);
 #if defined(METRO_GAS_MASK_VISUAL)
-	bool GetGasMaskVisualTransform(float out[12], bool* grabbed, bool* cracked);
+	bool GetGasMaskVisualTransform(float out[12], bool* grabbed, bool* cracked,bool* rightHand=nullptr);
 	void SetGasMaskVisualReady(bool ready);
 	bool UsesPhysicalGasMaskPresentation();
-	bool GetFilterVisualTransform(float out[12], bool* grabbed);
+	bool GetFilterVisualTransform(float out[12], bool* grabbed,bool* rightHand=nullptr);
 	void SetFilterVisualReady(bool ready);
 	int GetFilterInventorySeconds();
 	void SetHealingVisualReady(bool ready);

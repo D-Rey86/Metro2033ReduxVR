@@ -18,6 +18,8 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_shared_body_input.cpp'; Extra = @() },
+    @{ Source = 'test_shared_body_grab.cpp'; Extra = @() },
     @{ Source = 'test_native_scripted_assembly.cpp'; Extra = @() },
     @{ Source = 'test_hand_finger_pose.cpp'; Extra = @() },
     @{ Source = 'test_hand_articulation_runtime.cpp'; Extra = @(); Isolated = $true },

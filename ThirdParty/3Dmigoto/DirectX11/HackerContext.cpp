@@ -19,6 +19,9 @@ static unsigned sLateVisibleFreeRightFrame=~0u;
 #endif
 #include "JournalHandRouting.h"
 #include "LateVisibleChargerRightPalm.h"
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "SharedBodyGrab.h"
+#endif
 #include "JournalBookPage.h"
 #include "NpcLaserHistory.h"
 #include "PlayerLaserOwner.h"
@@ -12756,6 +12759,9 @@ static unsigned sRightWatchDisplayFrame = 0xFFFFFFFF;
 // rule that made the journal objective text rotate exactly with its page.
 static float sHealingRightInstance[16]={};
 static unsigned sHealingRightInstanceFrame=~0u;
+#if defined(METRO_SHARED_BODY_GRAB)
+static SharedBodyGrab::SubmittedHand sSharedBodyRightSubmittedHand;
+#endif
 static float sLeftHandCompletedInstance[16] = {
 	1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
 };
@@ -16947,6 +16953,9 @@ static bool MatchesCapturedHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classifying,
 	bool leftHand, bool rightHandOnly, unsigned chargerHandProfile)
 {
+#if defined(METRO_SHARED_BODY_GRAB)
+    float sharedRightPalm[3]={};bool sharedRightPalmValid=false;
+#endif
 	// Exact captured flamethrower body, not a count-only world-mesh match.
 	if (indexCount == 40740 && !classifying && !leftHand && !rightHandOnly) {
 		FastShaderHash vs = FastLookupShaderHash(mCurrentVertexShaderHandle);
@@ -17377,6 +17386,12 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 								LateVisibleChargerRightPalm(reinterpret_cast<const float*>(boneBytes), chargerPalm);
 								chargerPalmValid = true;
 							}
+#if defined(METRO_SHARED_BODY_GRAB)
+                            if(!chargerRightHand&&(indexCount==12132
+                                ||(indexCount==17784&&sLateVisibleFreeRightFrame==G->frame_no))){
+                                memcpy(sharedRightPalm,liveCentre,sizeof(sharedRightPalm));sharedRightPalmValid=true;
+                            }
+#endif
 							free(boneBytes);
 							for (int i = 0; i < 3; ++i)
 								pivot[i] = liveCentre[i];
@@ -17773,6 +17788,11 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 				}
 #if defined(METRO_GAS_MASK_VISUAL)
                 if(rightHandOnly){memcpy(sHealingRightInstance,modernInst,sizeof(modernInst));sHealingRightInstanceFrame=G->frame_no;}
+#endif
+#if defined(METRO_SHARED_BODY_GRAB)
+                if(rightHandOnly&&sharedRightPalmValid&&sSharedBodyRightSubmittedHand.frame!=G->frame_no
+                    &&VRPose::PublishSharedBodyRightPalm(modernInst,sharedRightPalm))
+                    sSharedBodyRightSubmittedHand.Store(modernInst,sharedRightPalm,G->frame_no);
 #endif
 				mOrigContext1->UpdateSubresource(priv, 0, NULL, modernInst, 0, 0);
 
