@@ -189,11 +189,13 @@ authored animations and existing support/pump controls remain authoritative.
 
 Recommended implementation order:
 
-1. Establish shared hand/item ownership and generalize body pickup admission.
+1. Prove native weapon draw/holster completion and combat empty-right-hand
+   rendering, preserving firing, aiming, attachments, reloads and scripted states.
+   The user explicitly prioritized this: a free right hand is needed to test
+   shared grabbing outside towns. This is the next implementation milestone.
+2. Establish shared hand/item ownership and generalize body pickup admission.
    Validate each item's actual native held-hand/animation path before promising
    that every item can operate in either hand.
-2. Prove native weapon draw/holster completion and combat empty-right-hand
-   rendering, preserving firing, aiming, attachments, reloads and scripted states.
 3. Trace knife/grenade acquisition, arming, inventory consumption, projectile
    creation and release. Physical release should use the acquiring hand's world
    pose and measured motion, with frame-rate-independent sampling and tracking
