@@ -107,6 +107,8 @@
     <ClInclude Include="VRPerf.h" />
     <ClInclude Include="VRCompatibility.h" />
     <ClInclude Include="VRPose.h" />
+    <ClInclude Include="WeaponHolster.h" />
+    <ClInclude Include="WeaponHolsterNative.inl" />
     <ClInclude Include="VRBackend.h" />
     <ClInclude Include="OpenXRBackend.h" />
     <ClInclude Include="lock.h" />
@@ -575,6 +577,7 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <MetroGasMaskVisual Condition="'$(MetroGasMaskVisual)'==''">true</MetroGasMaskVisual>
     <MetroTestHarness Condition="'$(MetroTestHarness)'==''">false</MetroTestHarness>
     <MetroArticulatedHands Condition="'$(MetroArticulatedHands)'==''">false</MetroArticulatedHands>
+    <MetroWeaponHolster Condition="'$(MetroWeaponHolster)'==''">false</MetroWeaponHolster>
     <MetroGasMaskCapture Condition="'$(MetroGasMaskCapture)'==''">false</MetroGasMaskCapture>
     <MetroChargerCancelTrace Condition="'$(MetroChargerCancelTrace)'==''">false</MetroChargerCancelTrace>
     <MetroHealingTrace Condition="'$(MetroHealingTrace)'==''">false</MetroHealingTrace>
@@ -610,6 +613,9 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(MetroArticulatedHands)'=='true'">
     <ClCompile><PreprocessorDefinitions>METRO_ARTICULATED_HANDS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroWeaponHolster)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_WEAPON_HOLSTER=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

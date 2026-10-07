@@ -14,6 +14,9 @@
 #include "VRCompatibility.h"
 #include "NativeChargerInput.h"
 #include "EquipmentBodyFrame.h"
+#if defined(METRO_WEAPON_HOLSTER)
+#include "WeaponHolster.h"
+#endif
 #if defined(METRO_TEST_HARNESS)
 #include "MetroHarnessServer.h"
 #endif
@@ -3490,6 +3493,9 @@ namespace VRPose {
 	static bool UpdateNativeFilterGesture(bool leftGrip);
 	static bool InvokeNativeFilterReplacement();
 	static bool ResolveMetroPlayer(void **playerOut);
+#if defined(METRO_WEAPON_HOLSTER)
+    static void DispatchWeaponHolster();
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
 	static void DispatchPendingHealingAction();
 #endif
@@ -8900,6 +8906,9 @@ namespace VRPose {
 	static void DispatchPendingNightVisionAction();
 	static void DispatchPendingNativeFlashlightAction()
 	{
+#if defined(METRO_WEAPON_HOLSTER)
+        DispatchWeaponHolster();
+#endif
 		const int action = (int)InterlockedExchange(
 			&sPendingNativeFlashlightAction, -1);
 		void *playerActions = InterlockedCompareExchangePointer(
@@ -9118,6 +9127,10 @@ namespace VRPose {
 			*out = cachedOut;
 		return cachedKnown;
 	}
+
+#if defined(METRO_WEAPON_HOLSTER)
+    #include "WeaponHolsterNative.inl"
+#endif
 
 #if defined(METRO_TEST_HARNESS)
 	static void PollMetroTestHarness()
@@ -10759,8 +10772,10 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 			const uint64_t b = right.ulButtonPressed;
 			const bool aDown = (b & vr::ButtonMaskFromId(vr::k_EButton_A)) != 0;
 			const bool bDown = (b & vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) != 0;
+#if !defined(METRO_WEAPON_HOLSTER)
 			if (b & vr::ButtonMaskFromId(vr::k_EButton_Grip))
 				out |= XINPUT_GAMEPAD_RIGHT_SHOULDER;   // Secondary
+#endif
 
 			if (physicalWeaponInventory) {
 				// Metro's weapon wheel uses D-pad directions. Translate the right
@@ -10802,7 +10817,11 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 				if (aDown) out |= XINPUT_GAMEPAD_A;       // Jump
 				if (manualCrouchDown || physicalCrouchPulse)
 					out |= XINPUT_GAMEPAD_B;              // Crouch Toggle
-				if (rightStickClick)
+				if (rightStickClick
+#if defined(METRO_WEAPON_HOLSTER)
+                    && !WeaponHolsterSuppressFire()
+#endif
+                    )
 					out |= XINPUT_GAMEPAD_RIGHT_THUMB;    // Melee Attack
 				if (!physicalWeaponInventory && rightDpadUpReady)
 					out |= XINPUT_GAMEPAD_DPAD_UP;         // Lighter
@@ -10993,6 +11012,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 #endif
 		const bool gamepadMode = VRMenu::GetSettings().gamepadMode;
 		if (!haveLeft && !haveRight && !gamepadMode) {
+#if defined(METRO_WEAPON_HOLSTER)
+            UpdateWeaponShoulder(false,false,true);
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
             UpdatePneumaticPumpInput(false,true);
 #endif
@@ -11032,6 +11054,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
         static bool wasLeftGripForWeaponAcquire = false;
 #if defined(METRO_GAS_MASK_VISUAL)
         const bool pumpGripConsumed=UpdatePneumaticPumpInput(leftGrip,calibrationOwnsInput
+#if defined(METRO_WEAPON_HOLSTER)
+            ||WeaponHolsterSuppressFire()
+#endif
             ||(haveLeft&&(left.rAxis[1].x>.5f||(left.ulButtonPressed&(vr::ButtonMaskFromId(vr::k_EButton_A)|vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)))))
             ||rightGrip);
 #else
@@ -11051,6 +11076,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		}
 		wasLeftGripForWeaponAcquire = leftGrip;
         if(calibrationOwnsInput||pumpGripConsumed)InterlockedExchange(&sTwoHandGripAcquireAuthorized,0);
+#if defined(METRO_WEAPON_HOLSTER)
+        if(WeaponHolsterSuppressFire())InterlockedExchange(&sTwoHandGripAcquireAuthorized,0);
+#endif
 		// The explicit central front-waist volume belongs to the charger. The
 		// left-side hip remains the gas mask, and the higher chest remains the
 		// filter, so each press is routed to one piece of equipment only.
@@ -11060,6 +11088,18 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
         const bool lighterGripConsumed=false;
 #endif
         const bool equipmentGrip=leftGrip&&!lighterGripConsumed&&!calibrationOwnsInput&&!pumpGripConsumed;
+#if defined(METRO_WEAPON_HOLSTER)
+        bool weaponGrip=rightGrip;
+#if defined(METRO_ARTICULATED_HANDS)
+        const auto& weaponGripSource=sFingerGripSources[1];
+        weaponGrip=haveRight&&WeaponHolster::GripButton(rightGrip,
+            (right.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_Axis2))!=0,
+            weaponGripSource.analog&&weaponGripSource.device==sFingerControllerIndices[1]);
+#endif
+        UpdateWeaponShoulder(haveRight,weaponGrip,calibrationOwnsInput||VRMenu::IsOpen()
+            ||(haveRight&&right.rAxis[1].x>.1f)||(haveLeft&&left.rAxis[1].x>.5f)
+            ||(haveLeft&&(left.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))));
+#endif
         const bool chargerGripConsumed = UpdateNativeChargerGesture(equipmentGrip);
 #if defined(METRO_GAS_MASK_VISUAL)
         ChestPickupContacts chestPickup;
@@ -12271,6 +12311,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 			// Right trigger fires.
 			static bool sFiring = false;
 			bool wantFire = right.rAxis[1].x > 0.5f;
+#if defined(METRO_WEAPON_HOLSTER)
+            wantFire=wantFire&&!WeaponHolsterSuppressFire();
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
             wantFire=wantFire&&!IsPneumaticPumpActive();
 #endif
@@ -12635,6 +12678,11 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 
 	static bool IsWeaponNearFace()
 	{
+#if defined(METRO_WEAPON_HOLSTER)
+        if(WeaponHolsterSuppressFire()){
+            sWeaponNearFace=false;sScopeNearEye=false;return false;
+        }
+#endif
 		if (VRMenu::GetSettings().gamepadMode) {
 			sWeaponNearFace = false;
 			sScopeNearEye = false;
@@ -12713,6 +12761,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 
 	static bool IsLeftHandNearWeapon()
 	{
+#if defined(METRO_WEAPON_HOLSTER)
+        if(WeaponHolsterSuppressFire())return false;
+#endif
 		if (VRMenu::GetSettings().gamepadMode)
 			return false;
 		if (!sVRSystem || !sLastPolledPoseValid)
@@ -23104,6 +23155,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		// grip that began outside the box cannot acquire the weapon by entering it
 		// later; the player must release and begin a new press while touching it.
 		const bool twoHandHeld = leftGripHeld
+#if defined(METRO_WEAPON_HOLSTER)
+            &&!WeaponHolsterSuppressFire()
+#endif
 			&& (sTwoHandActive
 				|| InterlockedCompareExchange(
 					&sTwoHandGripAcquireAuthorized, 0, 0) != 0);
