@@ -1,3 +1,20 @@
+# 2026-10-07 C27 physical retry result (latest)
+
+C27 direction accepted by Dustin; small grip-position refinement deferred.
+Left-hand injection still fails. Normal physical capture has 1,749 valid samples,
+333 right-held / 244 injured-held, stock unchanged and no sampled Requested state.
+Offline needle/left-bounds reconstruction overlaps in 22 samples, all held bounds
+fresh with matching identities. Sequential external reads are not atomic proof of
+function-time contact. First capture omitted triggerReady; suppressed sFiringNow
+is NOT raw trigger evidence. See C27 first physical retry section in holster docs.
+Private observer now reads existing triggerReady/input flags, left device, actual
+world scale and finger curls; no production or installed changes. Metro closed
+before post-attempt snapshot; wrapper refused, no game launched. Await next Ready
+for richer 90-second recording. Begin with grips open and right-trigger squeeze /
+release, then injury and pickup with trigger released before injection attempts.
+Do not enlarge target or change transforms based on current incomplete evidence.
+Source feature commit a3aa04d. Evidence remains Builds/syringe-grip-20261007.
+
 # 2026-10-07 C27 syringe follow-up (supersedes installed identities below)
 
 Dustin reported right syringe orientation opposite the left hold and failed left

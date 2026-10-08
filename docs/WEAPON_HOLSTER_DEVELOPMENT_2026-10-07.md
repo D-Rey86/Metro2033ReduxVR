@@ -660,3 +660,40 @@ failures are recorded as unavailable samples, without dereferencing unvalidated
 data. Dustin requested enough time to get hurt and finish getting up: ask for
 Ready before that sequence, then capture its entire preparation and attempts.
 Do not change another transform without inspecting the resulting evidence.
+
+
+### C27 first physical retry: orientation accepted, injection still fails
+
+Dustin accepted the reversed syringe direction, with small placement refinement
+explicitly deferred. Source/build commit is `a3aa04d`. The normal-runtime capture
+`Builds/syringe-grip-20261007/physical-left-injection-c27-01.json` contains 1,749
+valid samples over 90.016 seconds, with no unavailable records. Right-held syringe
+state appears in 333 samples; 244 of those have health below full. Stock remains
+five (`nativeHealingBits=31`) throughout and the input state stays Carrying, never
+Requested or Completed in the sampled data. This is a reproduced failure, not
+physical acceptance of left-hand injection.
+
+Offline reconstruction at configured world scale 1 finds the needle inside the
+recorded left bounds in 22 held samples. All held samples have fresh bounds/contact
+frames and matching epoch 1470, recenter 0, left device 2. This external sequential
+sampling is not an atomic observation of the injection function; it cannot prove
+its contact result at the exact input call. It does establish that enlarging the
+box is not justified by this trace alone. The reconstruction is saved privately in
+`physical-contact-analysis-c27-01.json`.
+
+The first observer omitted `triggerReady`; its `sFiringNow=0` cannot identify raw
+trigger input because holstering suppresses weapon fire. Do not interpret that as
+Dustin failing to pull the trigger. The private observer now also captures the
+existing trigger-arming/static input fields, left device, actual world scale and
+finger curls. No production code or installed pair changed. Original observer is
+preserved as `observe_equipment_capture01.py`; revised Python syntax checks pass.
+A one-second post-attempt read was refused because Metro had already closed; no
+output file or game launch occurred. Normal SteamVR remains untouched.
+
+Next physical retry should start with both grips released and a right-trigger
+squeeze/release (finger curls expose the trigger while grip is open), then get
+injured, grab the syringe with the trigger released, and hold grip while touching
+the left hand and pulling/releasing the right trigger. Use the existing 90-second
+wrapper after Dustin says Ready. This explicitly observes/excludes the pre-held
+trigger latch before considering any production change. No further transform or
+collision adjustment is supported yet.
