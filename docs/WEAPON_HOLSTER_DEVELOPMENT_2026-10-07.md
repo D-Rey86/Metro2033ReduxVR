@@ -697,3 +697,65 @@ the left hand and pulling/releasing the right trigger. Use the existing 90-secon
 wrapper after Dustin says Ready. This explicitly observes/excludes the pre-held
 trigger latch before considering any production change. No further transform or
 collision adjustment is supported yet.
+
+
+### C27 autonomous private-runtime follow-up
+
+Dustin asked to use private SteamVR instead of requiring another physical retry,
+then explicitly authorized taking control and testing. The physical retry request
+above is superseded by this autonomous investigation. No production code, DLL,
+PDB, transforms or binding changes were made. C27 remains installed unchanged.
+
+A private C++ replay includes the production healing input code and all 333
+right-held samples from the physical recording. With explicitly synthetic trigger
+sequences, all 4,662 checks pass: 22 left-hand contacts and 17 separate torso
+contacts request injection after pickup; a trigger held before acquisition requests
+none; release/repress requests all 39. These are replayed poses, not recorded raw
+trigger inputs. Files: `generate_replay_c27.py`, `replay_physical_c27.cpp`, and
+`replay-physical-c27-01.log` under the existing private evidence directory.
+
+A fresh analog MetroSim driver/profile passed policy and path-isolation checks.
+The clean C27 game ran on the isolated null HMD with only the synthetic pair.
+Desktop helper initialization failed with `failed to write kernel assets` even
+after reset; existing guarded OpenVR controller helpers and compositor captures
+handled the game menus instead. The normal Continue loaded Dead City. The new
+baseline is `replay-baseline-01/receipt.json`: 33 CURRENT files, captured after
+Dustin's physical attempts. Older save snapshots must not replace this baseline.
+
+The private left target was solved from the game's current uploaded bounds and
+parent, with the needle point outside the torso capsule. Native injury eligibility
+used the existing exact-contract guarded transient health fixture, retargeted to
+the owned process/build/runtime; it writes only health 1 to 0.5, never a request or
+inventory. Successful evidence, summarized in `private-trials-summary-c27-01.json`:
+
+- `private-inject-left-c27-01.json`: normal trigger after pickup reaches Requested
+  and Completed; native bits 31 to 30 exactly once, health to 1.
+- `private-preheld-c27-04.json`: both hands tracked, fresh left bounds and all 45
+  held samples have triggerReady=0; no request and bits remain 30.
+- `private-release-repress-c27-02.json`: both hands tracked throughout all 44 held
+  samples; triggerReady changes 0 to 1 after release, re-press reaches Requested
+  and Completed; native bits 30 to 28 exactly once, health to 1.
+
+Earlier preheld-01 and release-repress-01 runs had lost the idle simulated left
+hand role. Their geometric overlap of stale bounds does NOT establish contact.
+Preheld-02/-03 aborted before injury/attempt when the wake guard failed. A grip
+pulse did not recover the assigned role; a supported left stick-click pulse did,
+verified by the game's actual leftTracked/device/fresh bounds before accepting
+the final runs. Do not report the initial confounded runs as isolated trigger tests.
+No production change was made to bypass tracking freshness.
+
+This proves C27's left-hand injection path and pre-held-trigger safeguard in the
+private runtime. It does NOT prove that Dustin held the trigger before pickup:
+his first recording omitted triggerReady and raw trigger state. Physical cause
+therefore remains unconfirmed. If the normal-controller failure persists after
+pickup with trigger released (or release/repress while still gripping), record the
+prepared enhanced observer before changing code. Simulator success is not physical
+acceptance, and syringe placement refinement remains explicitly deferred.
+
+Cleanup: Metro exited through its normal Quit confirmation. Because the desktop
+helper was unavailable, the identity-checked OWNED private vrmonitor/compositor/
+server processes were stopped after Metro exited. No normal runtime was stopped.
+`private-recovery-c27-01.json` verifies all 33 baseline files already identical,
+so no restoration writes were needed. Current profiles, both configs, normal
+OpenVR registry/settings and installed C27 pair are unchanged. Private runtime and
+Metro are closed; final pre-recovery copies are in `replay-final-state-01/`.

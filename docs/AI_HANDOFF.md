@@ -1,3 +1,29 @@
+# 2026-10-07 C27 private runtime result (latest)
+
+Dustin asked to investigate with private SteamVR instead of another physical test
+and explicitly authorized control. Completed autonomous tests with C27 unchanged.
+Normal right pickup -> left-hand needle contact -> right trigger consumed one
+syringe (bits 31->30). With both hands tracked and bounds fresh, a pre-held trigger
+remained unarmed and consumed nothing; release/repress armed it and consumed one
+(bits 30->28). Native health restored to 1 in both successful cases. No production
+fix or new build was justified. Physical failure cause remains unconfirmed because
+its first capture omitted triggerReady/raw trigger. Do not blame the user or claim
+physical acceptance. Placement refinement remains deferred.
+
+Offline production-code replay: 333 captured poses, 4662 checks, 22 hand contacts
+plus 17 torso contacts; normal/released trigger requests all 39, preheld none.
+Private summary: Builds/syringe-grip-20261007/private-trials-summary-c27-01.json.
+Confounded early private runs lost idle LEFT controller role; explicit stick click
+restored it, verified in game. Only preheld-04/release-repress-02 qualify final
+negative/recovery tests. See newest holster document section for full evidence.
+
+IMPORTANT newest preserved user baseline is replay-baseline-01/receipt.json in
+that directory, AFTER physical play (33 files). Final private-recovery-c27-01.json
+verifies all 33 identical; zero restoration writes needed. Metro exited normally;
+only owned private runtime processes then stopped, desktop helper unavailable.
+Metro/private SteamVR closed; normal settings/registry/saves/C27 pair unchanged.
+No push/merge. The earlier Ready request was deferred while autonomous tests ran.
+
 # 2026-10-07 C27 physical retry result (latest)
 
 C27 direction accepted by Dustin; small grip-position refinement deferred.
