@@ -1,3 +1,45 @@
+# 2026-10-07 C27 syringe follow-up (supersedes installed identities below)
+
+Dustin reported right syringe orientation opposite the left hold and failed left
+hand injection despite holding right grip, pulling right trigger, and being
+injured. He requested flipping the whole syringe and offered a retry. C27 is
+installed: DLL5EC154391626DB983E84461F7599C455F779893D6DFD70305209E438A65FD43E,
+PDB D0B42275F6E30309D0ECDE3A0A06155CDD7BD8D5360FE5AD3B7418858EA079F0.
+Start docs/WEAPON_HOLSTER_DEVELOPMENT_2026-10-07.md C27 section.
+
+The right attachment reverses the whole syringe exactly180 degrees around its
+existing grip centre; display and needle contact share it. Body placement and
+accepted left grip unchanged. The old opposite target was the fixed closed-pose
+equipment box: independent native geometry proves576/1109 OPEN vertices outside,
+up to4.6cm, whereas all closed vertices fit. Specific physical touch remains
+untraced. C27 follows the actually uploaded articulated left palette, with audited
+normal/later influence envelopes, cached once per frame, correct normal world
+scale conversion, fresh device/recenter/epoch/frame guards and old prologue target.
+Other equipment/pickup/native heal/stock/cue/bindings are unchanged.
+
+All44 C++ suites pass (163 left/291 shared healing checks), opt-in/default-off
+builds, both release boundary audits, and256 affine skin/enclosure cases per left
+mesh. No additional GPU readback, camera, surface, physics query, searches, runtime
+allocation or release diagnostics. Runtime/physical C27 acceptance is pending.
+
+Evidence Builds/syringe-grip-20261007. LATEST user snapshot is its baseline/
+receipt.json (33 files including C25 pair,27 current profile files,2 configs and
+normal runtime). No save/config/rig/binding writes or game/UI/runtime launch/close
+occurred. Normal runtime/testing session preserved. Build receipts onH:/MetroVR-
+private-work/syringe-grip-20261007/candidates/c27-right-down-left-contact.
+Private restore_c25_baseline.ps1 default inspect passes; -Restore needs Metro
+closed and exactC27/C25 identity, changes only pair. Do NOT restore older saves.
+
+Dustin is preparing a physical retry. The first15sec proposal was too short for
+getting hurt/getting up. Latest instruction: reply Ready BEFORE that sequence,
+then capture90sec read-only with capture_equipment_attempt_c27.ps1 (default90,
+-Seconds1..120). Wrapper refuses fake runtime, launches nothing/sends no input;
+missing-game guard passed. Exact C27 PDB observers include left bounds/identity,
+needle/render pose, health/stock and holding-hand input. Transient snapshot read
+failures are stored as unavailable records. Wait for Ready, say recording starts,
+and preserve his active session after results. Root failure not yet fully
+physically established; inspect capture before another change. No push/merge.
+
 # 2026-10-07 C25 shared-syringe continuation (supersedes C23 installed state below)
 
 Dustin explicitly deferred charger/lighter work and authorized desktop control

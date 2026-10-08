@@ -21,6 +21,12 @@ inline const float* ModelFromGrip(){
         0.803772754f,-0.447547927f,-0.391982415f,-0.115690457f-.391982415f*clearance,
         -0.565491126f,-0.779433196f,-0.269636199f,0.647530201f-.269636199f*clearance};return m;
 }
+// Reverse the whole held syringe around its existing grip centre. The native
+// needle is mount +Y; a half-turn about mount +X reverses it without mirroring
+// the mesh, moving the grip, or changing the stored body placement.
+inline void ReverseHeldSyringe(float pose[12]){
+    for(unsigned r=0;r<3;++r){pose[r*4+1]=-pose[r*4+1];pose[r*4+2]=-pose[r*4+2];}
+}
 // SAT against the exact enlarged syringe bounds. Nearest overlapping slot wins.
 inline bool PickupOverlap(const float relative[12],EquipmentBody::Point handHalf){
     if(!NativeVisualReplay::MountFinite(relative,12))return false;

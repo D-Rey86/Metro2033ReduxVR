@@ -23981,6 +23981,9 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 #if defined(METRO_ARTICULATED_HANDS)
                 if(articulateNormalHand)ApplyFreeHandFingerPose(true,palette.data(),palette.size(),true,lateVisibleSkeleton);
 #endif
+#if defined(METRO_SHARED_BODY_GRAB)
+                VRPose::PublishHealingLeftHand(palette.data(),unsigned(palette.size()),lateVisibleSkeleton);
+#endif
 				mOrigContext1->UpdateSubresource(mLeftHandBonesCB, 0, NULL,
 					palette.data(), 0, 0);
 				MirrorUploadedBonePalette(mLeftHandBonesCB, palette.data());

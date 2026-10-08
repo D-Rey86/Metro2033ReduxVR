@@ -582,3 +582,81 @@ release and drawing again. If it fails, preserve the session and capture it befo
 changing transforms. Normal/later fit and the higher holster area still need
 physical acceptance. Charger/lighter are deliberately deferred. Full arm IK,
 environment collision and physical grenade/knife throws remain future work.
+
+## C27: right syringe reversal and drawn left-hand injection target
+
+Dustin reported that the right-held syringe points the opposite way to the left
+hold, and that right-grip/right-trigger injection into the left hand failed while
+injured. He requested flipping the whole syringe and offered a physical retry.
+This section supersedes the installed C25 identity above. The current experiment
+is `Builds/syringe-grip-20261007/`; its new baseline preserves the exact C25 pair,
+27 **current** profile files, both game configs and normal runtime files. Do not
+restore the older C25-era user snapshot over subsequent play.
+
+The right syringe previously retained the body mount orientation at pickup.
+`ReverseHeldSyringe` applies the requested exact half-turn around that grip's X
+axis before creating its controller attachment. Both the needle and syringe body
+reverse; the grip centre, body-mounted syringes and calibrated left hold do not
+move. Rendering and needle contact use the same reversed attachment. C26 proved
+this isolated reversal offline and was retained as evidence, but was not installed.
+
+The old opposite-hand target reused the fixed preferred closed-pose equipment
+box. `left-target-static-audit-01.json` independently skins the normal mesh using
+the accepted preferred palette and articulated-open endpoint. All1,109 closed
+hand vertices fit, but576 open palm/finger vertices are outside, by up to0.046012
+metres. This establishes a real geometry mismatch; it does not locate Dustin's
+specific physical touch or exclude other causes of a missed injection.
+
+C27 instead caches bounds from the actual left palette immediately after finger
+articulation and before its existing upload. It reuses the existing contact parent,
+device and frame snapshot. New influence envelopes cover the wrist-clipped palm
+and fingers: normal1,109 vertices /18 influences; later1,085 /17. The prologue
+keeps its separately measured existing target. Mask/filter/charger pickup targets,
+left syringe grip, native healing/consumption/cue and controller bindings are
+unchanged. Injection still requires the holding hand's grip and trigger, fresh
+opposite tracking and native eligibility; full health still rejects use.
+
+The independent asset audit now accepts `--left`. Both native profiles match all
+shipped envelope minima/maxima, and every weighted vertex fits under256 independent
+affine palettes per profile (`normal-left-contact-audit-01.json`,
+`late-left-contact-audit-01.json`). Bounds reuse the CPU palette already uploaded
+for the hand, once per render frame. There is no mesh scan, allocation, additional
+GPU readback, physics query, camera, surface or per-frame release diagnostic.
+Normal target conversion also undoes world scale for its basis as well as its
+translation, matching native geometry units; the existing prologue path is kept.
+
+All44 C++ suites pass (`cpp-tests-c27-03.log`), including163 unchanged left healing
+checks and291 shared healing checks. New cases check reversal at the same grip,
+preserved mesh handedness/body mounts, native needle endpoint versus displayed
+pose, opposite-hand dispatch, stale/recenter/epoch/device rejection, invalid
+palette rejection, later profile, and independent finger points under rotated
+head/controllers, nonzero eye offset and scales0.75/1/1.5. Fresh opt-in and
+default-off Release x64 builds and both36-marker release-boundary audits pass.
+The22 production input hashes still match saved source in both build receipts.
+These checks do not establish the physical result or frame-time cost.
+
+Installed C27:
+
+- DLL: `5EC154391626DB983E84461F7599C455F779893D6DFD70305209E438A65FD43E`
+- PDB: `D0B42275F6E30309D0ECDE3A0A06155CDD7BD8D5360FE5AD3B7418858EA079F0`
+- Build/source receipts:
+  `H:/MetroVR-private-work/syringe-grip-20261007/candidates/c27-right-down-left-contact`.
+- Default-off DLL: `8259258B53745BA9D4984929A4A6A290A4D3E54DC2E9E48F07EBD992B1C757A6`.
+
+`install-c27-01.json` records exact-pair installation with Metro already closed.
+No game, window or runtime was opened, closed or restarted in this continuation.
+No save, config, rig, body placement or binding was written. The existing normal
+runtime is preserved. Private `restore_c25_baseline.ps1` inspects by default;
+`-Restore` restores only the preserved pair, requires Metro closed and exact
+C27/C25 identity. Its inspect path passes. The new physical capture wrapper refuses
+to launch a missing game; that guard was exercised.
+
+Physical retry is pending. `capture_equipment_attempt_c27.ps1` records an existing
+normal session read-only for90 seconds by default (bounded1-120, optional
+`-Seconds`). It adds actual left bounds, publication identity and left pose to the
+native health/stock, held needle, input state and rendered-parent evidence. It
+refuses simulators by default and sends no input. Short transient native snapshot
+failures are recorded as unavailable samples, without dereferencing unvalidated
+data. Dustin requested enough time to get hurt and finish getting up: ask for
+Ready before that sequence, then capture its entire preparation and attempts.
+Do not change another transform without inspecting the resulting evidence.

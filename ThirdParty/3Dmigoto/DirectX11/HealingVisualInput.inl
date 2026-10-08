@@ -214,6 +214,34 @@ static bool sHealingSuppressEquipment=false;
 static bool HealingSuppressEquipmentMenu(){return sHealingSuppressEquipment;}
 
 #if defined(METRO_SHARED_BODY_GRAB)
+#include "HealingLeftHandBounds.h"
+static SRWLOCK sHealingLeftBoundsLock=SRWLOCK_INIT;
+static float sHealingLeftBounds[6]={};
+static unsigned sHealingLeftBoundsFrame=~0u,sHealingLeftPublishFrame=~0u;
+static unsigned sHealingLeftBoundsRecenter=0,sHealingLeftBoundsDevice=~0u;
+static unsigned long long sHealingLeftBoundsEpoch=0;
+static bool sHealingLeftBoundsKnown=false;
+// Reuse the exact palette already being uploaded for the visible left hand and
+// its existing contact parent. This target is separate from equipment pickup.
+void PublishHealingLeftHand(const float* palette,unsigned floats,bool lateVisible){
+    AcquireSRWLockShared(&sHealingLeftBoundsLock);
+    const bool published=sHealingLeftPublishFrame==G->frame_no;
+    ReleaseSRWLockShared(&sHealingLeftBoundsLock);
+    if(published)return;
+    HandContactDescriptor contact;
+    AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
+    float bounds[6]={};
+    const bool valid=contact.valid&&!contact.prologue&&G->frame_no-contact.frame<=1
+        &&HealingLeftHand::Bounds(palette,floats,lateVisible,bounds);
+    AcquireSRWLockExclusive(&sHealingLeftBoundsLock);
+    sHealingLeftPublishFrame=G->frame_no;sHealingLeftBoundsKnown=valid;
+    if(valid){
+        memcpy(sHealingLeftBounds,bounds,sizeof(bounds));sHealingLeftBoundsFrame=contact.frame;
+        sHealingLeftBoundsRecenter=contact.recenter;sHealingLeftBoundsDevice=contact.device;
+        sHealingLeftBoundsEpoch=contact.epoch;
+    }
+    ReleaseSRWLockExclusive(&sHealingLeftBoundsLock);
+}
 static int FindSharedHealingPickup(const EquipmentSnapshot& snapshot,unsigned count){
     float box[12];EquipmentBody::Point half{};
     if(!SharedRightHandBox(snapshot,box,half))return -1;
@@ -240,18 +268,38 @@ static bool HealingLeftContact(const EquipmentSnapshot& snapshot,EquipmentBody::
     AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
     if(!contact.valid||snapshot.frame-contact.frame>1||contact.epoch!=snapshot.body.epoch
         ||contact.recenter!=snapshot.recenter||contact.device!=sChargerInputLeftIndex)return false;
+    float modelBox[12];EquipmentBody::Point half{};
+    if(contact.prologue){
+        memcpy(modelBox,ChargerHandleGrab::ModelFromContactBox(true),sizeof(modelBox));
+        half=ChargerHandleGrab::ContactHalfSize(true);
+    }else{
+        AcquireSRWLockShared(&sHealingLeftBoundsLock);
+        float bounds[6];memcpy(bounds,sHealingLeftBounds,sizeof(bounds));
+        const bool valid=sHealingLeftBoundsKnown&&snapshot.frame-sHealingLeftBoundsFrame<=1
+            &&sHealingLeftBoundsEpoch==snapshot.body.epoch&&sHealingLeftBoundsRecenter==snapshot.recenter
+            &&sHealingLeftBoundsDevice==sChargerInputLeftIndex;
+        ReleaseSRWLockShared(&sHealingLeftBoundsLock);
+        if(!valid)return false;
+        const float box[12]={1,0,0,(bounds[0]+bounds[3])*.5f,0,1,0,(bounds[1]+bounds[4])*.5f,
+            0,0,1,(bounds[2]+bounds[5])*.5f};
+        memcpy(modelBox,box,sizeof(modelBox));
+        half={(bounds[3]-bounds[0])*.5f,(bounds[4]-bounds[1])*.5f,(bounds[5]-bounds[2])*.5f};
+    }
     float controller[12],model[12],box[12],tracking[12],inverse[12];
     const float scale=TrackingWorldScale();
     if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller))return false;
     NativeVisualReplay::MountMultiply(controller,contact.controllerFromModel,model);
-    NativeVisualReplay::MountMultiply(model,ChargerHandleGrab::ModelFromContactBox(contact.prologue),box);
+    NativeVisualReplay::MountMultiply(model,modelBox,box);
     for(unsigned r=0;r<3;++r){
-        box[r*4+3]=(box[r*4+3]+G->vrEyeOffsetView[0][r])/scale;
+        box[r*4+3]+=G->vrEyeOffsetView[0][r];
+        // Bounds are native mesh units. Undo world scale for every model-space
+        // direction as well as translation; otherwise fingers miss at non-1 scale.
+        if(contact.prologue)box[r*4+3]/=scale;
+        else for(unsigned c=0;c<4;++c)box[r*4+c]/=scale;
         if(r==2)for(unsigned c=0;c<4;++c)box[r*4+c]=-box[r*4+c];
     }
     NativeVisualReplay::MountMultiply(snapshot.head,box,tracking);
     if(!NativeVisualReplay::MountInverse(tracking,inverse))return false;
-    const auto half=ChargerHandleGrab::ContactHalfSize(contact.prologue);
     const float size[3]={half.x,half.y,half.z};
     for(unsigned r=0;r<3;++r){
         const float v=inverse[r*4]*tip.x+inverse[r*4+1]*tip.y+inverse[r*4+2]*tip.z+inverse[r*4+3];
@@ -306,6 +354,7 @@ static bool UpdateHealingVisualInput(bool grip,bool blocked,bool trigger,int pic
             const bool poseKnown=slot>=0&&unsigned(slot)<count&&(rightHand
                 ?EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(unsigned(slot)),item)
                 :HealingFixedGrip(snapshot,item));
+            if(poseKnown&&rightHand)HealingVisual::ReverseHeldSyringe(item);
             if(poseKnown&&sHealingAttachment.Begin(hand,item,epoch)){
                 #if defined(METRO_HEALING_TRACE)
                 HealingTraceBegin();HEAL_TRACE_EVENT(1,player);

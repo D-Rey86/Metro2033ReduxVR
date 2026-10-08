@@ -179,12 +179,51 @@ int main(){
     auto rightTick=[&](bool grip,bool trigger=false,int slot=0){
         ++G->frame_no;sample.frame=sGasMaskVisualFrame=sRenderedContact.frame=G->frame_no;
         sRenderedContact.recenter=sample.recenter;
+        PublishHealingLeftHand(palette,512,false);
         return UpdateHealingVisualInput(grip,false,trigger,slot,true);
     };
     check(!rightTick(false));check(FindSharedHealingPickup(sample,5)==0);
     sharedBoxFresh=false;check(FindSharedHealingPickup(sample,5)==-1);sharedBoxFresh=true;
     check(rightTick(true));bool selectedRight=false;
     check(GetHealingVisualTransforms(poses,&mask,&held,&selectedRight)&&mask==31&&held==0&&selectedRight);
+    // Independent authored needle endpoint and shaft direction: acquisition
+    // must reverse the WHOLE syringe while keeping its existing grip centre.
+    float bodyItem[12],heldItem[12];
+    check(EquipmentMount(EquipmentLayout::Syringes,sample.body,HealingVisual::Anchor(0),bodyItem));
+    check(sHealingAttachment.Pose(sample.right,sample.body.epoch,heldItem));
+    float shaftDot=0;
+    for(unsigned r=0;r<3;++r){
+        check(fabsf(heldItem[r*4+3]-bodyItem[r*4+3])<1e-5f);
+        shaftDot+=heldItem[r*4+1]*bodyItem[r*4+1];
+    }
+    check(shaftDot<-.999f);check(heldItem[5]<0);
+    auto determinant=[](const float* m){return m[0]*(m[5]*m[10]-m[6]*m[9])
+        -m[1]*(m[4]*m[10]-m[6]*m[8])+m[2]*(m[4]*m[9]-m[5]*m[8]);};
+    // The body-to-tracking transform already reverses game Z. The new relative
+    // rotation must preserve that handedness, rather than add a reflection.
+    check(determinant(heldItem)*determinant(bodyItem)>0);
+    check(fabsf(determinant(heldItem)-determinant(bodyItem))<1e-5f);
+    const float nativeTip[3]={.03515625f,.0194091796875f,.0384521484375f};
+    float anchorTip[3]={};
+    const float* mesh=HealingVisual::MeshToMount();
+    for(unsigned r=0;r<3;++r)anchorTip[r]=mesh[r*4]*nativeTip[0]+mesh[r*4+1]*nativeTip[1]+mesh[r*4+2]*nativeTip[2]+mesh[r*4+3];
+    for(float scale : {.75f,1.f,1.5f}){
+        testScale=scale;
+        check(GetHealingVisualTransforms(poses,&mask,&held,&selectedRight)&&selectedRight);
+        const auto actualTip=HealingVisual::Tip(heldItem);
+        float expectedTip[3]={actualTip.x-sample.head[3],actualTip.y-sample.head[7],-(actualTip.z-sample.head[11])};
+        for(unsigned r=0;r<3;++r){
+            const float displayedTip=poses[0][r*4]*anchorTip[0]+poses[0][r*4+1]*anchorTip[1]+poses[0][r*4+2]*anchorTip[2]+poses[0][r*4+3];
+            // Mesh geometry stays native-sized; world scaling affects translation.
+            const float expected=expectedTip[r]+(scale-1)*((r==2?-heldItem[11]:heldItem[r*4+3])-(r==2?-sample.head[11]:sample.head[r*4+3]));
+            check(fabsf(displayedTip-expected)<1e-5f);
+        }
+        float untouched[12],headUntouched[12];
+        check(EquipmentMount(EquipmentLayout::Syringes,sample.body,HealingVisual::Anchor(1),untouched));
+        check(NativeVisualReplay::TrackingItemToHead(sample.head,untouched,scale,headUntouched));
+        for(unsigned j=0;j<12;++j)check(fabsf(poses[1][j]-headUntouched[j])<1e-5f);
+    }
+    testScale=1;
     check(!sHealingRequestedPlayer);check(!HealingSuppressEquipmentMenu());
     // Put the actual needle tip at an independent point inside the torso capsule.
     float trackingItem[12],target[12];
@@ -217,10 +256,51 @@ int main(){
     check(rightTick(true));sample.right[3]=2;sample.right[7]=2;sample.right[11]=2;
     check(sHealingAttachment.Pose(sample.right,sample.body.epoch,trackingItem));tip=HealingVisual::Tip(trackingItem);
     memcpy(sRenderedContact.controllerFromModel,identity,48);memcpy(sample.left,identity,48);
-    sample.left[3]=tip.x;sample.left[7]=tip.y;sample.left[11]=tip.z;
+    float leftBounds[6];check(HealingLeftHand::Bounds(palette,512,false,leftBounds));
+    sample.left[3]=tip.x-(leftBounds[0]+leftBounds[3])*.5f;
+    sample.left[7]=tip.y-(leftBounds[1]+leftBounds[4])*.5f;
+    sample.left[11]=tip.z-(leftBounds[2]+leftBounds[5])*.5f;
     sample.leftValid=false;check(rightTick(true,true));check(!sHealingRequestedPlayer);
     sample.leftValid=true;check(rightTick(true,true));check(sHealingRequestedPlayer==playerBytes);check(!rightTick(false));
     check(!rightTick(true,false,9));check(sHealingHeld==-1);check(!rightTick(false));
+    // The shared input target follows the uploaded geometry, independently of
+    // the old equipment box. Reject stale identity and invalid palettes.
+    check(HealingLeftContact(sample,tip));
+    const unsigned savedFrame=sample.frame;
+    sample.frame+=2;check(!HealingLeftContact(sample,tip));sample.frame=savedFrame;
+    ++sample.recenter;check(!HealingLeftContact(sample,tip));--sample.recenter;
+    ++sample.body.epoch;check(!HealingLeftContact(sample,tip));--sample.body.epoch;
+    ++sChargerInputLeftIndex;check(!HealingLeftContact(sample,tip));--sChargerInputLeftIndex;
+    float savedLeft[12];memcpy(savedLeft,sample.left,sizeof(savedLeft));
+    memcpy(sample.left,identity,sizeof(savedLeft));
+    for(float scale : {.75f,1.f,1.5f}){
+        testScale=scale;
+        // Independent forward conversion of a native model-space point into
+        // tracking metres. The hand's finger point is outside the old box.
+        const EquipmentBody::Point fingerPoint={-.97f/scale,-.03f/scale,.02f/scale};
+        check(HealingLeftContact(sample,fingerPoint));
+        check(!HealingLeftContact(sample,{-1.1f/scale,-.03f/scale,.02f/scale}));
+    }
+    testScale=1;memcpy(sample.left,savedLeft,sizeof(savedLeft));
+    float savedHead[12];memcpy(savedHead,sample.head,sizeof(savedHead));
+    const float rotatedHead[12]={.8f,0,.6f,.2f,0,1,0,1.7f,-.6f,0,.8f,-.3f};
+    const float rotatedLeft[12]={.6f,0,-.8f,.4f,0,1,0,.7f,.8f,0,.6f,-.8f};
+    memcpy(sample.head,rotatedHead,sizeof(savedHead));memcpy(sample.left,rotatedLeft,sizeof(savedLeft));
+    G->vrEyeOffsetView[0][0]=.0315f;G->vrEyeOffsetView[0][1]=.005f;G->vrEyeOffsetView[0][2]=-.002f;
+    for(float scale : {.75f,1.f,1.5f}){
+        testScale=scale;float p[3]={};const float native[3]={-.97f,-.03f,.02f};
+        const float* eye=G->vrEyeOffsetView[0];
+        for(unsigned r=0;r<3;++r)p[r]=sample.left[r*4+3]
+            +(sample.left[r*4]*native[0]+sample.left[r*4+1]*native[1]+sample.left[r*4+2]*native[2]
+            +sample.head[r*4]*eye[0]+sample.head[r*4+1]*eye[1]-sample.head[r*4+2]*eye[2])/scale;
+        check(HealingLeftContact(sample,{p[0],p[1],p[2]}));
+    }
+    testScale=1;memcpy(sample.head,savedHead,sizeof(savedHead));memcpy(sample.left,savedLeft,sizeof(savedLeft));
+    memset(G->vrEyeOffsetView,0,sizeof(G->vrEyeOffsetView));
+    ++G->frame_no;sample.frame=sRenderedContact.frame=G->frame_no;
+    PublishHealingLeftHand(nullptr,512,false);check(!HealingLeftContact(sample,tip));
+    ++G->frame_no;sample.frame=sRenderedContact.frame=G->frame_no;
+    PublishHealingLeftHand(palette,512,true);check(HealingLeftContact(sample,tip));
 #endif
     std::printf("PASS %u healing inventory/input/one-shot/cancellation checks\n",checks);
 }

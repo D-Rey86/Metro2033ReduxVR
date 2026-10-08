@@ -454,6 +454,9 @@ namespace VRPose {
 	void SetLighterVisualReady(bool ready);
 	bool GetLighterVisualTransform(float out[12]);
 	void PublishHealingRightHand(const float parent[12],const float* palette,unsigned floats);
+#if defined(METRO_SHARED_BODY_GRAB)
+    void PublishHealingLeftHand(const float* palette,unsigned floats,bool lateVisible);
+#endif
 #if defined(METRO_HEALING_TRACE)
 	void RecordHealingRightRoute(unsigned route);
 #endif
