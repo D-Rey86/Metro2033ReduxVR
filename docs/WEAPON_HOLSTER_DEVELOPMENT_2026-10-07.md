@@ -759,3 +759,81 @@ server processes were stopped after Metro exited. No normal runtime was stopped.
 so no restoration writes were needed. Current profiles, both configs, normal
 OpenVR registry/settings and installed C27 pair are unchanged. Private runtime and
 Metro are closed; final pre-recovery copies are in `replay-final-state-01/`.
+
+
+## C28: fixed anatomical right syringe grip
+
+Dustin confirmed that the release/repress instruction fixed injection, then
+requested a fixed right-hand grip in a similar location to the left. This is
+physical acceptance of the C27 injection path. The earlier unresolved failure
+statements are historical. C28 placement itself has not had an in-game/headset
+check yet.
+
+Root cause: right pickup used the body syringe mount, reversed it, and preserved
+its controller-relative acquisition transform. The render path then preserved
+another acquisition offset against the submitted right palm. Different approach
+angles therefore produced different grips. Left pickup/render already uses the
+accepted fixed ModelFromGrip.
+
+C28 transfers that accepted grip, including its 1cm clearance, through the inverse
+preferred left palm skin and native model-X reflection. Reflecting the grip X
+axis as well preserves mesh handedness and keeps the needle directed from index
+toward little finger. This uses measured anatomical correspondence, not guessed
+controller offsets. Tools/audit_healing_right_grip.py reconstructs the constant:
+16 matching palm/finger joint origins mirror within 0.000002764m; constant error
+is 4.09e-9, determinant 0.999999824. The existing audited normal/late named binds
+are identical; the right palm palette rows are 105/126 respectively.
+
+The renderer multiplies this fixed bind-space grip by the current right palm
+skin, then the actual submitted hand parent. The existing shared hand publisher
+reuses its snapshot, controller-from-model calculation and world scale to cache
+the same grip for input. It retains frame/epoch/device/recenter/tracking guards.
+Pickup and carry both use that cache. Rendering directly uses the current
+submitted grip, eliminating the second acquisition-dependent attachment. Needle
+contact follows the drawn native-sized geometry, including inverse world scale
+on the right needle's offset at non-default scale. The established left grip,
+left injection, both pickup volumes, body mounts, stock/action/cue, trigger latch,
+mask/filter/charger/lighter, holster and finger-input paths remain unchanged.
+
+No new GPU readbacks, mesh scans, device enumeration, allocation, physics query,
+camera, surface or release logging. Added skin/grip math runs once per right-hand
+render frame using the existing palette read; input adds bounded cached affine
+math. No measured frame-time or physical headset/GPU coverage claim.
+
+Validation: all44 C++ suites and the complete public-source test runner pass
+(all-tests-final.log). Left healing retains163 checks; shared healing now623,
+including all five slots with changed approach rotations/translations, stale
+identities, native-action one-shot/trigger safeguards, normal/late palm layouts,
+invalid palettes, and independent rendered needle versus input under camera/head/
+controller rotation, eye offsets and scales0.75/1/1.5. Both final opt-in/default-off
+fresh Release x64 builds and their36-marker binary audits pass. A private actual
+closed-hand mesh projection (right-grip-geometry-01.png) places the syringe across
+the finger grip; it is an offline projection, not live visual acceptance. Earlier
+build/test integration errors were corrected before installation; intermediate
+builds were never installed.
+
+Installed C28 (only candidate c28-fixed-right-grip-final):
+
+- DLL: `854371EB749851E7F2CED708E6415DF3763A029703D13D2A0ACA3ADA068D604A`
+- PDB: `AEF63431D670C065BF4707BDA02323C8B07F19B59B00E56B634DF84B8D08AC35`
+- Default-off DLL: `C05FC5C25C8C8F21E217631913C080C36B0E9B3EE419AAA9B6D1DFB77304CA14`
+- Build/source receipts:
+  `H:/MetroVR-private-work/syringe-fixed-grip-20261007/candidates/`.
+
+New evidence/baseline: `Builds/syringe-fixed-grip-20261007/`. Its baseline receipt
+preserves33 CURRENT files after Dustin's successful physical retry, including the
+confirmed C27 DLL/PDB. This supersedes all earlier save snapshots. Installation
+required Metro closed and verified23 current production source inputs plus exact
+baseline/candidate pairs. All31 non-build baseline files remained identical after
+installation. No game/UI/runtime was launched, stopped or controlled; existing
+normal SteamVR server47308 (started October7 at22:12:15 local) was preserved.
+No save/config/binding/rig edits. install-c28-01.json records the installation.
+Private restore_c27.ps1 inspects by default; -Restore requires Metro closed and
+only recognizes the preserved C27/current C28 files, restoring just DLL/PDB.
+
+Next normal play: grab several syringes from different approach angles and check
+that each snaps to the same right-hand spot; turn the wrist and verify a stable
+needle-down hold, then confirm torso/left-hand injection. In-game visual fit and
+physical acceptance remain pending. Preserve the user's session if an issue is
+reported, capture it, and restore the confirmed C27 pair once Metro is closed;
+do not make speculative nearby offsets. No push/merge/release requested.

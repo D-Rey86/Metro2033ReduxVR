@@ -1,3 +1,35 @@
+# 2026-10-07 C28 fixed right syringe grip (latest)
+
+Dustin confirmed C27 injection works after trigger release/repress. He then asked
+for the right syringe to attach at a fixed hand location like the accepted left.
+Implemented and installed C28 on codex/ik-hands-collision; runtime/headset fit is
+pending. See the newest C28 section of WEAPON_HOLSTER_DEVELOPMENT_2026-10-07.md.
+
+Cause: both controller and rendered-hand attachments retained pickup-dependent
+offsets. Replaced with the measured accepted left grip transferred through the
+native mirrored palm correspondence. Actual right palm palette and submitted
+parent drive both rendering and input. Needle points toward the little-finger
+side; native-size tip contact handles world scale. Existing left grip, pickup,
+healing action/stock/trigger latch and other equipment/input paths are preserved.
+
+Installed DLL854371EB749851E7F2CED708E6415DF3763A029703D13D2A0ACA3ADA068D604A;
+PDB AEF63431D670C065BF4707BDA02323C8B07F19B59B00E56B634DF84B8D08AC35.
+Final candidate H:/MetroVR-private-work/syringe-fixed-grip-20261007/candidates/
+c28-fixed-right-grip-final. Complete public tests pass (44 C++ suites;163 left/
+623 shared healing checks), both final build modes and36-marker binary audits.
+Offline mesh projection and16 mirrored joint audit pass; no live visual claim.
+No extra GPU readback, query, surface, allocation or device enumeration; existing
+shared snapshot/controller-model math is reused once per render frame.
+
+LATEST user baseline is Builds/syringe-fixed-grip-20261007/baseline/receipt.json,
+33 files captured AFTER the successful physical retry; preserves confirmed C27.
+All31 non-build files identical after install. Metro was already closed; normal
+SteamVR server47308 left untouched. No desktop/game/runtime control this turn.
+Private restore_c27.ps1 only restores DLL/PDB with Metro closed. Older save
+snapshots must not overwrite current user play. Next check is consistent right
+grip from several approach angles and normal injection during ordinary VR play.
+No push, merge or release.
+
 # 2026-10-07 C27 private runtime result (latest)
 
 Dustin asked to investigate with private SteamVR instead of another physical test

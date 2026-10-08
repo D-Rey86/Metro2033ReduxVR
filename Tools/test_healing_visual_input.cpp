@@ -5,6 +5,9 @@
 #include <cmath>
 #include <initializer_list>
 #include "../ThirdParty/3Dmigoto/DirectX11/HealingGeometry.h"
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "../ThirdParty/3Dmigoto/DirectX11/HealingRightGrip.h"
+#endif
 #include "../ThirdParty/3Dmigoto/DirectX11/PrologueHandContact.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentLayout.h"
 static bool IsEquipmentCalibrationActive(){return false;}
@@ -41,6 +44,16 @@ static bool SharedRightHandBox(const EquipmentSnapshot& s,float out[12],Equipmen
 }
 #endif
 #include "../ThirdParty/3Dmigoto/DirectX11/HealingVisualInput.inl"
+#if defined(METRO_SHARED_BODY_GRAB)
+static bool PublishHealingRightGrip(const float parent[12],const float modelGrip[12]){
+    SharedBodyGrab::Contact identity;float controllerModel[12]={},point[3],zero[3]={};
+    identity.valid=sample.rightValid&&SharedBodyGrab::ControllerPoint(sample.right,sample.head,
+        G->vrViewCorrection3x4,G->vrEyeOffsetView[0],testScale,parent,zero,point,controllerModel);
+    identity.frame=sample.frame;identity.epoch=sample.body.epoch;
+    identity.recenter=sample.recenter;identity.device=sHealingInputRightIndex;
+    return StoreHealingRightGrip(identity,controllerModel,modelGrip,testScale);
+}
+#endif
 static unsigned checks=0;
 static void check_impl(bool b,unsigned line){++checks;if(!b){std::printf("FAIL %u line %u\n",checks,line);std::exit(1);}}
 #define check(b) check_impl((b),__LINE__)
@@ -180,29 +193,43 @@ int main(){
         ++G->frame_no;sample.frame=sGasMaskVisualFrame=sRenderedContact.frame=G->frame_no;
         sRenderedContact.recenter=sample.recenter;
         PublishHealingLeftHand(palette,512,false);
+        float parent[12],modelGrip[12];
+        check(NativeVisualReplay::TrackingItemToHead(sample.head,sample.right,testScale,parent));
+        check(HealingVisual::RightModelGrip(palette,512,false,modelGrip));
+        check(PublishHealingRightGrip(parent,modelGrip)==sample.rightValid);
         return UpdateHealingVisualInput(grip,false,trigger,slot,true);
     };
     check(!rightTick(false));check(FindSharedHealingPickup(sample,5)==0);
     sharedBoxFresh=false;check(FindSharedHealingPickup(sample,5)==-1);sharedBoxFresh=true;
     check(rightTick(true));bool selectedRight=false;
     check(GetHealingVisualTransforms(poses,&mask,&held,&selectedRight)&&mask==31&&held==0&&selectedRight);
-    // Independent authored needle endpoint and shaft direction: acquisition
-    // must reverse the WHOLE syringe while keeping its existing grip centre.
-    float bodyItem[12],heldItem[12];
-    check(EquipmentMount(EquipmentLayout::Syringes,sample.body,HealingVisual::Anchor(0),bodyItem));
+    // The fixed right grip comes from the rendered palm, never the body slot.
+    float heldItem[12],fixedItem[12];
     check(sHealingAttachment.Pose(sample.right,sample.body.epoch,heldItem));
-    float shaftDot=0;
-    for(unsigned r=0;r<3;++r){
-        check(fabsf(heldItem[r*4+3]-bodyItem[r*4+3])<1e-5f);
-        shaftDot+=heldItem[r*4+1]*bodyItem[r*4+1];
+    check(HealingFixedRightGrip(sample,fixedItem));
+    for(unsigned j=0;j<12;++j)check(fabsf(heldItem[j]-fixedItem[j])<1e-5f);
+    float firstRelative[12],inverseRight[12];
+    check(NativeVisualReplay::MountInverse(sample.right,inverseRight));
+    NativeVisualReplay::MountMultiply(inverseRight,heldItem,firstRelative);
+    check(!rightTick(false));
+    for(unsigned slot=0;slot<5;++slot){
+        // Different pickup offsets/orientations and slots must not change grip.
+        sample.right[0]=0;sample.right[2]=1;sample.right[8]=-1;sample.right[10]=0;
+        sample.right[3]+=.017f;sample.right[7]-=.011f;
+        check(rightTick(true,false,int(slot)));
+        check(sHealingAttachment.Pose(sample.right,sample.body.epoch,heldItem));
+        check(NativeVisualReplay::MountInverse(sample.right,inverseRight));
+        NativeVisualReplay::MountMultiply(inverseRight,heldItem,fixedItem);
+        for(unsigned j=0;j<12;++j)check(fabsf(firstRelative[j]-fixedItem[j])<1e-5f);
+        check(!rightTick(false));
     }
-    check(shaftDot<-.999f);check(heldItem[5]<0);
-    auto determinant=[](const float* m){return m[0]*(m[5]*m[10]-m[6]*m[9])
-        -m[1]*(m[4]*m[10]-m[6]*m[8])+m[2]*(m[4]*m[9]-m[5]*m[8]);};
-    // The body-to-tracking transform already reverses game Z. The new relative
-    // rotation must preserve that handedness, rather than add a reflection.
-    check(determinant(heldItem)*determinant(bodyItem)>0);
-    check(fabsf(determinant(heldItem)-determinant(bodyItem))<1e-5f);
+    memcpy(sample.right,identity,48);rightPickup();check(rightTick(true));
+    check(sHealingAttachment.Pose(sample.right,sample.body.epoch,heldItem));
+    const unsigned gripFrame=sample.frame;
+    sample.frame+=2;check(!HealingFixedRightGrip(sample,fixedItem));sample.frame=gripFrame;
+    ++sample.recenter;check(!HealingFixedRightGrip(sample,fixedItem));--sample.recenter;
+    ++sample.body.epoch;check(!HealingFixedRightGrip(sample,fixedItem));--sample.body.epoch;
+    ++sHealingInputRightIndex;check(!HealingFixedRightGrip(sample,fixedItem));--sHealingInputRightIndex;
     const float nativeTip[3]={.03515625f,.0194091796875f,.0384521484375f};
     float anchorTip[3]={};
     const float* mesh=HealingVisual::MeshToMount();
@@ -301,6 +328,48 @@ int main(){
     PublishHealingLeftHand(nullptr,512,false);check(!HealingLeftContact(sample,tip));
     ++G->frame_no;sample.frame=sRenderedContact.frame=G->frame_no;
     PublishHealingLeftHand(palette,512,true);check(HealingLeftContact(sample,tip));
+    // Input needle versus the actual submitted mesh, using an independent
+    // forward point transform. Include camera correction, eye offset, native
+    // palm animation, both palette layouts, head/controller rotation and scale.
+    const float correction[12]={0,0,1,.02f,0,1,0,-.01f,-1,0,0,.04f};
+    const float submittedParent[12]={.8f,0,.6f,.3f,0,1,0,-.2f,-.6f,0,.8f,.7f};
+    const float palmSkin[12]={0,-1,0,.07f,1,0,0,-.03f,0,0,1,.11f};
+    memcpy(G->vrViewCorrection3x4,correction,48);
+    memcpy(sample.head,rotatedHead,48);memcpy(sample.right,rotatedLeft,48);
+    G->vrEyeOffsetView[0][0]=.032f;G->vrEyeOffsetView[0][1]=.004f;G->vrEyeOffsetView[0][2]=-.002f;
+    for(bool late : {false,true}){
+        float nativePalette[964]={},modelGrip[12];
+        memcpy(nativePalette+((late?126:105)+1)*4,palmSkin,48);
+        check(HealingVisual::RightModelGrip(nativePalette,964,late,modelGrip));
+        check(!HealingVisual::RightModelGrip(nativePalette,16,late,modelGrip));
+        check(!HealingVisual::RightModelGrip(nullptr,964,late,modelGrip));
+        float meshGrip[12],drawnMesh[12];
+        NativeVisualReplay::MountMultiply(submittedParent,modelGrip,meshGrip);
+        NativeVisualReplay::MountMultiply(meshGrip,HealingVisual::MeshToMount(),drawnMesh);
+        float submittedTip[3]={},headTip[3]={};
+        for(unsigned r=0;r<3;++r)submittedTip[r]=drawnMesh[r*4]*nativeTip[0]+drawnMesh[r*4+1]*nativeTip[1]+drawnMesh[r*4+2]*nativeTip[2]+drawnMesh[r*4+3];
+        for(unsigned r=0;r<3;++r)headTip[r]=correction[r*4]*submittedTip[0]+correction[r*4+1]*submittedTip[1]+correction[r*4+2]*submittedTip[2]+correction[r*4+3]+G->vrEyeOffsetView[0][r];
+        for(float scale : {.75f,1.f,1.5f}){
+            testScale=scale;
+            check(PublishHealingRightGrip(submittedParent,modelGrip));
+            float trackingGrip[12];check(HealingFixedRightGrip(sample,trackingGrip));
+            const auto needle=HealingVisual::RightTrackingTip(trackingGrip,scale);
+            const float actual[3]={needle.x,needle.y,needle.z};
+            for(unsigned r=0;r<3;++r){
+                const float expected=sample.head[r*4+3]+(sample.head[r*4]*headTip[0]+sample.head[r*4+1]*headTip[1]-sample.head[r*4+2]*headTip[2])/scale;
+                check(fabsf(actual[r]-expected)<1e-5f);
+            }
+            // Inverse input conversion also reproduces the full submitted grip.
+            float headGrip[12],renderGrip[12];const float noMesh[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+            check(NativeVisualReplay::TrackingItemToHead(sample.head,trackingGrip,scale,headGrip));
+            check(NativeVisualReplay::ComposeHeadCenteredMount(headGrip,correction,G->vrEyeOffsetView[0],noMesh,renderGrip));
+            for(unsigned j=0;j<12;++j)check(fabsf(renderGrip[j]-meshGrip[j])<1e-5f);
+        }
+        memset(nativePalette,0,sizeof(nativePalette));
+        check(!HealingVisual::RightModelGrip(nativePalette,964,late,modelGrip));
+    }
+    testScale=0;check(!PublishHealingRightGrip(submittedParent,identity));
+    check(!HealingFixedRightGrip(sample,fixedItem));testScale=1;
 #endif
     std::printf("PASS %u healing inventory/input/one-shot/cancellation checks\n",checks);
 }

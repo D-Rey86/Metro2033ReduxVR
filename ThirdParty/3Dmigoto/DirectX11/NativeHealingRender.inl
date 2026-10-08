@@ -8,10 +8,9 @@
     static bool healingPoseValid=false,healingForeground=false;
     static int healingGrabbed=-1;
     static bool healingRightHand=false;
-    static RenderedHandAttachment healingHandAttachment;
     static unsigned healingVisible=0;
     static float healingParent[5][12]={},healingMin=0,healingMax=1;
-    if(sceneUpdate.invalidate){healingGate=Boundary{};healingFrame=~0u;healingPoseValid=false;healingHandAttachment.Reset();}
+    if(sceneUpdate.invalidate){healingGate=Boundary{};healingFrame=~0u;healingPoseValid=false;}
     if(ready&&device&&!attemptedHealing){
         attemptedHealing=true;
         wchar_t geometry[MAX_PATH],shaders[MAX_PATH],recipes[MAX_PATH],materials[MAX_PATH];
@@ -26,10 +25,9 @@
     }
     if(healingFrame!=frame){
         healingFrame=frame;healingForeground=false;
-        float mount[5][12];healingVisible=0;bool rightHand=false;const int previousGrabbed=healingGrabbed;
+        float mount[5][12];healingVisible=0;bool rightHand=false;
         healingPoseValid=healing&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid
             &&VRPose::GetHealingVisualTransforms(mount,&healingVisible,&healingGrabbed,&rightHand);
-        if(!healingPoseValid||healingGrabbed<0||rightHand!=healingRightHand||previousGrabbed!=healingGrabbed)healingHandAttachment.Reset();
         healingRightHand=rightHand;
         for(unsigned i=0;i<5;++i)if(healingVisible&(1u<<i)){
             if(!ComposeHeadCenteredMount(mount[i],G->vrViewCorrection3x4,G->vrEyeOffsetView[0],
@@ -49,8 +47,8 @@
                 if(healingGrabbed>=0){
 #if defined(METRO_SHARED_BODY_GRAB)
                     if(healingRightHand){
-                        float hand[12];const bool fresh=sSharedBodyRightSubmittedHand.Get(frame,hand);
-                        handOK=healingHandAttachment.Apply(frame,current,fresh,hand,healingParent[healingGrabbed]);
+                        float grip[12];handOK=sHealingRightSubmittedGrip.Get(frame,grip);
+                        if(handOK)MountMultiply(grip,HealingVisual::MeshToMount(),healingParent[healingGrabbed]);
                     }else
 #endif
                     {

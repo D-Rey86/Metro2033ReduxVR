@@ -22,6 +22,7 @@ static unsigned sLateVisibleFreeRightFrame=~0u;
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "SharedBodyGrab.h"
 #include "SharedHandContactBounds.h"
+#include "HealingRightGrip.h"
 #endif
 #include "JournalBookPage.h"
 #include "NpcLaserHistory.h"
@@ -12762,6 +12763,7 @@ static float sHealingRightInstance[16]={};
 static unsigned sHealingRightInstanceFrame=~0u;
 #if defined(METRO_SHARED_BODY_GRAB)
 static SharedBodyGrab::SubmittedHand sSharedBodyRightSubmittedHand;
+static SharedBodyGrab::SubmittedHand sHealingRightSubmittedGrip;
 #endif
 static float sLeftHandCompletedInstance[16] = {
 	1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
@@ -16955,7 +16957,8 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 	bool leftHand, bool rightHandOnly, unsigned chargerHandProfile)
 {
 #if defined(METRO_SHARED_BODY_GRAB)
-    float sharedRightPalm[3]={},sharedRightBounds[6]={};bool sharedRightPalmValid=false,sharedRightBoundsValid=false;
+    float sharedRightPalm[3]={},sharedRightBounds[6]={},healingRightGrip[12]={};
+    bool sharedRightPalmValid=false,sharedRightBoundsValid=false,healingRightGripValid=false;
 #endif
 	// Exact captured flamethrower body, not a count-only world-mesh match.
 	if (indexCount == 40740 && !classifying && !leftHand && !rightHandOnly) {
@@ -17393,6 +17396,8 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                                 memcpy(sharedRightPalm,liveCentre,sizeof(sharedRightPalm));sharedRightPalmValid=true;
                                 if(sSharedBodyRightSubmittedHand.frame!=G->frame_no)
                                     sharedRightBoundsValid=SharedHandContact::Bounds(reinterpret_cast<const float*>(boneBytes),964,indexCount==17784,sharedRightBounds);
+                                if(sHealingRightSubmittedGrip.frame!=G->frame_no)
+                                    healingRightGripValid=HealingVisual::RightModelGrip(reinterpret_cast<const float*>(boneBytes),964,indexCount==17784,healingRightGrip);
                             }
 #endif
 							free(boneBytes);
@@ -17794,8 +17799,15 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
                 if(rightHandOnly&&sharedRightPalmValid&&sSharedBodyRightSubmittedHand.frame!=G->frame_no
-                    &&VRPose::PublishSharedBodyRightPalm(modernInst,sharedRightPalm,sharedRightBoundsValid?sharedRightBounds:nullptr))
+                    &&VRPose::PublishSharedBodyRightPalm(modernInst,sharedRightPalm,sharedRightBoundsValid?sharedRightBounds:nullptr,
+                        healingRightGripValid?healingRightGrip:nullptr)){
                     sSharedBodyRightSubmittedHand.Store(modernInst,sharedRightPalm,G->frame_no);
+                    if(healingRightGripValid){
+                        float grip[12];const float zero[3]={};
+                        NativeVisualReplay::MountMultiply(modernInst,healingRightGrip,grip);
+                        sHealingRightSubmittedGrip.Store(grip,zero,G->frame_no);
+                    }
+                }
 #endif
 				mOrigContext1->UpdateSubresource(priv, 0, NULL, modernInst, 0, 0);
 

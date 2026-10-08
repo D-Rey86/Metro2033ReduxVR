@@ -9,7 +9,8 @@ static SharedBodyGrab::Pickup SharedBodyRightPickup(){
     return static_cast<SharedBodyGrab::Pickup>(InterlockedCompareExchange(&sSharedBodyRightPickup,0,0));
 }
 static SharedBodyGrab::OtherHandRelease sSharedLeftRelease;
-bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds){
+static bool StoreHealingRightGrip(const SharedBodyGrab::Contact& identity,const float controllerModel[12],const float modelGrip[12],float scale);
+bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds,const float* modelGrip){
     if(VRMenu::GetSettings().leftHandedMode||!IsNativePrimaryEmptyForFreeHand()
         ||!G->vrCachedViewValid||!G->vrStereoParamsValid)return false;
     AcquireSRWLockShared(&sSharedRightContactLock);
@@ -17,13 +18,14 @@ bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const
     ReleaseSRWLockShared(&sSharedRightContactLock);
     if(published)return true;
     EquipmentSnapshot snapshot{};SharedBodyGrab::Contact contact;SharedBodyGrab::Volume volume;
-    float controllerModel[12];
+    float controllerModel[12]={};const float scale=TrackingWorldScale();
     if(GetEquipmentSnapshot(snapshot)&&snapshot.rightValid&&SharedBodyGrab::ControllerPoint(
-        snapshot.right,snapshot.head,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],TrackingWorldScale(),parent,palm,contact.point,controllerModel)){
+        snapshot.right,snapshot.head,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],scale,parent,palm,contact.point,controllerModel)){
         contact.valid=true;contact.frame=snapshot.frame;contact.epoch=snapshot.body.epoch;
         contact.recenter=snapshot.recenter;contact.device=sHealingInputRightIndex;
         if(bounds)volume.Store(controllerModel,bounds);
     }
+    StoreHealingRightGrip(contact,controllerModel,modelGrip,scale);
     AcquireSRWLockExclusive(&sSharedRightContactLock);sSharedRightContact=contact;sSharedRightVolume=volume;ReleaseSRWLockExclusive(&sSharedRightContactLock);
     return contact.valid;
 }

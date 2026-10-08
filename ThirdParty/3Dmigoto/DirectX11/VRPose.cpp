@@ -1,5 +1,8 @@
 #include "PneumaticAttachmentSpace.h"
 #include "HealingGeometry.h"
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "HealingRightGrip.h"
+#endif
 #include "VRPose.h"
 #if defined(METRO_ARTICULATED_HANDS)
 #include "HandFingerInput.h"
