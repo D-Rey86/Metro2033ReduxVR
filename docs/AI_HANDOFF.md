@@ -1,3 +1,15 @@
+# Latest: physical throwable implementation underway, 2026-10-09
+
+Gameplay pickup/throwing is authorized, including unattended private game/runtime
+launches and desktop control. The installed DLL remains accepted C33; no new
+throwing candidate is installed. The new decision/motion core passed 990 checks
+and all 46 suites. Native one-count incendiary release and controlled linear
+velocity are privately measured; position/held grips and integration remain
+unproven. Failed probe contracts and recovery are recorded, not deployed. Read
+`docs/PHYSICAL_THROWABLES_DEVELOPMENT_2026-10-09.md` before continuing.
+
+---
+
 # Latest: C33 approved defaults for ALL nine items, 2026-10-09
 
 Dustin approved his complete current layout as the defaults. All nine saved
