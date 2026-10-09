@@ -1,3 +1,34 @@
+# C33 user-approved defaults for all equipment - October 9, 2026
+
+Dustin confirmed: "I want where I have everything now to be the new default."
+This supersedes earlier instructions to preserve the first five defaults or
+wait for preferred coordinates. All NINE saved rigid mounts from the game's
+`vr_equipment_layout.txt` were validated and embedded verbatim in Layout.Reset:
+charger, mask, filter, syringe row, lighter, knife holder, regular grenade,
+sticky grenade and incendiary. Original Anchor references stay unchanged so
+child spacing and authored geometry remain intact. No hand/input/render logic
+changed. Existing custom files retain precedence. Fresh installs and Reset
+Placement use this new approved layout.
+
+Exact source snapshot is tracked as
+`Tools/fixtures/approved_vr_equipment_layout_2026-10-09.txt`, SHA256
+`D59BBEA3392C40BE624475D874E4D759EE5840260166AEF57E832A890829FB1B`.
+The prior five-item fixture remains for backward compatibility tests. All 45
+C++ suites pass, including bit-for-bit comparison of every new default against
+the independent saved fixture, missing-file/reset behavior, legacy v1 layouts,
+and save/reload. Layout tests report 124,620 component comparisons. User headset
+placement is the authority for the geometry; no speculative transforms or new
+runtime performance cost were introduced. No game launch was needed.
+
+Candidate: `H:/MetroVR-private-work/body-throwables-20261009/candidates/c33-approved-layout`.
+DLL SHA256 `72AE63BEF5A3072B48FB2AB5EB809B05E5A23325797C08F604A1C5112A67AF87`.
+PDB SHA256 `4B9AD8093E9336B0CE856829CABB317912BBC8DDEA226DFBD391E2AE2175D706`.
+Baseline, test/build/install receipts: `Builds/approved-layout-20261009`.
+Enabled and default-off Release builds succeeded. Installed with Metro closed;
+saved layout, settings, saves and runtime files verified unchanged.
+
+---
+
 # C32 either-hand placement calibration - October 9, 2026
 
 Dustin requested right-grip placement and either-controller support for every

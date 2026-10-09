@@ -22,21 +22,29 @@ static void controller(float a,float b,float m[12]){
 int main(int argc,char** argv){
     Layout saved,preview;
     // Independent recorded calibration is the authority for embedded defaults.
-    assert(argc==2);FILE* recorded=nullptr;assert(!fopen_s(&recorded,argv[1],"r")&&recorded);
-    unsigned version=0;assert(fscanf_s(recorded,"METRO_BODY_LAYOUT %u",&version)==1&&version==1);
-    for(unsigned i=0;i<LegacyCount;++i){unsigned id=~0u;float expected[12];
+    assert(argc==3);FILE* recorded=nullptr;assert(!fopen_s(&recorded,argv[1],"r")&&recorded);
+    unsigned version=0;assert(fscanf_s(recorded,"METRO_BODY_LAYOUT %u",&version)==1&&version==2);
+    for(unsigned i=0;i<Count;++i){unsigned id=~0u;float expected[12];
         assert(fscanf_s(recorded," %u",&id)==1&&id==i);
         for(unsigned j=0;j<12;++j)assert(fscanf_s(recorded," %f",&expected[j])==1);
         assert(!memcmp(saved.mounts[i],expected,sizeof(expected))&&ValidMount(saved.mounts[i]));
     }
     fclose(recorded);
     auto missing=LoadEquipmentLayout();same(saved.mounts[0],missing.mounts[0],Count*12);
-    // Legacy five-item layouts keep their exact poses and add the four old anchors.
-    assert(CopyFileA(argv[1],"vr_equipment_layout.txt",FALSE));
-    auto legacy=LoadEquipmentLayout();same(saved.mounts[0],legacy.mounts[0],Count*12);
+    // Older custom layouts retain their five original poses; missing slots use new defaults.
+    Layout oldExpected=saved;
+    assert(!fopen_s(&recorded,argv[2],"r")&&recorded);
+    assert(fscanf_s(recorded,"METRO_BODY_LAYOUT %u",&version)==1&&version==1);
+    for(unsigned i=0;i<LegacyCount;++i){unsigned id=~0u;
+        assert(fscanf_s(recorded," %u",&id)==1&&id==i);
+        for(float& v:oldExpected.mounts[i])assert(fscanf_s(recorded," %f",&v)==1);
+    }
+    fclose(recorded);
+    assert(CopyFileA(argv[2],"vr_equipment_layout.txt",FALSE));
+    auto legacy=LoadEquipmentLayout();same(oldExpected.mounts[0],legacy.mounts[0],Count*12);
     FILE* migration=nullptr;assert(!fopen_s(&migration,"vr_throwable_layout.txt","w"));
     fputs("METRO_THROWABLE_LAYOUT 1\n0 -.3 -.4 .2\n1 .2 -.3 .1\n2 .3 -.2 .2\n3 .4 -.3 .3\n",migration);fclose(migration);
-    legacy=LoadEquipmentLayout();same(saved.mounts[0],legacy.mounts[0],LegacyCount*12);
+    legacy=LoadEquipmentLayout();same(oldExpected.mounts[0],legacy.mounts[0],LegacyCount*12);
     assert(legacy.mounts[Knife][3]==-.3f&&legacy.mounts[Incendiary][11]==.3f);
     assert(SaveEquipmentLayout(saved)); // v2 takes precedence over the legacy override
     auto unified=LoadEquipmentLayout();same(saved.mounts[0],unified.mounts[0],Count*12);

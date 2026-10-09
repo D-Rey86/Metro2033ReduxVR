@@ -1,3 +1,15 @@
+# Latest: C33 approved defaults for ALL nine items, 2026-10-09
+
+Dustin approved his complete current layout as the defaults. All nine saved
+mounts are now embedded exactly, including changes to the original equipment.
+This supersedes older notes below saying to wait or preserve the first five
+old defaults. The recorded v2 fixture is
+`Tools/fixtures/approved_vr_equipment_layout_2026-10-09.txt`. All 45 tests pass;
+old v1 custom layouts remain compatible. See the latest C33 section of
+`docs/BODY_THROWABLES_DEVELOPMENT_2026-10-09.md` for hashes and receipts.
+
+---
+
 # Latest: C32 either-hand placement calibration, 2026-10-09
 
 BODY > EQUIPMENT PLACEMENT now uses either grip for all nine equipment mounts.
