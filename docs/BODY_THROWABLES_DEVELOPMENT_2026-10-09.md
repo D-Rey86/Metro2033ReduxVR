@@ -1,104 +1,166 @@
-# Body grenade and knife display development
+# Body grenade and throwing knife preview — October 9, 2026
 
-Dustin authorized starting body grenades and throwing knives and requested a
-compact inventory display. He accepted one representative knife and one grenade
-per type, with exact counts appearing only when a hand is near the holder. Empty
-holders remain, but their item models disappear. This supersedes the assumption
-that every inventory item needs its own visible copy.
+## Installed result and next check
 
-## Current implementation boundary
+C29i is installed on `codex/ik-hands-collision`. Four compact belt holders show
+one throwing knife and one regular, sticky and incendiary grenade when their
+stock is positive. Empty holders remain and show zero when approached. Exact
+counts appear only near either hand. Unknown stock fabricates neither an item
+nor zero. The holders do not yet respond to grip: pickup, fixed held grips,
+arming and physical throwing are subsequent milestones in
+[the throwing plan](PHYSICAL_THROWABLES_PLAN_2026-10-09.md).
 
-The initial display policy is implemented in BodyThrowableDisplay.h. It supports
-four presentation slots: knife, grenade, sticky grenade and incendiary. These are
-presentation categories; the engine mapping still needs live confirmation.
-Stock is supplied by a future verified adapter. Known positive stock draws one
-representative per type; known zero draws an empty holder and a nearby zero count.
-Unknown stock draws neither an item nor a fabricated count. Gameplay visibility
-gates all surfaces. Exact bounded count formatting requires no allocation.
+Dustin explicitly authorized private-runtime/game control and continuing
+regardless of usage. The owned private game exited normally after verification;
+the owned private runtime was stopped. Normal SteamVR settings/registry, saves
+and game configuration remain unchanged. No push, release or asset redistribution.
 
-The focused test passes41 checks: stock changes, zero/unknown distinction,
-contextual visibility, inactive gameplay, and full unsigned count formatting.
-It is registered in the public C++ test runner. The policy is not wired into
-production rendering or native inventory yet. The installed C28 DLL/PDB remains
-the user-accepted syringe build; no throwable visuals are installed or claimed
-testable in game.
+The necessary physical check is to look down at the belt and approach each
+holder with each hand. Confirm comfortable placement, nearby count readability
+and an uncluttered layout. Holster first to inspect the ordinary right hand.
+These are proposed UX defaults, not measured anatomical offsets. Physical fit
+acceptance has not happened yet.
 
-## Private asset and native evidence
+Installed DLL: `0190653D2B24EF7FF8EDA1F4D4348DA5D8442571F8D7EE185859652DBFE84507`.
+PDB: `A79E0561E2108838324D2E8CDDC8C5B0F2D2A27E3AB88E1D636B5F493D08982A`.
+Candidate: `H:/MetroVR-private-work/body-throwables-20261009/candidates/c29i`.
+Installed `VisualGestures/native-throwables` matches private package 03 exactly.
 
-New working directory: Builds/body-throwables-20261009. Its baseline preserves33
-CURRENT files, including the exact installed C28 pair, current saves/configs and
-normal runtime configuration. Do not restore an earlier user snapshot.
+## Native contract and rendering
 
-The previously reviewed archive decoder was loaded as five isolated functions
-after matching SHA2568c0c6b694b8b6c7320482add1e47bb8af6eebfc8af46225c63b816ebb6e44679.
-No GUI initialization or archive modification occurred. Two catalogue passes
-extracted private model/skeleton candidates. Original bytes and hashes are
-preserved under assets/ and assets-bombs/; no game-derived payload is committed.
+Read-only census, exact getter disassembly and native inventory HUD agree on
+the current checkpoint: zero knives, two regular, zero sticky, four incendiary.
+No inventory methods were invoked and no stock/health fields were written.
+Controlled native consumption/pickup and projectile ownership need separate
+proof before physical throwing is implemented.
 
-The existing geometry auditor decodes these useful candidates:
+Player equipment is at `+B70`; cache readiness is DWORD `+E8 == 1`. Equipment
+vtable slots `B8/C8` must resolve to RVAs `4F8840/4F70D0`. Typed cached interfaces
+are at `+38 + type*8`; type byte is `+AA`. Each exact vtable and seven-byte direct
+getter is validated before reading the field. Failed reads become unknown.
 
-- HUD att_knife: two rigid parts,256 total vertices; original
-  wpn34/wpn34_4knifes texture. A separate world knife is66 vertices.
-- stalker_grenade_holder: one rigid part,362 vertices, native holder geometry.
-- att_bomb_low:966 vertices, native wpn/wpn_bomb texture, two bone influences.
-- att_bomb_hard:966-vertex spiked body plus320-vertex lighter part.
-- att_bomb_flame: three rigid parts totalling1,136 vertices, molotov texture.
+| Presentation | Type | Vtable RVA | Getter RVA | Count field |
+| --- | ---: | --- | --- | --- |
+| Throwing knife | 14 | A8F330 | 1EA308 | +31C |
+| Regular | 3 | A86450 | 1EA318 | +6EC |
+| Sticky | 9 | A89370 | 1EA318 | +6EC |
+| Incendiary | 13 | A86450 | 1EA318 | +6EC |
 
-The similarly named att_grenade and grenade_root also contain gun attachment
-geometry. Their names do not establish the throwable model; do not instantiate
-them wholesale. Audits preserve the original vertex/index/material streams and
-weight sums. Native resting palettes, materials, scale and live draw correctness
-remain qualification work before an installed body renderer.
+Type 11 is the melee knife with a constant getter, not throwing knife stock.
+Supported executable SHA256:
+`183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15`.
 
-The native executable still matches supported SHA256
-183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15.
-Offline inspection uses the preserved October7 loaded image with its original
-module receipt. Relevant static findings:
+`BodyThrowableVisual.inl` reuses this frame's equipment snapshot and resolved
+gas-mask player. Opaque meshes and labels share a presentation cache keyed by
+frame, player, recenter and body epoch. Left proximity uses rendered anatomical
+contact; right uses the shared right hand box or accepted palm fallback when
+armed. Entry/exit radii are 16/19 cm; epoch changes/stale gaps reset hysteresis.
+Overlapping nearby holders can both show counts. Cached seven-segment geometry
+supports the complete unsigned count range without per-frame string allocation.
 
-- Equipment cache getter4F70D0 reads populated type slots at+0x38+type*8.
-- Equipment count interface slot0xB8 resolves4F8840. Its ordinary path scans the
-  inventory vector, matches item native type at+0xAA, checks item availability
-  at virtual0x48, then sums item count getter0x200. A different option includes
-  additional container handling; do not assume the option's meaning.
-- Dynamite action55 reaches4FB0D0. Its selection chain distinguishes native
-  candidate types3/9/13; another route tests14. Model names and these branches
-  are leads, not a completed runtime type/count map.
-- Fast knife action56 reaches4F9150 and searches type11. It must not be assumed
-  to mean the throwable knife; the similarly named regular knife action52 is
-  refused by this equipment dispatcher.
+Six cached rigid resources use the existing opaque equipment pass, camera,
+lighting, stereo outputs and foreground depth range. One grenade holder resource
+is instanced three times. Counts share the calibration renderer and stereo
+targets with independent eye projections. C29i prepares the label shader during
+asset loading, before the first reach. No inventory scan, global search, input
+enumeration, extra physics query, camera, render texture, GPU readback or
+per-frame logging was added. Existing foreground drawing remains; environmental
+collision/depth occlusion is not introduced here.
 
-Private action/census/disassembly receipts preserve those findings. No native
-method was called and no inventory was written.
+The original five-item layout files/defaults and input logic are unchanged.
+Default torso-frame anchors, in metres, are knife `(-.22,-.54,.13)`, regular
+`(.13,-.54,.13)`, sticky `(.235,-.54,.13)`, incendiary `(.34,-.54,.13)`.
+An independent optional file is read once with strict ordered IDs, finite
+coordinates within one metre and no trailing data:
 
-## Next verification
+```text
+METRO_THROWABLE_LAYOUT 1
+0 -0.22 -0.54 0.13
+1 0.13 -0.54 0.13
+2 0.235 -0.54 0.13
+3 0.34 -0.54 0.13
+```
 
-Tools/observe_native_throwable_inventory.py is a read-only census for an already
-running supported process. It validates native executable/physics identity,
-player/controller coherence, equipment count/cache method identities, cache
-readiness, bounded inventory length, executable getter addresses and stable
-vector identity. It records item types and getter bytes; it does not infer stock
-from guessed fields or call methods. Syntax and missing-process refusal pass.
+No `vr_throwable_layout.txt` is installed now. The forward visual fixture was
+removed before the final belt/default comparison. There is no new calibration UI.
 
-A fresh isolated null-HMD/synthetic-controller profile is prepared under
-runtime-01 using the prior verified analog driver. Preparation proves path
-isolation and unchanged normal configuration, not a live runtime. Its launcher
-checks exact C28 identity and private driver ownership.
+## Original assets and rejected experiments
 
-Dustin's desktop permission question is pending: may Metro/private SteamVR be
-opened for native count/model verification? Neither was launched in this turn.
-His current availability cannot be inferred from silence. Continue only after
-his explicit answer for the launch; preserve any existing session.
+Game-derived bytes remain private/ignored. `prepare_throwable_visuals.py` builds
+a fresh output from audited mesh/texture bytes without changing archives or the
+game. Original coordinates/normals/UVs/weights remain; rigid bone rows map to
+identity and u16 indices widen losslessly. Native position scale is `3/8192`.
 
-After permission: load the existing Continue, census actual inventory interfaces,
-trace the concrete count getters and reconcile against native inventory display.
-Then verify decreases/increases with controlled native actions and pickups,
-including zero and unavailable states. Preserve saves/configs and the confirmed
-C28 pair. Only then connect actual counts to body rendering and contextual labels.
+| Asset | Vertices / indices | Original selection |
+| --- | --- | --- |
+| Knife | 223 / 807 | att_knife body; selflight overlay excluded |
+| Regular | 966 / 3846 | att_bomb_low body |
+| Sticky | 966 / 3846 | predohranitel/bomb_shipy.mesh body; lighter excluded |
+| Incendiary | 1092 / 4290 | att_bomb_flame parts 0+1; eye_add excluded |
+| Knife holder | 108 / 204 | att_knives0_01 |
+| Grenade holder | 362 / 792 | stalker_grenade_holder |
 
-Subsequent implementation uses measured original models with the existing
-equipment surfaces/camera/material adapter; no extra camera or render texture.
-Cache stock and label geometry, reuse hand/holder contact calculations and keep
-counts hidden outside the nearby interaction. Preserve existing five-item layout
-files/defaults while adding throwable holders. Final positions and text size
-need headset reach/readability acceptance. Physical throwing follows the separate
-PHYSICAL_THROWABLES_PLAN_2026-10-09.md milestones.
+The incendiary's selflight part 1 is its main casing, not an optional glow.
+Both casing parts use the original molotov texture and stored opaque adapter.
+The regular/sticky bump alias is native `wpn34/wpn34__bomb_bump` (two underscores),
+read from metadata. att_bomb_hard's unavailable spikes texture was rejected.
+
+Two failed visual experiments restored C28 before corrections: C29d holders
+covered items; actual projection/bounds proved the depth sign error. Backing is
+now positive mount Z by holder half-depth + item half-depth + 2 mm. C29g showed
+incendiary caps without a body; original geometry proved the missing casing.
+Package 03 includes both casing parts. Knife geometry proves +Z blade tip;
+its basis stores blade down, handle up. Grenades retain their vertical basis.
+
+## Verification, performance and recovery
+
+Private evidence root: `Builds/body-throwables-20261009`.
+
+- All 45 public C++ suites pass; focused display/glyph/spatial test: 361 checks.
+  Opt-in C29i and default-off final isolated builds pass.
+- Hardware and WARP count tests cover stereo, hidden labels, zero/full-width
+  counts and context restoration. All six assets plus legacy healing pass cache
+  replay tests on both (257 checks/run); complete incendiary separately passes.
+- C29h forward fixture captures 49–52 prove left regular count 2, armed-right
+  incendiary count 4, empty knife count 0, complete casing visuals and labels
+  disappearing after withdrawal. Native stock remains unchanged.
+- Final C29i belt receipts `runtime-c29i-before-hover.txt`,
+  `runtime-c29i-belt-near.txt`, `runtime-c29i-belt-away.txt`,
+  `runtime-c29i-paused.txt` prove all six resources, precreated label renderer,
+  expected stock, normal-belt proximity flags, withdrawal and settled pause gate.
+- Matched gameplay captures/censuses and CSV files use
+  `c28-gameplay-valid-*`, `c29i-gameplay-valid-*`, and
+  `timing-{c28,c29i}-gameplay-valid.csv` names.
+
+Same Dead City checkpoint, private runtime, settings and fixed controller poses;
+20-second completed compositor histories, without concurrent compilation/tests:
+
+| Build | Samples | GPU median | GPU p95 | Interval median | Interval p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C28 | 1123 | 14.471 ms | 15.885 ms | 12.971 ms | 15.464 ms |
+| C29i belt defaults | 1127 | 14.449 ms | 16.549 ms | 13.010 ms | 15.768 ms |
+
+Median is effectively unchanged; GPU p95 is 0.664 ms higher. One short pair
+cannot attribute that tail difference or prove no performance regression.
+This is null-HMD desktop evidence, not headset refresh-rate/allocation-pressure
+or AMD hardware qualification. The earlier C28 menu sample is invalid, and
+C29h forward fixture timing is not the matched belt comparison.
+
+Latest baseline `baseline/receipt.json` preserves 33 current files including
+accepted C28 DLL/PDB. `final-recovery-c29i.json` verifies all 31 nonbinary files
+identical, zero restoration writes, private process cleanup and no fixture.
+Never restore older syringe/C25/C27 save snapshots over current user saves.
+
+An earlier GPU timeout (LiveKernelEvent 141, nvlddmkm) preceded C29h's launch
+and aborted the old compositor; this does not establish mod causation. The
+replacement private compositor ran C29h, C28 and C29i without another recorded
+fence/watchdog error. No driver, clock, settings or reboot changes were made.
+Windows desktop capture remained broken with 0x887A0005; accessibility activation
+and the private OpenVR mirror supplied later verification. Do not retry stale
+desktop coordinates. WER evidence is `gpu-incident-wer.json`.
+
+An SDK chaperone pitch experiment was ineffective (null driver discards pitch);
+original identity was restored and the private-only chaperone file archived
+after cleanup. Normal chaperone was untouched. Existing holster/shared equipment
+suites and legacy healing GPU tests pass; this was not a new full interaction
+playthrough. Physical fit/readability is the next required human check.

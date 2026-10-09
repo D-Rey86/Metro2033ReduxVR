@@ -10325,6 +10325,7 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 }
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "SharedBodyGrabInput.inl"
+#include "BodyThrowableVisual.inl"
 #endif
 #include "EquipmentCalibrationInput.inl"
 #endif

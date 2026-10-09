@@ -1,16 +1,49 @@
-# 2026-10-09 Body throwable display started
+# 2026-10-09 C29i body throwable display installed
 
-Dustin authorized body grenade/knife work and accepted one representative per
-type with exact counts shown only near the holder; empty holders remain.
-See BODY_THROWABLES_DEVELOPMENT_2026-10-09.md for the initial checkpoint.
-Display policy and41 focused checks pass. Private native model/geometry census
-found knife, holder and three bomb candidates. Static native count interface
-traced; concrete item types/getters need live confirmation. Read-only census
-probe and fresh isolated runtime profile are prepared. Desktop launch permission
-question is pending; no game/runtime was opened. All33 current baseline files
-remain identical; user-accepted C28 is installed unchanged. Throwable body
-visuals are not yet installed/testable. Do not claim physical throwing or live
-stock validation. Baseline: Builds/body-throwables-20261009/baseline/receipt.json.
+Dustin authorized private-runtime/game control and continuing regardless of
+usage. One knife and one grenade per type now display at compact belt holders
+when stock is positive. Empty holders remain; exact counts appear only near
+either hand. Unknown stock does not fabricate zero. This is a display preview:
+holders do not yet respond to grip; physical pickup/arming/throwing remain next
+milestones. See [development and evidence](BODY_THROWABLES_DEVELOPMENT_2026-10-09.md).
+
+Installed C29i DLL
+0190653D2B24EF7FF8EDA1F4D4348DA5D8442571F8D7EE185859652DBFE84507;
+PDB A79E0561E2108838324D2E8CDDC8C5B0F2D2A27E3AB88E1D636B5F493D08982A.
+Candidate H:/MetroVR-private-work/body-throwables-20261009/candidates/c29i.
+Private package-03 is installed at VisualGestures/native-throwables. No fixture
+layout remains. Existing five-item layout/defaults and input logic are unchanged.
+Optional independent vr_throwable_layout.txt supports strict version-1 anchors.
+
+Actual native getters and HUD agree: [knife,regular,sticky,incendiary]=[0,2,0,4].
+Typed interfaces are [14,3,9,13]; type11 is melee, not throwing knife stock.
+No native inventory calls/writes. Forward fixture runtime captures prove left
+2, armed-right4, empty0, complete original casing visuals and withdrawal hiding.
+Final C29i normal belt receipts prove asset readiness, label prewarming, hover,
+withdrawal and settled pause gating. All45 C++ suites pass; focused361 checks;
+hardware/WARP glyph and six rigid asset plus legacy healing tests pass. Opt-in
+and default-off builds pass. No full new physical interaction playthrough.
+
+Same-scene 20-second C28/C29i timing: GPU median14.471/14.449ms;
+p9515.885/16.549ms. Tail difference remains unqualified; one null-HMD pair is
+not proof of no performance regression, headset frame pacing or AMD acceptance.
+No additional physics queries, cameras, render textures, device enumeration,
+per-frame formatted logs or strings. Existing outputs/material adapters reused.
+
+Private evidence Builds/body-throwables-20261009. Latest baseline/receipt.json
+preserves accepted C28 and current saves/configs. Final recovery verifies all31
+nonbinary files unchanged; no restoration writes. Owned Metro exited normally
+and owned private SteamVR stopped. Normal runtime settings/registry untouched.
+Earlier GPU timeout/old compositor abort preceded C29h launch; causation unknown.
+Replacement compositor ran later C29h/C28/C29i tests without another fence error.
+Windows capture helper still failed0x887A0005; accessibility activation and SDK
+mirror worked. No driver/clock/settings/reboot changes. Private pitch experiment
+restored identity and private chaperone file archived. Do not retry stale UI.
+
+Next required human check: look down, approach each holder with each hand,
+confirm placement/count readability/clutter. Holster to inspect ordinary right
+hand. Belt positions are proposed UX defaults, not measured fit. Do not claim
+throwing is implemented or duplicate one item per unit of stock. No push/release.
 
 # 2026-10-09 Syringe acceptance and throwable plan
 

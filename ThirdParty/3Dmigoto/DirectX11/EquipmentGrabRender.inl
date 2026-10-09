@@ -1,15 +1,19 @@
 // Draw after the native transparent equipment stage, into the same eye targets.
 // Check the optional flag before any GPU work or geometry preparation.
-if(VRPose::IsEquipmentGrabCalibrationActive()&&boundary&&phase==2&&ready&&known
+if(boundary&&phase==2&&ready&&known
     &&sceneUpdate.replay&&generation==current&&G->vrCachedViewValid&&G->vrStereoParamsValid){
-    static std::unique_ptr<EquipmentGrabRenderer> grabRenderer;
-    static ID3D11Device1* grabDevice=nullptr;
-    static unsigned grabFrame=~0u;
     if(grabDevice!=device.Get()){grabRenderer.reset();grabDevice=device.Get();grabFrame=~0u;}
     if(grabFrame!=frame){
         VRPose::EquipmentGrabBox boxes[10];const unsigned count=VRPose::GetEquipmentGrabBoxes(boxes,10);
+#if defined(METRO_SHARED_BODY_GRAB)
+        VRPose::ThrowableHolder holders[4];
+        const bool holdersValid=VRPose::GetThrowableHolders(holders);
+        bool counters=false;if(holdersValid)for(const auto& h:holders)counters=counters||h.counter;
+#else
+        const bool counters=false;
+#endif
         EyeBindings eyes[2];
-        if(count&&routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,eyes)){
+        if((count||counters)&&routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,eyes)){
             if(!grabRenderer)grabRenderer.reset(new EquipmentGrabRenderer);
             if(grabRenderer->Init(device.Get())){
                 // Same first-eye subtraction and correction as equipment. Eye 1
@@ -23,7 +27,11 @@ if(VRPose::IsEquipmentGrabCalibrationActive()&&boundary&&phase==2&&ready&&known
                         VRPose::Multiply4x4Affine3x4(corrected,parent,eyeMatrix[e]);
                     }
                     ID3D11RenderTargetView* outputs[2]={eyes[0].outputs[0],eyes[1].outputs[0]};
-                    if(grabRenderer->Draw(context,outputs,sRSViewport,eyeMatrix,boxes,count))grabFrame=frame;
+                    bool passed=!count||grabRenderer->Draw(context,outputs,sRSViewport,eyeMatrix,boxes,count);
+#if defined(METRO_SHARED_BODY_GRAB)
+                    passed=passed&&(!counters||grabRenderer->DrawCounts(context,outputs,sRSViewport,eyeMatrix,holders));
+#endif
+                    if(passed)grabFrame=frame;
                 }
             }
         }

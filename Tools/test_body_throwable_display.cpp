@@ -1,4 +1,6 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/BodyThrowableDisplay.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/BodyThrowableCounter.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/BodyThrowableGeometry.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,5 +27,19 @@ int main(){
     check(CountText(10,label)==2&&std::strcmp(label,"10")==0);
     check(CountText(4294967295u,label)==10&&std::strcmp(label,"4294967295")==0);
     check(CountText(3,nullptr)==0);
+    BodyThrowableCounter::Glyph glyph;glyph.Set(0);check(glyph.Size()==42);
+    glyph.Set(8);check(glyph.Size()==48);glyph.Set(888888888u);check(glyph.Size()==384);
+    glyph.Set(4294967295u);check(glyph.Size()<=426&&glyph.Size()>6);
+    const auto size=glyph.Size();auto first=glyph.Points()[0];glyph.Set(4294967295u);
+    check(glyph.Size()==size&&glyph.Points()[0].x==first.x&&glyph.Points()[0].y==first.y);
+    for(unsigned i=0;i<glyph.Size();++i)check(std::isfinite(glyph.Points()[i].x)&&std::isfinite(glyph.Points()[i].y));
+    check(BodyThrowableGeometry::Near({.15f,0,0},{},false));
+    check(!BodyThrowableGeometry::Near({.18f,0,0},{},false));
+    check(BodyThrowableGeometry::Near({.18f,0,0},{},true));
+    check(!BodyThrowableGeometry::Near({.20f,0,0},{},true));
+    check(BodyThrowableGeometry::HolderBacking(0)-75.f*3.f/8192.f>56.5f*3.f/8192.f);
+    for(unsigned i=1;i<4;++i)check(BodyThrowableGeometry::HolderBacking(i)-92.5f*3.f/8192.f>71.5f*3.f/8192.f);
+    float knife[12];BodyThrowableGeometry::MeshToMount(0,knife);
+    check(knife[6]<0&&knife[9]>0); // measured +Z tip down; right-handed basis
     std::printf("PASS %u body throwable representative/count visibility checks\n",checks);
 }

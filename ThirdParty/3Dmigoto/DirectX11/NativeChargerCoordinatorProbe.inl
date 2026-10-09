@@ -8,6 +8,9 @@
 #include "NativeFilterCachedAsset.h"
 #include "NativeHealingCachedAsset.h"
 #include "HealingGeometry.h"
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "BodyThrowableGeometry.h"
+#endif
 #include "NativeLighterCachedAsset.h"
 #include "LighterGeometry.h"
 #endif
@@ -65,6 +68,12 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
     static RenderedHandAttachment renderedHandAttachment;
     static float canonicalInstances[6][16]={},anchorFromCapture[12]={};
     static LiveTexture textures[3];static LiveConstant screen;
+#if defined(METRO_GAS_MASK_VISUAL)
+    // Shared by optional calibration outlines and nearby inventory counts.
+    static std::unique_ptr<EquipmentGrabRenderer> grabRenderer;
+    static ID3D11Device1* grabDevice=nullptr;
+    static unsigned grabFrame=~0u;
+#endif
     static ComPtr<ID3D11Buffer> screenSource;
     static bool screenSeen=false,screenConflict=false,lightSeen=false,lightConflict=false;
     static LaserLightCBSnapshot ambient={},light={};
@@ -507,6 +516,9 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
 #include "NativeGasMaskRender.inl"
 #include "NativeFilterRender.inl"
 #include "NativeHealingRender.inl"
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "BodyThrowableRender.inl"
+#endif
 #include "NativeLighterRender.inl"
 #include "EquipmentGrabRender.inl"
 #endif

@@ -25,6 +25,9 @@ struct ID3D11RenderTargetView;
 namespace VRPose {
 #if defined(METRO_SHARED_BODY_GRAB)
     bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds=nullptr,const float* modelGrip=nullptr);
+    struct ThrowableHolder { float mount[12]; std::uint32_t count; bool item,counter; };
+    void SetThrowableVisualReady(bool ready);
+    bool GetThrowableHolders(ThrowableHolder out[4]);
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
     bool GetFreeHandFingerCurls(bool left,float out[5]);
