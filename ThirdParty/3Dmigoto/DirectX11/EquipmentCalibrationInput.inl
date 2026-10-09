@@ -1,13 +1,67 @@
+// Contact geometry is already measured by the renderer. Reuse the free hand's
+// oriented volume, or the native right palm bounds when a weapon is equipped.
+static bool RightCalibrationBox(const EquipmentSnapshot& snapshot,float box[12],EquipmentBody::Point& half){
+    if(!snapshot.rightValid)return false;
+#if METRO_SHARED_BODY_GRAB
+    if(SharedRightHandBox(snapshot,box,half))return true;
+#endif
+    AcquireSRWLockShared(&sHealingRightLock);
+    float bounds[6];memcpy(bounds,sHealingRightBounds,sizeof(bounds));
+    const bool valid=sHealingRightKnown&&snapshot.frame-sHealingRightFrame<=1
+        &&snapshot.body.epoch==sHealingRightEpoch&&snapshot.recenter==sHealingRightRecenter
+        &&sHealingRightDevice==sHealingInputRightIndex;
+    ReleaseSRWLockShared(&sHealingRightLock);
+    if(!valid)return false;
+    float local[12]={1,0,0,(bounds[0]+bounds[3])*.5f,0,1,0,(bounds[1]+bounds[4])*.5f,
+        0,0,1,(bounds[2]+bounds[5])*.5f};
+    half={(bounds[3]-bounds[0])*.5f,(bounds[4]-bounds[1])*.5f,(bounds[5]-bounds[2])*.5f};
+    NativeVisualReplay::MountMultiply(snapshot.right,local,box);
+    return NativeVisualReplay::MountFinite(box,12)&&EquipmentBody::Finite(half);
+}
+static int FindRightCalibrationPickup(const EquipmentSnapshot& snapshot){
+    float box[12];EquipmentBody::Point half;
+    const float scale=TrackingWorldScale();
+    if(!std::isfinite(scale)||scale<=0||!RightCalibrationBox(snapshot,box,half))return -1;
+    bool ready[EquipmentLayout::Count]={true,
+        InterlockedCompareExchange(&sGasMaskVisualReady,0,0)!=0,
+        InterlockedCompareExchange(&sFilterVisualReady,0,0)!=0,
+        InterlockedCompareExchange(&sHealingVisualReady,0,0)!=0,
+        InterlockedCompareExchange(&sLighterVisualReady,0,0)!=0};
+#if METRO_SHARED_BODY_GRAB
+    for(unsigned i=EquipmentLayout::Knife;i<EquipmentLayout::Count;++i)
+        ready[i]=InterlockedCompareExchange(&sThrowableVisualReady,0,0)!=0;
+#endif
+    int hit=-1;float nearest=1e9f;
+    for(unsigned i=0;i<EquipmentLayout::Count;++i)if(ready[i]){
+        const unsigned slots=i==EquipmentLayout::Syringes?5:1;
+        for(unsigned slot=0;slot<slots;++slot){
+            float item[12],inverse[12],relative[12];
+            const auto anchor=i==EquipmentLayout::Syringes?HealingVisual::Anchor(slot):EquipmentLayout::Anchor(i);
+            if(!EquipmentMount(i,snapshot.body,anchor,item)||!NativeVisualReplay::MountInverse(item,inverse))continue;
+            NativeVisualReplay::MountMultiply(inverse,box,relative);
+            // Same native visual units and SAT policy as right-hand syringe pickup.
+            for(float& v:relative)v*=scale;
+            if(i<EquipmentGrab::Count){if(!EquipmentGrabHit(i,relative,half))continue;}
+#if METRO_SHARED_BODY_GRAB
+            else if(!BodyThrowableGeometry::Near({relative[3]/scale,relative[7]/scale,relative[11]/scale},{},false))continue;
+#endif
+            const float distance=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
+            if(distance<nearest){nearest=distance;hit=int(i);}
+        }
+    }
+    return hit;
+}
 static bool sEquipmentCalibrationOwnsInput=false;
-static void UpdateEquipmentCalibration(bool grip,float width,float height,float depth){
+static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,float height,float depth){
+    const bool grips[2]={grip,rightGrip};
     static EquipmentLayout::Layout saved=LoadEquipmentLayout();
-    static EquipmentLayout::Drag drag;
+    static EquipmentLayout::TwoHandDrag drag;
     static EquipmentGrab::Settings grabSaved=LoadEquipmentGrabSettings(),grabPreview=grabSaved;
     static EquipmentGrab::Repeat repeat[3];
     static bool previousGrip=false;
     static unsigned long long grabEpoch=0;
     const bool pressed=grip&&!previousGrip;previousGrip=grip;
-    static unsigned recenter=~0u,device=~0u;
+    static unsigned recenter=~0u,device=~0u,rightDevice=~0u;
     static bool releaseGuard=false;
     static bool initialized=false;
     if(!initialized){
@@ -20,9 +74,9 @@ static void UpdateEquipmentCalibration(bool grip,float width,float height,float 
     if(!active&&!command&&!releaseGuard){sEquipmentCalibrationOwnsInput=false;return;}
     EquipmentSnapshot snapshot{};
     const bool valid=IsGameplayModeActive()&&!IsPauseMenuExpected()&&!VRMenu::IsOpen()
-        &&!VRMenu::GetSettings().gamepadMode&&GetEquipmentSnapshot(snapshot)&&snapshot.leftValid;
+        &&!VRMenu::GetSettings().gamepadMode&&GetEquipmentSnapshot(snapshot);
     if(command){
-        drag.Cancel(grip);releaseGuard=true;
+        drag.Cancel(grips);releaseGuard=true;
         grabPreview=grabSaved;InterlockedExchange(&sEquipmentGrabSelected,-1);
         for(auto& r:repeat)r=EquipmentGrab::Repeat{};
         if(command==2){EquipmentLayout::Layout defaults;
@@ -37,22 +91,22 @@ static void UpdateEquipmentCalibration(bool grip,float width,float height,float 
         else{active=true;InterlockedExchange(&sEquipmentCalibrationKind,command==3?1:0);InterlockedExchange(&sEquipmentCalibrationStatus,0);}
         InterlockedExchange(&sEquipmentCalibrationActive,active?1:0);
     }
-    if(!grip)releaseGuard=false;
+    if(!grip&&!rightGrip)releaseGuard=false;
     sEquipmentCalibrationOwnsInput=active||releaseGuard;
     // Move exactly with the cached controller. A recenter, device change or
     // menu cancels the preview; it never writes an interrupted pose to disk.
-    const bool poseReset=recenter!=snapshot.recenter||device!=sChargerInputLeftIndex;
-    if(poseReset)drag.Cancel(grip);
-    recenter=snapshot.recenter;device=sChargerInputLeftIndex;
+    const bool poseReset=recenter!=snapshot.recenter||device!=sChargerInputLeftIndex||rightDevice!=sHealingInputRightIndex;
+    if(poseReset)drag.Cancel(grips);
+    recenter=snapshot.recenter;device=sChargerInputLeftIndex;rightDevice=sHealingInputRightIndex;
     const bool sizing=IsEquipmentGrabCalibrationActive();
     int selected=int(InterlockedCompareExchange(&sEquipmentGrabSelected,0,0));
-    if(!sizing||!valid||poseReset||grabEpoch!=snapshot.body.epoch){
+    if(!sizing||!valid||!snapshot.leftValid||poseReset||grabEpoch!=snapshot.body.epoch){
         grabPreview=grabSaved;selected=-1;InterlockedExchange(&sEquipmentGrabSelected,-1);
         for(auto& r:repeat)r=EquipmentGrab::Repeat{};
     }
     grabEpoch=snapshot.body.epoch;
     int hit=-1;float nearest=1e9f;
-    if(active&&valid&&!releaseGuard&&(sizing?(pressed&&selected<0):drag.WantsPickup(grip))){
+    if(active&&valid&&snapshot.leftValid&&!releaseGuard&&(sizing?(pressed&&selected<0):drag.WantsPickup(0,grip))){
         bool touches[EquipmentLayout::Count]={RenderedHandTouchesChargerHandle(),
             InterlockedCompareExchange(&sGasMaskVisualReady,0,0)&&TouchesVisibleGasMask(snapshot),
             InterlockedCompareExchange(&sFilterVisualReady,0,0)&&TouchesVisibleFilter(snapshot),
@@ -85,7 +139,7 @@ static void UpdateEquipmentCalibration(bool grip,float width,float height,float 
                 }
             }
     }
-    if(sizing&&valid&&!releaseGuard){
+    if(sizing&&valid&&snapshot.leftValid&&!releaseGuard){
         if(pressed){
             if(selected>=0){
                 if(SaveEquipmentGrabSettings(grabPreview)){grabSaved=grabPreview;InterlockedExchange(&sEquipmentCalibrationStatus,7);}
@@ -105,11 +159,19 @@ static void UpdateEquipmentCalibration(bool grip,float width,float height,float 
     }
     AcquireSRWLockExclusive(&sEquipmentGrabLock);sEquipmentGrabSettings=grabPreview;ReleaseSRWLockExclusive(&sEquipmentGrabLock);
     EquipmentLayout::Layout preview=saved;
-    if(drag.Update(grip,active&&valid&&!sizing,hit,snapshot.body,snapshot.left,saved,preview)){
+    int hits[2]={hit,-1};
+    if(active&&valid&&!sizing&&!releaseGuard&&drag.WantsPickup(1,rightGrip))
+        hits[1]=FindRightCalibrationPickup(snapshot);
+    const bool handValid[2]={active&&valid&&!sizing&&!releaseGuard&&snapshot.leftValid,
+        active&&valid&&!sizing&&!releaseGuard&&snapshot.rightValid};
+    const float* const controllers[2]={snapshot.left,snapshot.right};
+    const int placed=drag.Update(grips,handValid,hits,snapshot.body,controllers,saved,preview);
+    if(placed>=0){
         if(SaveEquipmentLayout(preview)){saved=preview;InterlockedExchange(&sEquipmentCalibrationStatus,1);}
         else{preview=saved;InterlockedExchange(&sEquipmentCalibrationStatus,2);}
-        if(sVRSystem&&sChargerInputLeftIndex<vr::k_unMaxTrackedDeviceCount)
-            sVRSystem->TriggerHapticPulse(sChargerInputLeftIndex,0,1500);
+        const unsigned deviceIndex=placed?sHealingInputRightIndex:sChargerInputLeftIndex;
+        if(sVRSystem&&deviceIndex<vr::k_unMaxTrackedDeviceCount)
+            sVRSystem->TriggerHapticPulse(deviceIndex,0,1500);
     }
     AcquireSRWLockExclusive(&sEquipmentLayoutLock);sEquipmentLayout=preview;ReleaseSRWLockExclusive(&sEquipmentLayoutLock);
 }

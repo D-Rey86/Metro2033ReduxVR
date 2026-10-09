@@ -1,3 +1,16 @@
+# Latest: C32 either-hand placement calibration, 2026-10-09
+
+BODY > EQUIPMENT PLACEMENT now uses either grip for all nine equipment mounts.
+Pick up with either hand; move/rotate; press that SAME grip to place/save.
+Other-hand presses cannot steal/save the current drag. Grab-area sizing stays
+left-grip plus sticks. C32 tests cover both owners on every item; all 45 suites
+pass. See latest `docs/BODY_THROWABLES_DEVELOPMENT_2026-10-09.md` section for
+implementation, artifact hashes, verification limits and baseline location.
+Dustin still needs to choose placements before we promote the four new defaults.
+Preserve active testing sessions; no headset correctness claim from offline tests.
+
+---
+
 # Latest: C31 throwable placement calibration, 2026-10-09
 
 Installed C31 adds the knife holder and all three grenades to BODY > EQUIPMENT

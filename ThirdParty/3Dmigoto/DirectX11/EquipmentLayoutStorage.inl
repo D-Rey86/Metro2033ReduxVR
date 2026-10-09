@@ -17,7 +17,7 @@ bool IsEquipmentCalibrationActive(){return InterlockedCompareExchange(&sEquipmen
 void ToggleEquipmentCalibration(){InterlockedExchange(&sEquipmentCalibrationCommand,1);}
 void ResetEquipmentLayout(){InterlockedExchange(&sEquipmentCalibrationCommand,2);}
 const char* EquipmentCalibrationStatus(){
-    static const char* messages[]={"LEFT GRIP: PICK UP / PLACE", "PLACEMENT SAVED", "SAVE FAILED - PLACEMENT RESTORED",
+    static const char* messages[]={"EITHER GRIP: PICK UP / PLACE", "PLACEMENT SAVED", "SAVE FAILED - PLACEMENT RESTORED",
         "STOW LIGHTER / CHARGER AND CLOSE JOURNAL", "DEFAULT BODY LAYOUT RESTORED", "INVALID LAYOUT FILE - USING DEFAULTS", "INVALID GRAB FILE - USING DEFAULTS", "GRAB SIZES SAVED", "SAVE FAILED - GRAB SIZES RESTORED", "DEFAULT GRAB SIZES RESTORED"};
     const LONG i=InterlockedCompareExchange(&sEquipmentCalibrationStatus,0,0);
     return messages[i>=0&&i<10?i:0];

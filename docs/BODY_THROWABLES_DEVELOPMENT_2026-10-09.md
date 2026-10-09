@@ -1,3 +1,48 @@
+# C32 either-hand placement calibration - October 9, 2026
+
+Dustin requested right-grip placement and either-controller support for every
+item. Placement now accepts either grip for all nine mounts. The hand that
+picks up owns the drag until that same hand presses grip again to save. The
+other grip cannot steal or commit it. Simultaneous pickup presses choose left
+once, deterministically; both hands must re-arm after a placement/cancellation.
+Grab-area sizing retains its existing left-grip selection and stick controls.
+
+Root cause: C31's calibration adapter accepted only left grip, required left
+tracking, and always attached Drag to snapshot.left. C32 uses TwoHandDrag over
+the established rigid attachment logic, with independent grip edges and a
+single owner. Tracking validity follows the owning hand. Menus, recenter,
+device identity changes, and lost owner tracking discard unsaved placement.
+Input remains reserved until both grips release when leaving calibration.
+Save haptics go to the placing controller. The right grip reuses the established
+holster digital/Axis2 binding interpretation; gameplay routing stays blocked
+during calibration as before.
+
+Left contact tests are retained. Right selection reuses the existing rendered
+free-hand volume, falling back to the measured native right-hand palm bounds
+when available. It uses current controller tracking and the existing per-item
+hit tests (all five syringe slots), with the established throwable approach
+radius. No guessed hand offsets, new enumeration, searches, physics calls,
+render surfaces, per-frame allocation or logging. Contact work runs only on a
+pickup edge; files are read at initialization and written at explicit save.
+
+Validation: all 45 C++ suites pass, including 124,620 layout comparisons.
+New cases cover each of nine items with both controllers, independent motion,
+other-grip rejection, preheld grips, simultaneous presses, release/re-arm,
+owner tracking loss, and preservation of untouched mounts. Enabled and
+default-off x64 Release builds succeeded. Runtime/headset acceptance remains
+pending; automated checks do not establish visual reach correctness.
+
+Installed with Metro closed; settings, layouts, saves and runtime files verified
+unchanged. Normal SteamVR was not restarted.
+Candidate: `H:/MetroVR-private-work/body-throwables-20261009/candidates/c32-either-hand-calibration`.
+DLL SHA256 `AC0473C501446D61859316B31AA20AB16A15DEF855E36B9E4513B75A72D4AF4A`.
+PDB SHA256 `FFE053B735EBF359DD28419444B8D0D33989D82202FF17C31D317A550B101FAA`.
+Baseline/receipts: `Builds/either-hand-calibration-20261009`.
+Preferred new defaults are still awaiting Dustin's saved placements; do not
+invent coordinates. Read the saved version-2 layout after he confirms completion.
+
+---
+
 # C31 throwable placement calibration - October 9, 2026
 
 Dustin requested moving each grenade and the knife pouch through the VR menu,

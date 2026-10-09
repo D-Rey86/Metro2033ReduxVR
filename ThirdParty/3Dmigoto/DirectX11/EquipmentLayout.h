@@ -87,4 +87,29 @@ public:
         return false;
     }
 };
+// One placement owner at a time; a second hand cannot steal or save its drag.
+class TwoHandDrag {
+    Drag hands_[2];
+    int owner_=-1;
+public:
+    int Owner()const{return owner_;}
+    bool WantsPickup(unsigned hand,bool grip)const{return owner_<0&&hands_[hand].WantsPickup(grip);}
+    void Cancel(const bool grips[2]){for(unsigned h=0;h<2;++h)hands_[h].Cancel(grips[h]);owner_=-1;}
+    // Returns the placing hand, or -1. Both hands must re-arm after ownership ends.
+    int Update(const bool grips[2],const bool valid[2],const int hits[2],
+        const EquipmentBody::Frame& body,const float* const controllers[2],const Layout& saved,Layout& preview){
+        if(owner_>=0){const int hand=owner_;
+            hands_[1-hand].Cancel(grips[1-hand]);
+            const bool placed=hands_[hand].Update(grips[hand],valid[hand],-1,body,controllers[hand],saved,preview);
+            if(hands_[hand].Item()<0)Cancel(grips);
+            return placed?hand:-1;
+        }
+        for(unsigned h=0;h<2;++h){
+            hands_[h].Update(grips[h],valid[h],hits[h],body,controllers[h],saved,preview);
+            if(hands_[h].Item()>=0){owner_=int(h);hands_[1-h].Cancel(grips[1-h]);break;}
+        }
+        return -1;
+    }
+};
+
 }

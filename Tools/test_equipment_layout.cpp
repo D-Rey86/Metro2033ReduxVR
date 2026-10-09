@@ -90,6 +90,42 @@ int main(int argc,char** argv){
         assert(!interrupted.Update(false,false,-1,f,c,saved,preview)&&interrupted.Item()==-1);
         same(saved.mounts[0],preview.mounts[0],Count*12);
     }
+    // Either controller may own any item. The other grip never saves or steals it.
+    for(unsigned hand=0;hand<2;++hand)for(unsigned item=0;item<Count;++item){
+        TwoHandDrag both;Layout original,held;
+        float left[12],right[12];controller(.1f,.2f,left);controller(-.2f,.1f,right);
+        const float* poses[2]={left,right};bool grips[2]={false,false},valid[2]={true,true};
+        int hits[2]={int(item),int(item)};
+        assert(both.Update(grips,valid,hits,f,poses,original,held)==-1);
+        assert(both.WantsPickup(hand,true));grips[hand]=true;
+        assert(both.Update(grips,valid,hits,f,poses,original,held)==-1&&both.Owner()==int(hand));
+        float initial[12],inverse[12],offset[12];Pose(original,item,f,Anchor(item),initial);
+        MountInverse(poses[hand],inverse);MountMultiply(inverse,initial,offset);
+        grips[hand]=false;grips[1-hand]=true;
+        assert(both.Update(grips,valid,hits,f,poses,original,held)==-1&&both.Owner()==int(hand));
+        float* moving=hand?right:left;controller(.4f,-.3f,moving);moving[3]+=.12f;
+        // Losing the unused hand does not invalidate the owner's pose.
+        valid[1-hand]=false;
+        assert(both.Update(grips,valid,hits,f,poses,original,held)==-1);
+        float expected[12],actual[12];MountMultiply(moving,offset,expected);Pose(held,item,f,Anchor(item),actual);same(expected,actual);
+        grips[hand]=true;
+        assert(both.Update(grips,valid,hits,f,poses,original,held)==int(hand)&&both.Owner()==-1);
+        for(unsigned other=0;other<Count;++other)if(other!=item)same(original.mounts[other],held.mounts[other]);
+        assert(!both.WantsPickup(1-hand,true));
+        // New release/press acquires again; losing owner tracking discards preview.
+        grips[0]=grips[1]=false;valid[0]=valid[1]=true;
+        both.Update(grips,valid,hits,f,poses,original,held);grips[hand]=true;
+        both.Update(grips,valid,hits,f,poses,original,held);assert(both.Owner()==int(hand));
+        valid[hand]=false;both.Update(grips,valid,hits,f,poses,original,held);
+        assert(both.Owner()==-1);same(original.mounts[0],held.mounts[0],Count*12);
+    }
+    {TwoHandDrag both;Layout original,held;const float* poses[2]={c,c};
+        bool grips[2]={true,true},valid[2]={true,true};int hits[2]={Knife,Grenade};
+        both.Update(grips,valid,hits,f,poses,original,held);assert(both.Owner()==-1); // preheld
+        grips[0]=grips[1]=false;both.Update(grips,valid,hits,f,poses,original,held);
+        grips[0]=grips[1]=true;both.Update(grips,valid,hits,f,poses,original,held);assert(both.Owner()==0);
+        both.Cancel(grips);assert(both.Owner()==-1&&!both.WantsPickup(0,true)&&!both.WantsPickup(1,true));
+    }
     // Rotating the syringe row rotates its spacing, while all five retain size.
     const float row[12]={0,-1,0,.2f,1,0,0,-.3f,0,0,1,.15f};memcpy(saved.mounts[Syringes],row,sizeof(row));
     float first[12],last[12];const auto a=Anchor(Syringes);

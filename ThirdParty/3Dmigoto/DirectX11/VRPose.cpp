@@ -11077,8 +11077,19 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 			(left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
 		const bool rightGrip = haveRight &&
 			(right.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
+        bool calibrationRightGrip=rightGrip;
+#if defined(METRO_WEAPON_HOLSTER)
+        bool weaponGrip=rightGrip;
+#if defined(METRO_ARTICULATED_HANDS)
+        const auto& weaponGripSource=sFingerGripSources[1];
+        weaponGrip=haveRight&&WeaponHolster::GripButton(rightGrip,
+            (right.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_Axis2))!=0,
+            weaponGripSource.analog&&weaponGripSource.device==sFingerControllerIndices[1]);
+#endif
+        calibrationRightGrip=weaponGrip;
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
-        UpdateEquipmentCalibration(leftGrip,haveRight?right.rAxis[0].x:0,haveRight?right.rAxis[0].y:0,haveLeft?left.rAxis[0].y:0);
+        UpdateEquipmentCalibration(leftGrip,calibrationRightGrip,haveRight?right.rAxis[0].x:0,haveRight?right.rAxis[0].y:0,haveLeft?left.rAxis[0].y:0);
         const bool calibrationOwnsInput=sEquipmentCalibrationOwnsInput;
 #else
         const bool calibrationOwnsInput=false;
@@ -11135,13 +11146,6 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 #endif
             ;
 #if defined(METRO_WEAPON_HOLSTER)
-        bool weaponGrip=rightGrip;
-#if defined(METRO_ARTICULATED_HANDS)
-        const auto& weaponGripSource=sFingerGripSources[1];
-        weaponGrip=haveRight&&WeaponHolster::GripButton(rightGrip,
-            (right.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_Axis2))!=0,
-            weaponGripSource.analog&&weaponGripSource.device==sFingerControllerIndices[1]);
-#endif
 #if !defined(METRO_SHARED_BODY_GRAB)
         UpdateWeaponShoulder(haveRight,weaponGrip,calibrationOwnsInput||VRMenu::IsOpen()
             ||(haveRight&&right.rAxis[1].x>.1f)||(haveLeft&&left.rAxis[1].x>.5f)
