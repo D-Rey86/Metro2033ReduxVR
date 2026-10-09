@@ -1,3 +1,17 @@
+# 2026-10-09 Body throwable display started
+
+Dustin authorized body grenade/knife work and accepted one representative per
+type with exact counts shown only near the holder; empty holders remain.
+See BODY_THROWABLES_DEVELOPMENT_2026-10-09.md for the initial checkpoint.
+Display policy and41 focused checks pass. Private native model/geometry census
+found knife, holder and three bomb candidates. Static native count interface
+traced; concrete item types/getters need live confirmation. Read-only census
+probe and fresh isolated runtime profile are prepared. Desktop launch permission
+question is pending; no game/runtime was opened. All33 current baseline files
+remain identical; user-accepted C28 is installed unchanged. Throwable body
+visuals are not yet installed/testable. Do not claim physical throwing or live
+stock validation. Baseline: Builds/body-throwables-20261009/baseline/receipt.json.
+
 # 2026-10-09 Syringe acceptance and throwable plan
 
 Dustin confirmed C28's fixed right syringe grip works. Its pending physical
