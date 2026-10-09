@@ -1,5 +1,8 @@
 #pragma once
 #include <cstdint>
+#if defined(METRO_PHYSICAL_THROWABLES)
+namespace PhysicalThrowables { struct HandFrame; }
+#endif
 
 // Metro2033ReduxVR milestone 1: poll HMD orientation from OpenVR once per
 // frame and cache it as a game-space row-major 3x3 DELTA rotation (relative
@@ -23,6 +26,9 @@ struct ID3D11Texture2D;
 struct ID3D11RenderTargetView;
 
 namespace VRPose {
+#if defined(METRO_PHYSICAL_THROWABLES)
+    bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out);
+#endif
 #if defined(METRO_SHARED_BODY_GRAB)
     bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds=nullptr,const float* modelGrip=nullptr);
     struct ThrowableHolder { float mount[12]; std::uint32_t count; bool item,counter; };
@@ -442,7 +448,11 @@ namespace VRPose {
 	void ResetPersistentChargerAttachment();
 	void ResetEquipmentBodyFrame();
 	bool WantsChargerHandleContactHand();
-	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue=false);
+	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue=false
+#if defined(METRO_PHYSICAL_THROWABLES)
+        ,const float* submittedParent=nullptr
+#endif
+    );
 	void RecordChargerHandleContactHand(const float desired[12],const float wrist[3],
 		const float centre[3],const float offset[3],unsigned skeleton);
 	bool GetEquipmentBodyVisualTransform(const float local[3], float out[12]);

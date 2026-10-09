@@ -50,12 +50,29 @@ def audit(path):
         if "headModel" in record:
             head_error = float(np.max(abs(correction @ affine(record["parent"])
                                          - affine(record["headModel"]))))
+        cached_world_error = physical_chart_error = 0.0
+        if "world" in record:
+            if (record["valid"] != 1 or record["frame"] != record["current"]
+                    or record["frame"] != record["snapshotFrame"]
+                    or record["generation"] != str(record["currentGeneration"])
+                    or record["epoch"] != record["bodyEpoch"]
+                    or record["device"] != record["hand"] + 1):
+                raise ValueError("Private compiled hand-frame identity mismatch")
+            cached_world_error = float(np.max(abs(affine(record["world"]) - rendered_world)))
+            head_chart = correction @ submitted
+            head_chart[:3, 3] += record["eye"][:3]
+            head_chart[:3] *= np.array([1., 1., -1.])[:, None] / record["scale"]
+            expected_tracking = affine(record["head"]) @ head_chart
+            physical_chart_error = float(np.max(abs(expected_tracking - affine(record["tracking"]))))
         if (abs(determinant - 1) >= .001 or orthogonality_error >= .001
-                or world_error >= .0001 or head_error >= .0001):
+                or world_error >= .0001 or head_error >= .0001
+                or cached_world_error >= .0001 or physical_chart_error >= .0001):
             raise ValueError(f"Coordinate contract failed at frame {record['frame']}")
         samples.append(dict(frame=record["frame"], determinant=determinant,
                             orthogonality_error=orthogonality_error,
                             world_error=world_error, head_error=head_error,
+                            hand=record.get("hand"), cached_world_error=cached_world_error,
+                            physical_chart_error=physical_chart_error,
                             world_origin=rendered_world[:3, 3].tolist()))
     if len(samples) < 2 or len({r["frame"] for r in samples}) < 2:
         raise ValueError("No multi-frame positive control")
@@ -63,6 +80,8 @@ def audit(path):
                 max_world_error=max(r["world_error"] for r in samples),
                 max_orthogonality_error=max(r["orthogonality_error"] for r in samples),
                 max_head_error=max(r["head_error"] for r in samples),
+                max_cached_world_error=max(r["cached_world_error"] for r in samples),
+                max_physical_chart_error=max(r["physical_chart_error"] for r in samples),
                 determinant_range=[min(r["determinant"] for r in samples),
                                    max(r["determinant"] for r in samples)],
                 scope="Sampled submitted-hand coordinate agreement; item grips, "

@@ -1,4 +1,5 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowableSpace.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowableHandFrame.h"
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -90,5 +91,44 @@ int main(){
     check(!TrackingVelocityToWorld(head,eyeView,1,nullptr,actual));check(!TrackingVelocityToWorld(head,eyeView,1,velocity,nullptr));
     check(!RigidNativePose(nullptr));
     for(unsigned i=0;i<16;++i){std::memcpy(out,prior,sizeof(out));out[i]=std::numeric_limits<float>::infinity();check(!RigidNativePose(out));}
+    // One actual submitted-hand frame supplies every item's render, native pose
+    // and physical motion origin. This avoids independent camera/hand sampling.
+    HandFrame handFrame;
+    const float child[12]={0,-1,0,.04f,1,0,0,-.03f,0,0,1,.02f};
+    float newView[12],oldView[12],oldInverse[12],correction[12],submitted[12];
+    const float oldCamera[3]={-45,2.5f,147},newCamera[3]={-44.9f,2.1f,147.2f},zero[3]={};
+    view(-.4f,.3f,oldCamera,zero,oldView);check(MountInverse(oldView,oldInverse));
+    MountMultiply(oldView,worldItem,submitted);
+    for(unsigned n=0;n<40;++n){
+        const float angle=float(n)*.06f;
+        view(angle,-.1f,newCamera,eyeOffsets[0],newView);MountMultiply(newView,oldInverse,correction);
+        for(float scale : {.5f,1.f,2.f}){
+            check(handFrame.Store(submitted,newView,correction,head,eyeOffsets[0],scale,100,3,2,7,11));
+            check(handFrame.Matches(100,3,2,7,11));check(handFrame.Matches(101,3,2,7,11));
+            check(!handFrame.Matches(102,3,2,7,11));check(!handFrame.Matches(99,3,2,7,11));
+            check(!handFrame.Matches(100,4,2,7,11));check(!handFrame.Matches(100,3,1,7,11));
+            check(!handFrame.Matches(100,3,2,8,11));check(!handFrame.Matches(100,3,2,7,12));
+            float native[16],render[12],previous[12],physical[3],eyeModel[12],expectedChild[12];
+            check(handFrame.Item(child,render,native,physical));MountMultiply(worldItem,child,expectedChild);
+            for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)check(std::abs(native[c*4+r]-expectedChild[r*4+c])<.00008f);
+            MountMultiply(correction,render,eyeModel);
+            // Project the PHYSICAL point back through the head chart. The eye
+            // sees the exact same point as the submitted native model child.
+            float tracking[12],headPoint[12];std::memcpy(tracking,identity,sizeof(tracking));
+            for(unsigned r=0;r<3;++r)tracking[r*4+3]=physical[r];
+            check(TrackingItemToHead(head,tracking,scale,headPoint));
+            for(unsigned r=0;r<3;++r)check(std::abs(headPoint[r*4+3]-eyeOffsets[0][r]-eyeModel[r*4+3])<.00008f);
+            std::memcpy(prior,native,sizeof(prior));std::memcpy(previous,render,sizeof(render));
+            const float savedPhysical[3]={physical[0],physical[1],physical[2]};
+            std::memcpy(bad,child,sizeof(bad));bad[0]=std::numeric_limits<float>::quiet_NaN();
+            check(!handFrame.Item(bad,render,native,physical));close(native,prior,16);close(render,previous,12);close(physical,savedPhysical,3);
+        }
+    }
+    check(!handFrame.Store(submitted,newView,correction,head,eyeOffsets[0],1,100,3,2,0,11));
+    check(!handFrame.valid);check(!handFrame.Item(child,submitted,out,actual));
+    check(!handFrame.Store(submitted,newView,correction,head,eyeOffsets[0],1,100,3,~0u,7,11));
+    check(!handFrame.Store(submitted,newView,correction,head,eyeOffsets[0],1,100,3,2,7,0));
+    std::memcpy(bad,head,sizeof(bad));bad[0]=2;
+    check(!handFrame.Store(submitted,newView,correction,bad,eyeOffsets[0],1,100,3,2,7,11));
     std::printf("Physical throwable space: %u checks passed\n",checks);return 0;
 }

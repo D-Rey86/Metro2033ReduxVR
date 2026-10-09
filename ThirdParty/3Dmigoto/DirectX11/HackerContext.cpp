@@ -23991,7 +23991,11 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
                     &&!VRPose::ScriptedHandPerformanceActive();
                 const bool contactPoseSupported=prologueContact
                     ||(!prologueSkeleton&&!lateGameSkeleton&&grabPoseMatches);
-				VRPose::PublishChargerGrabHand(desiredInstance,contactPoseSupported,prologueContact);
+				VRPose::PublishChargerGrabHand(desiredInstance,contactPoseSupported,prologueContact
+#if defined(METRO_PHYSICAL_THROWABLES)
+                    ,sLeftHandCompletedInstance
+#endif
+                );
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
                 if(articulateNormalHand)ApplyFreeHandFingerPose(true,palette.data(),palette.size(),true,lateVisibleSkeleton);

@@ -1,3 +1,21 @@
+# Latest: throwable hand-frame cache privately verified and C33 restored
+
+Authorized work continues; no user action is needed. New opt-in HandFrame caches
+actual submitted, native-world and physical-tracking parents with controller,
+body epoch, recenter, frame and render-generation identity. 9,730 coordinate/cache
+checks and all 47 suites pass; enabled/disabled builds pass. Internal
+c34-hand-frame-05 was privately tested: 273 coordinated moving-hand samples
+verify both devices/frames/generations and compiled world/physical charts. All
+36 preserved files are unchanged after restoring matching accepted C33 DLL/PDB.
+Owned games39812/60516 have been stopped; private VR43848/43968 may still run.
+Read latest PHYSICAL_THROWABLES_DEVELOPMENT section and private receipts.
+Grips are still being measured from current HFP2 posed native meshes. Controller
+pickup, fixed item grips, held rendering and release are NOT connected yet;
+no new grabbable/throwing interaction is installed. Continue this authorized
+integration, and do not stop just because the user asks a status question.
+
+---
+
 # Latest: resumed throwable integration, both-hand world mapping measured
 
 Dustin asked why work stopped; no user action was needed. Continue authorized

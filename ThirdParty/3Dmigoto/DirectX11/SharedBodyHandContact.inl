@@ -24,6 +24,9 @@ bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const
         contact.valid=true;contact.frame=snapshot.frame;contact.epoch=snapshot.body.epoch;
         contact.recenter=snapshot.recenter;contact.device=sHealingInputRightIndex;
         if(bounds)volume.Store(controllerModel,bounds);
+#if defined(METRO_PHYSICAL_THROWABLES)
+        StorePhysicalThrowableHand(snapshot,true,parent);
+#endif
     }
     StoreHealingRightGrip(contact,controllerModel,modelGrip,scale);
     AcquireSRWLockExclusive(&sSharedRightContactLock);sSharedRightContact=contact;sSharedRightVolume=volume;ReleaseSRWLockExclusive(&sSharedRightContactLock);

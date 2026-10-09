@@ -19,6 +19,12 @@ inline bool RigidNativePose(const float* m){
         +double(m[8])*(double(m[1])*m[6]-double(m[2])*m[5]);
     return std::abs(determinant-1)<.001;
 }
+inline bool RigidAffine(const float frame[12]){
+    if(!NativeVisualReplay::MountFinite(frame,12))return false;
+    float native[16]={};native[15]=1;
+    for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)native[c*4+r]=frame[r*4+c];
+    return RigidNativePose(native);
+}
 // Use the actual first-eye view AND its viewmodel correction from one completed
 // render snapshot. PatchMappedVRCameraData publishes C = V_new * inverse(V_old).
 // Thus inverse(V_new) * C * submittedItem is precisely its native world pose.
@@ -53,11 +59,7 @@ inline bool TrackingVelocityToWorld(const float trackingFromHead[12],const float
     if(!MountInverse(trackingFromHead,inverseHead)||!MountInverse(firstEyeView,inverseView))return false;
     // Require rotations, not scaled/sheared inputs. Both are existing rigid camera
     // and OpenVR pose matrices; failure must cancel, never normalize a bad frame.
-    for(const float* frame : {trackingFromHead,firstEyeView}){
-        float native[16]={};native[15]=1;
-        for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)native[c*4+r]=frame[r*4+c];
-        if(!RigidNativePose(native))return false;
-    }
+    if(!RigidAffine(trackingFromHead)||!RigidAffine(firstEyeView))return false;
     for(unsigned r=0;r<3;++r){
         for(unsigned c=0;c<3;++c)local[r]+=inverseHead[r*4+c]*trackingVelocity[c];
         local[r]*=(r==2?-1.f:1.f)*gameUnitsPerMetre;

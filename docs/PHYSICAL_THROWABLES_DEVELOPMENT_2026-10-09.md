@@ -270,3 +270,66 @@ It has NOT been installed. C33 remains installed; the owned private C33 game is
 currently running for further investigations. Resolve actual process state
 before continuing; do not stop a user-created session. Body acquisition,
 measured item grips, held rendering and integrated release remain required.
+
+### Compiled hand-frame cache (internal trial 05)
+
+`PhysicalThrowableHandFrame.h` now keeps the submitted parent, native world
+parent and physical tracking parent together with render frame/generation,
+controller device, recenter and body epoch. Item-specific measured grips can
+compose the same child for rendering, native release and physical motion origin.
+It rejects reflected/scaled native poses and malformed tracking-head frames.
+Native model basis offsets are converted to physical metres with the same
+world scale as translation. Stale/future frames, another device/origin/epoch or
+scene generation do not match; failures revoke a new capture and leave item
+outputs untouched. Geometry/grip authoring is deliberately still separate.
+
+The opt-in adapter publishes from the actual submitted left instance and the
+existing right palm publication. Both reuse their already acquired equipment
+snapshot. A hand publishes once per render frame; no extra cameras, render
+textures, device enumeration, physics queries, formatted logging or heap work
+were introduced. The cold reader qualifies current tracking and context. The
+first-eye view/correction pair stays together. All new publication is under
+METRO_PHYSICAL_THROWABLES; disabled builds retain the previous call signatures.
+This is a source-level cost audit, not a measured frame-time comparison.
+
+The first test compile had an undeclared local buffer in the new test, corrected
+before deployment. `hand-frame-tests-07.log`: 9,730 coordinate/cache checks and
+all 47 C++ suites pass. Enabled and disabled Release builds both succeed.
+Internal enabled `c34-hand-frame-05` DLL
+EA20F1E59974B019CC1ED4FC0010E42E5FEDA1CDF28ABAA963B7621B9D17C6A5,
+PDB 65BFBE79D395AB7B84AE1C89CFB877DCDF580DD4736705B9750D2C3F2960A379.
+Disabled DLL 3099B97479DD27007B946EBC2B65734B9F6B1E4BE9A6FBF9793830D8FF660EF0.
+
+The owned C33 launch-07 was stopped; `after-render-space-01-changes.json` found
+all 36 preserved files unchanged. Fresh preservation is `before-hand-frame-05`.
+Trial 05 was installed only for private launch-08, owned PID60516 at launch.
+PDB introspection confirms HandFrame size184, array368 and every sampled member
+offset (including Globals, equipment snapshot and world-scale settings).
+`compiled-hand-frame-05.jsonl` provides 140 stationary positive controls.
+The initial observation window did not overlap the later movement commands;
+its fixed poses are not movement proof. A coordinated bounded rerun,
+`compiled-hand-frame-moving-05.jsonl`, captured 273 valid samples: 136 left
+with four distinct parent origins and 137 right with six. Body epoch stayed8245,
+both exact private devices and current frame/generation matched throughout.
+The audit compares compiled world/tracking parents against independent camera
+and head-chart calculations: maximum cached world error1.246836e-5 (float32
+world coordinates near147), physical chart error4.299151e-8, native camera
+route error2.817511e-6. Proper bases persist under the sampled controller
+movement/yaw. These are null-HMD private observations; no headset feel claim.
+
+After the successful internal trial, only the owned game was stopped, matching
+C33 DLL/PDB restored, and `after-hand-frame-05-changes.json` again records no
+changes across all 36 preserved files. No game is currently running from these
+trials. Private SteamVR may still run; normal runtime registry/settings are
+unchanged. No grabbable/throwable interaction is installed yet.
+
+Grip investigation has begun from the current authored HFP2 finger endpoint,
+not just the older syringe reference. Private measured/posed native mesh:
+`authored-closed-left-grip-surfaces-01.npz/.png`; knife handle projections:
+`knife-handle-sections-01.png`; exact packed bounds/cross sections for all four:
+`packed-item-grip-sections-01.json`. These contain native asset derivatives and
+remain ignored. They do not establish a finished held grip. Matplotlib was
+installed only in the existing private probe environment to plot the geometry.
+Continue the measured grip, pickup/input arbitration, held rendering and native
+release integration. Also finish knife swept-origin/recovery, native lifecycle
+and gun/NPC controls. No user action is currently needed.

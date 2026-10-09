@@ -7,6 +7,7 @@
 #if defined(METRO_PHYSICAL_THROWABLES)
 #include "PhysicalThrowables.h"
 #include "PhysicalThrowableSpace.h"
+#include "PhysicalThrowableHandFrame.h"
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
 #include "HandFingerInput.h"
@@ -4183,6 +4184,33 @@ namespace VRPose {
 		return snapshot.body.valid && snapshot.frame == G->frame_no
 			&& snapshot.recenter == GetControllerRecenterGeneration();
 	}
+#if defined(METRO_PHYSICAL_THROWABLES)
+    static SRWLOCK sPhysicalHandFrameLock=SRWLOCK_INIT;
+    static PhysicalThrowables::HandFrame sPhysicalHandFrames[2];
+    static void StorePhysicalThrowableHand(const EquipmentSnapshot& snapshot,bool right,const float parent[12]){
+        const unsigned hand=right?1:0,device=right?sHealingInputRightIndex:sChargerInputLeftIndex;
+        const unsigned long long generation=unsigned(InterlockedCompareExchange(&StereoTwin::gViewGeneration,0,0));
+        AcquireSRWLockShared(&sPhysicalHandFrameLock);
+        const bool published=sPhysicalHandFrames[hand].Matches(snapshot.frame,snapshot.recenter,device,
+            snapshot.body.epoch,generation)&&sPhysicalHandFrames[hand].frame==snapshot.frame;
+        ReleaseSRWLockShared(&sPhysicalHandFrameLock);
+        if(published)return;
+        PhysicalThrowables::HandFrame next;
+        if(G->vrCachedViewValid&&G->vrStereoParamsValid&&(right?snapshot.rightValid:snapshot.leftValid))
+            next.Store(parent,G->vrCachedView3x4,G->vrViewCorrection3x4,snapshot.head,G->vrEyeOffsetView[0],
+                TrackingWorldScale(),snapshot.frame,snapshot.recenter,device,snapshot.body.epoch,generation);
+        AcquireSRWLockExclusive(&sPhysicalHandFrameLock);sPhysicalHandFrames[hand]=next;ReleaseSRWLockExclusive(&sPhysicalHandFrameLock);
+    }
+    bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out){
+        if(!out||!TryAcquireSRWLockShared(&sPhysicalHandFrameLock))return false;
+        const auto sample=sPhysicalHandFrames[right?1:0];ReleaseSRWLockShared(&sPhysicalHandFrameLock);
+        EquipmentSnapshot snapshot;
+        if(!GetEquipmentSnapshot(snapshot)||!(right?snapshot.rightValid:snapshot.leftValid)
+            ||!sample.Matches(snapshot.frame,snapshot.recenter,right?sHealingInputRightIndex:sChargerInputLeftIndex,
+                snapshot.body.epoch,unsigned(InterlockedCompareExchange(&StereoTwin::gViewGeneration,0,0))))return false;
+        *out=sample;return true;
+    }
+#endif
 #include "EquipmentLayoutStorage.inl"
 #if defined(METRO_SHARED_BODY_GRAB)
 #if !defined(METRO_ARTICULATED_HANDS) || !defined(METRO_WEAPON_HOLSTER) || !defined(METRO_GAS_MASK_VISUAL)
@@ -4200,11 +4228,18 @@ namespace VRPose {
 	};
 	static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
 	static HandContactDescriptor sRenderedContact;
-	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue)
+	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue
+#if defined(METRO_PHYSICAL_THROWABLES)
+        ,const float* submittedParent
+#endif
+    )
 	{
 		if(!IsChargerAttachmentPreviewEnabled())return;
 		HandContactDescriptor contact;contact.prologue=prologue;EquipmentSnapshot snapshot;
 		if(supportedPose&&GetEquipmentSnapshot(snapshot)&&snapshot.leftValid){
+#if defined(METRO_PHYSICAL_THROWABLES)
+            if(submittedParent&&!prologue)StorePhysicalThrowableHand(snapshot,false,submittedParent);
+#endif
 			float controller[12],inverse[12];
 			if(NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller)
 				&&NativeVisualReplay::MountInverse(controller,inverse)){
