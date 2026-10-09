@@ -4,6 +4,9 @@
 #include "HealingRightGrip.h"
 #endif
 #include "VRPose.h"
+#if defined(METRO_PHYSICAL_THROWABLES)
+#include "PhysicalThrowables.h"
+#endif
 #if defined(METRO_ARTICULATED_HANDS)
 #include "HandFingerInput.h"
 #endif
@@ -8913,8 +8916,14 @@ namespace VRPose {
 	static void DispatchPendingLighterAction();
 	static void DispatchPendingPumpAction();
 	static void DispatchPendingNightVisionAction();
+#if defined(METRO_PHYSICAL_THROWABLES)
+    static void DispatchPhysicalNative();
+#endif
 	static void DispatchPendingNativeFlashlightAction()
 	{
+#if defined(METRO_PHYSICAL_THROWABLES)
+        DispatchPhysicalNative();
+#endif
 #if defined(METRO_WEAPON_HOLSTER)
         DispatchWeaponHolster();
 #endif
@@ -10326,6 +10335,12 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "SharedBodyGrabInput.inl"
 #include "BodyThrowableVisual.inl"
+#if defined(METRO_PHYSICAL_THROWABLES)
+#if !defined(METRO_WEAPON_HOLSTER)
+#error Physical throwables require the verified weapon/equipment adapter
+#endif
+#include "PhysicalThrowableNative.inl"
+#endif
 #endif
 #include "EquipmentCalibrationInput.inl"
 #endif

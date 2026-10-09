@@ -1,0 +1,211 @@
+// Native release boundary. The caller supplies an immutable, validated game-world
+// pose/velocity. Controller acquisition and coordinate conversion are separate.
+// No inventory setters, animation scheduler, projectile factory or per-frame search.
+struct PhysicalNativeRequest {
+    unsigned long long request=0;
+    void* player=nullptr;
+    PhysicalThrowables::Item item=PhysicalThrowables::Item::Count;
+    float pose[16]={},velocity[3]={};
+};
+struct PhysicalNativeResult {
+    unsigned long long request=0;
+    bool consumed=false,launched=false,rejected=false;
+};
+static volatile LONG sPhysicalNativePhase=0; // idle, queued, dispatching, waiting, complete
+static volatile LONG sPhysicalNativeConsumed=0,sPhysicalNativeLaunched=0;
+static volatile LONG sPhysicalNativeSlot=4;
+static volatile PVOID sPhysicalNativeObject=nullptr;
+static PhysicalNativeRequest sPhysicalNativeRequest;
+static PhysicalNativeResult sPhysicalNativeResult;
+static unsigned long long sPhysicalNativeSequence=0;
+static SRWLOCK sPhysicalNativeLock=SRWLOCK_INIT;
+static BYTE* sPhysicalNativeBase=nullptr;
+typedef int(*tPhysicalNativeLaunch)(void*,int,float,const float*);
+typedef void(*tPhysicalNativePose)(void*,float*,unsigned*,const float*);
+typedef ULONG_PTR(*tPhysicalNativeConsume)(void*,void*,float,int);
+typedef void(*tPhysicalNativeGrenade)(void*,void**,int,int,int,int,int,float,int);
+typedef void(*tPhysicalNativeKnife)(void*,void*,void*,void*,int,int,int,int,int,int,float);
+static tPhysicalNativeLaunch sPhysicalNativeLaunch=nullptr;
+static tPhysicalNativePose sPhysicalGrenadePose=nullptr,sPhysicalKnifePose=nullptr;
+static tPhysicalNativeConsume sPhysicalNativeConsume=nullptr;
+static tPhysicalNativeGrenade sPhysicalNativeGrenade=nullptr;
+static tPhysicalNativeKnife sPhysicalNativeKnife=nullptr;
+static volatile LONG sPhysicalNativeReady=0;
+
+static unsigned PhysicalNativeType(PhysicalThrowables::Item item){
+    static const unsigned types[4]={14,3,9,13};
+    return unsigned(item)<4?types[unsigned(item)]:~0u;
+}
+static bool PhysicalNativePoseValid(const PhysicalNativeRequest& request){
+    if(!request.request||!request.player||unsigned(request.item)>=4
+        ||!NativeVisualReplay::MountFinite(request.pose,16)
+        ||!NativeVisualReplay::MountFinite(request.velocity,3))return false;
+    const float* m=request.pose;
+    if(fabsf(m[3])>.0001f||fabsf(m[7])>.0001f||fabsf(m[11])>.0001f||fabsf(m[15]-1)>.0001f)return false;
+    for(unsigned a=0;a<3;++a)for(unsigned b=a;b<3;++b){
+        double dot=0;for(unsigned r=0;r<3;++r)dot+=double(m[a*4+r])*m[b*4+r];
+        if(std::abs(dot-(a==b?1.0:0.0))>.001)return false;
+    }
+    const double determinant=double(m[0])*(double(m[5])*m[10]-double(m[6])*m[9])
+        -double(m[4])*(double(m[1])*m[10]-double(m[2])*m[9])
+        +double(m[8])*(double(m[1])*m[6]-double(m[2])*m[5]);
+    return std::abs(determinant-1)<.001;
+}
+static bool PhysicalNativeOwns(void* component,unsigned offset){
+    const LONG phase=InterlockedCompareExchange(&sPhysicalNativePhase,0,0);
+    void* object=InterlockedCompareExchangePointer(&sPhysicalNativeObject,nullptr,nullptr);
+    if((phase!=2&&phase!=3)||!object||(BYTE*)component!=(BYTE*)object+offset)return false;
+    __try {
+        return *((BYTE*)object+0x4DA)==PhysicalNativeType(sPhysicalNativeRequest.item)
+            &&*(void**)((BYTE*)component+0xA8)==object;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+static void PhysicalNativeReplacePose(void* component,float* pose,unsigned* sweep,unsigned offset){
+    if(!PhysicalNativeOwns(component,offset)||!pose)return;
+    // Original producer and common native sweep remain authoritative. The knife
+    // producer disables this sweep; retain that behavior until separately proven.
+    __try {memcpy(pose,sPhysicalNativeRequest.pose,sizeof(sPhysicalNativeRequest.pose));}
+    __except(EXCEPTION_EXECUTE_HANDLER){}
+    (void)sweep;
+}
+static void HookedPhysicalGrenadePose(void* component,float* pose,unsigned* sweep,const float* reference){
+    sPhysicalGrenadePose(component,pose,sweep,reference);
+    PhysicalNativeReplacePose(component,pose,sweep,0xA50);
+}
+static void HookedPhysicalKnifePose(void* component,float* pose,unsigned* sweep,const float* reference){
+    sPhysicalKnifePose(component,pose,sweep,reference);
+    PhysicalNativeReplacePose(component,pose,sweep,0x680);
+}
+static ULONG_PTR HookedPhysicalNativeConsume(void* component,void* owner,float strength,int skip){
+    const unsigned offset=InterlockedCompareExchange(&sPhysicalNativeSlot,0,0)==0?0x680:0xA50;
+    const bool ours=PhysicalNativeOwns(component,offset);
+    unsigned before=0;
+    if(ours){__try {before=*(unsigned*)((BYTE*)component+0xCC);}__except(EXCEPTION_EXECUTE_HANDLER){}}
+    const ULONG_PTR result=sPhysicalNativeConsume(component,owner,strength,skip);
+    if(ours&&!skip&&before){__try {
+        if(*(unsigned*)((BYTE*)component+0xCC)+1==before)InterlockedExchange(&sPhysicalNativeConsumed,1);
+    }__except(EXCEPTION_EXECUTE_HANDLER){}}
+    return result;
+}
+static int HookedPhysicalNativeLaunch(void* component,int lifetime,float strength,const float* spin){
+    const unsigned offset=InterlockedCompareExchange(&sPhysicalNativeSlot,0,0)==0?0x680:0xA50;
+    const bool ours=PhysicalNativeOwns(component,offset);
+    bool ownedPlayer=false;
+    if(ours){__try {
+        const BYTE* object=(const BYTE*)InterlockedCompareExchangePointer(&sPhysicalNativeObject,nullptr,nullptr);
+        void** reference=*(void***)(object+0x118);
+        ownedPlayer=reference&&*reference==(BYTE*)sPhysicalNativeRequest.player+0xA0;
+    }__except(EXCEPTION_EXECUTE_HANDLER){}}
+    const int result=sPhysicalNativeLaunch(component,lifetime,strength,spin);
+    if(ours&&ownedPlayer&&result){__try {
+        BYTE* object=(BYTE*)InterlockedCompareExchangePointer(&sPhysicalNativeObject,nullptr,nullptr);
+        void* physics=*(void**)(object+0x318);
+        void** vt=physics?*(void***)physics:nullptr;
+        if(vt&&vt[0x40/8]==sPhysicalNativeBase+0x753350){
+            ((void(*)(void*,const float*))vt[0x40/8])(physics,sPhysicalNativeRequest.velocity);
+            InterlockedExchange(&sPhysicalNativeLaunched,1);
+        }
+    }__except(EXCEPTION_EXECUTE_HANDLER){}}
+    return result;
+}
+static bool InstallPhysicalNative(){
+    static bool attempted=false;
+    if(attempted)return InterlockedCompareExchange(&sPhysicalNativeReady,0,0)!=0;
+    attempted=true;BYTE* base=(BYTE*)GetModuleHandleA(nullptr);
+    if(!base)return false;
+    static const BYTE launch[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x18,0x48,0x89,0x70,0x20};
+    static const BYTE grenade[]={0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x30};
+    static const BYTE knife[]={0x48,0x83,0xEC,0x18,0x48,0x8B,0x81,0x98,0xFA,0xFF,0xFF};
+    static const BYTE clone[]={0x40,0x57,0x41,0x55,0x48,0x83,0xEC,0x38};
+    static const BYTE callback[]={0x48,0x89,0x5C,0x24,0x10,0x57,0x48,0x83,0xEC,0x20};
+    static const BYTE consume[]={0x45,0x85,0xC9,0x75,0x1B};
+    __try {
+        if(memcmp(base+0x263BD0,launch,sizeof(launch))||memcmp(base+0x360150,grenade,sizeof(grenade))
+            ||memcmp(base+0x365FA0,knife,sizeof(knife))||memcmp(base+0x35FCA0,clone,sizeof(clone))
+            ||memcmp(base+0x366700,callback,sizeof(callback))||memcmp(base+0x2626E0,consume,sizeof(consume)))return false;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+    SIZE_T ids[4]={};DWORD error=0;
+    error=cHookMgr.Hook(&ids[0],(LPVOID*)&sPhysicalNativeLaunch,base+0x263BD0,HookedPhysicalNativeLaunch);
+    if(!error)error=cHookMgr.Hook(&ids[1],(LPVOID*)&sPhysicalGrenadePose,base+0x360150,HookedPhysicalGrenadePose);
+    if(!error)error=cHookMgr.Hook(&ids[2],(LPVOID*)&sPhysicalKnifePose,base+0x365FA0,HookedPhysicalKnifePose);
+    if(!error)error=cHookMgr.Hook(&ids[3],(LPVOID*)&sPhysicalNativeConsume,base+0x2626E0,HookedPhysicalNativeConsume);
+    if(error){for(unsigned i=0;i<4;++i)if(ids[i])cHookMgr.Unhook(ids[i]);return false;}
+    sPhysicalNativeBase=base;
+    sPhysicalNativeGrenade=(tPhysicalNativeGrenade)(base+0x35FCA0);
+    sPhysicalNativeKnife=(tPhysicalNativeKnife)(base+0x366700);
+    InterlockedExchange(&sPhysicalNativeReady,1);return true;
+}
+bool QueuePhysicalNativeRelease(const PhysicalNativeRequest* request){
+    if(!request||!PhysicalNativePoseValid(*request)||!InterlockedCompareExchange(&sPhysicalNativeReady,0,0))return false;
+    if(!TryAcquireSRWLockExclusive(&sPhysicalNativeLock))return false;
+    const bool available=InterlockedCompareExchange(&sPhysicalNativePhase,0,0)==0
+        &&request->request>sPhysicalNativeSequence;
+    if(available){
+        sPhysicalNativeRequest=*request;sPhysicalNativeSequence=request->request;sPhysicalNativeResult={};
+        InterlockedExchange(&sPhysicalNativeSlot,LONG(request->item));
+        InterlockedExchange(&sPhysicalNativeConsumed,0);InterlockedExchange(&sPhysicalNativeLaunched,0);
+        InterlockedExchangePointer(&sPhysicalNativeObject,nullptr);
+        InterlockedExchange(&sPhysicalNativePhase,1);
+    }
+    ReleaseSRWLockExclusive(&sPhysicalNativeLock);return available;
+}
+bool TakePhysicalNativeResult(PhysicalNativeResult* result){
+    if(!result||!TryAcquireSRWLockExclusive(&sPhysicalNativeLock))return false;
+    const bool complete=InterlockedCompareExchange(&sPhysicalNativePhase,0,0)==4;
+    if(complete){*result=sPhysicalNativeResult;InterlockedExchangePointer(&sPhysicalNativeObject,nullptr);
+        InterlockedExchange(&sPhysicalNativePhase,0);}
+    ReleaseSRWLockExclusive(&sPhysicalNativeLock);return complete;
+}
+static void CompletePhysicalNative(bool rejected){
+    // Only native dispatch/launch owns completion; the render caller cannot refund
+    // a release that has already consumed native stock.
+    sPhysicalNativeResult.request=sPhysicalNativeRequest.request;
+    sPhysicalNativeResult.consumed=InterlockedCompareExchange(&sPhysicalNativeConsumed,0,0)!=0;
+    sPhysicalNativeResult.launched=InterlockedCompareExchange(&sPhysicalNativeLaunched,0,0)!=0;
+    sPhysicalNativeResult.rejected=rejected;
+    InterlockedExchange(&sPhysicalNativePhase,4);
+}
+static void DispatchPhysicalNative(){
+    if(!InstallPhysicalNative())return;
+    if(InterlockedCompareExchange(&sPhysicalNativePhase,2,1)!=1){
+        if(InterlockedCompareExchange(&sPhysicalNativePhase,0,0)==3
+            &&InterlockedCompareExchange(&sPhysicalNativeLaunched,0,0))CompletePhysicalNative(false);
+        return;
+    }
+    void* player=nullptr;WeaponNativeSnapshot native={};BodyThrowableDisplay::Stock stock;
+    const unsigned slot=unsigned(sPhysicalNativeRequest.item),type=PhysicalNativeType(sPhysicalNativeRequest.item);
+    if(VRMenu::IsOpen()||IsPauseMenuExpected()||IsNativeMainMenuActive()||IsJournalPresented()
+        ||!ResolveMetroPlayer(&player)||player!=sPhysicalNativeRequest.player
+        ||!ReadWeaponNative(player,&native)||!native.quiet||!ReadThrowableStock(player,&stock)
+        ||!(stock.known&(1u<<slot))||!stock.counts[slot]){CompletePhysicalNative(true);return;}
+    bool invoked=false;
+    __try {
+        BYTE* itemInterface=*(BYTE**)((BYTE*)native.equipment+0x38+type*8);
+        BYTE* source=itemInterface?itemInterface-0x430:nullptr;
+        void** reference=source?*(void***)(source+0x118):nullptr;
+        if(!source||!reference||*reference!=(BYTE*)player+0xA0||source[0x4DA]!=type){CompletePhysicalNative(true);return;}
+        const auto eligible=(int(*)(void*,void*,int,int))(*(void***)source)[0x2C0/8];
+        const BYTE* expected=sPhysicalNativeBase+(slot?0x35FB20:0x366800);
+        if((BYTE*)eligible!=expected||!eligible(source,source+0x118,0,0)){CompletePhysicalNative(true);return;}
+        if(slot==0){
+            InterlockedExchangePointer(&sPhysicalNativeObject,source);invoked=true;
+            sPhysicalNativeKnife(source,nullptr,nullptr,nullptr,0,0,0,0,0,0,1.f);
+        }else{
+            BYTE* descriptor=*(BYTE**)(source+0x1B8);
+            if(!descriptor){CompletePhysicalNative(true);return;}
+            descriptor-=0xA8;
+            const float strength=*(float*)(descriptor+(source[0x708]==0x47?0x12C4:0x12C0));
+            if(!std::isfinite(strength)){CompletePhysicalNative(true);return;}
+            void* prepared=nullptr;
+            sPhysicalNativeGrenade(source,&prepared,1,0,1,0,0,-1.f,1);
+            if(!prepared){CompletePhysicalNative(true);return;}
+            InterlockedExchangePointer(&sPhysicalNativeObject,prepared);
+            // Clone-disabled release REQUIRES this initialized output slot.
+            void* released=prepared;
+            invoked=true;sPhysicalNativeGrenade(source,&released,0,0,0,0,0,strength,0);
+        }
+    }__except(EXCEPTION_EXECUTE_HANDLER){CompletePhysicalNative(true);return;}
+    if(!invoked||!InterlockedCompareExchange(&sPhysicalNativeConsumed,0,0)){CompletePhysicalNative(true);return;}
+    if(InterlockedCompareExchange(&sPhysicalNativeLaunched,0,0))CompletePhysicalNative(false);
+    else InterlockedExchange(&sPhysicalNativePhase,3);
+}

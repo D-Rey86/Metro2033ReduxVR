@@ -92,6 +92,52 @@ before another position experiment. `0x753040` forwards a three-float input thro
 body transforms; its full world-position contract remains unproven. Likewise,
 vtable `+0x50`/`0x7532C0` is not a proven angular velocity setter.
 
+Further investigation: `position-contract-02.jsonl` resolves the underlying
+getter to native `0x74BDD0`. Its active-body branch returns a pointer to a local
+stack result (`0x74BEE8`), which is already overwritten after the Frida call
+bridge returns. Do not read that pointer as persistent data. A second diagnostic
+used the proven full-object matrix translation rather than this getter:
+`controlled-position-measured-02.jsonl` requested a 0.5-unit vertical shift via
+`0x753040`, but subsequent positions did not show that shift. Its rotating
+input/paired getter are consistent with angular motion; treating `+0x58` as a
+world-position setter is rejected. That owned session was stopped and
+`after-position-measured-changes.json` again found no preserved-file changes.
+
+Static flow identifies the actual shared full-object pose setter: regular,
+incendiary and knife vtable `+0x190` resolve to `0x233830`, which invokes
+`0x7187D0` to update the native matrix and then forwards full `+0xC0` to physics
+vtable `+0x118`. Trace this original consumer inside `0x263BD0` next. Do not
+apply the rejected `+0x58` position interpretation in an adapter or another probe.
+
+`controlled-native-pose-01.jsonl` subsequently passed the measured full-object
+consumer test: within the exact new player incendiary object's original
+`0x263BD0` call, `0x233830` received a copy of its original matrix with only Y
+translation raised 0.5. Full-object translation immediately matched the requested
+3.0147166, remained 3.0147161 in the first simulation sample, then rose to 3.0878935
+under the controlled velocity. This proves that pose consumer and its physics
+propagation for this object. The diagnostic offset is not a held-grip transform
+or production tuning. Collision sweep placement, all types and lifecycle controls
+still need verification before integration.
+
+`knife-direct-pose-01.jsonl` then called the measured `0x366700` callback directly
+with its observed strength 1, without scheduling an animation. A private empty
+knife stock fixture was set to two; native release consumed exactly one and
+reached `0x263BD0`. The same transform consumer accepted Y 1.3147170 and subsequent
+physics samples retained that offset and followed `[1,2,3]` with gravity. This
+proves the direct knife callback and initial controlled launch, not recovery or
+hit damage.
+
+`regular-direct-lifecycle-01.jsonl` released a regular grenade, consumed one,
+showed gravity/bounces and settling on the environment, then a native fuse state
+transition and object release around five seconds. Ignore its later raw reads
+after vtable identity changed; those are not live-object evidence. Subsequent
+probes must stop sampling when the recorded vtable/lifetime stops matching.
+`regular-stationary-damage-01.jsonl` released the remaining regular grenade with
+zero controlled linear velocity. Native player health changed from 1 to 0.001
+around the fuse completion, stock stayed decremented exactly once and the target
+lost its live vtable identity. This demonstrates native damage following direct
+release in this private scene; it does not establish every enemy/surface case.
+
 ## Desktop and private launch recovery
 
 The private runtime uses the null HMD and exact MetroSim controller pair, with a
@@ -113,6 +159,56 @@ capture is unavailable. Do not fabricate coordinates, repeatedly retry stale
 window objects, or bypass the supported computer-use API.
 
 ## Outstanding work
+
+### Internal C34 native-boundary trial
+
+`PhysicalThrowableNative.inl` is an opt-in native queue/receipt adapter, gated by
+`MetroPhysicalThrowables`; body acquisition/rendering are not connected yet.
+Native requests run through the existing input dispatcher, preserve original
+pose producers/collision sweep and apply linear velocity only to the exact
+requested new player object. The knife producer's sweep-disabled behavior is
+retained pending a separate proof. Native stock is never set by this adapter.
+The private `MetroPhysicalNativeTrial` linker setting retains cold queue/result
+functions for direct boundary tests; ordinary builds do not enable it.
+
+Builds 01/02 compiled; all 46 suites passed again in
+`core-and-adapter-tests-04.log`. Trial 02 safely stayed uninitialized: its clone
+helper byte guard omitted the measured `0x40` prefix before `push rdi`.
+`c34-initialization-01.json` captures exact live bytes and zero hook pointers.
+No requests ran. C33 DLL/PDB were restored and
+`after-native-adapter-01-changes.json` reports no changes across the 36 preserved
+files. The guard was corrected from this evidence, not from mnemonic encoding.
+
+Trial 03 compiled, DLL SHA256
+`1FBC574B626BD41590E42981D94A3B205CDD92E61A51863B1D6E71186073DE92`,
+PDB `67B42C04DEEA7BF80CF7DB2C51AE3B4C3B3D75A4C7105C130A52AFEE168B6E08`.
+It was temporarily installed for private tests and has now been removed.
+`before-native-adapter-03/receipt.json` preserves the accepted C33 files.
+Restore matching C33 DLL/PDB after this internal trial; do not present this
+boundary-only build as a playable body-grab/throwing prototype.
+
+The last private owned game launch is recorded in `launch-06.json`; private runtime
+registry is `runtime-01/openvrpaths.vrpath`. Always resolve actual current PIDs
+and module bases from these records/live inspection, not old probe pointers.
+
+Trial 03 initialized once Metro began polling its controller input. Earlier
+title-screen readiness zero was not an initialization failure; after input,
+`cpp-native-ready-after-input-03.jsonl` recorded ready 1. In
+`cpp-native-protocol-03.jsonl`, wrong-player and empty-knife requests returned
+rejected receipts without consuming stock; NaN pose was refused at submission.
+Regular and incendiary requests each consumed once, launched, returned the exact
+request receipt and showed movement from the requested world point. Reposting
+the completed request ID was refused. `cpp-native-other-types-03.jsonl` used
+explicit private knife/sticky stock fixtures: both native types launched at the
+requested point, consumed exactly one and returned successful receipts.
+
+The attempted gun/NPC control in `cpp-native-gun-control-03.jsonl` observed no
+shared projectile-factory calls; it is inconclusive and is not regression proof.
+There is still no controller acquisition, held mesh or production world mapping
+connected to this boundary. No playable throwing prototype is installed.
+The owned trial game was stopped, matching C33 DLL/PDB restored and
+`after-native-adapter-03-changes.json` found no differences across all 36 preserved
+files. C33 remains the installed accepted baseline.
 
 Complete position/orientation/physics contracts, all-type native lifecycle and
 restriction/ownership controls, knife direct release/recovery, measured held grips,

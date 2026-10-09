@@ -1,3 +1,21 @@
+# Latest: native throwable release boundary measured, 2026-10-09
+
+The desktop startup blocker is recovered: observed accessibility plus Alt+n
+handles safe-mode prompts; private controllers advance Metro menus. Dustin is
+away, authorized autonomous work and cannot provide remote clicks. No user
+action is currently needed for native investigation. C34 boundary-only trial03
+passed compiled native releases for knife/regular/sticky/incendiary, one-count
+consumption, proper request receipts, wrong-player/no-ammo/NaN/duplicate controls.
+C33 matching DLL/PDB have been restored; all 36 preserved files are unchanged.
+Controller acquisition, fixed grips, production world mapping and held rendering
+are NOT connected yet. This is not a playable throwing prototype. Source adapter
+is opt-in; native trial linker retention is private-only. Read the current
+`docs/PHYSICAL_THROWABLES_DEVELOPMENT_2026-10-09.md` and private receipts before
+continuing. Finish the remaining authorized work; do not ask Dustin for clicks
+or gestures that private runtime/API tests can establish.
+
+---
+
 # Latest: physical throwable implementation underway, 2026-10-09
 
 Gameplay pickup/throwing is authorized, including unattended private game/runtime

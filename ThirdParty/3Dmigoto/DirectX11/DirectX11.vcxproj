@@ -582,6 +582,7 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <MetroArticulatedHands Condition="'$(MetroArticulatedHands)'==''">false</MetroArticulatedHands>
     <MetroWeaponHolster Condition="'$(MetroWeaponHolster)'==''">false</MetroWeaponHolster>
     <MetroSharedBodyGrab Condition="'$(MetroSharedBodyGrab)'==''">false</MetroSharedBodyGrab>
+    <MetroPhysicalThrowables Condition="'$(MetroPhysicalThrowables)'==''">false</MetroPhysicalThrowables>
     <MetroGasMaskCapture Condition="'$(MetroGasMaskCapture)'==''">false</MetroGasMaskCapture>
     <MetroChargerCancelTrace Condition="'$(MetroChargerCancelTrace)'==''">false</MetroChargerCancelTrace>
     <MetroHealingTrace Condition="'$(MetroHealingTrace)'==''">false</MetroHealingTrace>
@@ -623,6 +624,14 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(MetroSharedBodyGrab)'=='true'">
     <ClCompile><PreprocessorDefinitions>METRO_SHARED_BODY_GRAB=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroPhysicalThrowables)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_PHYSICAL_THROWABLES=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <!-- Private boundary tests retain these cold entry points before the controller
+       caller is connected. No test transport or per-frame diagnostics are added. -->
+  <ItemDefinitionGroup Condition="'$(MetroPhysicalThrowables)'=='true' and '$(MetroPhysicalNativeTrial)'=='true'">
+    <Link><ForceSymbolReferences>?QueuePhysicalNativeRelease@VRPose@@YA_NPEBUPhysicalNativeRequest@1@@Z;?TakePhysicalNativeResult@VRPose@@YA_NPEAUPhysicalNativeResult@1@@Z;%(ForceSymbolReferences)</ForceSymbolReferences></Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
