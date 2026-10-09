@@ -216,3 +216,57 @@ controller-to-native coordinate conversion, body pickup arbitration and renderin
 Then build and privately verify the runtime adapter before installing a candidate.
 The physical session should assess fit and throw feel after the mechanics work;
 do not ask Dustin to supply facts that native/private traces can establish.
+
+## Resumed work: submitted-hand to world mapping
+
+Dustin asked why work stopped after the status answer. No user action was needed;
+continue the authorized integration instead of treating status requests as a stop.
+
+`PhysicalThrowableSpace.h` now derives a rigid native Matrix16 from the same
+submitted item, first-eye view and viewmodel correction used by the renderer:
+`inverse(V_new) * correction * submitted`, with
+`correction = V_new * inverse(V_old)`. Material instance row four is excluded.
+Reflected/scaled/non-finite results are refused transactionally. Instantaneous
+physical tracking velocity follows the existing inverse-head/Z-reflection and
+inverse-view rotation, scaling metres/second into game units/second. It does not
+differentiate world positions or add camera locomotion/recenter motion.
+
+SOURCE: `HackerContext.cpp` publishes the paired matrices in
+`PatchMappedVRCameraData`, and left/right submitted parents are the actual draw
+parents. STATIC: 2,763 coordinate checks exercise translated/rotated cameras,
+asymmetric eyes, transpose/storage/handedness, scaling, physical displacement
+versus mapped velocity, and transactional rejection. All 47 C++ suites pass in
+`space-core-tests-05.log`. Native adapter reuses the same pose validator with
+unchanged thresholds. No body/controller/held-render integration is connected yet.
+
+LIVE: accepted C33 was launched privately (`launch-07.json`, owned PID 39812 at
+launch), with fresh 36-file preservation in `before-render-space-01`. Exact C33
+PDB discovery identifies camera Globals member offsets and submitted-hand
+functions/parents; no guessed struct offsets enter the observations. Bounded
+read-only probes record right-hand parent plus the accepted syringe reference
+frame, and the actual left-hand completed parent. Private controls holster and
+move/rotate the hands. `Tools/audit_physical_throwable_space.py` compares the
+rendered conversion with the independently observed original native camera.
+Right: 80 samples, maximum world error 2.806956e-6 and orthogonality error
+1.157448e-6. Left: 78 samples, maximum world error 2.800610e-6,
+orthogonality error 4.174554e-7 and head-chart error 1.102626e-7. Both maintain
+proper rigid bases. Receipts: `right-space-audit-02.json`,
+`left-space-audit-01.json`; source captures remain in the private task folder.
+This establishes the sampled mapping, not grenade/knife grip fit. Null-HMD live
+observations do not prove physical headset movement/crouching; those are covered
+only by coordinate math here and still need integrated runtime checks.
+
+A stale private shoulder-client wake check required a left thumbstick click
+that it never sent. `space-client.cpp` instead verifies the commanded pressure
+on both exact private controller roles, as the already working menu client does.
+No production binding changed. Safe-mode dialogs and Continue/loading menus were
+handled autonomously. The first right-hand trace saw no free-hand publish before
+holstering; subsequent positive controls supplied the hand observations above.
+
+Internal enabled build `c34-render-space-04` compiled, DLL
+`38BA12CB80E954A18E4C449B4792D7243B8AA715BDFA0F6126661134E1B39AC0`, PDB
+`9E413638A096251A7E3AE42799D21CB09271ED98C573C6B1E7CAC08429C22EAF`.
+It has NOT been installed. C33 remains installed; the owned private C33 game is
+currently running for further investigations. Resolve actual process state
+before continuing; do not stop a user-created session. Body acquisition,
+measured item grips, held rendering and integrated release remain required.

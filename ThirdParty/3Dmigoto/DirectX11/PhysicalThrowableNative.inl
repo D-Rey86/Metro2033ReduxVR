@@ -40,16 +40,7 @@ static bool PhysicalNativePoseValid(const PhysicalNativeRequest& request){
     if(!request.request||!request.player||unsigned(request.item)>=4
         ||!NativeVisualReplay::MountFinite(request.pose,16)
         ||!NativeVisualReplay::MountFinite(request.velocity,3))return false;
-    const float* m=request.pose;
-    if(fabsf(m[3])>.0001f||fabsf(m[7])>.0001f||fabsf(m[11])>.0001f||fabsf(m[15]-1)>.0001f)return false;
-    for(unsigned a=0;a<3;++a)for(unsigned b=a;b<3;++b){
-        double dot=0;for(unsigned r=0;r<3;++r)dot+=double(m[a*4+r])*m[b*4+r];
-        if(std::abs(dot-(a==b?1.0:0.0))>.001)return false;
-    }
-    const double determinant=double(m[0])*(double(m[5])*m[10]-double(m[6])*m[9])
-        -double(m[4])*(double(m[1])*m[10]-double(m[2])*m[9])
-        +double(m[8])*(double(m[1])*m[6]-double(m[2])*m[5]);
-    return std::abs(determinant-1)<.001;
+    return PhysicalThrowables::RigidNativePose(request.pose);
 }
 static bool PhysicalNativeOwns(void* component,unsigned offset){
     const LONG phase=InterlockedCompareExchange(&sPhysicalNativePhase,0,0);

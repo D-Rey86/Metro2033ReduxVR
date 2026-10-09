@@ -1,3 +1,20 @@
+# Latest: resumed throwable integration, both-hand world mapping measured
+
+Dustin asked why work stopped; no user action was needed. Continue authorized
+pickup/throw work autonomously. New PhysicalThrowableSpace helper passed 2,763
+checks and all 47 suites. Accepted C33 private runtime/PDB observations verified
+both submitted-hand coordinate charts against native camera conversion (world
+error <3e-6). This is mapping evidence, not measured grenade/knife grip fit or a
+playable interaction. Internal c34-render-space-04 builds but is NOT installed.
+C33 remains installed. Owned private C33 launch-07 PID39812 is running at this
+entry; inspect live state before changing it. Fresh baseline is
+Builds/physical-throwables-20261009/before-render-space-01. Read the latest
+PHYSICAL_THROWABLES_DEVELOPMENT section and receipts; continue with fixed grips,
+body arbitration, held rendering and integrated native release checks. Do not
+turn another status question into a reason to stop.
+
+---
+
 # Latest: native throwable release boundary measured, 2026-10-09
 
 The desktop startup blocker is recovered: observed accessibility plus Alt+n

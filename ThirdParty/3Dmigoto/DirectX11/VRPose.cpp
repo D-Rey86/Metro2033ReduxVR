@@ -6,6 +6,7 @@
 #include "VRPose.h"
 #if defined(METRO_PHYSICAL_THROWABLES)
 #include "PhysicalThrowables.h"
+#include "PhysicalThrowableSpace.h"
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
 #include "HandFingerInput.h"

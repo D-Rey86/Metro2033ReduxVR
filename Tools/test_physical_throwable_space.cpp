@@ -1,0 +1,94 @@
+#include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowableSpace.h"
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+using namespace PhysicalThrowables;
+using namespace NativeVisualReplay;
+static unsigned checks=0;
+static void check(bool ok){++checks;if(!ok){std::fprintf(stderr,"throwable space check %u failed\n",checks);std::exit(1);}}
+static void close(const float* a,const float* b,unsigned count,float epsilon=.00008f){
+    for(unsigned i=0;i<count;++i)check(std::abs(a[i]-b[i])<epsilon);
+}
+static void view(float yaw,float pitch,const float camera[3],const float eye[3],float out[12]){
+    // Independent analytic world -> eye reference, including pitch and yaw.
+    const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
+    const float rotation[9]={cy,0,-sy,sp*sy,cp,sp*cy,cp*sy,-sp,cp*cy};
+    for(unsigned r=0;r<3;++r){
+        for(unsigned c=0;c<3;++c)out[r*4+c]=rotation[r*3+c];
+        out[r*4+3]=-eye[r];
+        for(unsigned c=0;c<3;++c)out[r*4+3]-=rotation[r*3+c]*camera[c];
+    }
+}
+int main(){
+    const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+    const float worldItem[12]={0,0,1,-45.11f,1,0,0,2.19f,0,1,0,147.34f};
+    const float eyeOffsets[2][3]={{-.032f,.003f,-.002f},{.029f,-.001f,.004f}};
+    float expected[16]={};expected[15]=1;
+    for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)expected[c*4+r]=worldItem[r*4+c];
+    check(RigidNativePose(expected));
+    for(unsigned n=0;n<50;++n){
+        const float t=float(n),camera[3]={-45.f+.01f*t,2.5f-.013f*t,147.f-.017f*t};
+        const float oldCamera[3]={-44.9f,2.7f,147.2f},zero[3]={};
+        float oldView[12],oldInverse[12],submitted[12];
+        view(-.4f,.28f,oldCamera,zero,oldView);check(MountInverse(oldView,oldInverse));
+        MountMultiply(oldView,worldItem,submitted);
+        for(unsigned e=0;e<2;++e){
+            float newView[12],correction[12],pose[16],eyeItem[12];
+            view(.1f*t,-.03f*t,camera,eyeOffsets[e],newView);
+            MountMultiply(newView,oldInverse,correction);
+            check(SubmittedItemToWorld(newView,correction,submitted,pose));close(pose,expected,16);
+            // Independently project native pose through each eye. It must agree
+            // with the viewmodel's corrected point, including asymmetric eyes.
+            MountMultiply(correction,submitted,eyeItem);
+            for(unsigned r=0;r<3;++r){float nativePoint=newView[r*4+3];
+                for(unsigned c=0;c<3;++c)nativePoint+=newView[r*4+c]*pose[12+c];
+                check(std::abs(nativePoint-eyeItem[r*4+3])<.00008f);
+            }
+        }
+    }
+    // Analytic velocity control: head +90deg about Y; world-view +90deg
+    // about Z. Translation, eye position and world scale cannot alter speed.
+    const float head[12]={0,0,1,.2f,0,1,0,1.7f,-1,0,0,-.4f};
+    const float eyeView[12]={0,-1,0,23,1,0,0,-10,0,0,1,54};
+    const float velocity[3]={1,2,3},velocityExpected[3]={2,3,-1};
+    float actual[3];check(TrackingVelocityToWorld(head,eyeView,1,velocity,actual));close(actual,velocityExpected,3);
+    check(TrackingVelocityToWorld(head,eyeView,2,velocity,actual));
+    const float doubled[3]={4,6,-2};close(actual,doubled,3);
+    float originMoved[12];std::memcpy(originMoved,eyeView,sizeof(originMoved));
+    originMoved[3]+=200;originMoved[7]-=50;originMoved[11]+=300;
+    check(TrackingVelocityToWorld(head,originMoved,2,velocity,actual));close(actual,doubled,3);
+    // Geometric control: physical point displacement through the rendering
+    // chart must match mapped velocity. This detects Z, transpose and scale errors.
+    const float item[12]={1,0,0,.4f,0,1,0,1.3f,0,0,1,-.6f};
+    for(float scale : {.5f,1.f,2.f}){
+        float moved[12],p0[12],p1[12],inverseView[12];std::memcpy(moved,item,sizeof(moved));
+        for(unsigned r=0;r<3;++r)moved[r*4+3]+=.01f*velocity[r];
+        check(TrackingItemToHead(head,item,scale,p0));check(TrackingItemToHead(head,moved,scale,p1));
+        check(MountInverse(eyeView,inverseView));check(TrackingVelocityToWorld(head,eyeView,scale,velocity,actual));
+        for(unsigned r=0;r<3;++r){float displacement=0;
+            for(unsigned c=0;c<3;++c)displacement+=inverseView[r*4+c]*(p1[c*4+3]-p0[c*4+3])*100;
+            check(std::abs(displacement-actual[r])<.00005f);
+        }
+    }
+    // Failure preserves outputs and cannot convert a mirrored/scaled basis into
+    // a physics pose. This is especially important for stored body display mounts.
+    float prior[16],out[16];std::memcpy(prior,expected,sizeof(prior));std::memcpy(out,prior,sizeof(out));
+    float bad[12];std::memcpy(bad,identity,sizeof(bad));bad[0]=-1;
+    check(!SubmittedItemToWorld(identity,identity,bad,out));close(out,prior,16);
+    bad[0]=2;check(!SubmittedItemToWorld(identity,identity,bad,out));close(out,prior,16);
+    const float saved[3]={8,9,10};std::memcpy(actual,saved,sizeof(saved));
+    check(!TrackingVelocityToWorld(bad,eyeView,1,velocity,actual));close(actual,saved,3);
+    check(!TrackingVelocityToWorld(head,bad,1,velocity,actual));close(actual,saved,3);
+    for(unsigned i=0;i<12;++i){std::memcpy(bad,identity,sizeof(bad));bad[i]=std::numeric_limits<float>::quiet_NaN();
+        check(!SubmittedItemToWorld(bad,identity,identity,out));close(out,prior,16);
+        check(!SubmittedItemToWorld(identity,bad,identity,out));close(out,prior,16);
+        check(!SubmittedItemToWorld(identity,identity,bad,out));close(out,prior,16);
+    }
+    check(!SubmittedItemToWorld(nullptr,identity,identity,out));check(!SubmittedItemToWorld(identity,nullptr,identity,out));
+    check(!SubmittedItemToWorld(identity,identity,nullptr,out));check(!SubmittedItemToWorld(identity,identity,identity,nullptr));
+    check(!TrackingVelocityToWorld(head,eyeView,0,velocity,actual));check(!TrackingVelocityToWorld(head,eyeView,-1,velocity,actual));
+    check(!TrackingVelocityToWorld(head,eyeView,1,nullptr,actual));check(!TrackingVelocityToWorld(head,eyeView,1,velocity,nullptr));
+    check(!RigidNativePose(nullptr));
+    for(unsigned i=0;i<16;++i){std::memcpy(out,prior,sizeof(out));out[i]=std::numeric_limits<float>::infinity();check(!RigidNativePose(out));}
+    std::printf("Physical throwable space: %u checks passed\n",checks);return 0;
+}
