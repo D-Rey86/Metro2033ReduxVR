@@ -333,3 +333,57 @@ installed only in the existing private probe environment to plot the geometry.
 Continue the measured grip, pickup/input arbitration, held rendering and native
 release integration. Also finish knife swept-origin/recovery, native lifecycle
 and gun/NPC controls. No user action is currently needed.
+
+### Native world-model root investigation, draw trial 01
+
+Static world asset leads differ from stored HUD assets. World knife has66
+vertices/180 indices, packed Z bounds[-484,483], versus stored HUD223 vertices
+and Z[-335,334]. Its embedded root quaternion is approximately[.7071067,0,0,
+.7071068]. Regular/incendiary world model wrappers alias the same external
+wpn_bomb_predohranitel mesh/skeleton; that version20 bon_root has the same
+quarter-turn quaternion. Sticky world model contains two parts and raw axes
+which differ from the stored HUD mesh. These are static leads; actual projectile
+asset selection, posed geometry and render-root correspondence still need live
+proof. Do not send the HUD mesh frame to physics merely because it is rigid.
+
+Private draw capture uses PDB-resolved DrawIndexed, cached m_W and viewport/RT
+qualification, a sparse native Frida CModule callback and a private one-shot
+D3D11 constant-buffer readback helper. Official Frida CModule documentation and
+Gum invocation-context declarations were checked. Preflight01 failed before any
+release because bundled CModule has no math.h; a basic absolute-value function
+resolved the instrument compile and preflight02 passed. This changes only the
+ignored diagnostic script, not game/mod code. Readback helper SHA256
+4447F25A4976FAFDBDFB0E784DF5466ADAF88CE663B1A08F9A330B7B8449786C.
+
+Fresh baseline: before-native-draw-01; owned launch-09 PID58736. The probe queued
+a regular grenade at the accepted right-syringe reference point obtained from
+the compiled hand frame. This reference is a DIAGNOSTIC POINT, not a proposed
+grenade grip. Native receipt confirms consumed1/launched1, stock2->1. However,
+its post-launch owner-reference dereference raised a Frida access violation
+at0: full+118 is cleared by then. The adapter checks owner BEFORE the original
+physics launch; that verified contract must not be extrapolated into a retained
+post-launch reference. Future observers qualify the single adapter target and
+successful launch/consumption, plus live vtable/type, without dereferencing a
+cleared reference. Trial01 collected no matching draw/readback. Its draw calls
+counter is a positive instrumentation control, not world-root proof. Observation
+errors must never be presented as a successful visual capture.
+
+The owned trial game was stopped and matching C33 DLL/PDB immediately restored.
+after-native-draw-01-changes.json reports all36 preserved files unchanged.
+Continue with the corrected observer and the actual draw/storage path; a nearby
+transform adjustment is not warranted. Both DrawIndexed and DrawIndexedInstanced
+exist in the exact PDB. No user action is needed.
+
+### Native draw trial 02: bounded observer correction
+
+The corrected observer uses the adapter's single consumed/launched object and
+live vtable/type, without relying on the cleared owner reference. Both indexed
+entry points were observed. Private launch-10 PID3216 produced no observer
+errors: regular stock2->1, consumed1/launched1/rejected0, post-launch ownerNULL.
+However, 802225 observed draw calls yielded zero m_W proximity matches and no
+readback. This does NOT prove an invisible projectile or a model-root mapping.
+The cached object constant may not identify an instanced model; inspect actual
+IA/constant inputs and geometry identity next. Do not widen transform tolerance.
+
+Only the owned game was stopped. C33 DLL/PDB restored; all36 preserved files
+unchanged (after-native-draw-02-changes.json). No user action is needed.
