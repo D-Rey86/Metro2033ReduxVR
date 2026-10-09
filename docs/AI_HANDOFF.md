@@ -1,3 +1,37 @@
+# 2026-10-09 C30 grenade casing counts installed (latest)
+
+Dustin disliked the grenade pouches and requested individual grenades with
+counts on their sides like the filter. C30 removes their pouch draws/loading
+and floating labels. Counts tint the curved grenade albedo only while a hand
+is nearby; hiding restores original RGB and preserves alpha. Zero stock means
+no grenade surface/count. Knife holder/label unchanged. Grabbing/throwing are
+not yet implemented. See BODY_THROWABLES_DEVELOPMENT_2026-10-09.md, newest section.
+
+Installed c30b-grenade-counts DLL
+E0D5C243C629AC3C0697287816300B3E3E4F2D88E7528FC0A05748AA990A51D0;
+PDB D51A89C3F7B70DC0A4BEB36AA84765F422AF2C465C922AC0EBEC37D93C592B26.
+Candidate remains under H:/MetroVR-private-work/body-throwables-20261009/candidates.
+Private assets/evidence: Builds/grenade-labels-20261009/package-final and sibling
+files. New baseline/receipt.json preserves all33 CURRENT files and C29 assets;
+all31 nonbinary files unchanged afterward. Do not restore older user saves.
+
+Incendiary casing UV reuse prevented direct painting. Unique sidewall UV chart
+baked into proven-unused atlas area; original albedo/bump resampled, endcaps
+unchanged. All4290 indexed positions/normals/tangents/weights remain exact;
+1184 vertices (formerly1092), same indices count. Other grenade meshes unchanged.
+No extra render surface/draw/camera/shader or per-frame allocation; dirty mip
+uploads only on visibility/count changes. Three pouch draws per eye removed.
+
+45 regression suites and both builds pass. Actual three counter textures pass
+hardware/WARP count/zero/full-range/hide/alpha/all-mip/context checks. Live-albedo
+cache and legacy healing path pass258 checks per asset on both drivers. Exact
+mesh/C++ GPU texture Blender preview verifies readable surface numbers. Hidden
+incendiary comparison RGB-byte MAE0.094, p951. No C30 in-game/performance claim.
+
+Metro was already closed; normal SteamVR server54140 remained running. No
+private runtime, game launch or desktop takeover. C30 is installed for Dustin's
+headset readability/appearance check; do not claim physical acceptance.
+
 # 2026-10-09 C29i body throwable display installed
 
 Dustin authorized private-runtime/game control and continuing regardless of

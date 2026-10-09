@@ -1,4 +1,69 @@
-# Body grenade and throwing knife preview — October 9, 2026
+# C30 grenade counts on the casing — October 9, 2026
+
+Dustin rejected the busy grenade pouches and requested individual grenades with
+remaining stock on their sides like the filter. C30 is installed. Grenade
+pouches are neither loaded nor drawn, and their floating labels are disabled.
+Counts now tint each grenade's private albedo on the wearer-facing curved
+sidewall. The previously chosen nearby-only visibility remains. At zero stock
+the grenade disappears, so there is no grenade surface/count to display. The
+knife holder and its existing nearby label remain unchanged. Grabbing and
+physical throwing are still subsequent work.
+
+Installed candidate: `H:/MetroVR-private-work/body-throwables-20261009/candidates/c30b-grenade-counts`.
+DLL `E0D5C243C629AC3C0697287816300B3E3E4F2D88E7528FC0A05748AA990A51D0`;
+PDB `D51A89C3F7B70DC0A4BEB36AA84765F422AF2C465C922AC0EBEC37D93C592B26`.
+Installed assets match `Builds/grenade-labels-20261009/package-final`.
+
+`GrenadeCountTexture` follows the existing filter approach: cached RGBA albedo,
+same native opaque shader/mesh/material pass, texture uploads only on stock or
+visibility changes. Withdrawal restores original RGB; alpha is preserved.
+Only dirty mip rectangles are updated. No new camera, render target, draw,
+shader, physics query, device enumeration or per-frame allocation was added.
+Removing three holders eliminates their six stereo draws. C30 performance has
+not been benchmarked in game; prior C29 timing is not C30 evidence.
+
+Original main-casing UVs proved unique for regular/sticky, but the incendiary
+reuses UVs between different facets. Painting directly there repeats/distorts
+numbers. The preparation tool verifies an unused atlas region including its
+gutter, unwraps only the incendiary's cylindrical sidewall into that region,
+and resamples the original albedo and bump. Caps keep their original UVs.
+Geometry, normals, tangent basis, weights and triangle ordering are preserved
+for all 4,290 indexed vertices. Duplicate chart-edge vertices increase its
+vertex buffer from 1,092 to 1,184; triangle count is unchanged. The other
+grenade meshes are unchanged. Native position scale remains 3/8192.
+
+Preparation: `Tools/prepare_grenade_counts.py SOURCE_PACKAGE NEW_OUTPUT`.
+It refuses existing output, validates atlas isolation and incompatible UV
+overlap, and emits count-map/albedo plus refreshed package hashes. No archives
+or game files are modified by the tool. Mapped source patch is X=-39..39,
+Z=15..105, Y>40, with sticky's native translation removed for correspondence.
+These are original mesh units, not guessed controller offsets. The numeric
+layout preserves the full unsigned range (multiple rows for long counts).
+
+Verification:
+
+- All 45 existing C++ regression suites pass; opt-in and default-off builds pass.
+- `test_grenade_count_texture.cpp` tests all three actual packages on hardware
+  and WARP: count changes, zero, full range, hide/restore, native alpha, every
+  mip against a full CPU reference, and unchanged context state.
+- The updated cache test passes 258 checks for each grenade's live albedo and
+  for the unchanged legacy healing path on both hardware and WARP.
+- Blender inspection uses original indexed geometry and the actual C++ GPU
+  texture output. `count-preview.png` shows all three readable surface labels.
+  Hidden original/remapped comparison has mean absolute RGB-byte difference
+  0.094 and p95 1 in the fixed incendiary region; this is albedo/geometry
+  evidence, not native lighting or headset acceptance.
+- Final source hashes match the installed build; package hashes match installed
+  files. Current C29 baseline, assets and all 33 current files were preserved
+  first under `Builds/grenade-labels-20261009/baseline`. All 31 nonbinary files
+  still match afterward. `install-c30.json` records installation.
+
+Metro was already closed. Normal SteamVR server 54140 was left running and no
+game/private runtime was launched. C30's native in-game appearance/readability
+still needs Dustin's headset check. Do not claim live C30 visual acceptance.
+This newer baseline supersedes old save/config snapshots for any recovery.
+
+# C29 body grenade and throwing knife preview history
 
 ## Installed result and next check
 

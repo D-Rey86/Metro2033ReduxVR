@@ -8,6 +8,8 @@ if(boundary&&phase==2&&ready&&known
 #if defined(METRO_SHARED_BODY_GRAB)
         VRPose::ThrowableHolder holders[4];
         const bool holdersValid=VRPose::GetThrowableHolders(holders);
+        // Grenade counts are ink in their native albedo, not floating labels.
+        if(holdersValid)for(unsigned i=1;i<4;++i)holders[i].counter=false;
         bool counters=false;if(holdersValid)for(const auto& h:holders)counters=counters||h.counter;
 #else
         const bool counters=false;

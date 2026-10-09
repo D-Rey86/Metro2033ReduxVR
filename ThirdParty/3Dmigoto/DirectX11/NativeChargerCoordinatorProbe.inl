@@ -10,6 +10,7 @@
 #include "HealingGeometry.h"
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "BodyThrowableGeometry.h"
+#include "GrenadeCountTexture.h"
 #endif
 #include "NativeLighterCachedAsset.h"
 #include "LighterGeometry.h"
