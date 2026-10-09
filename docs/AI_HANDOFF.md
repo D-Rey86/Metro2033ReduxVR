@@ -1,3 +1,23 @@
+# SAFE PAUSE: physical throwables, 2026-10-09
+
+Paused explicitly at Dustin's request to use his computer. No game trial is
+running; owned private SteamVR43848/43968 stopped. Separate KAT vrmonitor38040
+preserved. C33 DLL72AE63BEF5A3072B48FB2AB5EB809B05E5A23325797C08F604A1C5112A67AF87
+and PDB4B9AD8093E9336B0CE856829CABB317912BBC8DDEA226DFBD391E2AE2175D706
+restored and verified. All36 baseline files unchanged after both new trials.
+
+Branch codex/ik-hands-collision. Source mapping/cache work is committed; actual
+body pickup, held rendering and controller-release wiring remain unfinished.
+Private native release has positive controls; world model root is unproven.
+Draw02 had no error/no m_W matches. Geometry03 saw1146-index draws but its
+render-pass gate excluded all; geometry04 stalled in synchronous GPU readback
+and returned NO geometry. Stop/restore completed after Frida released the DLL.
+Resume via existing CPU uploads/shadows; do not widen transform tolerances,
+reuse the syringe grip as production, or describe these as visual proof.
+Details/receipt paths: docs/PHYSICAL_THROWABLES_DEVELOPMENT_2026-10-09.md.
+
+---
+
 # Latest: throwable hand-frame cache privately verified and C33 restored
 
 Authorized work continues; no user action is needed. New opt-in HandFrame caches

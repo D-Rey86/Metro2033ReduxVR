@@ -387,3 +387,32 @@ IA/constant inputs and geometry identity next. Do not widen transform tolerance.
 
 Only the owned game was stopped. C33 DLL/PDB restored; all36 preserved files
 unchanged (after-native-draw-02-changes.json). No user action is needed.
+
+
+### Paused at Dustin's request, 2026-10-09
+
+Native geometry trial03 observed 808511 indexed calls, including540 calls with
+indexCount1146. Its rectangular viewport/RT0 filter rejected all candidates;
+there was no GPU capture. Regular native receipt consumed1/launched1, stock2->1.
+C33 restored; after-native-geometry-03-changes.json is empty across all36 files.
+
+Trial04 removed that unproven render-pass filter from the PRIVATE observer and
+included viewport/RT metadata plus actual IA geometry. The observer stalled in
+GPU readback before returning any capture or final receipt. Its prior trace
+records queue acceptance and a typed target object; no geometry result exists.
+Only the owned game PID39056 was terminated immediately. The first restoration
+copy found a transient DLL handle while Frida was detaching; once the trace
+exited, C33 DLL/PDB restored successfully. after-native-geometry-04-changes.json
+is empty across all36 files, and both exact accepted hashes were rechecked.
+Do not claim a model-root proof, invisible projectile or diagnosed cause of the
+readback stall. Continue with existing CPU upload/shadow observations instead
+of performing synchronous GPU readback from the Frida callback.
+
+Dustin requested a safe pause to use the computer. No Metro trial is running.
+The two identified owned private runtime processes43848/43968 were stopped;
+vrmonitor38040 belongs to a separate KATGatewayOverlay launch and was preserved.
+Normal runtime registry/settings, saves, calibrated layout and accepted build
+remain intact. No user action is required by the feature investigation itself.
+Pickup/held rendering/controller release integration is STILL NOT installed.
+Resume only when Dustin asks; return to desktop-use permission checks while he
+is actively using the computer.
