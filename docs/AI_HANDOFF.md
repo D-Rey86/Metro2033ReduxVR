@@ -1,3 +1,17 @@
+# Latest: C31 throwable placement calibration, 2026-10-09
+
+Installed C31 adds the knife holder and all three grenades to BODY > EQUIPMENT
+PLACEMENT. Left grip pick up / move and rotate / left grip place and save.
+Version-2 nine-item layouts load old five-item files; grab sizes remain five.
+All 45 C++ suites and enabled/default-off builds pass. No in-game C31 acceptance
+yet. Dustin must choose placements before we bake those four mounts as defaults.
+Do not invent his coordinates or overwrite the accepted original five defaults.
+See `docs/BODY_THROWABLES_DEVELOPMENT_2026-10-09.md` C31 section for hashes,
+baseline, tests, migration and the next step. Normal SteamVR remains running;
+Metro was closed for installation. Preserve active testing sessions.
+
+---
+
 # 2026-10-09 C30 grenade casing counts installed (latest)
 
 Dustin disliked the grenade pouches and requested individual grenades with

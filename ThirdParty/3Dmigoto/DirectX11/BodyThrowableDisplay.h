@@ -13,7 +13,7 @@ struct Stock {
 struct View {
     unsigned holders=0,items=0,counters=0;
 };
-inline View Evaluate(const Stock& stock,unsigned nearHolders,bool gameplayVisible){
+inline View Evaluate(const Stock& stock,unsigned nearHolders,bool gameplayVisible,bool placementCalibration=false){
     View view;
     if(!gameplayVisible)return view;
     view.holders=All;
@@ -21,6 +21,8 @@ inline View Evaluate(const Stock& stock,unsigned nearHolders,bool gameplayVisibl
     view.counters=stock.known&nearHolders&All;
     for(unsigned i=0;i<Count;++i)
         if((stock.known&(1u<<i))&&stock.counts[i])view.items|=1u<<i;
+    // Calibration previews every representative without inventing inventory.
+    if(placementCalibration)view.items=All;
     return view;
 }
 // Exact unsigned count, at most ten digits plus terminator. Rebuild glyphs only

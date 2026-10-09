@@ -3,8 +3,10 @@
 #include "ChargerHandleGrab.h"
 #include "HealingGeometry.h"
 namespace EquipmentGrab {
+// Grab-area sizing remains the original five equipment types.
+constexpr unsigned Count=EquipmentLayout::LegacyCount;
 struct Settings {
-    float scale[EquipmentLayout::Count][3];
+    float scale[EquipmentGrab::Count][3];
     // Headset-approved grab sizes, 2026-09-30. Custom files still override these.
     Settings() : scale{{1.f,1.f,1.f},
         {.949999988f,1.f,.849999964f},
@@ -29,12 +31,12 @@ inline Box Base(unsigned id,float worldScale){
     return {};
 }
 inline Box Bounds(unsigned id,float worldScale,const Settings& settings){
-    Box b=Base(id,worldScale);if(id>=EquipmentLayout::Count)return b;
+    Box b=Base(id,worldScale);if(id>=EquipmentGrab::Count)return b;
     for(unsigned a=0;a<3;++a){if(settings.scale[id][a]==1.f)continue;const float c=(b.low[a]+b.high[a])*.5f,h=(b.high[a]-b.low[a])*.5f*settings.scale[id][a];b.low[a]=c-h;b.high[a]=c+h;}
     return b;
 }
 inline bool Hit(unsigned id,const float relative[12],EquipmentBody::Point handHalf,float worldScale,const Settings& settings){
-    if(id>=EquipmentLayout::Count||!NativeVisualReplay::MountFinite(relative,12))return false;
+    if(id>=EquipmentGrab::Count||!NativeVisualReplay::MountFinite(relative,12))return false;
     if(id!=EquipmentLayout::Charger&&id!=EquipmentLayout::Syringes){
         const Box b=Bounds(id,worldScale,settings);
         for(unsigned a=0;a<3;++a)if(relative[a*4+3]<b.low[a]||relative[a*4+3]>b.high[a])return false;

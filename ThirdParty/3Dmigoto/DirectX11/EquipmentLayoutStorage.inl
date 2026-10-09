@@ -27,23 +27,41 @@ static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,Equipmen
     const bool ok=EquipmentLayout::Pose(sEquipmentLayout,id,body,original,out);
     ReleaseSRWLockShared(&sEquipmentLayoutLock);return ok;
 }
+// Import the old translation-only override until a full version-2 layout is saved.
+static void LoadLegacyThrowableLayout(EquipmentLayout::Layout& layout){
+    FILE* f=nullptr;if(fopen_s(&f,"vr_throwable_layout.txt","r")||!f)return;
+    unsigned version=0;bool valid=fscanf_s(f,"METRO_THROWABLE_LAYOUT %u",&version)==1&&version==1;
+    EquipmentBody::Point proposed[4];
+    for(unsigned i=0;i<4&&valid;++i){unsigned id=~0u;
+        valid=fscanf_s(f," %u %f %f %f",&id,&proposed[i].x,&proposed[i].y,&proposed[i].z)==4&&id==i
+            &&EquipmentBody::Finite(proposed[i])&&fabs(proposed[i].x)<=1&&fabs(proposed[i].y)<=1&&fabs(proposed[i].z)<=1;
+    }
+    if(valid){int c;do{c=fgetc(f);}while(c!=EOF&&isspace(c));valid=c==EOF;}
+    fclose(f);
+    if(valid)for(unsigned i=0;i<4;++i){auto& m=layout.mounts[EquipmentLayout::Knife+i];
+        m[3]=proposed[i].x;m[7]=proposed[i].y;m[11]=proposed[i].z;
+    }
+}
 static EquipmentLayout::Layout LoadEquipmentLayout(){
     EquipmentLayout::Layout result,candidate;FILE* f=nullptr;
-    if(fopen_s(&f,"vr_equipment_layout.txt","r")||!f)return result;
-    unsigned version=0;bool valid=fscanf_s(f,"METRO_BODY_LAYOUT %u",&version)==1&&version==1;
-    for(unsigned i=0;i<EquipmentLayout::Count&&valid;++i){unsigned id=~0u;
+    if(fopen_s(&f,"vr_equipment_layout.txt","r")||!f){LoadLegacyThrowableLayout(result);return result;}
+    unsigned version=0;bool valid=fscanf_s(f,"METRO_BODY_LAYOUT %u",&version)==1&&(version==1||version==2);
+    const unsigned count=version==1?EquipmentLayout::LegacyCount:EquipmentLayout::Count;
+    for(unsigned i=0;i<count&&valid;++i){unsigned id=~0u;
         valid=fscanf_s(f," %u",&id)==1&&id==i;
         for(unsigned j=0;j<12&&valid;++j)valid=fscanf_s(f," %f",&candidate.mounts[i][j])==1;
         valid=valid&&EquipmentLayout::ValidMount(candidate.mounts[i]);
     }
     if(valid){int c;do{c=fgetc(f);}while(c!=EOF&&isspace(c));valid=c==EOF;}
     fclose(f);
-    if(valid)result=candidate;else InterlockedExchange(&sEquipmentCalibrationStatus,5);
+    if(valid){result=candidate;if(version==1)LoadLegacyThrowableLayout(result);}
+    else InterlockedExchange(&sEquipmentCalibrationStatus,5);
     return result;
 }
 static bool SaveEquipmentLayout(const EquipmentLayout::Layout& layout){
+    for(unsigned i=0;i<EquipmentLayout::Count;++i)if(!EquipmentLayout::ValidMount(layout.mounts[i]))return false;
     FILE* f=nullptr;if(fopen_s(&f,"vr_equipment_layout.tmp","w")||!f)return false;
-    bool ok=fprintf(f,"METRO_BODY_LAYOUT 1\n")>0;
+    bool ok=fprintf(f,"METRO_BODY_LAYOUT 2\n")>0;
     for(unsigned i=0;i<EquipmentLayout::Count;++i){
         ok=(fprintf(f,"%u",i)>0)&&ok;
         for(unsigned j=0;j<12;++j)ok=(fprintf(f," %.9g",layout.mounts[i][j])>0)&&ok;

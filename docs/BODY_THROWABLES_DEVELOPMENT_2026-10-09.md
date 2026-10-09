@@ -1,3 +1,58 @@
+# C31 throwable placement calibration - October 9, 2026
+
+Dustin requested moving each grenade and the knife pouch through the VR menu,
+then making his chosen positions the defaults. C31 is installed for this step.
+His preferred positions have NOT been measured yet; embedded placements remain
+unchanged. Wait for him to finish calibration, read the game's saved
+`vr_equipment_layout.txt`, validate it, and promote only the four chosen throwable
+mounts to defaults while preserving the accepted original five equipment mounts.
+
+Use VR menu **BODY > EQUIPMENT PLACEMENT**, close the menu, approach an item
+with the left hand, press/release left grip to pick it up, move and rotate the
+controller, then press left grip again to place/save. Repeat for the knife
+holder and three grenade types, then disable placement calibration. Empty
+throwable slots show representative items only during placement calibration;
+counts still reflect actual known inventory. Knife and holder move together.
+This does not implement gameplay withdrawal or throwing.
+
+Implementation: nine rigid body mounts in `METRO_BODY_LAYOUT 2`; version-1
+five-item layouts remain readable. Optional legacy `vr_throwable_layout.txt`
+translations import when no version-2 layout is present. A version-2 file wins
+thereafter. Reset Placement restores all nine embedded defaults. Grab-area
+sizing, its version-1 file, five original scales, and debug palm tag stay fixed
+at five types. Save validates all rigid mounts and uses the existing atomic
+replacement/backup mechanism. Recenter, menus, tracking loss, and controller
+replacement retain the existing drag cancellation behavior.
+
+Contacts reuse the rendered left-palm descriptor, frame/epoch/device validity,
+and existing 16cm approach radius; overlapping eligible items choose the
+nearest mount. New selection is limited to placement calibration. Holder
+rendering and count proximity use the same calibrated mount. Four cached body
+transforms now take the existing shared layout lock; no searches, enumeration,
+physics queries, cameras, textures, shaders, per-frame allocations or logging
+were added. File work occurs only at initialization or explicit save/reset.
+
+Validation: all 45 C++ suites passed, including 120,732 layout component
+comparisons and 365 throwable visibility checks. Added coverage exercises all
+nine drags/rotations, original-five fixture compatibility, legacy translation
+migration, version-2 precedence/save/reload, new-slot cancellation, malformed
+new rows and invalid-save rejection, and empty-inventory calibration previews.
+Enabled and default-off Release x64 rebuilds succeeded. These are offline
+checks, not proof of headset reach or visual acceptance. No game launch or
+runtime performance measurement was performed for C31.
+
+Installed candidate: `H:/MetroVR-private-work/body-throwables-20261009/candidates/c31-throwable-calibration`.
+DLL SHA256 `37D3CEF1FCC57F767EEF500D9F031799FEF91EFBD308C3FCF5AE6F1A4100F924`.
+PDB SHA256 `4CB7AB75A0C504FFD23C9F9A043D18F1B6010883CF583E3847F094B9B3346A98`.
+Default-off candidate: `c31-default-off` in the same candidates directory.
+Current C30 baseline and receipts: `Builds/throwable-calibration-20261009/baseline`.
+Install occurred with Metro closed. Normal SteamVR was left running; settings,
+profiles, saves and layout-file absent states were verified unchanged. Native
+throwable asset files were not edited. No new public default coordinates should
+be inferred until Dustin places the items himself.
+
+---
+
 # C30 grenade counts on the casing — October 9, 2026
 
 Dustin rejected the busy grenade pouches and requested individual grenades with

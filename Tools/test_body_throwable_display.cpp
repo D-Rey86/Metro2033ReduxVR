@@ -41,5 +41,12 @@ int main(){
     for(unsigned i=1;i<4;++i)check(BodyThrowableGeometry::HolderBacking(i)-92.5f*3.f/8192.f>71.5f*3.f/8192.f);
     float knife[12];BodyThrowableGeometry::MeshToMount(0,knife);
     check(knife[6]<0&&knife[9]>0); // measured +Z tip down; right-handed basis
+    BodyThrowableDisplay::Stock empty;
+    auto calibration=BodyThrowableDisplay::Evaluate(empty,15,true,true);
+    check(calibration.items==15&&calibration.counters==0&&empty.known==0);
+    empty.known=15;calibration=BodyThrowableDisplay::Evaluate(empty,3,true,true);
+    check(calibration.items==15&&calibration.counters==3&&empty.counts[0]==0);
+    check(BodyThrowableDisplay::Evaluate(empty,15,true).items==0);
+    check(BodyThrowableDisplay::Evaluate(empty,15,false,true).items==0);
     std::printf("PASS %u body throwable representative/count visibility checks\n",checks);
 }

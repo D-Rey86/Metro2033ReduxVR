@@ -5,10 +5,12 @@
 // Body-local rigid placements. Controller dragging preserves the pickup offset;
 // saving uses the CURRENT torso frame, so head motion cannot corrupt placement.
 namespace EquipmentLayout {
-enum Item { Charger, Mask, Filter, Syringes, Lighter, Count };
+enum Item { Charger, Mask, Filter, Syringes, Lighter, Knife, Grenade, StickyGrenade, Incendiary, Count };
+constexpr unsigned LegacyCount=5;
 inline EquipmentBody::Point Anchor(unsigned i) {
     static const EquipmentBody::Point p[Count]={{.05f,-.50f,.08f},{-.35f,-.70f,0},
-        {-.15f,-.25f,.10f},{.12f,-.25f,.10f},{0,-.25f,.10f}};
+        {-.15f,-.25f,.10f},{.12f,-.25f,.10f},{0,-.25f,.10f},
+        {-.22f,-.54f,.13f},{.13f,-.54f,.13f},{.235f,-.54f,.13f},{.34f,-.54f,.13f}};
     return p[i];
 }
 struct Layout {
@@ -23,7 +25,11 @@ struct Layout {
             {0.621905684f, -0.24311009f, -0.744398952f, -0.28681159f, 0.0385706276f, 0.958945453f, -0.280954659f, -0.687569618f, 0.782140791f, 0.146013692f, 0.605751753f, -0.0346556082f},
             {0.74406606f, 0.379077762f, -0.550148785f, -0.137991473f, -0.427583337f, 0.902911603f, 0.0438507646f, -0.288388491f, 0.513358831f, 0.202606589f, 0.833913743f, 0.0179480836f},
             {0.768522084f, -0.012371351f, 0.639704466f, 0.0821400881f, 0.0127264857f, 0.999910653f, 0.00404921174f, -0.238862157f, -0.639697969f, 0.00502860127f, 0.76861155f, 0.0310539603f},
-            {0.990808129f, 0.135264933f, 0.00144211948f, 0.00640174747f, -0.135271549f, 0.990694165f, 0.0150506198f, -0.267351389f, 0.000607341528f, -0.01510722f, 0.999885559f, 0.0590238236f}
+            {0.990808129f, 0.135264933f, 0.00144211948f, 0.00640174747f, -0.135271549f, 0.990694165f, 0.0150506198f, -0.267351389f, 0.000607341528f, -0.01510722f, 0.999885559f, 0.0590238236f},
+            {1,0,0,-.22f,0,1,0,-.54f,0,0,1,.13f},
+            {1,0,0,.13f,0,1,0,-.54f,0,0,1,.13f},
+            {1,0,0,.235f,0,1,0,-.54f,0,0,1,.13f},
+            {1,0,0,.34f,0,1,0,-.54f,0,0,1,.13f}
         };
         std::memcpy(mounts,defaults,sizeof(mounts));
     }

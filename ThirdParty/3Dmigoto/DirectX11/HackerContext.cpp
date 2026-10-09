@@ -5744,6 +5744,9 @@ void HackerContext::DrawVRMenu()
 		row(-0.76f,ys[0],0.76f,0.060f); checkAt("EQUIPMENT PLACEMENT",-0.66f,ys[0],VRPose::IsEquipmentCalibrationActive()&&!VRPose::IsEquipmentGrabCalibrationActive(),true);
 		text("L GRIP GRAB / PLACE   MOVE AND ROTATE CONTROLLER",-0.61f,ys[0]-0.035f,0.0035f,0.70f,0.65f,0.52f);
 		text(VRPose::EquipmentCalibrationStatus(),-0.61f,ys[0]-0.075f,0.0038f,0.70f,0.65f,0.52f);
+#if METRO_SHARED_BODY_GRAB
+		text("INCLUDES GRENADES AND KNIFE HOLDER",-0.61f,ys[0]-0.11f,0.003f,0.70f,0.65f,0.52f);
+#endif
 		row(-0.76f,ys[1],0.76f,0.038f); buttonAt("RESET PLACEMENT",-0.25f,ys[1],0.50f,false,true);
 		row(-0.76f,ys[2],0.76f,0.060f); checkAt("GRAB AREA CALIBRATION",-0.66f,ys[2],VRPose::IsEquipmentGrabCalibrationActive(),true);
 		text("L GRIP SELECT / SAVE   R STICK WIDTH / HEIGHT   L STICK DEPTH",-0.66f,ys[2]-0.040f,0.0035f,0.70f,0.65f,0.52f);

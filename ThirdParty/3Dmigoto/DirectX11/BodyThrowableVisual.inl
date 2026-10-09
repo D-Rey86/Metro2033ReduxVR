@@ -66,25 +66,8 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
     static unsigned nearMask=0,lastFrame=~0u;static unsigned long long epoch=0;
     if(snapshot.body.epoch!=epoch||snapshot.frame-lastFrame>1)nearMask=0;
     epoch=snapshot.body.epoch;lastFrame=snapshot.frame;
-    // Optional independent holder layout. Existing five-item calibration files
-    // and their accepted defaults are not migrated or changed. Load once only.
-    static bool layoutLoaded=false;static EquipmentBody::Point anchors[4];
-    if(!layoutLoaded){
-        layoutLoaded=true;for(unsigned i=0;i<4;++i)anchors[i]=BodyThrowableGeometry::Anchor(i);
-        FILE* file=nullptr;
-        if(!fopen_s(&file,"vr_throwable_layout.txt","r")&&file){
-            unsigned version=0;bool good=fscanf_s(file,"METRO_THROWABLE_LAYOUT %u",&version)==1&&version==1;
-            EquipmentBody::Point proposed[4];
-            for(unsigned i=0;i<4&&good;++i){unsigned id=~0u;
-                good=fscanf_s(file," %u %f %f %f",&id,&proposed[i].x,&proposed[i].y,&proposed[i].z)==4&&id==i
-                    &&EquipmentBody::Finite(proposed[i])&&fabs(proposed[i].x)<=1&&fabs(proposed[i].y)<=1&&fabs(proposed[i].z)<=1;
-            }
-            if(good){int c;do{c=fgetc(file);}while(c!=EOF&&isspace(c));good=c==EOF;}
-            fclose(file);if(good)memcpy(anchors,proposed,sizeof(anchors));
-        }
-    }
     for(unsigned i=0;i<4;++i){float item[12];
-        if(!snapshot.body.ItemTransform(anchors[i],item)
+        if(!EquipmentMount(EquipmentLayout::Knife+i,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::Knife+i),item)
             ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out[i].mount))return false;
         const EquipmentBody::Point p={item[3],item[7],item[11]};
         float relative[12];
@@ -94,7 +77,7 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
         const bool close=leftClose||(rightValid&&BodyThrowableGeometry::Near(rightPalm,p,(nearMask&(1u<<i))!=0));
         if(close)nearMask|=1u<<i;else nearMask&=~(1u<<i);
     }
-    const auto view=BodyThrowableDisplay::Evaluate(stock,nearMask,true);
+    const auto view=BodyThrowableDisplay::Evaluate(stock,nearMask,true,IsEquipmentCalibrationActive()&&!IsEquipmentGrabCalibrationActive());
     for(unsigned i=0;i<4;++i){out[i].count=stock.counts[i];out[i].item=(view.items&(1u<<i))!=0;out[i].counter=(view.counters&(1u<<i))!=0;}
     memcpy(cached,out,sizeof(cached));cachedFrame=snapshot.frame;cachedRecenter=snapshot.recenter;cachedEpoch=snapshot.body.epoch;
     cachedPlayer=player;

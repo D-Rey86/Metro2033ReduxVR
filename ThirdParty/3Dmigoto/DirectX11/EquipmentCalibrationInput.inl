@@ -53,7 +53,7 @@ static void UpdateEquipmentCalibration(bool grip,float width,float height,float 
     grabEpoch=snapshot.body.epoch;
     int hit=-1;float nearest=1e9f;
     if(active&&valid&&!releaseGuard&&(sizing?(pressed&&selected<0):drag.WantsPickup(grip))){
-        const bool touches[EquipmentLayout::Count]={RenderedHandTouchesChargerHandle(),
+        bool touches[EquipmentLayout::Count]={RenderedHandTouchesChargerHandle(),
             InterlockedCompareExchange(&sGasMaskVisualReady,0,0)&&TouchesVisibleGasMask(snapshot),
             InterlockedCompareExchange(&sFilterVisualReady,0,0)&&TouchesVisibleFilter(snapshot),
             InterlockedCompareExchange(&sHealingVisualReady,0,0)&&FindHealingPickup(snapshot,5)>=0,
@@ -61,13 +61,25 @@ static void UpdateEquipmentCalibration(bool grip,float width,float height,float 
         // Overlapping pickup volumes: choose the closest rendered palm centre.
         HandContactDescriptor contact;
         AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
+        const float scale=TrackingWorldScale();
+#if METRO_SHARED_BODY_GRAB
+        const bool throwableContact=!sizing&&InterlockedCompareExchange(&sThrowableVisualReady,0,0)
+            &&contact.valid&&snapshot.frame-contact.frame<=1&&contact.epoch==snapshot.body.epoch
+            &&contact.recenter==snapshot.recenter&&contact.device==sChargerInputLeftIndex
+            &&std::isfinite(scale)&&scale>0;
+        for(unsigned i=EquipmentLayout::Knife;i<EquipmentLayout::Count;++i)touches[i]=throwableContact;
+#endif
         float controller[12];
-        if(NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller))
+        if(NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller))
             for(unsigned i=0;i<EquipmentLayout::Count;++i)if(touches[i]){
                 float item[12],mount[12],relative[12];
                 if(EquipmentMount(i,snapshot.body,EquipmentLayout::Anchor(i),item)
-                    &&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount)
+                    &&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
                     &&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue)){
+#if METRO_SHARED_BODY_GRAB
+                    if(i>=EquipmentLayout::Knife&&!BodyThrowableGeometry::Near(
+                        {relative[3]/scale,relative[7]/scale,relative[11]/scale},{},false))continue;
+#endif
                     const float d=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
                     if(d<nearest){nearest=d;hit=int(i);}
                 }
