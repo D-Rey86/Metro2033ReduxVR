@@ -1,5 +1,10 @@
 # Shoulder weapon holster and draw development
 
+October9 update: Dustin confirmed C28's fixed right syringe grip works. Its
+physical fit is accepted. The next requested design is documented in
+[Grenade and throwing knife VR implementation plan](PHYSICAL_THROWABLES_PLAN_2026-10-09.md).
+This is planning only; throwable implementation has not started.
+
 Current checkpoint: clean Candidate 23 is installed for human headset testing.
 Dustin confirmed C20 holstering works, requested a higher area beside the right
 head down to the shoulder, and reported that no body items grab with the right

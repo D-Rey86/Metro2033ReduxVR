@@ -1,4 +1,15 @@
-# 2026-10-07 C28 fixed right syringe grip (latest)
+# 2026-10-09 Syringe acceptance and throwable plan
+
+Dustin confirmed C28's fixed right syringe grip works. Its pending physical
+fit check below is now accepted. He requested a plan before implementing body
+grenades/throwing knives and explicitly authorized continuing regardless of
+usage. The plan is [Grenade and throwing knife VR implementation plan](PHYSICAL_THROWABLES_PLAN_2026-10-09.md).
+It covers native contract proof, either-hand belt pickup, fixed grips, measured
+release motion, grenade arming/fuse, native inventory/physics, interrupted holds,
+compatibility and staged private/headset acceptance. Planning only: no throwable
+implementation, installed-build change or game/runtime control this turn.
+
+# 2026-10-07 C28 fixed right syringe grip
 
 Dustin confirmed C27 injection works after trigger release/repress. He then asked
 for the right syringe to attach at a fixed hand location like the accepted left.
