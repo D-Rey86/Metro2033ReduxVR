@@ -450,3 +450,16 @@ attaching. Uses actual G->frame_no, not a stale m_W observation frame. CPU uploa
 are qualified by bound buffer and same/previous frame. This is instrument repair,
 not a grenade/knife grip adjustment. World render-root proof remains pending.
 Fresh before-native-cpu-06 and owned launch14 PID22608 are the next trial.
+
+
+CPU06 actual game preflight passes. Bounded read-only baseline collects18 draw
+records and660870 indexed calls. Controlled regular release then collects18
+records with consumed1/launched1/rejected0, stock2->1 and742424 calls. Both have
+exactly the same three1146-index start/base/instance-count keys. Their object
+matrices are identity or distant instance origins; they do NOT establish the
+projectile model. The candidate identification is rejected. Only owned launch14
+was stopped; C33 DLL/PDB restored and all36 files unchanged (after-native-cpu-06).
+Next CPU07 scans actual proper rigid object/instance/root-bone transforms for
+the typed native object's live position, including every instance in batches
+up to1024. Nearest candidates are diagnostic observations, never pose adjustments.
+Fresh before-native-cpu-07; owned launch15 PID39104.

@@ -1,3 +1,30 @@
+# RESUMED: physical throwables, 2026-10-09
+
+Dustin explicitly resumed unattended work with full desktop/game/private-runtime
+permission; continue until user action is actually needed. Branch
+codex/ik-hands-collision. Accepted C33 remains the restoration baseline. Native
+pickup/held rendering/controller release integration remains unfinished.
+
+The earlier 'GPU readback stall' was not established. Writable CModule globals
+were illegal: isolated control04 reproduces the write access violation and
+extern allocated memory succeeds. CPU06 corrects all storage; actual game
+preflight and bounded before/after render observations both pass with18 captures.
+The three1146-index draw keys were already present before release and did not
+change. Their transforms do not identify the released grenade. This refutes the
+candidate identification, not native release. Native receipt consumed1/launched1,
+stock2->1; C33 restored and all36 files unchanged after launch14 PID22608 stopped.
+
+Current next probe: CPU07 scans actual rigid world roots (object, instance and
+root bone) against the typed native projectile's LIVE matrix, with existing
+CPU upload caches/shadows and no GPU readback. Writable storage is external and
+preflight verifies it. Fresh before-native-cpu-07; owned launch15 PID39104,
+internal candidate c34-hand-frame-05 DLL EA20F1E59974B019CC1ED4FC0010E42E5FEDA1CDF28ABAA963B7621B9D17C6A5.
+Private runtime owns launcher31236/server31140/compositor20104/monitor15240.
+No normal/runtime registry changes. Stop only owned trials; restore C33 after
+a failed hypothesis. Details: PHYSICAL_THROWABLES_DEVELOPMENT_2026-10-09.md.
+
+---
+
 # SAFE PAUSE: physical throwables, 2026-10-09
 
 Paused explicitly at Dustin's request to use his computer. No game trial is
