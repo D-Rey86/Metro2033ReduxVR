@@ -4187,7 +4187,7 @@ namespace VRPose {
 #if defined(METRO_PHYSICAL_THROWABLES)
     static SRWLOCK sPhysicalHandFrameLock=SRWLOCK_INIT;
     static PhysicalThrowables::HandFrame sPhysicalHandFrames[2];
-    static void StorePhysicalThrowableHand(const EquipmentSnapshot& snapshot,bool right,const float parent[12]){
+    static void StorePhysicalThrowableHand(const EquipmentSnapshot& snapshot,bool right,const float parent[12],const float* reference){
         const unsigned hand=right?1:0,device=right?sHealingInputRightIndex:sChargerInputLeftIndex;
         const unsigned long long generation=unsigned(InterlockedCompareExchange(&StereoTwin::gViewGeneration,0,0));
         AcquireSRWLockShared(&sPhysicalHandFrameLock);
@@ -4198,7 +4198,7 @@ namespace VRPose {
         PhysicalThrowables::HandFrame next;
         if(G->vrCachedViewValid&&G->vrStereoParamsValid&&(right?snapshot.rightValid:snapshot.leftValid))
             next.Store(parent,G->vrCachedView3x4,G->vrViewCorrection3x4,snapshot.head,G->vrEyeOffsetView[0],
-                TrackingWorldScale(),snapshot.frame,snapshot.recenter,device,snapshot.body.epoch,generation);
+                TrackingWorldScale(),snapshot.frame,snapshot.recenter,device,snapshot.body.epoch,generation,reference);
         AcquireSRWLockExclusive(&sPhysicalHandFrameLock);sPhysicalHandFrames[hand]=next;ReleaseSRWLockExclusive(&sPhysicalHandFrameLock);
     }
     bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out){
@@ -4238,7 +4238,7 @@ namespace VRPose {
 		HandContactDescriptor contact;contact.prologue=prologue;EquipmentSnapshot snapshot;
 		if(supportedPose&&GetEquipmentSnapshot(snapshot)&&snapshot.leftValid){
 #if defined(METRO_PHYSICAL_THROWABLES)
-            if(submittedParent&&!prologue)StorePhysicalThrowableHand(snapshot,false,submittedParent);
+            if(submittedParent&&!prologue)StorePhysicalThrowableHand(snapshot,false,submittedParent,HealingVisual::ModelFromGrip());
 #endif
 			float controller[12],inverse[12];
 			if(NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller)

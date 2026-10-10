@@ -123,6 +123,9 @@ int main(){
             check(!ReleaseFrame{}.Matches(handFrame,100));
             float native[16],render[12],previous[12],physical[3],eyeModel[12],expectedChild[12];
             check(handFrame.Item(child,render,native,physical));MountMultiply(worldItem,child,expectedChild);
+            check(!handFrame.ItemFromReference(child,render,native,physical));
+            check(handFrame.Store(submitted,newView,correction,head,eyeOffsets[0],scale,100,3,2,7,11,identity));
+            check(handFrame.referenceValid);check(handFrame.ItemFromReference(child,render,native,physical));
             for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)check(std::abs(native[c*4+r]-expectedChild[r*4+c])<.00008f);
             MountMultiply(correction,render,eyeModel);
             // Project the PHYSICAL point back through the head chart. The eye
@@ -143,6 +146,20 @@ int main(){
     check(!handFrame.Store(submitted,newView,correction,head,eyeOffsets[0],1,100,3,2,7,0));
     std::memcpy(bad,head,sizeof(bad));bad[0]=2;
     check(!handFrame.Store(submitted,newView,correction,bad,eyeOffsets[0],1,100,3,2,7,11));
+    // A posed reference and its item child must compose identically for render,
+    // native physics, and the physical release point. Bad/missing references
+    // leave valid parent snapshots usable but cannot attach a held item.
+    const float reference[12]={0,0,1,.07f,0,1,0,-.02f,-1,0,0,.03f};
+    float composed[12],renderA[12],renderB[12],nativeA[16],nativeB[16],pointA[3],pointB[3];
+    MountMultiply(reference,child,composed);
+    check(handFrame.Store(submitted,newView,correction,head,eyeOffsets[0],1,100,3,2,7,11,reference));
+    check(handFrame.Item(composed,renderA,nativeA,pointA));
+    check(handFrame.ItemFromReference(child,renderB,nativeB,pointB));
+    close(renderA,renderB,12);close(nativeA,nativeB,16);close(pointA,pointB,3);
+    std::memcpy(bad,reference,sizeof(bad));bad[0]=std::numeric_limits<float>::quiet_NaN();
+    check(handFrame.Store(submitted,newView,correction,head,eyeOffsets[0],1,100,3,2,7,11,bad));
+    check(!handFrame.referenceValid);check(!handFrame.ItemFromReference(child,renderB,nativeB,pointB));
+    close(renderA,renderB,12);close(nativeA,nativeB,16);close(pointA,pointB,3);
     // Independent rotating-point control: map actual point displacement, then
     // compare with native omega x native lever. A polar-vector spin sign fails.
     for(unsigned n=0;n<24;++n){

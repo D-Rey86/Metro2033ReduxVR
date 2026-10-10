@@ -623,3 +623,42 @@ expected cancellation, not a new pose/queue defect. Simulator warmup also
 observes temporarily invalid roles, but waking roles cannot restore a dead
 player. No speculative code adjustment was made. Reloading the owned private
 checkpoint; then repeat a short native timeline with orientation-aware roots.
+
+Incendiary21 after checkpoint reload accepts request3, consumes fire4->3 and
+retains regular2. Actual native C0 timeline falls fromY2.515 to0.865 over679ms,
+then stops; native environment contact remains active. Position+three10cm lever
+metric avoids the initial camera-facing particle but finds only a different
+1248-index effect at a different transform. Solid mesh correspondence remains
+unproven; investigate additional render entry points/native visibility rather
+than adjusting a guessed root. Launch20 stopped and C33 restored; all36 baseline
+comparisons empty (after-release-frame-14-changes.json).
+
+### Coherent anatomical reference and offline grip measurements
+
+HandFrame now additionally stores the existing per-publication syringe/palm
+model reference. Normal left uses the accepted measured left reference; right
+uses the renderer's already-computed modelGrip, including native palm skinning.
+ItemFromReference composes a measured relative item grip with that same snapshot
+for rendering, native physics and physical motion origin. Missing/non-rigid
+references cannot attach an item; parent publication remains usable. No new
+search/device query/resource/physics work. HandFrame ABI is now232 (was184);
+request stays128. Existing frame05/06 probes MUST use their original frame ABI.
+12231 coordinate/frame/reference checks and50 native boundary fixture checks pass.
+Full c34-hand-reference-07 builds: DLL5CA1D92B183F19182B2EBD901178B7BF183CF51390F984D189AAE7E79474CDD7,
+PDB1CFF17DBF62F386990F6D2414E6B8A4C13625CF14C9335663D7522344E1F2A28.
+Not installed or runtime-verified yet. Source/API changes remain uncommitted.
+
+Private hand-cylinder20 measures real posed mesh triangle-plane intersections
+through four finger centres over all21 HFP2 oracle curls. Empty full fist
+clearance radius~12.9mm; curl.65 finger slices permit~26.4mm. Actual regular
+barrel's constant-width band[-.065918,.069946] has radius24.138mm, so uniform
+.65 candidate23 looked viable from those four slices. Whole-hand triangle
+clipping24 rejects it:53 thumb vertices penetrate, maximum envelope overlap14mm,
+closest triangle783 / distal thumb bone6. It was NEVER deployed.
+
+Actual C++ HandArticulation::Runtime CLI25 poses independent thumb curls0..65
+with fingers.65. Even thumb0 overlaps the barrel envelope6.5mm; scalar curl
+alone cannot solve this held pose. A measured held thumb-abduction endpoint/
+kinematic fit is needed, with whole-hand verification and visual preview.
+Do not shift the grip nearby speculatively. Reference-cache source is neutral
+plumbing, not the rejected grip/pose candidate. All assets/results remain private.

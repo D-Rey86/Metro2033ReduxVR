@@ -12,6 +12,8 @@ struct HandFrame {
     unsigned frame=~0u,recenter=0,device=~0u;
     std::uint64_t epoch=0,generation=0;
     bool valid=false;
+    float modelFromReference[12]={};
+    bool referenceValid=false;
     bool Matches(unsigned current,unsigned origin,unsigned controller,std::uint64_t bodyEpoch,
         std::uint64_t renderGeneration)const{
         return valid&&current-frame<=1&&origin==recenter&&controller==device
@@ -20,8 +22,8 @@ struct HandFrame {
     bool Store(const float submitted[12],const float firstEyeView[12],const float correction[12],
         const float head[12],const float firstEyeOffset[3],float gameUnitsPerMetre,
         unsigned renderFrame,unsigned origin,unsigned controller,std::uint64_t bodyEpoch,
-        std::uint64_t renderGeneration){
-        valid=false;
+        std::uint64_t renderGeneration,const float* reference=nullptr){
+        valid=false;referenceValid=false;
         using namespace NativeVisualReplay;
         if(!bodyEpoch||!renderGeneration||controller==~0u||!RigidAffine(head)
             ||!MountFinite(firstEyeOffset,3)||!std::isfinite(gameUnitsPerMetre)||gameUnitsPerMetre<=0)return false;
@@ -42,6 +44,9 @@ struct HandFrame {
         std::memcpy(worldFromModel,world,sizeof(worldFromModel));
         std::memcpy(trackingFromModel,tracking,sizeof(trackingFromModel));
         frame=renderFrame;recenter=origin;device=controller;epoch=bodyEpoch;generation=renderGeneration;
+        if(reference&&RigidAffine(reference)){
+            std::memcpy(modelFromReference,reference,sizeof(modelFromReference));referenceValid=true;
+        }
         return valid=true;
     }
     // modelFromItem is a measured native-model grip and item frame, with no
@@ -58,6 +63,16 @@ struct HandFrame {
         std::memcpy(submittedItem,render,sizeof(render));std::memcpy(nativePose,native,sizeof(native));
         for(unsigned r=0;r<3;++r)physicalOrigin[r]=tracking[r*4+3];
         return true;
+    }
+    // Reuse the existing measured syringe/palm reference from this SAME hand
+    // publication. Right-hand native skinning may move that reference even when
+    // the submitted model parent stays unchanged.
+    bool ItemFromReference(const float referenceFromItem[12],float submittedItem[12],
+        float nativePose[16],float physicalOrigin[3])const{
+        if(!valid||!referenceValid||!RigidAffine(referenceFromItem))return false;
+        float modelFromItem[12];
+        NativeVisualReplay::MountMultiply(modelFromReference,referenceFromItem,modelFromItem);
+        return Item(modelFromItem,submittedItem,nativePose,physicalOrigin);
     }
 };
 // Identity of the render/physical frame used to freeze a release. A newer hand
