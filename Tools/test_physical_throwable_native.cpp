@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <intrin.h>
 #include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowables.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowableHandFrame.h"
 namespace VRMenu { bool IsOpen(){return false;} }
@@ -27,12 +28,37 @@ static bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* o
 #include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowableNative.inl"
 static unsigned checks=0,originalLaunches=0,velocityCalls=0,originalConsumes=0;
 static int launchResult=1;
+static bool expectedLaunchScope=false,raiseLaunch=false;
 static float lastVelocity[3]={};
 static void check(bool ok){++checks;if(!ok){std::fprintf(stderr,"native boundary check %u failed\n",checks);std::exit(1);}}
-static int OriginalLaunch(void*,int,float,const float*){++originalLaunches;return launchResult;}
+static int OriginalLaunch(void* component,int,float,const float*){
+    ++originalLaunches;
+    check((sPhysicalNativeSweepScope!=nullptr)==expectedLaunchScope);
+    if(expectedLaunchScope){
+        check(sPhysicalNativeSweepScope->object==(BYTE*)component-0xA50);
+        check(sPhysicalNativeSweepScope->player==sPhysicalNativeRequest.player);
+    }
+    if(raiseLaunch)RaiseException(0xE0000001,0,0,nullptr);
+    return launchResult;
+}
+static bool CatchLaunchFault(void* component){
+    __try {HookedPhysicalNativeLaunch(component,1,1,nullptr);}
+    __except(EXCEPTION_EXECUTE_HANDLER){return true;}
+    return false;
+}
+static DWORD WINAPI CheckOtherThread(void*){return sPhysicalNativeSweepScope==nullptr?0:1;}
 static ULONG_PTR OriginalConsume(void* component,void*,float,int skip){++originalConsumes;if(!skip)--*(unsigned*)((BYTE*)component+0xCC);return 17;}
 static void Velocity(void*,const float* v){++velocityCalls;std::memcpy(lastVelocity,v,sizeof(lastVelocity));}
 static void OtherVelocity(void*,const float*){}
+static void* predicatePlayer=nullptr;
+static void* predicateChild=nullptr;
+static unsigned predicateCalls=0;
+static void* predicateArgument=nullptr;
+static bool NativePredicate(void* opaque,void* argument,void* candidate){
+    ++predicateCalls;check(argument==predicateArgument);
+    if(candidate==predicateChild)candidate=predicatePlayer;
+    return candidate&&candidate!=*(void**)opaque;
+}
 int main(){
     const auto dispatch=&DispatchPhysicalNative;check(dispatch!=nullptr);
     static_assert(sizeof(PhysicalNativeRequest)==128,"Private release request ABI");
@@ -68,7 +94,9 @@ int main(){
         *(unsigned*)(object+0xA50+0xCC)=2;
         check(HookedPhysicalNativeConsume(object+0xA50,player,1,0)==17);
         check(originalConsumes==1&&sPhysicalNativeConsumed==1&&*(unsigned*)(object+0xA50+0xCC)==1);
+        expectedLaunchScope=true;
         const float spin[4]={};check(HookedPhysicalNativeLaunch(object+0xA50,1,1,spin)==launchResult);
+        check(!sPhysicalNativeSweepScope);expectedLaunchScope=false;
         check(originalLaunches==1&&sPhysicalNativeLaunchAttempted==1);
         check(velocityCalls==(scenario==0?1u:0u));
         if(scenario==0)for(unsigned i=0;i<3;++i)check(lastVelocity[i]==request.velocity[i]);
@@ -86,5 +114,38 @@ int main(){
     check(originalConsumes==1&&originalLaunches==1&&velocityCalls==0);
     check(!sPhysicalNativeConsumed&&!sPhysicalNativeLaunchAttempted&&!sPhysicalNativeLaunched);
     CompletePhysicalNative(true);check(TakePhysicalNativeResult(&receipt));
+    // The scoped callback retains the native ignore predicate and normalizes
+    // player-owned children through the same original predicate. It never
+    // changes a different actor, caller, callback, or thread's query.
+    void* ignored=object;void* child=unrelated;void* other=&receipt;
+    predicatePlayer=player;predicateChild=child;predicateArgument=&request;
+    sPhysicalNativePredicate=NativePredicate;
+    PhysicalNativeFilter original={&ignored,NativePredicate};
+    PhysicalNativeSweepScope scope={object,player};
+    const void* caller=sPhysicalNativeBase+0x7289BD;
+    check(!PhysicalNativeSelectSweep(&original,caller));
+    sPhysicalNativeSweepScope=&scope;
+    HANDLE otherThread=CreateThread(nullptr,0,CheckOtherThread,nullptr,0,nullptr);
+    check(otherThread!=nullptr);check(WaitForSingleObject(otherThread,5000)==WAIT_OBJECT_0);
+    DWORD threadResult=1;check(GetExitCodeThread(otherThread,&threadResult)&&threadResult==0);CloseHandle(otherThread);
+    check(PhysicalNativeSelectSweep(&original,caller));
+    check(!PhysicalNativeSelectSweep(&original,sPhysicalNativeBase+0x7289BC));
+    check(!PhysicalNativeSelectSweep(nullptr,caller));
+    ignored=other;check(!PhysicalNativeSelectSweep(&original,caller));ignored=object;
+    PhysicalNativeFilter otherPredicate={&ignored,nullptr};
+    check(!PhysicalNativeSelectSweep(&otherPredicate,caller));
+    PhysicalNativeSweepFilter selected={&original,player};
+    predicateCalls=0;check(!PhysicalNativeSweepCandidate(&selected,predicateArgument,object));check(predicateCalls==1);
+    predicateCalls=0;check(!PhysicalNativeSweepCandidate(&selected,predicateArgument,player));check(predicateCalls==2);
+    predicateCalls=0;check(!PhysicalNativeSweepCandidate(&selected,predicateArgument,child));check(predicateCalls==2);
+    predicateCalls=0;check(PhysicalNativeSweepCandidate(&selected,predicateArgument,other));check(predicateCalls==2);
+    predicateCalls=0;check(!PhysicalNativeSweepCandidate(&selected,predicateArgument,nullptr));check(predicateCalls==1);
+    // Native exceptions cannot leave the callback scope installed on this thread.
+    sPhysicalNativePhase=2;sPhysicalNativeObject=object;
+    expectedLaunchScope=raiseLaunch=true;
+    check(CatchLaunchFault(object+0xA50));
+    check(sPhysicalNativeSweepScope==&scope);
+    expectedLaunchScope=raiseLaunch=false;
+    sPhysicalNativeSweepScope=nullptr;
     std::printf("Physical native boundary: %u checks passed\n",checks);return 0;
 }

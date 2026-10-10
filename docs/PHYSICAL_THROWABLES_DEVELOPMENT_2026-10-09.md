@@ -739,3 +739,47 @@ unfinished. Resume only after Dustin explicitly requests it; the next controlled
 experiment is the scoped exact-player predicate exclusion, with a fresh private
 candidate07 process and continuously valid controller pose. See the paused
 AI_HANDOFF.md override for restored hashes and constraints.
+### October 10: player self-collision proved and scoped source fix validated
+
+Dustin resumed with explicit unattended desktop/game/private-runtime permission.
+Prototype47 ran on candidate07 PID19156. Receipt
+player-filter-prototype-20261010-11.jsonl proves exact player candidate allowed
+originally, temporary exclusion changed native ray result to0, initial actor pose
+matched the requested hand pose, and consumed/launched1/rejected0. Game stopped;
+C33 DLL/PDB restored and all36 baseline files matched. First restoration copy
+raced process exit; verified process absent before retry, then comparison was[].
+
+Live bytes read12 confirm predicate66960's false tail, query7289D0 prologue and
+previous decoder contract. Source now hooks query7289D0 with exact byte guards.
+Only a same-thread owned-player original launch sets a temporary sweep scope.
+Caller7289BD, exact original predicate66960 and ignored projectile identity must
+match. A stack-local callback retains original projectile exclusion, then calls
+that SAME native predicate with player as ignored actor, retaining native owner/
+child normalization. Original synchronous ray, geometry, flags and result remain
+authoritative. No additional query, allocation, scans or per-frame diagnostics.
+Unselected queries pay a TLS scope check and call the original trampoline.
+Scope restores via __finally including native exceptions; nested previous scope
+is preserved. Boundary fixture95 checks includes wrong caller/object/predicate,
+player/owned-child exclusion, unrelated actor preservation, short circuit,
+thread isolation and exception cleanup. Full candidate08 production build passed.
+
+Candidate c34-player-sweep-08:
+DLL2A12E3EF459118F609CC79D3271C5C7CF07458F2E4D1F3D9EFF2B9184F2B7A4B
+PDB380F0081C070BB1A64D552C4BA5EC83A3C09BE009195B87694545538FEBCB96A
+Exact symbols08 and PDB type query confirm HandFrame232/Request128 unchanged.
+Owned launch PID32624, before-player-sweep-20261010-14/receipt.json baseline.
+Loading mirror persisted temporarily; read-only frame21 advanced14152->14200
+in800ms, nativeReady1. Query observer23 saw794 calls/794 returns in800ms; this
+is an invocation/termination observation, not a performance comparison. A fresh
+supported desktop focus restore24 showed alive gameplay. No speculative loading
+code change was made; query hook was already passing unrelated native calls.
+
+player-sweep-source-20261010-26.jsonl validates actual compiled source, with NO
+Frida predicate mutation. Both native predicates accept the other actor; native
+player-ignore predicate returns0 for exact player. Ray result0, initial translation
+[-45.3857651,2.40687275,146.7398071] versus requested
+[-45.3857762,2.40687343,146.7398493] (native float propagation noise).
+Receipt accepted1/id4/consumed1/launched1/rejected0. This proves regular hand-side
+spawn and consumption in this scene. Environment-blocked placement, other types,
+ordinary throw positive controls, performance comparison and actual held frontend
+remain to verify. No claim of playable grenade/knife grabbing or human acceptance.

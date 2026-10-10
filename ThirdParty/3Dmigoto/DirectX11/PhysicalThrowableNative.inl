@@ -27,12 +27,43 @@ typedef void(*tPhysicalNativePose)(void*,float*,unsigned*,const float*);
 typedef ULONG_PTR(*tPhysicalNativeConsume)(void*,void*,float,int);
 typedef void(*tPhysicalNativeGrenade)(void*,void**,int,int,int,int,int,float,int);
 typedef void(*tPhysicalNativeKnife)(void*,void*,void*,void*,int,int,int,int,int,int,float);
+typedef bool(*tPhysicalNativePredicate)(void*,void*,void*);
+struct PhysicalNativeFilter {void* context; tPhysicalNativePredicate predicate;};
+typedef bool(*tPhysicalNativeRay)(void*,void*,const PhysicalNativeFilter*);
+struct PhysicalNativeSweepScope {void* object; void* player;};
+struct PhysicalNativeSweepFilter {const PhysicalNativeFilter* original; void* player;};
+static __declspec(thread) const PhysicalNativeSweepScope* sPhysicalNativeSweepScope=nullptr;
+static tPhysicalNativeRay sPhysicalNativeRay=nullptr;
+static tPhysicalNativePredicate sPhysicalNativePredicate=nullptr;
 static tPhysicalNativeLaunch sPhysicalNativeLaunch=nullptr;
 static tPhysicalNativePose sPhysicalGrenadePose=nullptr,sPhysicalKnifePose=nullptr;
 static tPhysicalNativeConsume sPhysicalNativeConsume=nullptr;
 static tPhysicalNativeGrenade sPhysicalNativeGrenade=nullptr;
 static tPhysicalNativeKnife sPhysicalNativeKnife=nullptr;
 static volatile LONG sPhysicalNativeReady=0;
+
+static bool PhysicalNativeSweepCandidate(void* opaque,void* argument,void* candidate){
+    const auto* filter=(const PhysicalNativeSweepFilter*)opaque;
+    // Keep the native projectile/owner normalization, then apply that same
+    // predicate to the throwing player. All other actors retain native behavior.
+    return filter->original->predicate(filter->original->context,argument,candidate)
+        &&sPhysicalNativePredicate((void*)&filter->player,argument,candidate);
+}
+static bool PhysicalNativeSelectSweep(const PhysicalNativeFilter* filter,const void* caller){
+    const auto* scope=sPhysicalNativeSweepScope;
+    if(!scope||caller!=sPhysicalNativeBase+0x7289BD||!filter
+        ||filter->predicate!=sPhysicalNativePredicate)return false;
+    __try {return filter->context&&*(void**)filter->context==scope->object;}
+    __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+static bool HookedPhysicalNativeRay(void* ray,void* triangle,const PhysicalNativeFilter* filter){
+    if(!PhysicalNativeSelectSweep(filter,_ReturnAddress()))return sPhysicalNativeRay(ray,triangle,filter);
+    PhysicalNativeSweepFilter context={filter,sPhysicalNativeSweepScope->player};
+    PhysicalNativeFilter selected={&context,PhysicalNativeSweepCandidate};
+    // The original synchronous query keeps its ray, flags, geometry and result.
+    // Stack-local callback context adds no physics query or allocation.
+    return sPhysicalNativeRay(ray,triangle,&selected);
+}
 
 static unsigned PhysicalNativeType(PhysicalThrowables::Item item){
     static const unsigned types[4]={14,3,9,13};
@@ -94,7 +125,14 @@ static int HookedPhysicalNativeLaunch(void* component,int lifetime,float strengt
         void** reference=*(void***)(object+0x118);
         ownedPlayer=reference&&*reference==(BYTE*)sPhysicalNativeRequest.player+0xA0;
     }__except(EXCEPTION_EXECUTE_HANDLER){}}
-    const int result=sPhysicalNativeLaunch(component,lifetime,strength,spin);
+    int result=0;
+    if(ours&&ownedPlayer){
+        PhysicalNativeSweepScope scope={InterlockedCompareExchangePointer(&sPhysicalNativeObject,nullptr,nullptr),sPhysicalNativeRequest.player};
+        const auto* previous=sPhysicalNativeSweepScope;
+        sPhysicalNativeSweepScope=&scope;
+        __try {result=sPhysicalNativeLaunch(component,lifetime,strength,spin);}
+        __finally {sPhysicalNativeSweepScope=previous;}
+    }else result=sPhysicalNativeLaunch(component,lifetime,strength,spin);
     if(ours&&ownedPlayer&&result){__try {
         BYTE* object=(BYTE*)InterlockedCompareExchangePointer(&sPhysicalNativeObject,nullptr,nullptr);
         void* physics=*(void**)(object+0x318);
@@ -124,18 +162,23 @@ static bool InstallPhysicalNative(){
     static const BYTE clone[]={0x40,0x57,0x41,0x55,0x48,0x83,0xEC,0x38};
     static const BYTE callback[]={0x48,0x89,0x5C,0x24,0x10,0x57,0x48,0x83,0xEC,0x20};
     static const BYTE consume[]={0x45,0x85,0xC9,0x75,0x1B};
+    static const BYTE ray[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x08,0x57,0x48,0x81,0xEC,0x00,0x01,0x00,0x00};
+    static const BYTE predicate[]={0x40,0x53,0x48,0x83,0xEC,0x20,0x49,0x8B,0xC0,0x48,0x8B,0xD9,0x4D,0x85,0xC0};
     __try {
         if(memcmp(base+0x263BD0,launch,sizeof(launch))||memcmp(base+0x360150,grenade,sizeof(grenade))
             ||memcmp(base+0x365FA0,knife,sizeof(knife))||memcmp(base+0x35FCA0,clone,sizeof(clone))
-            ||memcmp(base+0x366700,callback,sizeof(callback))||memcmp(base+0x2626E0,consume,sizeof(consume)))return false;
+            ||memcmp(base+0x366700,callback,sizeof(callback))||memcmp(base+0x2626E0,consume,sizeof(consume))
+            ||memcmp(base+0x7289D0,ray,sizeof(ray))||memcmp(base+0x66960,predicate,sizeof(predicate)))return false;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
-    SIZE_T ids[4]={};DWORD error=0;
+    SIZE_T ids[5]={};DWORD error=0;
     error=cHookMgr.Hook(&ids[0],(LPVOID*)&sPhysicalNativeLaunch,base+0x263BD0,HookedPhysicalNativeLaunch);
     if(!error)error=cHookMgr.Hook(&ids[1],(LPVOID*)&sPhysicalGrenadePose,base+0x360150,HookedPhysicalGrenadePose);
     if(!error)error=cHookMgr.Hook(&ids[2],(LPVOID*)&sPhysicalKnifePose,base+0x365FA0,HookedPhysicalKnifePose);
     if(!error)error=cHookMgr.Hook(&ids[3],(LPVOID*)&sPhysicalNativeConsume,base+0x2626E0,HookedPhysicalNativeConsume);
-    if(error){for(unsigned i=0;i<4;++i)if(ids[i])cHookMgr.Unhook(ids[i]);return false;}
+    if(!error)error=cHookMgr.Hook(&ids[4],(LPVOID*)&sPhysicalNativeRay,base+0x7289D0,HookedPhysicalNativeRay);
+    if(error){for(unsigned i=0;i<5;++i)if(ids[i])cHookMgr.Unhook(ids[i]);return false;}
     sPhysicalNativeBase=base;
+    sPhysicalNativePredicate=(tPhysicalNativePredicate)(base+0x66960);
     sPhysicalNativeGrenade=(tPhysicalNativeGrenade)(base+0x35FCA0);
     sPhysicalNativeKnife=(tPhysicalNativeKnife)(base+0x366700);
     InterlockedExchange(&sPhysicalNativeReady,1);return true;

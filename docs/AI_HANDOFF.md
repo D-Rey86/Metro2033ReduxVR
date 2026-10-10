@@ -1,3 +1,45 @@
+# RESUMED PHYSICAL THROWABLES - 2026-10-10
+
+Dustin explicitly resumed unattended work and authorized computer, Metro and
+private SteamVR use. Continue until actual user action is needed. No subagents.
+This block supersedes paused/active process instructions in historical blocks.
+
+Private runtime owned launcher13208/server13708/compositor37048/monitor3508.
+Process-only VR_PATHREG_OVERRIDE uses physical-throwables-20261009/runtime-01.
+Owned Metro source-candidate launch PID32624, c34-player-sweep-08 installed:
+DLL2A12E3EF459118F609CC79D3271C5C7CF07458F2E4D1F3D9EFF2B9184F2B7A4B
+PDB380F0081C070BB1A64D552C4BA5EC83A3C09BE009195B87694545538FEBCB96A
+Fresh baseline before-player-sweep-20261010-14/receipt.json preserves36 files.
+HandFrame232 / Request128 unchanged, exact symbol map c34-native-symbols-08.json.
+Candidate08 full production build passed; native boundary fixture now95 checks.
+Game currently loading after observed Continue; inspect a fresh mirror and
+advance PressContinue. Then holster right gun, hold-pose right .25 .10 -.10 20,
+and run trace_player_sweep_source_20261010_14.js with PID32624 for2 seconds,
+new receipt. This script ONLY observes original predicates; no Frida filter writes.
+
+Measured prototype47 PASSED in owned candidate07 PID19156:
+player-filter-prototype-20261010-11.jsonl shows exact player exclusion changed
+native query result to0; initial native pose matches requested hand position
+within float propagation noise; receipt consumed/launched1/rejected0.
+PID19156 stopped, DLL/PDB restored; all36 baseline files matched afterward.
+First copy raced process exit and failed; retried only after process absent,
+then comparison after-player-filter-prototype-20261010-11.json = [].
+
+Source now adds a scoped native query hook at7289D0, byte guards, stack-local
+callback wrapping original66960 predicate. Only same-thread owned-player launch,
+caller7289BD and original exact ignored projectile select it. Applies original
+predicate for projectile then player (native child/owner normalization retained).
+Original ray/triangle/flags/geometry/result untouched. No new physics query,
+allocation, per-frame diagnostics or rendering resource. Native launch scope
+restores via __finally, including exceptions. Tests cover unrelated callers/
+actors/predicates, short circuit, owner children, TLS isolation and fault cleanup.
+Source candidate runtime validation is still PENDING. Restore C33 on failure.
+
+Body grabbing, held visuals/poses and controller-driven throwing remain unfinished.
+No new playable throwing feature is installed for human use. Prior source/pose
+findings and pending knife sweep/spin/other-type proofs remain in development doc.
+
+---
 # PAUSED AT USER REQUEST - 2026-10-09
 
 This block supersedes every active-process/resume instruction below.
