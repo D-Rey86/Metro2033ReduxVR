@@ -723,3 +723,19 @@ Other two candidates remain allowed. This directly identifies player inclusion
 as the next discriminator. Scoped prototype will exclude exact player ONLY
 inside our already-owned263E22 camera->hand query; preserve other original
 filters and every ordinary native throw. No production filter change yet.
+
+### Paused at Dustin's request, 2026-10-09
+
+Owned launch21 PID38024 stopped and accepted C33 DLL/PDB restored. Owned private
+SteamVR processes20104/15240/31140 stopped after verifying exact executable paths
+and recorded parent IDs. All36 baseline files match; ignored receipt
+pause-baseline-comparison.json is []. Normal runtime settings, saves and nine
+calibrated item defaults match the preserved baseline.
+
+Prepared trace_player_filter_prototype_47.js was NOT run. No production player
+collision-filter change or held grenade grip constants were deployed. Body
+pickup, held visuals/input routing and controller-driven throwing remain
+unfinished. Resume only after Dustin explicitly requests it; the next controlled
+experiment is the scoped exact-player predicate exclusion, with a fresh private
+candidate07 process and continuously valid controller pose. See the paused
+AI_HANDOFF.md override for restored hashes and constraints.

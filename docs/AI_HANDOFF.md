@@ -1,3 +1,41 @@
+# PAUSED AT USER REQUEST - 2026-10-09
+
+This block supersedes every active-process/resume instruction below.
+Dustin requested: "Pause when you're at a good place to pause".
+Do not launch apps, resume experiments, or continue implementation until he resumes.
+
+Safe checkpoint completed: owned Metro launch21 PID38024 stopped; owned private
+SteamVR compositor20104, monitor15240, and server31140 stopped after exact path
+and parent-process verification. Accepted C33 DLL and matching PDB restored.
+All 36 baseline files match before-hand-reference-26/receipt.json; verification:
+Builds/physical-throwables-20261009/pause-baseline-comparison.json = [].
+Normal SteamVR settings, saves, and calibrated item defaults match the baseline.
+
+Accepted installed DLL SHA256:
+72AE63BEF5A3072B48FB2AB5EB809B05E5A23325797C08F604A1C5112A67AF87
+Accepted installed PDB SHA256:
+4B9AD8093E9336B0CE856829CABB317912BBC8DDEA226DFBD391E2AE2175D706
+Branch codex/ik-hands-collision; last investigation checkpoint b09b8cc.
+
+Grenade/knife body pickup, held rendering/input routing, and controller-driven
+throwing remain unfinished and are not installed as a playable feature.
+Measured native launch/render proof, stale-release guards, truthful completion
+receipts, and coherent anatomical hand reference caching are saved in source.
+Offline regular grenade grip is a static private candidate only.
+
+Next investigation AFTER explicit resume: fresh owned private candidate07 launch;
+verify runtime/menu readiness, then run prepared trace_player_filter_prototype_47.js
+with a continuously valid private right-controller pose. The prototype has NOT
+been run. It temporarily excludes only the exact player from the owned native
+camera-to-hand collision query; retains the original predicate for other actors
+and calls. Determine whether the native spawn translation then matches the
+request. No production collision-filter change is implemented. Preserve C33
+before any experiment and restore it after failed hypotheses.
+
+Detailed evidence remains in PHYSICAL_THROWABLES_DEVELOPMENT_2026-10-09.md.
+
+---
+
 # CURRENT OVERRIDE: physical throwables, 2026-10-09
 
 Continue autonomously; user action is NOT needed. User explicitly resumed with
