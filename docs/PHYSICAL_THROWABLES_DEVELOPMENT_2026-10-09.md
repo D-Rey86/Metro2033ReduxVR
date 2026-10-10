@@ -463,3 +463,41 @@ Next CPU07 scans actual proper rigid object/instance/root-bone transforms for
 the typed native object's live position, including every instance in batches
 up to1024. Nearest candidates are diagnostic observations, never pose adjustments.
 Fresh before-native-cpu-07; owned launch15 PID39104.
+
+
+### Native lifecycle control08: same-source release is normal
+
+CPU07 confirms the queued regular target is the exact cached source full actor.
+It did NOT establish model absence:32 nearest samples filled during early render
+passes and stopped further search. No candidate was within the1mm match bound
+before that cap. Do not turn limited coverage into an invisibility claim. Only
+owned launch15 stopped; C33 restored; all36 files unchanged.
+
+The next control uses accepted C33, native equipment prepare(1,type3) and
+commit(0,255,1,0,1,0,0), with no pose/velocity changes. Fresh before-normal-lifecycle-08;
+owned launch16 PID16664. An atomic externally allocated native observer avoids
+nested JS interception gaps; its160-byte events copy receiver/ownership/cache
+identity and matrix at the actual helper and launcher. Host preflight08 failed
+because curated glib.h lacks g_atomic_int_set; actual builtins expose add.
+Using atomic add for reservation/publication passes isolated host preflight10
+and actual game preflight08 before any preparation.
+
+native-normal-lifecycle-08.jsonl records prepareAccepted1. Both helper passes
+(clone/resolve flags1 then0) use and return the original cached type3 actor.
+Native launch returns1; source matches cached actor during launch. At3500ms
+stock2->1 and the equipment cache points to a DIFFERENT actor. Thus same-source
+release is NORMAL, and does not justify rejecting it or inventing a cloning fix.
+The prepared control is a native equipment path; it is not a headset throw.
+No second throw or world-render-root correspondence is proven by this control.
+Only owned launch16 stopped; all36 files remain unchanged.
+
+Live instruction read equipment-query-read-09.jsonl /004f7b30-live-09.asm identifies
+manager vtable108 target4F7B30: it scans the manager's F0/FA list, compares interface
+AA type, excludes the input interface, and returns another interface only if its
+vtable48 predicate succeeds. This is resolution of another same-type item, not
+an allocation/clone operation. The helper explicitly falls back to its source.
+Direct PE .text bytes are protected/encrypted and produced invalid instructions;
+use verified live instruction bytes, not that failed offline disassembly.
+Also live full-actor vtable478 target6A6880 takes TWO Vec3 outputs: it is not the
+unary getter called on the other secondary interface by the helper. Never call
+it with a guessed cloning ABI (none was called).
