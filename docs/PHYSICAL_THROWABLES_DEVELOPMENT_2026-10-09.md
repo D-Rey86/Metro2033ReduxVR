@@ -598,3 +598,28 @@ build passes. DLL EDDE72D32CE47B1569CD309EA6C144E2922766E5DD1BD02327E69603744F25
 PDB84479AA3BCD9F2312EBC71763F14FDEB96DA4B50D814CAE483486DDF263A469E.
 Geometry launch19 PID7428 stopped; all36 baseline comparisons empty; C33 restored.
 Next: actual stale-request rejection and valid-release regression on candidate06.
+
+### Candidate06 runtime guards and native incendiary release
+
+Owned launch20 PID3172 / fresh before-release-frame-14 runs candidate06.
+release-frame-runtime-14.jsonl rejects six request changes (origin/device/hand/
+body epoch/view generation/expired frame), phase stays0 and stock2 stays2.
+Valid request1 then consumes2->1 and launches with LaunchAttempted1/
+VelocityApplied1/rejected0. Regular native/render root translation discrepancy
+~3e-6; no runtime regression in that release. Physical grip frontend remains absent.
+
+incendiary-render-15 request2 consumes fire4->3, regular stock unchanged1;
+launch/consume/attempt/velocity all1, rejected0. Typed full vtableA85180 also
+supports type13. Minimum POSITION match is index60 camera-facing raw object,
+with different rotation: a particle match does not prove the solid mesh frame.
+Do not assume regular geometry/skin correspondence for the incendiary yet.
+
+The zero-velocity diagnostic dropped fire near the simulated player. Native
+fire damage killed him; inc-context-screen-18.bmp directly shows the death menu.
+Attempts16/18 return queue0 without consuming stock. Read-only context17 proves
+current body snapshots both hand-valid0 while an old valid hand cache remains
+from frame26275 vs41234+; actual FrameValid0 and sequence stays2. This is
+expected cancellation, not a new pose/queue defect. Simulator warmup also
+observes temporarily invalid roles, but waking roles cannot restore a dead
+player. No speculative code adjustment was made. Reloading the owned private
+checkpoint; then repeat a short native timeline with orientation-aware roots.

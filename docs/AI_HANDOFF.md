@@ -1,3 +1,53 @@
+# CURRENT: resumed physical throwables, 2026-10-09
+
+User authorized continuing autonomously until actual user action is needed.
+No user action is needed now. Do not stop at a status/checkpoint. Branch
+codex/ik-hands-collision. Latest source commit2b502ff. Body pickup, held models,
+measured grenade/knife grips and input/release integration remain unfinished.
+Do not claim a playable throwing build or ask Dustin to test pickup yet.
+
+Private owned launch20 PID3172 is active on c34-release-frame-06, DLL
+EDDE72D32CE47B1569CD309EA6C144E2922766E5DD1BD02327E69603744F253C, PDB
+84479AA3BCD9F2312EBC71763F14FDEB96DA4B50D814CAE483486DDF263A469E.
+Fresh baseline before-release-frame-14/receipt.json preserves36 C33/profile/runtime
+files. Current private request ABI128; NEVER use old frame05/96-byte symbols.
+Exact PDB symbol map c34-native-render-symbols-06.json. Pending runtime script
+trace_release_frame_14.js checks6 stale identities then one real release; it
+uses shared-SRW hand snapshot and corrected native CPU minimum observer.
+Compile/node checks pass; actual runtime is not yet proven.
+
+Regular root correspondence is established: CPU11 and geometry12 consecutive
+requests consume2->1->0, replacement source appears before second release,
+launched/consumed1 each; native/render translation0 and max basis1.49e-8/3.28e-6.
+Geometry13 proves all12 transform floats equal and all85 referenced packed
+position/normal/UV records match existing grenade/body model. 426-index actual
+draw,852 IB bytes/26848 VB bytes read once on native draw thread, HRESULT0.
+External390-vertex world-model lead matches0/85; no guessed quarter turn.
+regular-render-geometry-proof-13.json records hashes. No production GPU readback.
+
+CModule observers need ALL writable globals extern/Memory.alloc. A second
+TinyCC bug affects direct extern-float comparisons: generated COMISS reads the
+import/GOT slot. Reading extern float to local first fixes it; harmless host
+controls11-13 and full extracted observer fixture prove both. CPU10 had166
+exact comparisons but no saved record due this bug; not absent projectile.
+
+Source guards now validate release frame/recenter/device/body epoch/view
+generation/hand at queue and dispatch. Actual original launch success and
+velocity application are separate flags; LaunchAttempted publishes last and
+produces a terminal rejection after native/velocity failure without refunding
+stock.11683 coordinate/frame tests and50 mocked actual-adapter boundary checks
+pass, full release06 builds. Deferred phase3 with no launch attempt/lifecycle
+still needs audit. Native spin conversion tested mathematically but unused.
+
+Owned launches17 PID39176,18 PID31200,19 PID7428 stopped; C33 restored each,
+all36 baseline comparisons empty. Runtime still owns launcher31236/server31140/
+compositor20104/monitor15240. Process-only VR_PATHREG_OVERRIDE to runtime-01;
+normal SteamVR registry/settings untouched. Stop/restore ONLY owned trials.
+Accepted C33 restoration DLL72AE63BEF5A3072B48FB2AB5EB809B05E5A23325797C08F604A1C5112A67AF87; matching PDB in c33-approved-layout.
+Details: docs/PHYSICAL_THROWABLES_DEVELOPMENT_2026-10-09.md.
+
+Historical entries below (older process/candidate state is superseded).
+
 # RESUMED: physical throwables, 2026-10-09
 
 Dustin explicitly resumed unattended work with full desktop/game/private-runtime
