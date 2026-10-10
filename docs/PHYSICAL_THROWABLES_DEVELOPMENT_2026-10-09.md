@@ -662,3 +662,64 @@ alone cannot solve this held pose. A measured held thumb-abduction endpoint/
 kinematic fit is needed, with whole-hand verification and visual preview.
 Do not shift the grip nearby speculatively. Reference-cache source is neutral
 plumbing, not the rejected grip/pose candidate. All assets/results remain private.
+
+### Measured grenade thumb/root candidate and complete mesh checks
+
+Private CLI25 uses the ACTUAL HandArticulation::Runtime/HandFingerPose code to
+produce requested thumb/finger palettes. Candidate27 solves the smallest rigid
+thumb-root rotation (4.05deg) with finger curl.65 and preserves root translation
+and all link lengths. Its vertex/body-envelope check passes, but complete mesh
+SAT30 finds15 thumb intersections with the grenade's raised collar atZ.069946
+through.094116. Full-hand cylinder29 had positive.196mm clearance only in the
+central barrel band, so it did not prove the complete prop. Candidate27 rejected
+and never installed.
+
+New evidence identifies the missing collar, rather than a guessed nearby
+translation. Solver32 retains the measured grip centre/axis, includes entire
+thumb triangle clipping against both barrel and collar envelopes (with exact
+XY centre), and solves4.756deg root rotation. It maintains.5mm whole-thumb
+envelope clearance in both bands. Full ACTUAL hand/grenade triangle SAT34:
+23852 broad-phase pairs, ZERO intersections over complete prop (lids/fuse too).
+Preview35 shows a wrapped finger grip and thumb outside the case; wrist spikes
+in the plot are only the triangle crop, not a shipped mesh modification.
+This remains a static private candidate, not HMD/runtime acceptance. SciPy1.18.1
+installed only in ignored probe-env for the one-time constrained fit; no runtime
+solver/dependency/physics work was added. Dynamic curls and mirrored right
+geometry still require verification before source pose constants/deployment.
+
+Owned launch21 PID38024 now runs hand-reference07, fresh before-hand-reference-26
+baseline. Exact PDB query28 verifies HandFrame232 / modelFromReference180 /
+referenceValid228. Sparse native publisher comparison33 is prepared; not yet run.
+Native request stays128. C33 remains restoration baseline.
+
+### Actual right reference and native spawn adjustment diagnosis
+
+hand-reference-runtime-37 saves10 native publisher records with referenceValid1,
+device2 and EXACT equality of input modelGrip and cached modelFromReference.
+Current normal right reference equals the old right-bind diagnostic in this
+scene; do not claim that this sample proves a previously wrong/unposed point.
+It establishes coherent caching and allows other native palm poses to be reused.
+
+Pose probe38 had a JS parse error before loading; corrected39 runs. Producer
+360150 is called INSIDE the deferred phase3 launcher, componentA50 and actor
+match exactly, and its post-hook output equals the requested pose. Initial actor
+C0 rotation matches but translation resets to camera[-45.15997,2.51472,147.04283].
+Second regular control40 at controller(.25,.10,-.10) also resets translation to
+that camera. Both receipts consumed/launched1. This is not a missing producer
+hook, caller transform mismatch, or an evidenced positional setter defect.
+
+Live native assembly263BD0 proves original camera->requested-point collision
+query728960; on true it REPLACES translation with original camera position.
+Bounded live reads41/42 decode728960/7289D0 and predicate66960/66B00. The default
+predicate66960 excludes the ignored actor (after native owner normalization).
+Ray query43 rejected a stale cached hand while controllers were idle; game44
+mirror shows ALIVE gameplay with no hands, not death. No code adjustment was
+made. Continuous private hold-pose wakes/retains roles for controlled tests.
+
+Ray actor45, request3 fire: original query start/dir/length (.39298m), flags60000,
+group2, ignoredActor is projectile, and predicate ALLOWS the exact player pointer
+as a candidate. Query result1 then firstNativePose translation is camera.
+Other two candidates remain allowed. This directly identifies player inclusion
+as the next discriminator. Scoped prototype will exclude exact player ONLY
+inside our already-owned263E22 camera->hand query; preserve other original
+filters and every ordinary native throw. No production filter change yet.

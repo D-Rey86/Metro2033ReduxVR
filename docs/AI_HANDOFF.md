@@ -1,3 +1,111 @@
+# CURRENT OVERRIDE: physical throwables, 2026-10-09
+
+Continue autonomously; user action is NOT needed. User explicitly resumed with
+full computer/game/private-runtime permission. Do not stop after checkpoints.
+No subagents permitted. Read this current block; historical states below stale.
+
+WARNING: prior analysis repeatedly deteriorated into invented-word rambling.
+Ignore it; only tool/source/receipts are facts. Keep analysis BRIEF and use tools.
+Do not invent fields/functions/meanings or fixes. Do not repeat failed hypotheses.
+
+Branch codex/ik-hands-collision; latest source85b375f (hand anatomical reference),
+prior2b502ff (release freshness/terminal receipts),575ff54 (render proof).
+Source commit85b375f built successfully;12231 coordinate/cache/reference checks
+and50 mocked actual-native-adapter boundary checks pass. Body pickup, held
+rendering/input frontend and actual fixed grenade/knife grips remain UNFINISHED.
+Do NOT claim a playable throwing build or ask Dustin to test pickup yet.
+
+OWNED Metro launch21 PID38024 ACTIVE, c34-hand-reference-07 installed:
+DLL5CA1D92B183F19182B2EBD901178B7BF183CF51390F984D189AAE7E79474CDD7,
+PDB1CFF17DBF62F386990F6D2414E6B8A4C13625CF14C9335663D7522344E1F2A28.
+Baseline before-hand-reference-26/receipt.json preserves36 C33/profile/runtime
+files. All earlier owned launches through20 stopped/restored, comparisons empty.
+HandFrame is232 bytes; modelFromReference180/referenceValid228 (exact PDB query28).
+Request128. Maps c34-native-render-symbols-07.json. NEVER use older ABI/PDB map.
+Private runtime launcher31236/server31140/compositor20104/monitor15240 still owned;
+process-only VR_PATHREG_OVERRIDE to runtime-01; normal SteamVR unmodified.
+
+LATEST NEXT STEP: prototype47 is PREPARED, not run. Game died after fire request3
+(native-ray-actor-45); ray-filter-before-46.bmp proves death menu. Just sent
+menu-input confirm ray-reload-confirm-46.bmp to Load Last Checkpoint. Inspect
+fresh mirror, advance loading PressContinue, holster/wake right hand if gun
+equipped. Then hold-pose right .25 .10 -.10 20 (continuous roles/pose); start
+trace_native.py --pid38024 --script trace_player_filter_prototype_47.js --seconds2
+--out NEW.jsonl while holder running. Request id4, regular slot1. No source
+filter change yet. Prototype detachment restores its temporary callback change.
+
+CRITICAL NEW ROOT CAUSE / evidence (not a coordinate guess):
+- hand-reference-runtime-37 records10 frames, right modelGrip cache EXACT matches
+  native renderer input/referenceValid1/device2. Current normal reference equals
+  old bind diagnostic in this scene; do not claim this sample fixed an old point.
+- pose-boundary39/40: HookedPhysicalGrenadePose runs INSIDE deferred phase3 launch,
+  componentFull+A50 / component+A8 matches owned projectile. Post-hook16-float
+  pose EXACT matches requested (within float roundoff). Yet initial full+C0
+  translation resets to native camera, rotation retains request. Second nearhead
+  controller(.25,.10,-.10) also resets. Both regular releases consume/launch1.
+- native00263BD0 assembly proves common camera->hand ray728960; if query true,
+  native code REPLACES translation with original camera position. No positional
+  setter fix/late guessed transform is justified.
+- live reads41/42 decode728960,7289D0,predicate66960/66B00. Predicate excludes
+  ignored actor after native owner normalization. Default ignore is projectile.
+- native-ray-actor45 request3 fire: querycaller263E22, flags60000/group2, start
+  camera, distance.39298. Predicate ALLOWS exact request PLAYER actor (candidate
+  matches player pointer), query returns1, initial C0 becomes camera. Other2
+  candidates allowed. This identifies player inclusion as next discriminator.
+- prototype47 ONLY replaces predicate result with0 for exact player candidate
+  inside our owned263E22 query/thread. Other candidates/calls unchanged. Test
+  whether native ray now returns0 and first C0 matches requested position.
+  If fails restore C33 immediately, preserve evidence, diagnose next cause.
+  Production should retain projectile exclusion AND use native predicate to
+  exclude player/owned children in scoped query; no extra physics queries.
+
+Other native findings: same-source launch is NORMAL, followed by cached source
+replacement. Two consecutive regular requests2->1->0 succeeded. Actual regular
+426-index instanced root equals native C0;85 referenced packed pos/normal/UV
+records match existing grenade/body package, external390-vertex lead matches0.
+No guessed quarter turn. private one-shot native readback HRESULT0.
+Incendiary21 timeline proves gravity/contact (Y2.515->.865 at679ms); closest
+particle/1248 effect transforms do NOT prove solid mesh correspondence.
+Controller roles can idle toinvalid even though connected/posevalid; no hands
+then fresh-frame queue rejects safely. Continuous hold-pose keeps role activity.
+Death also invalidates both hands. Inspect mirrors before blaming code.
+
+Offline grip measurement (private only, NOT installed/source constants yet):
+HFP2 empty full fist cavity12.9mm radius; regular case24.138mm radius. Four
+finger slices with curl.65 permit26.4mm, but uniform thumb.65 penetrates14mm.
+Actual C++ Runtime CLI25 shows even thumb0 overlaps6.5mm: needs abduction.
+Root solver27 preserves root/link lengths,4.05deg; full SAT30 rejects15 collar
+intersections (vertices-only/cylinder-only validation inadequate). New evidence
+includes raised collarZ.069946..094116. Solver32 fixes whole-thumb envelopes
+(both barrel/collar, exact XY centre), root rotation4.756deg, fingers.65, thumb
+other joints at bind/open. Complete actual hand/prop SAT34:23852 broadphase pairs,
+ZERO intersections. Preview35 visually shows wrapped fingers/thumb outside.
+Wrist spikes in plot are only triangle crop. Still static candidate; dynamic
+curls/right mirror/runtime need proof. No grip shift/curl guess deployed.
+Files: measured-grenade-grip-23.json (matrix),grenade-thumb-root-fit-32.json
+(held thumb local),measured-grenade-grip-34.npz,preview-35.png,intersections34.json.
+SciPy1.18.1 only ignored probe-env, one-time fit, no runtime dependency.
+
+Source hand-reference cache neutral plumbing reuses existing measured syringe/
+palm reference (left accepted constant, right already-computed renderer modelGrip).
+ItemFromReference composes relative grip transactionally for render/native/physical
+origin; no extra scans, devices, GPU resources, physics or runtime solver.
+Release guards require frame/recenter/device/epoch/viewgeneration/hand at queue
+and dispatch. Terminal attempt/launch/velocity flags separate; no refunds.
+Candidate06 runtime rejects6 stale identities without consumption and accepts
+regular/fire once with velocityApplied1. Deferred phase3 without launch attempt
+and concurrency/lifecycle still need audit; gun/NPC positive controls unresolved.
+Native angular chart helper mathematically tested but setter/spin not wired.
+
+C33 restore DLL72AE63BEF5A3072B48FB2AB5EB809B05E5A23325797C08F604A1C5112A67AF87
++matching PDB in c33-approved-layout. Stop only OWNED game path/PID, restore both
+DLL/PDB and compare all36 receipt files. Preserve user's calibrated9 defaults.
+Details: PHYSICAL_THROWABLES_DEVELOPMENT_2026-10-09.md. Private tools/receipts under
+Builds/physical-throwables-20261009, native assets ignored. Documentation changes
+currently uncommitted after85b375f.
+
+Historical entries below superseded.
+
 # CURRENT: resumed physical throwables, 2026-10-09
 
 User authorized continuing autonomously until actual user action is needed.
