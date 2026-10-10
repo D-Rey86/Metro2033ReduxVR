@@ -43,6 +43,13 @@ static bool SharedRightHandBox(const EquipmentSnapshot& s,float out[12],Equipmen
     memcpy(out,s.right,48);half={.025f,.02f,.02f};return true;
 }
 #endif
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_PHYSICAL_THROWABLES)
+static bool fixtureThrowableWins=false;
+static unsigned throwableQueries=0;
+static bool ThrowableWinsSyringeContact(const EquipmentSnapshot&,unsigned hand,int slot){
+    if(hand!=0||slot<0)std::abort();++throwableQueries;return fixtureThrowableWins;
+}
+#endif
 #include "../ThirdParty/3Dmigoto/DirectX11/HealingVisualInput.inl"
 #if defined(METRO_SHARED_BODY_GRAB)
 static bool PublishHealingRightGrip(const float parent[12],const float modelGrip[12]){
@@ -113,6 +120,16 @@ int main(){
     check(GetHealingVisualTransforms(poses,&mask,&held)&&mask==31&&held==-1);
     check(tick(true));check(GetHealingVisualTransforms(poses,&mask,&held)&&mask==31&&held==0);
     check(!sHealingRequestedPlayer);check(tick(true));check(!sHealingRequestedPlayer);
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_PHYSICAL_THROWABLES)
+    check(!tick(false));fixtureThrowableWins=true;
+    const unsigned beforeThrowable=throwableQueries;
+    check(!tick(true));check(sHealingHeld==-1&&throwableQueries==beforeThrowable+1);
+    check(!tick(true));check(throwableQueries==beforeThrowable+1);check(!tick(false));
+    fixtureThrowableWins=false;check(tick(true));check(sHealingHeld==0);
+    const unsigned acquiredQueries=throwableQueries;fixtureThrowableWins=true;
+    check(tick(true));check(sHealingHeld==0&&throwableQueries==acquiredQueries);
+    fixtureThrowableWins=false;
+#endif
     prepareStroke();sample.left[11]=-.07f;check(tick(true,false,true));check(sHealingRequestedPlayer==playerBytes);
     sHealingRequestedPlayer=nullptr;check(tick(true));check(!sHealingRequestedPlayer);
     check(GetHealingVisualTransforms(poses,&mask,&held)&&held==0); // no optimistic consumption

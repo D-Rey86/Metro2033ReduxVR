@@ -1,3 +1,46 @@
+# Current result: knife/syringe arbitration fixed on both hands
+
+Dustin authorized private desktop/runtime tests with "Go ahead." c35 source
+root traced from supplied video; no guessed hand offset was applied.
+1. Right early arbitration required current mask publication before its update:
+   snapshot51303 / mask51302 excluded knife before geometry, selected syringe.
+   Accept same/immediately preceding publication only in early arbitration;
+   exact current state remains required for actual acquisition.
+2. Left non-face syringe fallback bypassed arbitration. Apply existing nearer
+   throwable comparison once to that fresh fallback press; retain owned syringes.
+
+INSTALLED c37-input-arbitration-both-hands-01:
+DLL E3B6A0EFCF7E7FF20D000D82578FDBF8FBBE1AA5259B5ADFD795CFDF91F22F37.
+PDB CBA0D6844503CEF213632F96F23EC366903DA3A641CDD8B7E0750C8AC8894BE1.
+Full build49source hashes, normal/shared healing163/633, actual availability30,
+body89 and shared-route80 pass. Only2 production input INLs change; calibration,
+hand/held transforms, rigs, renderer and native throwing remain identical.
+Final actual-gameplay private test: knife both hands, syringe both hands at own
+mount, return clears, stock [3,2,0,4] and5syringes unchanged;491 coherent samples.
+Left knife lift mesh also reviewed. All owned Metro/private SteamVR processes
+closed. All44 protected paths match original baseline plus new DLL/PDB only.
+
+Evidence on H:/MetroVR-private-work/body-throwables-20261009/palm-contact-video-20261010:
+c37-final-verification.json, c37-final-live-both-hands30.jsonl,
+c37-left-lift-visual31-held.bmp and final-protected-paths.json.
+Exact-PDB read-only reader: Builds/head-aimed-throwables-20261010/read_palm_route_c37.py.
+Baselines before-palm-contact-runtime01 (c35), before-palm-both-hands-runtime03
+and before-palm-headless-runtime04 (c36), before-palm-final-runtime05 (c37).
+One run invalidated by NVIDIA LiveKernelEvent141/compositor restart: restored
+verified baseline immediately, then retried. Additional loading-screen and idle
+left-controller attempts explicitly excluded. Confirm real scene pixels AND
+controller delivery; valid actor/body caches alone can exist during loading.
+
+Need Dustin's normal-headset test of original palm-centred knife reach, both
+hands (right gun holstered), and syringe selection at its own mount. Private
+null-HMD tests do not establish real head-motion/visual alignment from the video.
+If an offset persists, read actual poses/frames during that reach. Do not fit an
+approximate transform from2D footage. Preserve any user-started testing session.
+See KNIFE_PICKUP_CALIBRATION_FIX_2026-10-10.md for detailed measured evidence.
+
+---
+Historical pre-investigation state follows (superseded).
+
 # Current investigation: palm / wrist knife contact
 
 Dustin supplied 2026-10-10 16-30-26.mp4 in C:/Users/Dustin/Videos.

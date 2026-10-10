@@ -368,7 +368,13 @@ static bool UpdateHealingVisualInput(bool grip,bool blocked,bool trigger,int pic
     sHealingHandRight=rightHand;
     if(known&&allowed&&grip&&!blocked){
         if(state==Idle&&pressed&&count&&(rightHand||!IsLeftHandNearWeapon())){
-            const int slot=pickup==-2?FindHealingPickup(snapshot,count):pickup;float item[12];
+            int slot=pickup==-2?FindHealingPickup(snapshot,count):pickup;float item[12];
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_PHYSICAL_THROWABLES)
+            // Outside the face area, the left hand reaches this fallback
+            // without ResolveChestPickupContacts. Apply the same arbitration
+            // once on acquisition; a retained syringe never changes ownership.
+            if(pickup==-2&&!rightHand&&slot>=0&&ThrowableWinsSyringeContact(snapshot,0,slot))slot=-1;
+#endif
             bool poseKnown=slot>=0&&unsigned(slot)<count;
 #if defined(METRO_SHARED_BODY_GRAB)
             if(poseKnown&&rightHand)poseKnown=HealingFixedRightGrip(snapshot,item);

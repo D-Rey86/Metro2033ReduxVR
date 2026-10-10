@@ -96,7 +96,11 @@ static int AvailableBodyThrowablePickup(const EquipmentSnapshot& snapshot,unsign
         ||!InterlockedCompareExchange(&sThrowableVisualReady,0,0)
         ||(hand&&!IsNativePrimaryEmptyForFreeHand()))return -1;
     void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
-    if(!player||!sGasMaskVisualKnown||sGasMaskVisualFrame!=snapshot.frame)return -1;
+    // Arbitration runs before UpdateGasMaskVisualInput publishes this input
+    // frame. Accept its immediately preceding resolved body state here; stock
+    // is still read/validated for the current snapshot and player. Acquisition
+    // below runs after that publication and retains the exact-frame gate.
+    if(!player||!sGasMaskVisualKnown||snapshot.frame-sGasMaskVisualFrame>1)return -1;
     PhysicalThrowables::HandFrame frame;
     if(!GetPhysicalThrowableHand(hand!=0,&frame)||!frame.referenceValid)return -1;
     const auto stock=ThrowableStockForFrame(snapshot.frame,player);

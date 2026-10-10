@@ -95,3 +95,87 @@ Symbols/types and original-size extracted frames are under
 H:/MetroVR-private-work/body-throwables-20261009/palm-contact-video-20261010.
 Next step: observe palm/wrist attempts, compare transforms and acquisition timing,
 then change only the measured cause. Do not fit an offset from the2D video.
+
+
+## Measured input-order causes (private runtime, October 10)
+
+Dustin authorized independent desktop/private SteamVR testing with "Go ahead."
+The unmodified c35 candidate was read using its exact PDB and SHA256. A right
+palm centred on the knife pickup at tracking [-.00924052,-.28564236,-.02373324]
+acquired the knife with the controller upright. A 90-degree pitch at the same
+measured palm position instead acquired syringe slot0. Contact/hand frames were
+valid and fresh. Function observations showed AvailableBodyThrowablePickup
+returned -1 before FindThrowablePickup ran: snapshot frame51303, mask state
+frame51302, known1, valid player and throwable visual readiness1.
+
+UpdateSharedBodyRightRoute precedes UpdateGasMaskVisualInput in the same input
+update. Requiring its publication to already have the new frame excludes valid
+throwables on the first input update of each frame. The c36 change accepts only
+the same/immediately preceding mask publication during early arbitration.
+Current-frame stock reads and hand identity checks remain; actual acquisition
+still requires the exact current mask publication after its update. c36 repeated
+pitch, roll and combined rotations successfully and returned the knives. Native
+stock remained [3,2,0,4]. A right syringe-centred press still selected slot0.
+
+A separate left-hand trial at the measured hand-box centre selected a syringe
+without calling throwable arbitration at all. Source traced the fallback in
+UpdateHealingVisualInput: when the hand is outside the face area, chest contact
+resolution is skipped and the fallback calls FindHealingPickup directly. c37
+applies the existing syringe/throwable comparison to that fresh left fallback
+press, before starting a syringe hold. Retained ownership and injection are
+unchanged. Existing normal/shared healing tests pass163/633 checks, including
+new fallback and retained-ownership regressions. An exact extracted production
+availability function passes30 context/freshness tests, including unknown/stale
+state, tracking/reference loss, controller modes and unsigned frame rollover.
+
+The first c37 final run was invalidated by an NVIDIA graphics reset. Windows
+reported LiveKernelEvent141 before compositor/client crashes. Its collected input
+snapshot was already frozen before the trial; there is no c37 pickup evidence
+from that run. c36 was restored immediately, all44 protected paths matched, and
+c37 was retried after this evidence with an SDK-only control helper that creates
+no graphics/mirror resources during the pickup tests. Final qualification and
+installed state are recorded below when complete.
+
+Evidence: H:/MetroVR-private-work/body-throwables-20261009/palm-contact-video-20261010.
+Key original traces: pitch-route03.jsonl, pitch-functions04.jsonl,
+pitch-rejection05.jsonl, c36-live-rotated-palm02.jsonl,
+c36-left-functions04.jsonl and c37-gpu-reset-events.json.
+
+
+## Final qualification and installed build
+
+c37-input-arbitration-both-hands-01 is installed.
+DLL SHA256 E3B6A0EFCF7E7FF20D000D82578FDBF8FBBE1AA5259B5ADFD795CFDF91F22F37.
+PDB SHA256 CBA0D6844503CEF213632F96F23EC366903DA3A641CDD8B7E0750C8AC8894BE1.
+Full build passes with49 source hashes; only HeadAimedThrowableInput.inl and
+HealingVisualInput.inl differ from c35. Rendering, calibration, hand transforms,
+all held rigs and native release code are unchanged. Arbitration/contact cache
+is reused; the added left comparison runs only on a fresh eligible syringe
+fallback press, with no extra camera, RT, device enumeration, physics query,
+allocation or release diagnostics. Lock audit: physical-hand try-read releases
+its lock before snapshot/contact reads; no adapter re-enters the healing lock.
+
+The final fresh private launch was visually confirmed in Dead City before tests
+(c37-final-scene28.bmp), with both controllers delivering inputs and both actual
+hand references valid. c37-final-live-both-hands30.jsonl contains491 coherent
+samples, no read errors: left/right knife holds at their measured contact poses,
+left/right syringe slot0 at its own mount, and all holds clear on return.
+Native throwable stock stays [3,2,0,4], syringe count5. A left knife lift/return
+was also observed and its actual knife mesh reviewed in c37-left-lift-visual31-held.bmp.
+The previous SDK retry on the loading screen and inactive-left-controller tests
+are excluded; body/actor caches alone did not establish real gameplay. See
+c37-final-verification.json for the final qualified evidence.
+
+All owned Metro/private SteamVR processes are closed. All44 protected paths
+match the pre-investigation baseline with only the new DLL/PDB substituted;
+normal SteamVR settings, saves, calibration/layout files and eight rigs match
+exactly. Baselines onH retain original c35 and intermediate verified c36.
+No system/GPU settings were changed; the graphics reset was recorded, and the
+final fresh run completed successfully. No observer/capture code is in release.
+
+Physical Galaxy XR/head-motion acceptance remains pending. Ask Dustin to retry
+the original palm-centred knife reach with either hand (right weapon holstered),
+then verify a syringe still grabs at its own mount. This fix addresses proven
+routing exclusions, not a guessed wrist/palm transform. A remaining visual offset
+requires normal-headset measurements; the2D video and null-HMD identity pose
+cannot prove alignment during real head movement.
