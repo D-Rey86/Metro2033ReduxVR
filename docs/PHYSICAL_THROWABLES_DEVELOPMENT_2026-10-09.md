@@ -416,3 +416,37 @@ remain intact. No user action is required by the feature investigation itself.
 Pickup/held rendering/controller release integration is STILL NOT installed.
 Resume only when Dustin asks; return to desktop-use permission checks while he
 is actively using the computer.
+
+
+### Resumed: diagnostic global-write fault identified
+
+Dustin explicitly resumed unattended work with desktop/game permission. Fresh
+before-native-cpu-05 preserves36 current files; private runtime launcher31236
+owns server31140/compositor20104/monitor15240. Exact null-HMD/MetroSim roles and
+private log path verified; normal registry/settings are unchanged.
+
+The CPU observer's read-only gameplay baseline in owned launch13 PID32192
+returned an empty trace and Metro exited. No native release was queued by this
+baseline. C33 restored and after-native-cpu-05-changes.json is empty. Investigation
+then found writable CModule globals in both geometry04 (lastFrame/inFrame) and
+CPU05 (copies/nextCopy/lastFrame/inFrame). Frida explicitly requires writable
+state to be extern Memory.alloc symbols. The earlier phrase 'GPU readback stall'
+was an observation/inference, NOT a demonstrated driver/readback cause. The
+first matching draw attempted a forbidden write before calling the readback.
+Do not repeat that explanation as fact.
+
+Independent isolated instrumentation_host.exe control04 reproduces an access
+violation from incrementing a declared CModule global, and the same increment
+succeeds with an externally allocated counter=1. Controls01/02 failed only in
+diagnostic address-range reporting; control03 caught the write fault then its
+optional range report failed. Control04 avoids the unsupported range assumption
+and contains both outcomes with no script error. Official primary source:
+https://frida.re/docs/javascript-api/#cmodule (all data read-only / extern state).
+Private cmodule-memory-control-04.jsonl preserves actual messages.
+
+CPU06 moves ALL writable CModule arrays/counters to explicitly allocated symbols
+and validates every relevant writer and the sizeof(Copy)==272 contract before
+attaching. Uses actual G->frame_no, not a stale m_W observation frame. CPU uploads
+are qualified by bound buffer and same/previous frame. This is instrument repair,
+not a grenade/knife grip adjustment. World render-root proof remains pending.
+Fresh before-native-cpu-06 and owned launch14 PID22608 are the next trial.
