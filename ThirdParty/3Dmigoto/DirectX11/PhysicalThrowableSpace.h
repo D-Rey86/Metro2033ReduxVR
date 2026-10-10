@@ -32,7 +32,7 @@ inline bool RigidAffine(const float frame[12]){
 // the eye offset exactly once, without rereading a transient native camera.
 // Caller must qualify frame/generation/hand identity before taking the snapshot.
 inline bool SubmittedItemToWorld(const float firstEyeView[12],const float firstCorrection[12],
-    const float submittedItem[12],float nativePose[16]){
+    const float submittedItem[12],float nativePose[16],float inverseViewOut[12]=nullptr){
     using namespace NativeVisualReplay;
     if(!nativePose||!MountFinite(firstCorrection,12)||!MountFinite(submittedItem,12))return false;
     float inverseView[12],eyeItem[12],worldItem[12],result[16]={};
@@ -42,7 +42,9 @@ inline bool SubmittedItemToWorld(const float firstEyeView[12],const float firstC
     for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)result[c*4+r]=worldItem[r*4+c];
     result[15]=1;
     if(!RigidNativePose(result))return false;
-    std::memcpy(nativePose,result,sizeof(result));return true;
+    std::memcpy(nativePose,result,sizeof(result));
+    if(inverseViewOut)std::memcpy(inverseViewOut,inverseView,sizeof(inverseView));
+    return true;
 }
 // Rotate an instantaneous PHYSICAL tracking-space linear velocity, expressed
 // in metres/second, through the same head-centred render chart as the item.

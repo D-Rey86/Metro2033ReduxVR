@@ -49,6 +49,26 @@ typedef void(*tPhysicalNativeAngular)(void*,const float*);
 static tPhysicalNativeAngular sPhysicalNativeAngular=nullptr,sPhysicalNativeBodyAngular=nullptr;
 static __declspec(thread) const float* sPhysicalNativeAngularScope=nullptr;
 static volatile LONG sPhysicalNativeReady=0;
+// Fixed when this adapter is installed. Native head aiming leaves placement,
+// strength, inherited velocity, spin and the environment sweep to Metro.
+static bool sPhysicalNativeHeadOnly=false;
+typedef void(*tPhysicalNativeAim)(void*,float*,float*,float*);
+static tPhysicalNativeAim sPhysicalNativeAim=nullptr;
+static void PhysicalNativeAimCall(void* player,float* position,float* direction,float* right,const void* caller){
+    sPhysicalNativeAim(player,position,direction,right);
+    const auto* scope=sPhysicalNativeSweepScope;
+    if(!sPhysicalNativeHeadOnly||!scope||scope->player!=player
+        ||caller!=sPhysicalNativeBase+0x263CB7||!direction||!right)return;
+    // Exact native caller/output contract: float3 position, forward and right.
+    // Preserve the original position and every output's fourth lane.
+    for(unsigned axis=0;axis<3;++axis){
+        direction[axis]=sPhysicalNativeRequest.pose[8+axis];
+        right[axis]=sPhysicalNativeRequest.pose[axis];
+    }
+}
+static void HookedPhysicalNativeAim(void* player,float* position,float* direction,float* right){
+    PhysicalNativeAimCall(player,position,direction,right,_ReturnAddress());
+}
 
 static bool PhysicalNativeSelectAngular(void* physics,const void* caller){
     const auto* scope=sPhysicalNativeSweepScope;
@@ -177,7 +197,7 @@ static int HookedPhysicalNativeLaunch(void* component,int lifetime,float strengt
         __try {result=sPhysicalNativeLaunch(component,lifetime,strength,spin);}
         __finally {sPhysicalNativeSweepScope=previous;}
     }else result=sPhysicalNativeLaunch(component,lifetime,strength,spin);
-    if(ours&&ownedPlayer&&result){__try {
+    if(ours&&ownedPlayer&&result&&!sPhysicalNativeHeadOnly){__try {
         BYTE* object=(BYTE*)InterlockedCompareExchangePointer(&sPhysicalNativeObject,nullptr,nullptr);
         void* physics=*(void**)(object+0x318);
         void** vt=physics?*(void***)physics:nullptr;
@@ -224,9 +244,9 @@ static void HookedPhysicalNativeDeferred(void* component,const float* spin,float
         ReleaseSRWLockExclusive(&sPhysicalNativeLock);
     }
 }
-static bool InstallPhysicalNative(){
+static bool InstallPhysicalNative(bool headOnly=false){
     static bool attempted=false;
-    if(attempted)return InterlockedCompareExchange(&sPhysicalNativeReady,0,0)!=0;
+    if(attempted)return sPhysicalNativeHeadOnly==headOnly&&InterlockedCompareExchange(&sPhysicalNativeReady,0,0)!=0;
     attempted=true;BYTE* base=(BYTE*)GetModuleHandleA(nullptr);
     if(!base)return false;
     static const BYTE launch[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x18,0x48,0x89,0x70,0x20};
@@ -241,35 +261,39 @@ static bool InstallPhysicalNative(){
     static const BYTE angular[]={0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x20,0x33,0xFF};
     static const BYTE bodyAngular[]={0x48,0x89,0x6C,0x24,0x20,0x56,0x48,0x83,0xEC,0x40,0x48,0x8B,0x01};
     static const BYTE deferred[]={0x40,0x53,0x48,0x83,0xEC,0x20,0x80,0xB9,0xC9,0x00,0x00,0x00,0x00};
+    static const BYTE aim[]={0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x6C,0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x57};
     __try {
-        if(memcmp(base+0x263BD0,launch,sizeof(launch))||memcmp(base+0x360150,grenade,sizeof(grenade))
-            ||memcmp(base+0x2FE670,knife,sizeof(knife))||memcmp(base+0x35FCA0,clone,sizeof(clone))
-            ||memcmp(base+0x2FE3B0,callback,sizeof(callback))||memcmp(base+0x2910D0,knifeNotify,sizeof(knifeNotify))
+        if(memcmp(base+0x263BD0,launch,sizeof(launch))||memcmp(base+0x35FCA0,clone,sizeof(clone))
+            ||memcmp(base+0x2910D0,knifeNotify,sizeof(knifeNotify))
             ||memcmp(base+0x2626E0,consume,sizeof(consume))
-            ||memcmp(base+0x7289D0,ray,sizeof(ray))||memcmp(base+0x66960,predicate,sizeof(predicate))
-            ||memcmp(base+0x753040,angular,sizeof(angular))
-            ||memcmp(base+0x74BBB0,bodyAngular,sizeof(bodyAngular))
             ||memcmp(base+0x2639C0,deferred,sizeof(deferred)))return false;
+        if(headOnly){if(memcmp(base+0x2774A0,aim,sizeof(aim)))return false;}
+        else if(memcmp(base+0x360150,grenade,sizeof(grenade))||memcmp(base+0x2FE670,knife,sizeof(knife))
+            ||memcmp(base+0x2FE3B0,callback,sizeof(callback))||memcmp(base+0x7289D0,ray,sizeof(ray))
+            ||memcmp(base+0x66960,predicate,sizeof(predicate))||memcmp(base+0x753040,angular,sizeof(angular))
+            ||memcmp(base+0x74BBB0,bodyAngular,sizeof(bodyAngular)))return false;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
     SIZE_T ids[8]={};DWORD error=0;
     error=cHookMgr.Hook(&ids[0],(LPVOID*)&sPhysicalNativeLaunch,base+0x263BD0,HookedPhysicalNativeLaunch);
-    if(!error)error=cHookMgr.Hook(&ids[1],(LPVOID*)&sPhysicalGrenadePose,base+0x360150,HookedPhysicalGrenadePose);
-    if(!error)error=cHookMgr.Hook(&ids[2],(LPVOID*)&sPhysicalKnifePose,base+0x2FE670,HookedPhysicalKnifePose);
+    if(!error&&headOnly)error=cHookMgr.Hook(&ids[1],(LPVOID*)&sPhysicalNativeAim,base+0x2774A0,HookedPhysicalNativeAim);
+    if(!error&&!headOnly)error=cHookMgr.Hook(&ids[1],(LPVOID*)&sPhysicalGrenadePose,base+0x360150,HookedPhysicalGrenadePose);
+    if(!error&&!headOnly)error=cHookMgr.Hook(&ids[2],(LPVOID*)&sPhysicalKnifePose,base+0x2FE670,HookedPhysicalKnifePose);
     if(!error)error=cHookMgr.Hook(&ids[3],(LPVOID*)&sPhysicalNativeConsume,base+0x2626E0,HookedPhysicalNativeConsume);
-    if(!error)error=cHookMgr.Hook(&ids[4],(LPVOID*)&sPhysicalNativeRay,base+0x7289D0,HookedPhysicalNativeRay);
-    if(!error)error=cHookMgr.Hook(&ids[5],(LPVOID*)&sPhysicalNativeAngular,base+0x753040,HookedPhysicalNativeAngular);
-    if(!error)error=cHookMgr.Hook(&ids[6],(LPVOID*)&sPhysicalNativeBodyAngular,base+0x74BBB0,HookedPhysicalNativeBodyAngular);
+    if(!error&&!headOnly)error=cHookMgr.Hook(&ids[4],(LPVOID*)&sPhysicalNativeRay,base+0x7289D0,HookedPhysicalNativeRay);
+    if(!error&&!headOnly)error=cHookMgr.Hook(&ids[5],(LPVOID*)&sPhysicalNativeAngular,base+0x753040,HookedPhysicalNativeAngular);
+    if(!error&&!headOnly)error=cHookMgr.Hook(&ids[6],(LPVOID*)&sPhysicalNativeBodyAngular,base+0x74BBB0,HookedPhysicalNativeBodyAngular);
     if(!error)error=cHookMgr.Hook(&ids[7],(LPVOID*)&sPhysicalNativeDeferred,base+0x2639C0,HookedPhysicalNativeDeferred);
     if(error){for(unsigned i=0;i<8;++i)if(ids[i])cHookMgr.Unhook(ids[i]);return false;}
     sPhysicalNativeBase=base;
+    sPhysicalNativeHeadOnly=headOnly;
     sPhysicalNativePredicate=(tPhysicalNativePredicate)(base+0x66960);
     sPhysicalNativeGrenade=(tPhysicalNativeGrenade)(base+0x35FCA0);
     sPhysicalNativeKnifeNotify=(tPhysicalNativeKnifeNotify)(base+0x2910D0);
     InterlockedExchange(&sPhysicalNativeReady,1);return true;
 }
-bool QueuePhysicalNativeRelease(const PhysicalNativeRequest* request){
+static bool QueueNativeRelease(const PhysicalNativeRequest* request,bool headOnly){
     if(!request||!PhysicalNativePoseValid(*request)||!InterlockedCompareExchange(&sPhysicalNativeReady,0,0)
-        ||!PhysicalNativeFrameValid(*request))return false;
+        ||sPhysicalNativeHeadOnly!=headOnly||!PhysicalNativeFrameValid(*request))return false;
     if(!TryAcquireSRWLockExclusive(&sPhysicalNativeLock))return false;
     const bool available=InterlockedCompareExchange(&sPhysicalNativePhase,0,0)==0
         &&request->request>sPhysicalNativeSequence;
@@ -285,6 +309,8 @@ bool QueuePhysicalNativeRelease(const PhysicalNativeRequest* request){
     }
     ReleaseSRWLockExclusive(&sPhysicalNativeLock);return available;
 }
+bool QueuePhysicalNativeRelease(const PhysicalNativeRequest* request){return QueueNativeRelease(request,false);}
+static bool QueueHeadAimedNativeRelease(const PhysicalNativeRequest* request){return QueueNativeRelease(request,true);}
 bool TakePhysicalNativeResult(PhysicalNativeResult* result){
     if(!result||!TryAcquireSRWLockExclusive(&sPhysicalNativeLock))return false;
     const bool complete=InterlockedCompareExchange(&sPhysicalNativePhase,0,0)==4;
@@ -300,12 +326,12 @@ static void CompletePhysicalNative(bool rejected){
     sPhysicalNativeResult.launched=InterlockedCompareExchange(&sPhysicalNativeLaunched,0,0)!=0;
     sPhysicalNativeResult.rejected=rejected||
         (InterlockedCompareExchange(&sPhysicalNativeLaunchAttempted,0,0)
-            &&(!sPhysicalNativeResult.launched||!InterlockedCompareExchange(&sPhysicalNativeVelocityApplied,0,0)
-                ||!InterlockedCompareExchange(&sPhysicalNativeAngularApplied,0,0)));
+            &&(!sPhysicalNativeResult.launched||(!sPhysicalNativeHeadOnly&&(!InterlockedCompareExchange(&sPhysicalNativeVelocityApplied,0,0)
+                ||!InterlockedCompareExchange(&sPhysicalNativeAngularApplied,0,0)))));
     InterlockedExchange(&sPhysicalNativePhase,4);
 }
-static void DispatchPhysicalNative(){
-    if(!InstallPhysicalNative())return;
+static void DispatchPhysicalNative(bool headOnly=false){
+    if(!InstallPhysicalNative(headOnly))return;
     if(InterlockedCompareExchange(&sPhysicalNativePhase,2,1)!=1){
         if(InterlockedCompareExchange(&sPhysicalNativePhase,0,0)==3
             &&(InterlockedCompareExchange(&sPhysicalNativeLaunchAttempted,0,0)
@@ -322,6 +348,7 @@ static void DispatchPhysicalNative(){
         ||!(stock.known&(1u<<slot))||!stock.counts[slot]){CompletePhysicalNative(true);return;}
     bool invoked=false;
     __try {
+        if(headOnly&&(*(void***)player)[0x470/8]!=sPhysicalNativeBase+0x2774A0){CompletePhysicalNative(true);return;}
         BYTE* itemInterface=*(BYTE**)((BYTE*)native.equipment+0x38+type*8);
         BYTE* source=itemInterface?itemInterface-0x430:nullptr;
         void** reference=source?*(void***)(source+0x118):nullptr;

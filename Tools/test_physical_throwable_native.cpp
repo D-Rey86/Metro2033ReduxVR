@@ -70,6 +70,12 @@ static bool CatchAngularFault(void* physics,bool selected=true){
 static ULONG_PTR OriginalConsume(void* component,void*,float,int skip){++originalConsumes;if(!skip)--*(unsigned*)((BYTE*)component+0xCC);return 17;}
 static void Velocity(void*,const float* v){++velocityCalls;std::memcpy(lastVelocity,v,sizeof(lastVelocity));}
 static void OtherVelocity(void*,const float*){}
+static unsigned aimCalls=0;
+static void OriginalAim(void*,float* position,float* direction,float* right){
+    ++aimCalls;
+    const float p[4]={7,8,9,10},d[4]={1,2,3,4},r[4]={5,6,7,8};
+    memcpy(position,p,sizeof(p));memcpy(direction,d,sizeof(d));memcpy(right,r,sizeof(r));
+}
 static unsigned deferredCalls=0,deferredScenario=0;
 static void OriginalDeferred(void* component,const float* spin,float strength,int launch,int returnStock,int lifetime){
     ++deferredCalls;check(strength==.25f&&returnStock==1&&lifetime==3000);
@@ -284,5 +290,33 @@ int main(){
         check(deferredCalls==1);check(*(unsigned*)(object+0xA50+0xCC)==stockBefore);
         if(sPhysicalNativePhase!=0){CompletePhysicalNative(true);check(TakePhysicalNativeResult(&receipt));}
     }
-    std::printf("Physical native boundary: %u checks passed\n",checks);return 0;
+    // Head aiming changes only this owned launch's forward/right outputs.
+    // Original provider position, fourth lanes, unrelated callers and physical
+    // mode all remain unchanged. Native strength/velocity/spin stay native.
+    sPhysicalNativeAim=OriginalAim;sPhysicalNativeHeadOnly=true;
+    const PhysicalNativeSweepScope aimScope={object,request.player};
+    float p[4],d[4],r[4];sPhysicalNativeRequest.pose[0]=1;sPhysicalNativeRequest.pose[1]=0;sPhysicalNativeRequest.pose[2]=0;
+    sPhysicalNativeRequest.pose[8]=0;sPhysicalNativeRequest.pose[9]=0;sPhysicalNativeRequest.pose[10]=1;
+    for(unsigned scenario=0;scenario<5;++scenario){
+        sPhysicalNativeSweepScope=scenario==1?nullptr:&aimScope;
+        sPhysicalNativeHeadOnly=scenario!=3;
+        PhysicalNativeAimCall(scenario==2?unrelated:request.player,p,d,r,
+            sPhysicalNativeBase+(scenario==4?0x263CB8:0x263CB7));
+        check(p[0]==7&&p[1]==8&&p[2]==9&&p[3]==10);
+        check(d[3]==4&&r[3]==8);
+        check(scenario?d[0]==1&&d[1]==2&&d[2]==3:d[0]==0&&d[1]==0&&d[2]==1);
+        check(scenario?r[0]==5&&r[1]==6&&r[2]==7:r[0]==1&&r[1]==0&&r[2]==0);
+    }
+    check(aimCalls==5);sPhysicalNativeSweepScope=nullptr;sPhysicalNativeHeadOnly=true;
+    sPhysicalNativePhase=0;request.request=200;
+    check(!QueuePhysicalNativeRelease(&request));check(QueueHeadAimedNativeRelease(&request));
+    sPhysicalNativeObject=object;sPhysicalNativePhase=2;expectedLaunchScope=true;applyAngular=false;
+    const unsigned priorVelocity=velocityCalls,priorAngular=angularCalls;
+    check(HookedPhysicalNativeLaunch(object+0xA50,3000,.25f,nullptr)==1);
+    check(velocityCalls==priorVelocity&&angularCalls==priorAngular);
+    check(!sPhysicalNativeVelocityApplied&&!sPhysicalNativeAngularApplied);
+    sPhysicalNativeConsumed=1;CompletePhysicalNative(false);check(TakePhysicalNativeResult(&receipt));
+    check(receipt.request==200&&receipt.consumed&&receipt.launched&&!receipt.rejected);
+    sPhysicalNativeHeadOnly=false;expectedLaunchScope=false;
+    std::printf("Physical/native head-aim boundary: %u checks passed\n",checks);return 0;
 }

@@ -9,9 +9,9 @@ static SRWLOCK sThrowableHoldingLock=SRWLOCK_INIT;
 static ThrowableHoldingState sThrowableHolding;
 static volatile LONG sThrowableHeldHand=-1;
 static volatile LONG sThrowableProfilesReady[2]={};
+static volatile LONG sThrowableNativePending=0;
 static PhysicalThrowables::Interaction sHeadAimedThrowInteraction;
-// First visible milestone is grab/hold/return. It cannot consume native stock.
-static bool HeadAimedNativeReleaseEnabled(){return false;}
+static bool HeadAimedNativeReleaseEnabled(){return true;}
 static bool ThrowableOwnsHand(unsigned hand){return InterlockedCompareExchange(&sThrowableHeldHand,0,0)==LONG(hand);}
 void SetThrowableHandProfilesReady(bool left,unsigned mask){InterlockedExchange(&sThrowableProfilesReady[left?0:1],LONG(mask&3));}
 static ThrowableHoldingState ReadThrowableHolding(){
@@ -19,15 +19,19 @@ static ThrowableHoldingState ReadThrowableHolding(){
     ReleaseSRWLockShared(&sThrowableHoldingLock);return state;
 }
 static int ThrowableReservedItem(){
+    // Stock is native. A submitted release stops reserving after the native
+    // consume acknowledgement, so the counter never subtracts the same item twice.
+    if(InterlockedCompareExchange(&sThrowableNativePending,0,0)
+        &&InterlockedCompareExchange(&sPhysicalNativeConsumed,0,0))return -1;
     const auto state=ReadThrowableHolding();return state.hand>=0?state.item:-1;
 }
 bool GetThrowableHoldingProfile(bool left,unsigned* item){
-    if(!item)return false;const auto state=ReadThrowableHolding();
+    if(!item||InterlockedCompareExchange(&sThrowableNativePending,0,0))return false;const auto state=ReadThrowableHolding();
     if(state.hand!=(left?0:1)||state.item<0||G->frame_no-state.frame>1)return false;
     *item=unsigned(state.item);return true;
 }
 bool GetThrowableHeldPose(float submitted[12],unsigned* item){
-    if(!submitted||!item)return false;const auto state=ReadThrowableHolding();
+    if(!submitted||!item||InterlockedCompareExchange(&sThrowableNativePending,0,0))return false;const auto state=ReadThrowableHolding();
     if(state.hand<0||state.item<0||G->frame_no-state.frame>1||VRMenu::IsOpen()
         ||IsPauseMenuExpected()||IsEquipmentCalibrationActive()||!IsGameplayModeActive())return false;
     PhysicalThrowables::HandFrame hand;
@@ -64,8 +68,12 @@ static int FindThrowablePickup(const EquipmentSnapshot& snapshot,unsigned hand,c
     }
     return best;
 }
-static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,bool rightBusy,bool haveLeft,bool haveRight){
+static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,bool rightBusy,bool haveLeft,bool haveRight,
+    bool leftTrigger=false,bool rightTrigger=false){
     using namespace PhysicalThrowables;
+    PhysicalNativeResult receipt;
+    if(TakePhysicalNativeResult(&receipt))
+        sHeadAimedThrowInteraction.Acknowledge(receipt.request,receipt.launched?Acknowledgement::Launched:Acknowledgement::Rejected);
     Context c;EquipmentSnapshot snapshot;
     const bool have=GetEquipmentSnapshot(snapshot);
     void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
@@ -77,24 +85,46 @@ static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,
     c.player=(std::uint64_t)(uintptr_t)player;c.epoch=have?snapshot.body.epoch:0;
     c.recenter=have?snapshot.recenter:0;c.devices[0]=sChargerInputLeftIndex;c.devices[1]=sHealingInputRightIndex;
     c.hands[0].grip=leftGrip;c.hands[1].grip=rightGrip;
+    c.hands[0].trigger=leftTrigger;c.hands[1].trigger=rightTrigger;
     const bool busy[2]={leftBusy,rightBusy};
     const bool haveInput[2]={haveLeft,haveRight};
     BodyThrowableDisplay::Stock stock;if(c.enabled)stock=ThrowableStockForFrame(snapshot.frame,player);
     c.known=stock.known;memcpy(c.counts,stock.counts,sizeof(c.counts));
+    PhysicalNativeRequest releaseRequest;
     for(unsigned h=0;h<2;++h){
         auto& hand=c.hands[h];PhysicalThrowables::HandFrame frame;
         hand.valid=c.enabled&&haveInput[h]&&GetPhysicalThrowableHand(h!=0,&frame)&&frame.referenceValid;
         hand.free=hand.valid&&!busy[h]&&(!h||IsNativePrimaryEmptyForFreeHand());
+        if(hand.free&&!hand.grip&&sHeadAimedThrowInteraction.Owner()==int(h)
+            &&InterlockedCompareExchange(&sPhysicalNativeReady,0,0)){
+            // Freeze head rotation only at release, from the same completed
+            // camera generation used to qualify this hand. No motion estimator,
+            // strength tuning, extra pose/device query or physics query.
+            hand.motionValid=HeadAimedThrowables::HeadFrame(frame.worldFromHeadRotation,releaseRequest.pose);
+            if(hand.motionValid){
+                for(unsigned r=0;r<3;++r)for(unsigned col=0;col<4;++col)hand.itemPose[r*4+col]=releaseRequest.pose[col*4+r];
+                releaseRequest.frame={frame.frame,frame.recenter,frame.device,h,frame.epoch,frame.generation};
+            }
+        }
         // Reuse actual contact only for acquisition or returning a held item.
         // Idle hands perform no item transforms or SAT tests.
         if(hand.free&&(sHeadAimedThrowInteraction.WantsPickup(h,hand.grip)
             ||(sHeadAimedThrowInteraction.Owner()==int(h)&&!hand.grip)))hand.contact=FindThrowablePickup(snapshot,h,stock);
     }
     const auto event=sHeadAimedThrowInteraction.Update(c);
+    if(event.action==Action::Release){
+        Release release;
+        if(sHeadAimedThrowInteraction.GetRelease(release)){
+            releaseRequest.request=release.request;releaseRequest.player=player;releaseRequest.item=release.item;
+            if(!QueueHeadAimedNativeRelease(&releaseRequest))
+                sHeadAimedThrowInteraction.Acknowledge(release.request,Acknowledgement::Rejected);
+        }
+    }
+    InterlockedExchange(&sThrowableNativePending,sHeadAimedThrowInteraction.Pending()?1:0);
     ThrowableHoldingState next;next.hand=sHeadAimedThrowInteraction.Owner();next.item=sHeadAimedThrowInteraction.HeldItem();
     next.frame=have?snapshot.frame:G->frame_no;next.epoch=c.epoch;next.recenter=c.recenter;
     AcquireSRWLockExclusive(&sThrowableHoldingLock);sThrowableHolding=next;ReleaseSRWLockExclusive(&sThrowableHoldingLock);
     InterlockedExchange(&sThrowableHeldHand,next.hand);
-    if(event.action==Action::Acquire&&sVRSystem&&event.hand<2&&c.devices[event.hand]<vr::k_unMaxTrackedDeviceCount)
+    if((event.action==Action::Acquire||event.action==Action::Arm)&&sVRSystem&&event.hand<2&&c.devices[event.hand]<vr::k_unMaxTrackedDeviceCount)
         sVRSystem->TriggerHapticPulse(c.devices[event.hand],0,1000);
 }

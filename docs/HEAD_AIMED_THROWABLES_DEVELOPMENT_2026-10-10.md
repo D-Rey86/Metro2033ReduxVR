@@ -66,3 +66,39 @@ fingers. Sharp cuts disappear at farther controller placement as in baseline.
 This qualifies normal-skeleton private grab/hold/return for knife/regular in both
 hands. It does not qualify HMD comfort, alternate skeletons, sticky/incendiary,
 native throwing, or performance comparison. All body calibration defaults retained.
+
+Pickup milestone committed25876e8. Head-aim candidate01 builds successfully:
+DLL00372F4745488C088BDDF696E9A448DC6635CE5EED7477A9318AAA758B865D5B,
+PDB134D9E36DA7C1435E8D7F0AA2165D0F89D6D3B024283253078B4981B54D790BF.
+223 native boundary checks and12903 space/publication checks pass; these include
+the unchanged physical mode and owned-only native aim outputs. No live acceptance
+yet. Native player vtable470 resolves2774A0; bounded actual outputs confirm
+position, forward and right vectors. Their axes match the completed eye view.
+The new mode installs four transaction/aim hooks, omits pose, velocity, sweep and
+angular overrides and lets Metro preserve its original throwing behavior.
+It freezes only head axes at grip release; hand swings provide the gesture without
+estimating speed/strength. Native position remains unchanged. Fresh trigger arms
+grenades, trigger synthesis is suppressed while that hand owns the throwable.
+Native receipts release reservation once; no manual stock writes/refunds.
+Head axes reuse the already-computed inverse view inside the same HandFrame
+publication. HandFrame now272 bytes, worldFromHeadRotation232; request ABI144
+unchanged. Exact candidate01 maps/types in symbols-head01/types-head01.
+Verified private pickup baseline saved on H before further experiments:
+before-head-provider01/receipt.json (44paths). Compiler artifacts stay on H;
+50ignored capture/baseline files losslessly compressed, C free17.67GiB.
+
+Head candidate01 live private Metro34256, before-head-release01/receipt.json on H.
+Four native hooks installed, headOnly1. Right knife put-back and unarmed regular
+release return to free with stock[3,2,0,4] unchanged and no launch calls.
+Right armed regular request1 consumes2->1 and launches once. Left armed regular
+request2 consumes1->0; left/right knife requests3/4 consume3->2->1. Every native
+launch returns1, receipt flags consumed1/launched1, phase returns0, hand becomes
+free. Original native setter753350 called directly from263FD2; regular speed31
+and knife speed70 (native units), with original small direction spread around
+frozen head forward. No velocity/angular/pose/sweep override is installed in this
+mode. Native object position stays at original provider camera; this is standard
+head-aimed game throwing, not the preserved physical hand-origin mode.
+Left trigger arming did not open the equipment wheel; both grip-release paths
+recover. Evidence head01-return-proof, head01-right-grenade-release,
+head01-left-grenade-knives JSONL and held/released mirrors. Controller replay and
+normal skeleton only: no HMD comfort or alternate-skeleton acceptance claim.

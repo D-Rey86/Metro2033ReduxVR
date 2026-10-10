@@ -14,6 +14,7 @@ struct HandFrame {
     bool valid=false;
     float modelFromReference[12]={};
     bool referenceValid=false;
+    float worldFromHeadRotation[9]={}; // Same completed eye publication; no new inverse/query.
     bool Matches(unsigned current,unsigned origin,unsigned controller,std::uint64_t bodyEpoch,
         std::uint64_t renderGeneration)const{
         return valid&&current-frame<=1&&origin==recenter&&controller==device
@@ -27,8 +28,8 @@ struct HandFrame {
         using namespace NativeVisualReplay;
         if(!bodyEpoch||!renderGeneration||controller==~0u||!RigidAffine(head)
             ||!MountFinite(firstEyeOffset,3)||!std::isfinite(gameUnitsPerMetre)||gameUnitsPerMetre<=0)return false;
-        float native[16],world[12],eyeFromModel[12],tracking[12];
-        if(!SubmittedItemToWorld(firstEyeView,correction,submitted,native))return false;
+        float native[16],world[12],eyeFromModel[12],tracking[12],worldFromEye[12];
+        if(!SubmittedItemToWorld(firstEyeView,correction,submitted,native,worldFromEye))return false;
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)world[r*4+c]=native[c*4+r];
         MountMultiply(correction,submitted,eyeFromModel);
         // Undo the exact rendering chart, INCLUDING the first eye offset once.
@@ -43,6 +44,7 @@ struct HandFrame {
         std::memcpy(submittedFromModel,submitted,sizeof(submittedFromModel));
         std::memcpy(worldFromModel,world,sizeof(worldFromModel));
         std::memcpy(trackingFromModel,tracking,sizeof(trackingFromModel));
+        for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)worldFromHeadRotation[r*3+c]=worldFromEye[r*4+c];
         frame=renderFrame;recenter=origin;device=controller;epoch=bodyEpoch;generation=renderGeneration;
         if(reference&&RigidAffine(reference)){
             std::memcpy(modelFromReference,reference,sizeof(modelFromReference));referenceValid=true;

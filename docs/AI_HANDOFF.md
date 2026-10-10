@@ -7,9 +7,11 @@ branchcodex/physical-throwables-checkpoint-20261010; newworkingbranch
 codex/head-aimed-body-throwables. See HEAD_AIMED_THROWABLES_DEVELOPMENT_2026-10-10.md.
 No user dependency. Keepworking; no subagents.
 
-Current owned private Metro2664 runs c35-body-grab-hold-01, native dispatch disabled.
+Current owned private Metro34256 runs c35-head-aimed-release-01, native head-only dispatch.
 Private SteamVR server17668/compositor35600/monitor14756, launcher25428.
-Preserve44protected paths baseline-grab02/receipt.json eachtrial. KeepCdrivebreathingroom (~20GiB); compilerTEMP/TMP
+Preserve44protected paths H:/MetroVR-private-work/body-throwables-20261009/before-head-release01/receipt.json.
+Verified pickup DLL/PDB remain in before-head-provider01 and c35-body-grab-hold-01.
+KeepCdrivebreathingroom (~17.67GiB); compilerTEMP/TMP
 childonlyHprivatecompiler-temp; boundedcaptures only. Do notgeneratehundredsofBMPs.
 
 Firstmilestone integrated: usePhysicalThrowables::Interaction decisioncore
@@ -22,8 +24,14 @@ Actual finger/palm rows equal measured offline palettes. First apparent sharp cu
 were reproduced on verified C33 at identical closecontrollerpose; fartherZ-.6
 renders intact. No production transform/profile correction. First trial restored
 all44 paths, then exactsamecandidate tested at fartherposition under freshbaseline.
-Sticky/incendiary, alternate-skeleton runtime, headset comfort and throwing remain.
-Laterhead-aim release reusesnativeinterface afterexactproof.
+Native head-only release now verified knife/regular BOTH hands: four requests,
+four native launches, four single stock decrements; return/unarmed release consumes
+nothing. Native position, strength, spread, inherited velocity and spin retained.
+Only owned native provider forward/right replaced with frozen completed-eye axes.
+223boundary/12903space checks pass; four hooks installed, no physical motion overrides.
+HandFrame272bytes/axes232; native request144unchanged. symbols-head01/types-head01.
+Sticky/incendiary, alternate-skeleton runtime, headset comfort and cancellation/
+scene recovery checks remain. Keepworking; no user dependency yet.
 Archivedcancellationcandidate17 static192/fullbuildpass, liveproofpending; donot
 presentasaccepted. Currentcodepreservedincheckpoint; newmodefirstmustnotinstall
 nativephysical hooks until release-enabled milestone. Nativeassetfilesnevercommit.

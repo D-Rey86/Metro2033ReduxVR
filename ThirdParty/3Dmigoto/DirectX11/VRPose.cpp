@@ -8,6 +8,7 @@
 #include "PhysicalThrowables.h"
 #include "PhysicalThrowableSpace.h"
 #include "PhysicalThrowableHandFrame.h"
+#include "HeadAimedThrowableSpace.h"
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
 #include "HandFingerInput.h"
@@ -8953,13 +8954,13 @@ namespace VRPose {
 	static void DispatchPendingPumpAction();
 	static void DispatchPendingNightVisionAction();
 #if defined(METRO_PHYSICAL_THROWABLES)
-    static void DispatchPhysicalNative();
+    static void DispatchPhysicalNative(bool headOnly);
     static bool HeadAimedNativeReleaseEnabled();
 #endif
 	static void DispatchPendingNativeFlashlightAction()
 	{
 #if defined(METRO_PHYSICAL_THROWABLES)
-        if(HeadAimedNativeReleaseEnabled())DispatchPhysicalNative();
+        if(HeadAimedNativeReleaseEnabled())DispatchPhysicalNative(true);
 #endif
 #if defined(METRO_WEAPON_HOLSTER)
         DispatchWeaponHolster();
@@ -10765,7 +10766,11 @@ static int ThrowableReservedItem();
 			InterlockedExchange(&sPadButtons, 0);
 			return;
 		}
-		const bool mod = haveLeft && left.rAxis[1].x > 0.5f;
+        const bool mod = haveLeft && left.rAxis[1].x > 0.5f
+#if defined(METRO_PHYSICAL_THROWABLES)
+            &&!ThrowableOwnsHand(0)
+#endif
+            ;
 		const bool leftStickClick = haveLeft &&
 			(left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad)) != 0;
 		const bool rightStickClick = haveRight &&
@@ -11284,7 +11289,8 @@ static int ThrowableReservedItem();
             calibrationOwnsInput||sharedOtherBlocksLeft||pumpGripConsumed||lighterGripConsumed||chargerGripConsumed
                 ||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed
                 ||InterlockedCompareExchange(&sTwoHandGripAcquireAuthorized,0,0)!=0,
-            calibrationOwnsInput||sharedRightRoute,haveLeft,haveRight);
+            calibrationOwnsInput||sharedRightRoute,haveLeft,haveRight,
+            haveLeft&&left.rAxis[1].x>.5f,haveRight&&right.rAxis[1].x>.5f);
 #endif
         InterlockedExchange(&sSharedBodyLeftBusy,!sharedRightRoute
             &&(pumpGripConsumed||lighterGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed
@@ -11390,7 +11396,11 @@ static int ThrowableReservedItem();
 		// no keyboard bind to send in the first place.
 		const float kStickDead = 0.35f;
 		const VRMenu::Settings &controlMenu = VRMenu::GetSettings();
-		const bool modHeld = haveLeft && left.rAxis[1].x > 0.5f;
+        const bool modHeld = haveLeft && left.rAxis[1].x > 0.5f
+#if defined(METRO_PHYSICAL_THROWABLES)
+            &&!ThrowableOwnsHand(0)
+#endif
+            ;
 		static const bool kNonWeaponCalibrationEnabled = false;
 		if (!kNonWeaponCalibrationEnabled) {
 			InterlockedExchange(&sJournalAdjustMode, 0);
@@ -12475,6 +12485,9 @@ static int ThrowableReservedItem();
 			// Right trigger fires.
 			static bool sFiring = false;
 			bool wantFire = right.rAxis[1].x > 0.5f;
+#if defined(METRO_PHYSICAL_THROWABLES)
+            wantFire=wantFire&&!ThrowableOwnsHand(1);
+#endif
 #if defined(METRO_WEAPON_HOLSTER)
             wantFire=wantFire&&!WeaponHolsterSuppressFire();
 #endif

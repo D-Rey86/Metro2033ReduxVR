@@ -1,5 +1,6 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowableSpace.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowableHandFrame.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/HeadAimedThrowableSpace.h"
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -168,6 +169,20 @@ int main(){
         view(.13f*n,-.09f*n,camera,spinZero,nativeView);
         view(-.11f*n,.07f*n,camera,spinZero,inverseHead);
         check(MountInverse(inverseHead,trackingHead));
+        // Head aiming reuses the inverse view from the coherent hand publication.
+        // Rotated tracking charts/controller models and world scale cannot turn
+        // it into controller aim; no mutable global camera read is needed later.
+        float headWorld[12],headNative[16];check(MountInverse(nativeView,headWorld));
+        for(float scale : {.5f,1.f,2.f}){
+            PhysicalThrowables::HandFrame published;
+            check(published.Store(identity,nativeView,identity,trackingHead,spinZero,scale,100,3,2,7,11));
+            check(HeadAimedThrowables::HeadFrame(published.worldFromHeadRotation,headNative));
+            for(unsigned r=0;r<3;++r){
+                check(std::abs(headNative[r]-headWorld[r*4])<.000001f);
+                check(std::abs(headNative[8+r]-headWorld[r*4+2])<.000001f);
+            }
+            check(headNative[12]==0&&headNative[13]==0&&headNative[14]==0);
+        }
         const float omega[3]={.2f+.09f*n,-.4f+.03f*n,.7f-.04f*n};
         const float lever[3]={.12f-.002f*n,-.04f,.08f+.001f*n};
         const double speed=std::sqrt(double(omega[0])*omega[0]+double(omega[1])*omega[1]+double(omega[2])*omega[2]);
