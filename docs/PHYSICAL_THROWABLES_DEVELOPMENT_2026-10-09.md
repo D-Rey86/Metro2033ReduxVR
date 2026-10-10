@@ -40,7 +40,12 @@ fresh grenade arming, simultaneous grip/trigger release, interruptions, stale
 acknowledgements, 72/90/120 Hz and uneven timestamp trajectories. These are
 decision/math checks, not runtime, visual, collision or throwing-feel acceptance.
 
-## Measured native contracts
+## Historical native investigation (knife assumptions superseded October 10)
+
+The initial type14 knife identification below was incorrect: it is the claymore
+mine. Actual knife type0/count6EC/callback2FE3B0 is established by native inventory
+UI and normal throws recorded October 10 below. Historical probes and filenames
+are retained as evidence; they do not validate throwing knives.
 
 All RVAs apply only to the supported executable SHA256
 `183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15`.
@@ -884,3 +889,113 @@ relative COL checked, bounds/pSelf/name checks; absent RTTI yieldsnull). No call
 or stock changes. Progress menus to gameplay, then run82 and existing inventory
 census to identify supported interfaces. Normal native UI/action trace is next.
 User action is not needed; continue under explicit authorization.
+October10 actual knife qualification: accepted C33 launch37172, no candidate
+hooks. Inventory89/90 reads all cached typed interfaces and valid direct getters;
+RTTI absent (null), not guessed. Native wheel91 shows knife3, regular2, sticky0,
+incendiary4. Type0 count3, type14 count0, type17 count3. Normal selected-secondary
+native action55 press/release92 invokes consumption2626E0 caller2FE3EE, fullactor
+TYPE0 / VT A94F20 / componentA50, original shared launch263BD0; type0 decreases
+3->2, other grenade and mine counters unchanged. Thus actual knife is TYPE0,
+not14. Getter1EA318/iface6EC, cached interfaceVT A961C0 established.
+
+Read93 resolves true knife pose producer2FE670, componentVT A94E60, and eligible
+fullVT+2C0=2FE390. Live decoder94 confirms2FE390 addsA50 and jumps2628D0 (native
+eligibility), callback entry2FE3B0. Complete2FE3B0 body consumes through2626E0 with
+owner source+118, retains native recovery/shared-reference setup, and does not use
+its RDX/R8/R9 pointer arguments. It reads argument10 skip (entrySP+50) and
+argument11 strength (entrySP+58). Normal callback95 captures stack integer args5
+through10 all0, strength-1, type0 source; pose2FE670 runs from263D14 and preserves
+common original sweep flag1. Normal native launch consumes2->1. Native action
+return0 in95 is NOT interpreted as rejection: callback/consumption actually occur.
+Source cache replacement after first release observed fullpointerchange as normal.
+
+C33 owned37172 stopped; all36 baseline files unchanged (after-real-knife-census-
+20261010-95.json=[]). Source now CORRECTS type0/callback2FE3B0/pose2FE670/eligible
+2FE390/componentA50/strength-1, retains original sweep (removes mine-specific
+forcing), and body-holder stock reads iface6EC via1EA318 andVT A961C0. All grenade
+IDs/getters unchanged. Fixture105 checks pass; full candidate10 build passed.
+DLL6D0B2DFA0A0BB72913D29E103B7639D8679B4C49D293D3B08A8C2F3D7958D46F
+PDBBAE6E20A2E50B67B00568D1D3B44F305C16EB66AFB843D1E029104562AD4E988
+Exact PDB10 confirms HandFrame232/Request128 unchanged. Before isolated deployment,
+user was told actual mapping/counter/callback now corrected and test/build evidence.
+Owned corrected candidate10 PID32204 ACTIVE, baseline before-real-knife-source-
+20261010-96/receipt.json. Source script96 uses real existing knife stock, NO fixture
+or Frida pose/filter edits, request1. Safe mode declined; advance observed menus,
+holster and hold-pose60 then run96 for2seconds. True knife mesh correspondence still
+needs qualification; earlier mine captures are not knife geometry. No frontend yet.
+October10 corrected candidate10 live105 FAILED: actual type0 stock3; request1
+accepted, consumed1 but terminal receipt launched0/rejected1 before the normal
+deferred launch. Later launch/pose hooks see phase0/object0 because receipt was
+already taken. This is not successful hand placement. Owned32204 stopped, C33
+DLL/PDB restored, all36 files match after-real-knife-source-20261010-105.json=[].
+Private hold24200 completed/reset. No source hypothesis change following failure.
+Repeated SAME candidate10 owned35736 for exact fault trace, fresh baseline106;
+probe106 observes exception/Complete caller and callback entry/return, returns
+false from exception handler (does not swallow). Startup safe mode declined.
+
+Exact fault107 establishes callback2FE3B0 depends on animation/HUD full+5A8.
+At entry5A8=NULL with equipment holstered; native AV instruction2FE4A6 reads
+[RDI+100] with RDI0 (readaddress100), after stock consume/native throw enqueue.
+Callback fails before its recovery2910D0 section. Adapter catches and clears
+request; native later launches. Do NOT call animation callback directly from
+holstered equipment. Restore owned35736 succeeded, all36 files match after107=[].
+No source fix deployed. Need lower native lifecycle/recovery seam traced.
+Offline disk disassembly119 is packed/encrypted nonsense; DO NOT use as evidence.
+Owned accepted C33 lifecycle launch PID740 ACTIVE, baseline120/receipt.json;
+safe mode declined. Read live helper2910D0/nativeknife2FE000 and common263620/
+2639C0 via read_real_knife_lifecycle_20261010_121.js, then normalcallback lifecycle
+trace with preparation pointers/recovery/ref and native component state.
+
+Normal actualknife lifecycle133: callbackHUDnonnull, consume3->2/pending1/owner
+reference, notification2910D0, callbackreturnpending1, deferred2639C0 native
+launch1 then active1/pending0. Live134: cachedreplacement hasHUDnull/count2.
+Knife componentVT20=1D5104 ret0; fullVT7C0 and playerVT700=1D6568 returnreceiver.
+Live135 playerVTE50=286560 delegates23F440 and updates owner16C4 deadline; native
+notification2910D0 passes actual fullactor to it. PlayerVT10C0=294890 no-op;
+VT10C8=1FE770 nativeevent record. Do not call2910D0 recovery without proof.
+
+Isolated lower137 with HUDnull uses ONLY native2626E0(component,ownerref,-1,0)
+and2910D0(full4F0,selfrefpointer,ownerrefpointer). Source count2->1/pending1/
+ownerref established, normal deferred2639C0 launch1, sweep1 remains, active1/
+pending0; no exceptions, no Frida pose/count writes. This validates safe gameplay
+seams independently of animation callback. It does NOT prove pickup recovery or
+hand placement/render. Owned accepted740 stopped; all36 baseline files match
+after-real-knife-lower-20261010-137.json=[].
+
+Source now uses verified native consume/enqueue + notification in knife branch,
+prevalidates self-reference and player event target1FE770 before consumption.
+Preserves normal player event sourceID from nativeD076A4/type0/arg4=4/arg5=1;
+skips only HUD/model callback work. Component eligibility already validates
+idle/notpending/notactive. Matching source10 native owner scope/pose hooks retained.
+Boundary105 passes. Full candidate11 built but byteguard audit caught missing
+REX40 in notify entry: candidate11 NEVER DEPLOYED. Exact live122 bytes40 56 48
+83 EC20 49 8B00 now guarded, fresh candidate12 BUILDING, session83189. Need exact
+symbolmaps12/live hand-placement/stock/player event/deferredreceipt proof.
+
+Corrected source12 actualknife live139 PASSES: realstock3->2, HUDnull, native
+notify phase2/pending1, nativeplayer event type0/ID1142688/4/1. Deferredlaunch
+phase3 keepsownership, actual2FE670 producer retains sweep1 and requested pose.
+Originalnative query camera->hand length.392983 flags60000/group2: otheractor
+allowed, sameoriginalpredicateplayerexclusion0, queryresult0 (no fallback).
+First nativepose agrees within floatprecision; receipt consumed1/launched1/
+rejected0. No exceptions/noFrida pose/sweep/filter changes. Source now proven
+for actualtype0knife handplacement/stock/native deferredlaunch, not justmine.
+
+Actualknife geometry150 request2 also receiptconsumed1/launched1/rejected0.
+Type0/fullVT A94F20, firstnativepose atrequestedhand. Draw141indices/2instances,
+223vertexrange/32stride, rootexactnativepose (distanceSquared0), first3bone
+matricesidentity. GPUone-shot index282bytes/VB7136bytes succeeded. Independent
+audit151:39unique referenced vertices ALL39 packed20-byte records and sameindex
+positions match accepted223vertex knife/body mesh; ENTIRE7136-byte nativeVB
+SHA256 equals acceptedholderVB 66aaefddf63285d624c35ee028d9619c8187f3d0512fd9cd70
+ca9206fcc299e0. This proves actualknife meshcorrespondence in thisnativepass;
+otherpass/LOD behavior, recoverability/contact and authoredheldgrip separate.
+No new GPUreadback/diagnostics enterproduction.
+Owned36684 stopped; C33DLL/PDB restored, all36 baselinefilesmatch after-real-
+knife-lower-source-20261010-151.json=[]. Privatehold31076 finished/reset.
+Candidate12 DLLAF97562821F0D579B49AA09B5BC8D9FEAC628E4B5B844B12600B3FAC529FEBC2
+PDB4FF0BA609E7B5C2D725C83F3AD27A7D0823B37E8AACE1A43C7DFA1C1BDCA8991.
+Source fixes actualknife nativeID/counter/callback dependency and preserves
+existing grenadepaths and nativeplayer/collision behavior. No bodypickup/held
+render/controller releasefrontend yet. Continueall4 measuredgrips/lifecycle/spin
+controls and implementation; no useraction needed.

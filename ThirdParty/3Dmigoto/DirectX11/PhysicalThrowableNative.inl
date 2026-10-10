@@ -26,7 +26,7 @@ typedef int(*tPhysicalNativeLaunch)(void*,int,float,const float*);
 typedef void(*tPhysicalNativePose)(void*,float*,unsigned*,const float*);
 typedef ULONG_PTR(*tPhysicalNativeConsume)(void*,void*,float,int);
 typedef void(*tPhysicalNativeGrenade)(void*,void**,int,int,int,int,int,float,int);
-typedef void(*tPhysicalNativeKnife)(void*,void*,void*,void*,int,int,int,int,int,int,float);
+typedef void(*tPhysicalNativeKnifeNotify)(void*,void*,void*);
 typedef bool(*tPhysicalNativePredicate)(void*,void*,void*);
 struct PhysicalNativeFilter {void* context; tPhysicalNativePredicate predicate;};
 typedef bool(*tPhysicalNativeRay)(void*,void*,const PhysicalNativeFilter*);
@@ -39,7 +39,7 @@ static tPhysicalNativeLaunch sPhysicalNativeLaunch=nullptr;
 static tPhysicalNativePose sPhysicalGrenadePose=nullptr,sPhysicalKnifePose=nullptr;
 static tPhysicalNativeConsume sPhysicalNativeConsume=nullptr;
 static tPhysicalNativeGrenade sPhysicalNativeGrenade=nullptr;
-static tPhysicalNativeKnife sPhysicalNativeKnife=nullptr;
+static tPhysicalNativeKnifeNotify sPhysicalNativeKnifeNotify=nullptr;
 static volatile LONG sPhysicalNativeReady=0;
 
 static bool PhysicalNativeSweepCandidate(void* opaque,void* argument,void* candidate){
@@ -66,7 +66,7 @@ static bool HookedPhysicalNativeRay(void* ray,void* triangle,const PhysicalNativ
 }
 
 static unsigned PhysicalNativeType(PhysicalThrowables::Item item){
-    static const unsigned types[4]={14,3,9,13};
+    static const unsigned types[4]={0,3,9,13};
     return unsigned(item)<4?types[unsigned(item)]:~0u;
 }
 static bool PhysicalNativeFrameValid(const PhysicalNativeRequest& request){
@@ -91,14 +91,13 @@ static bool PhysicalNativeOwns(void* component,unsigned offset){
 }
 static void PhysicalNativeReplacePose(void* component,float* pose,unsigned* sweep,unsigned offset){
     if(!PhysicalNativeOwns(component,offset)||!pose)return;
-    // Original grenade sweep remains authoritative. A controller-positioned
-    // knife reuses that same native placement query instead of spawning through
-    // an obstruction; the normal camera-origin knife path still retains zero.
+    // Both real knife and grenade producers use the common native placement
+    // sweep. Preserve its original flag and replace only the owned item pose.
     __try {
         memcpy(pose,sPhysicalNativeRequest.pose,sizeof(sPhysicalNativeRequest.pose));
-        if(offset==0x680&&sweep)*sweep=1;
     }
     __except(EXCEPTION_EXECUTE_HANDLER){}
+    (void)sweep;
 }
 static void HookedPhysicalGrenadePose(void* component,float* pose,unsigned* sweep,const float* reference){
     sPhysicalGrenadePose(component,pose,sweep,reference);
@@ -106,10 +105,10 @@ static void HookedPhysicalGrenadePose(void* component,float* pose,unsigned* swee
 }
 static void HookedPhysicalKnifePose(void* component,float* pose,unsigned* sweep,const float* reference){
     sPhysicalKnifePose(component,pose,sweep,reference);
-    PhysicalNativeReplacePose(component,pose,sweep,0x680);
+    PhysicalNativeReplacePose(component,pose,sweep,0xA50);
 }
 static ULONG_PTR HookedPhysicalNativeConsume(void* component,void* owner,float strength,int skip){
-    const unsigned offset=InterlockedCompareExchange(&sPhysicalNativeSlot,0,0)==0?0x680:0xA50;
+    const unsigned offset=0xA50;
     const bool ours=PhysicalNativeOwns(component,offset);
     unsigned before=0;
     if(ours){__try {before=*(unsigned*)((BYTE*)component+0xCC);}__except(EXCEPTION_EXECUTE_HANDLER){}}
@@ -120,7 +119,7 @@ static ULONG_PTR HookedPhysicalNativeConsume(void* component,void* owner,float s
     return result;
 }
 static int HookedPhysicalNativeLaunch(void* component,int lifetime,float strength,const float* spin){
-    const unsigned offset=InterlockedCompareExchange(&sPhysicalNativeSlot,0,0)==0?0x680:0xA50;
+    const unsigned offset=0xA50;
     const bool ours=PhysicalNativeOwns(component,offset);
     bool ownedPlayer=false;
     if(ours){__try {
@@ -161,29 +160,31 @@ static bool InstallPhysicalNative(){
     if(!base)return false;
     static const BYTE launch[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x18,0x48,0x89,0x70,0x20};
     static const BYTE grenade[]={0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x30};
-    static const BYTE knife[]={0x48,0x83,0xEC,0x18,0x48,0x8B,0x81,0x98,0xFA,0xFF,0xFF};
+    static const BYTE knife[]={0x40,0x53,0x48,0x83,0xEC,0x60,0x80,0xB9,0x70,0x01,0x00,0x00,0x00};
     static const BYTE clone[]={0x40,0x57,0x41,0x55,0x48,0x83,0xEC,0x38};
-    static const BYTE callback[]={0x48,0x89,0x5C,0x24,0x10,0x57,0x48,0x83,0xEC,0x20};
+    static const BYTE callback[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x20,0x56,0x48,0x81,0xEC,0xB0,0x00,0x00,0x00};
+    static const BYTE knifeNotify[]={0x40,0x56,0x48,0x83,0xEC,0x20,0x49,0x8B,0x00};
     static const BYTE consume[]={0x45,0x85,0xC9,0x75,0x1B};
     static const BYTE ray[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x08,0x57,0x48,0x81,0xEC,0x00,0x01,0x00,0x00};
     static const BYTE predicate[]={0x40,0x53,0x48,0x83,0xEC,0x20,0x49,0x8B,0xC0,0x48,0x8B,0xD9,0x4D,0x85,0xC0};
     __try {
         if(memcmp(base+0x263BD0,launch,sizeof(launch))||memcmp(base+0x360150,grenade,sizeof(grenade))
-            ||memcmp(base+0x365FA0,knife,sizeof(knife))||memcmp(base+0x35FCA0,clone,sizeof(clone))
-            ||memcmp(base+0x366700,callback,sizeof(callback))||memcmp(base+0x2626E0,consume,sizeof(consume))
+            ||memcmp(base+0x2FE670,knife,sizeof(knife))||memcmp(base+0x35FCA0,clone,sizeof(clone))
+            ||memcmp(base+0x2FE3B0,callback,sizeof(callback))||memcmp(base+0x2910D0,knifeNotify,sizeof(knifeNotify))
+            ||memcmp(base+0x2626E0,consume,sizeof(consume))
             ||memcmp(base+0x7289D0,ray,sizeof(ray))||memcmp(base+0x66960,predicate,sizeof(predicate)))return false;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
     SIZE_T ids[5]={};DWORD error=0;
     error=cHookMgr.Hook(&ids[0],(LPVOID*)&sPhysicalNativeLaunch,base+0x263BD0,HookedPhysicalNativeLaunch);
     if(!error)error=cHookMgr.Hook(&ids[1],(LPVOID*)&sPhysicalGrenadePose,base+0x360150,HookedPhysicalGrenadePose);
-    if(!error)error=cHookMgr.Hook(&ids[2],(LPVOID*)&sPhysicalKnifePose,base+0x365FA0,HookedPhysicalKnifePose);
+    if(!error)error=cHookMgr.Hook(&ids[2],(LPVOID*)&sPhysicalKnifePose,base+0x2FE670,HookedPhysicalKnifePose);
     if(!error)error=cHookMgr.Hook(&ids[3],(LPVOID*)&sPhysicalNativeConsume,base+0x2626E0,HookedPhysicalNativeConsume);
     if(!error)error=cHookMgr.Hook(&ids[4],(LPVOID*)&sPhysicalNativeRay,base+0x7289D0,HookedPhysicalNativeRay);
     if(error){for(unsigned i=0;i<5;++i)if(ids[i])cHookMgr.Unhook(ids[i]);return false;}
     sPhysicalNativeBase=base;
     sPhysicalNativePredicate=(tPhysicalNativePredicate)(base+0x66960);
     sPhysicalNativeGrenade=(tPhysicalNativeGrenade)(base+0x35FCA0);
-    sPhysicalNativeKnife=(tPhysicalNativeKnife)(base+0x366700);
+    sPhysicalNativeKnifeNotify=(tPhysicalNativeKnifeNotify)(base+0x2910D0);
     InterlockedExchange(&sPhysicalNativeReady,1);return true;
 }
 bool QueuePhysicalNativeRelease(const PhysicalNativeRequest* request){
@@ -241,11 +242,26 @@ static void DispatchPhysicalNative(){
         void** reference=source?*(void***)(source+0x118):nullptr;
         if(!source||!reference||*reference!=(BYTE*)player+0xA0||source[0x4DA]!=type){CompletePhysicalNative(true);return;}
         const auto eligible=(int(*)(void*,void*,int,int))(*(void***)source)[0x2C0/8];
-        const BYTE* expected=sPhysicalNativeBase+(slot?0x35FB20:0x366800);
+        const BYTE* expected=sPhysicalNativeBase+(slot?0x35FB20:0x2FE390);
         if((BYTE*)eligible!=expected||!eligible(source,source+0x118,0,0)){CompletePhysicalNative(true);return;}
         if(slot==0){
+            void** self=*(void***)(source+0xA0);
+            const auto playerEvent=(void(*)(void*,unsigned char,int,unsigned char,int))
+                (*(void***)player)[0x10C8/8];
+            if(!self||*self!=source+0xA0||(BYTE*)playerEvent!=sPhysicalNativeBase+0x1FE770){
+                CompletePhysicalNative(true);return;
+            }
             InterlockedExchangePointer(&sPhysicalNativeObject,source);invoked=true;
-            sPhysicalNativeKnife(source,nullptr,nullptr,nullptr,0,0,0,0,0,0,1.f);
+            // The animation callback dereferences a HUD object absent while
+            // holstered (fault107). Its native gameplay helpers are independent:
+            // consume also queues the normal deferred launch and retains owner
+            // attribution (normal133, isolated holstered137). This is not a
+            // manual inventory decrement or an alternate projectile factory.
+            HookedPhysicalNativeConsume(source+0xA50,source+0x118,-1.f,0);
+            sPhysicalNativeKnifeNotify(source+0x4F0,source+0xA0,source+0x118);
+            // Preserve the normal callback's player event using its live native
+            // identifier; skip only HUD/model animation work.
+            playerEvent(player,0,*(int*)(sPhysicalNativeBase+0xD076A4),4,1);
         }else{
             BYTE* descriptor=*(BYTE**)(source+0x1B8);
             if(!descriptor){CompletePhysicalNative(true);return;}

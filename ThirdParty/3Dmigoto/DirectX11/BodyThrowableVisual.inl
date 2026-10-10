@@ -8,8 +8,10 @@ void SetThrowableVisualReady(bool ready){InterlockedExchange(&sThrowableVisualRe
 static const BYTE* const sThrowableNativeBase=(const BYTE*)GetModuleHandleA(NULL);
 static bool ReadThrowableStock(void* player,BodyThrowableDisplay::Stock* stock){
     const BYTE* base=sThrowableNativeBase;
-    static const unsigned types[4]={14,3,9,13};
-    static const unsigned vtables[4]={0xA8F330,0xA86450,0xA89370,0xA86450};
+    // Type0 is the actual knife, qualified against the native knife wheel and
+    // ordinary throw/count decrement. Type14 is the claymore, not this holder.
+    static const unsigned types[4]={0,3,9,13};
+    static const unsigned vtables[4]={0xA961C0,0xA86450,0xA89370,0xA86450};
     if(!player||!base||!stock)return false;
     __try {
         const BYTE* equipment=*(const BYTE**)((const BYTE*)player+0xB70);
@@ -21,7 +23,7 @@ static bool ReadThrowableStock(void* player,BodyThrowableDisplay::Stock* stock){
             if(!item||item[0xAA]!=types[i])continue;
             vt=*(const BYTE*const**)item;
             if((const BYTE*)vt!=base+vtables[i])continue;
-            const unsigned getter=i?0x1EA318:0x1EA308,field=i?0x6EC:0x31C;
+            const unsigned getter=0x1EA318,field=0x6EC;
             if(vt[0x200/8]!=base+getter)continue;
             const BYTE expected[7]={0x8B,0x81,BYTE(field),BYTE(field>>8),0,0,0xC3};
             if(memcmp(base+getter,expected,7))continue;

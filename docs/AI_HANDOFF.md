@@ -1,55 +1,162 @@
-# CRITICAL CURRENT OVERRIDE - October 10 real knife identification
+# CURRENT source12 actualknife hand-release + geometry PROVEN
+No Metro active; accepted C33 restored, all36 baselinefilesmatch after151=[].
+Private runtime owned13208/13708/37048/3508 remains. Hold31076 finished/reset.
+Continue authorized/no user needed/no subagents/checkpointfinal. Shortanalysis.
 
-Dustin authorized unattended work and computer/game/private SteamVR use until
-actual user action is needed. Continue; no subagents. Keep analysis SHORT; earlier
-long invented-word analysis is unreliable. Only source, tool output and receipts
-are evidence. Do not infer fields/functions/model semantics from imagined names.
+Source12 passed139: actualtype0stock3->2/HUDnull/nativeNotify+playerEvent/phase3
+owneddeferredlaunch/pose requested/sweep1/nativeplayerexclusionquery0/receipt
+consumed1 launched1 rejected0. Candidate12 exacthashes/maps inpreviousblock.
+Actualknife geometry150 passedrequest2, nativeVT A94F20/rootdistance0, indices141,
+VB223*32=7136bytes. Audit15139refverticesallmatch20bytes/sameindexposition; FULL
+nativeVB SHA identical acceptedknife/body vertices.bin (66aaefdd...299e0).
+This establishes actualknife renderframe/geometry correspondence inthatpass;
+recoverability/otherLOD/contact/heldgrips/spin separate. Earliermine14 invalidated.
 
-Owned baseline C33 Metro PID37172 ACTIVE (accepted DLL72AE63BE...AF87, matchingPDB).
-No experimental DLL installed. Baseline before-real-knife-census-20261010-81/receipt.json.
-Private runtime owned launcher13208/server13708/compositor37048/monitor3508,
-process-only VR_PATHREG_OVERRIDE to runtime-01. Safe mode declined; Continue just
-sent real-knife-loading-20261010-86.bmp. Inspect fresh loading/PressContinue,
-advance through observed UI and focus with supported Sky. Then run read-only
-read_inventory_names_20261010_82.js via trace_native.py PID37172 --seconds1 NEW
-receipt. Also existing Tools/observe_native_throwable_inventory.py read-only
-census. Need identify actual native throwing knife by class/UI/normal callback.
+Sourcechanges uncommitted (PhysicalThrowableNative.inl,BodyThrowableVisual.inl,
+Tools/test_physical_throwable_native.cpp,docs). Commit qualified source/docs
+onexistingcodex/ik-hands-collision afterreview. No push/PR. Source12 saferknife
+consume+notify avoids HUD callback2FE3B0, retainsnative deferredlaunch/player
+notification and existinggrenade paths. Nativeboundary105/fullbuild12 pass.
 
-CRITICAL CORRECTION: assumed knife type14 /365FA0 /366700 /4FAC40 is UNQUALIFIED.
-Actual mesh75 capture succeeded IB4032/VB75904/stride32/423 referenced vertices.
-Matches holder att_knife223: ZERO. Preview76 rectangular device. All knife-named
-archive parts77 match0. Exact20-byte search over291 archived models79 identifies
-durshlag.model; independent audit80 matches ALL423 to part0 whose texture is
-wpn34/wpn34_claymore_mine. This is mine geometry. Earlier claims of knife-native
-launch/recovery/mesh proof are superseded. Determine true knife contract AND
-exclude capture/shadow ambiguity before changing native IDs or deploying fixes.
-Do not connect gameplay pickup to type14 or make another guessed type adjustment.
-User was informed that alleged knife tests validated mine path, not throwing knife.
-No source remapping/guard change has been made yet: diagnose with read-only census
-and observed native UI/callback before editing. Candidate09 still contains the
-misnamed experimental knife path; NEVER install it as human-playable throwing.
+Next: finish measured authoredheldprofiles (regular offline23/32/34/35 only,
+all4/right dynamicfingers stillpending), actualknife recoverability/contact,
+angularnative setter measurement, phase3 lifetime/interruption audit thenfrontend
+bodypickup/heldrender/native release wiring. Do not claim playablefrontend.
+Nineapprovedmounts/saves/settings preserved. No actualuser dependencyyet.
+---
+# CURRENT candidate12 ACTIVE, live hand-release test next
+Owned Metro36684 ACTIVE source12, before-real-knife-lower-source-20261010-138/
+receipt.json (36 baseline files), launch...138.json. DLLAF97562821F0D579B49AA09
+B5BC8D9FEAC628E4B5B844B12600B3FAC529FEBC2 / PDB4FF0BA609E7B5C2D725C83F3AD27A7
+D0823B37E8AACE1A43C7DFA1C1BDCA8991. Exact symbolmaps12/nativeJSON12/handreference
+PDB12 HandFrame232/Request128 unchanged. Source12 buildpassed. Notifyguard exact9
+livebytes fixedREX40;11neverdeployed. Nativefixture105 passes.
+Safe-mode dialog1095895744 just declined with supportedSkyAlt_L+n. Advance fresh
+observed mirrors title->Continue->load->PressContinue, focusSkyifneeded. Holster
+freshactivegun; hold-pose right .25 .10 -.10 60 then IMMEDIATELY run bounded2s:
+trace_native.py --pid36684 --script trace_real_knife_lower_source_20261010_138.js
+--seconds2 --out Builds/physical-throwables-20261009/real-knife-lower-source-
+20261010-139.jsonl. Syntaxchecked. Uses realstock3/no fixture, exact12symbols,
+NOFrida pose/sweep/filter mutation; exceptionobserver + notif/event/hooks.
+Neednativeconsumed1/launched1/receipt and requestedpose match/source-sweep1/
+scopedplayerexclusion; separately verifyactual knife mesh and recoverability.
+Restore C33 immediately iffailure, exactownedPID/exepath, WaitForExit5000,
+matchingbaselineDLL/PDBthencompare36. Continue authorized/no user needed.
+Nativebaseline740 stopped/all36matchafter137. No privateposeholdersactive.
+No gameplaypickup/heldfrontendyet. No subagents/checkpointfinal.
+---
+# NEXT: actualknife lower source candidate12 building
+No Metro active. C33 accepted remains restored, 36 baseline files match after137.
+Private runtime owned13208/13708/37048/3508 remains. Continue authorized/no user
+needed. No subagents. Keep analysis brief/concrete.
 
-Source branch codex/ik-hands-collision latest058e79f docs; c2e81d5 source owned
-component680 sweep change UNQUALIFIED as knife; ec1d02a source scoped native
-query7289D0 hook validated for regular grenade. Original66960 predicate filters
-projectile then player, exact same-thread owned scope/caller7289BD/object select.
-No extra query/allocation/production diagnostics. TLS __finally cleanup tested.
-Regular source26 query0/hand pose/exact consumption passes. Extended private
-query controls29/43 preserve blocked native fallback;10m NEVER production.
-Fixture101 passed but typed semantic mapping is not proven by those tests.
+Source latest uncommitted knife path uses native consume/enqueue2626E0 through
+Hooked... to retain receipt, then native notify2910D0 with existing stable self
+ref(full+A0) and ownerref(full118), then preserves normalplayer event VT10C8
+(guardtarget1FE770) with nativeID readD076A4/type0/4/1. It avoids unsafe animation
+callback2FE3B0 HUD dependency. Prevalidates selfref/notifyevent before consume.
+Actual lower137 privatebaseline passedHUDnull count2->1/deferredlaunch1/sweep1/
+active1 pending0, no exceptions. Normal133 traced same component lifecycle.
+2910D0 semantics playernotification viaE50=286560; recovery NOT yet proven.
 
-All owned experiments through PID10264 stopped and C33 restored after each;
-all36 baseline files match, latest after-knife-measured-20261010-75.json=[].
-Private hold13119 finished/reset. Nine calibrated mounts/defaults preserved.
-C33 archive and exact restore hashes remain historical below. No saves/settings
-changed. Current C33 gameplay body knife count mapping may also be unqualified;
-trace actual inventory meaning before changing accepted behavior.
+Boundary105 passes. Candidate11 built but NEVER DEPLOYED due byteguard audit:
+notify entry starts REX40 before push56. Corrected exactlive122 guard40 56 48
+83 EC20 49 8B00. Fresh candidate12 build session83189 running. Poll bounded, get
+DLL/PDB hashes then exactnative+handreference PDBmaps12. Generate newsource test
+from96 script symbols updated12 (Hand232/Request128 expected), NO stockfixture or
+Frida pose/sweep/filter changes. Launch private guarded scriptderivedlaunch10
+with fresh baseline/hashes/candidate12. Fresh observed menus, holster, hold-pose60
+then immediate trace2s. Needsource12 trueknife nativeposition/velocity/receipt/
+stock/notification/deferredcompletion proof. Restore immediately ifhypothesisfails.
+Use exactPID/exe verification/WaitForExit5000 and matchingDLL+PDB/all36 comparison.
 
-UNFINISHED: actual knife native mapping/callback/count, body pickup/held render/
-input frontend, all4 measured grips, spin proof/wiring, remaining mesh/lifecycle/
-ordinary-action/performance controls and human throwing feel. Do not claim a
-playable throwing feature or ask Dustin to test pickup. Offline regular grip
-23/32/34/35 remains static private candidate only. Evidence in development doc.
+Actual TYPE0/A50/callback mapping source10 correct. All4 grips/frontend/spin/
+recoverability/actualknife mesh/performance stillunfinished. No playablefeature.
+Nine approvedmounts/saves/settings preserved. No checkpoint final.
+---
+# LIVE LIFECYCLE TRACE NEXT (October10)
+Accepted C33 owned Metro740 ACTIVE, baseline120. Latest observed Continue127,
+confirm128 just sent loading. Advance fresh observed PressContinue, leave weapon
+active (normalaction trace) then run trace_real_knife_lifecycle_20261010_125.js
+--seconds3 --pid740 with NEW output. It performs established normal selected55
+press/release and observes callback+2910D0+2639C0/native component state, NO stock
+or pose writes. Parse exactstate flags/VT20/7C0/code then derive lower safe seam.
+Live bytes122 decoded2910D0-real-knife-122.asm etc. 2910D0 reads ownerVT700 and
+actorVT7C0 then ownerVT E50; semantics NOT yet established as recovery. Do NOT
+claim recovery merely from guessed name. Liveconsume2626E0 tail262710 sets
+componentC9 pending, full4E1, shared ownerrefB0 andstrengthBC then game launches
+later2639C0. Need qualify normal vs direct lifecycle before source correction.
+No new source changes yet after fault. Keep working/no user action needed.
+---
+# LATEST OVERRIDE - actual knife HUD dependency diagnosed
+
+Continue authorized unattended work, no user action needed/no subagents.
+Owned accepted C33 PID740 ACTIVE (not candidate), baseline before-real-knife-
+lifecycle-20261010-120/receipt.json. Normal private runtime owned13208/13708/
+37048/3508 unchanged. Safe mode just declined (Sky observed dialog336660524).
+Advance fresh mirrors observed menus. Live read script121 ready: trace_native.py
+--pid740 --script read_real_knife_lifecycle_20261010_121.js --seconds1 --out NEW.
+Capture live bytes2910D0,2FE000,263620,2639C0; decode capstone. Then observe normal
+knife throw callback with prepare/HUD/recovery/ref/component lifecycle. Need safe
+native lower release seam preserving recoverability without animation dependency.
+
+Fault107 repeats source10: full+5A8=NULL while holstered; exact native AV2FE4A6
+reads[RDI+100] with RDI0. Consumes/enqueues before fault, callback never reaches
+recovery2910D0. Source catches/fails/clears before deferrednative launch. NO code
+fix guessed. Owned35736 stopped/restored36 files allmatch after107=[].
+Private hold43089 finished/reset. Offline executable disk disassembly119 packed
+nonsense, DO NOT USE as evidence. Existing live asm94 is valid.
+
+Actual knife TYPE0/count6EC/getter1EA318/A50/pose2FE670/eligible2FE390 correct.
+Uncommitted source10 mapping/hook changes still present; fixture105/build10 pass,
+but direct animation callback2FE3B0 is NOT safe release while holstered.
+Previous mine type14 proof invalidated. Frontend/held grips/spin still unfinished.
+Keep work moving; no checkpoint final. Preserve9mounts/saves/settings.
+
+---
+# CRITICAL CURRENT OVERRIDE - October 10 real knife fault trace
+
+User authorized continued unattended computer/game/private SteamVR work until
+actual user action is needed. No user action needed now. Continue, no subagents.
+Keep analysis short, use source/receipts only.
+
+Actual knife established native UI91 + normal callback92/95: TYPE0, fullVT A94F20,
+ifaceVT A961C0, direct count iface6EC getter1EA318, componentA50,
+pose2FE670, eligible2FE390, callback2FE3B0 with zero integer flags/strength-1.
+Earlier TYPE14/365FA0/366700 path is claymore mine, ALL423 captured vertices
+match durshlag.model/wpn34_claymore_mine. Historical knife claims superseded.
+
+Uncommitted source10 fixes IDs/count/actual hooks, preserves original sweep1.
+Fixture105 and full build10 pass. But live105 FAILS: consumes1, reports rejection
+before actual deferred launch which occurs phase0 after ownership cleared.
+Restore owned32204 completed; all36 baseline files match after...105.json=[].
+No nearby fix until exact exception/completion branch measured.
+
+Owned repeated SAME candidate10 PID35736 ACTIVE solely for fault diagnosis.
+Baseline before-real-knife-fault-20261010-106/receipt.json, launch...106.json.
+DLL6D0B2DFA...D46F / PDBBAE6E20A...E988, exact symbol maps10 unchanged.
+Private runtime launcher13208/server13708/compositor37048/monitor3508;
+process-only VR_PATHREG_OVERRIDE runtime-01, normal runtime unchanged.
+Safe-mode prompt just declined. Fresh observed mirrors -> title/Continue/load/
+PressContinue; focus via supported Sky as needed. Then holster observed active
+gun, hold-pose right .25 .10 -.10 60, immediately bounded trace2seconds:
+trace_native.py --pid35736 --script trace_real_knife_fault_20261010_106.js
+--out Builds/physical-throwables-20261009/real-knife-fault-20261010-107.jsonl.
+Fresh script appends non-swallowing Process.setExceptionHandler + Complete entry
+caller/flags and callbackEnter/return observers, no native pose/filter mutations.
+Restore C33 immediately after failure, exact ownedPID/exe verify, WaitForExit5000,
+matching DLL/PDB then compare all36 receipt entries. Stop no unrelated sessions.
+Private hold24200 finished/reset. No count fixtures in actualknife scripts.
+
+Candidate callback body disassembly2fe3b0-real-knife-94.asm: RDX/R8/R9 unused.
+Potential object lifecycle dependencies are NOT diagnosed yet; do not guess.
+Native action55 normal test occurs via native action scheduler after press/release,
+not equivalent to direct callback merely because stack argument shape matches.
+
+Body grabbing/held renderer/controller release frontend remain unfinished;
+measured all4 grips/spin/actualknife mesh/performance/lifecycle controls pending.
+Do not claim playable throwing. Nine approved mounts/saves/settings preserved.
+Continue until actual user dependency, no checkpoint finals.
 
 Historical blocks below superseded.
 

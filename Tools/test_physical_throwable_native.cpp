@@ -59,9 +59,9 @@ static bool NativePredicate(void* opaque,void* argument,void* candidate){
     if(candidate==predicateChild)candidate=predicatePlayer;
     return candidate&&candidate!=*(void**)opaque;
 }
-static unsigned poseCalls=0;
+static unsigned poseCalls=0,originalSweep=0;
 static void OriginalPose(void*,float* pose,unsigned* sweep,const float*){
-    ++poseCalls;std::memset(pose,0,64);if(sweep)*sweep=0;
+    ++poseCalls;std::memset(pose,0,64);if(sweep)*sweep=originalSweep;
 }
 int main(){
     const auto dispatch=&DispatchPhysicalNative;check(dispatch!=nullptr);
@@ -151,20 +151,25 @@ int main(){
     check(sPhysicalNativeSweepScope==&scope);
     expectedLaunchScope=raiseLaunch=false;
     sPhysicalNativeSweepScope=nullptr;
-    // Only our knife producer enables the existing common native sweep. An
-    // unrelated knife retains its original pose/sweep and executes once.
+    // The real knife is native type0 with the same A50 component as grenades.
+    // Its existing sweep flag stays authoritative; unrelated knives are untouched.
     sPhysicalNativeSlot=0;sPhysicalNativeRequest.item=PhysicalThrowables::Item::Knife;
-    object[0x4DA]=14;*(void**)(object+0x680+0xA8)=object;
+    object[0x4DA]=0;originalSweep=1;
     sPhysicalKnifePose=OriginalPose;sPhysicalGrenadePose=OriginalPose;
     float produced[16]={};unsigned sweep=7;poseCalls=0;
-    HookedPhysicalKnifePose(object+0x680,produced,&sweep,nullptr);
+    HookedPhysicalKnifePose(object+0xA50,produced,&sweep,nullptr);
     check(poseCalls==1&&sweep==1);
     check(!std::memcmp(produced,sPhysicalNativeRequest.pose,sizeof(produced)));
-    sweep=7;HookedPhysicalKnifePose(unrelated+0x680,produced,&sweep,nullptr);
-    check(poseCalls==2&&sweep==0);check(produced[0]==0&&produced[15]==0);
+    sweep=7;HookedPhysicalKnifePose(unrelated+0xA50,produced,&sweep,nullptr);
+    check(poseCalls==2&&sweep==1);check(produced[0]==0&&produced[15]==0);
     sPhysicalNativeSlot=1;sPhysicalNativeRequest.item=PhysicalThrowables::Item::Grenade;object[0x4DA]=3;
+    originalSweep=0;
     HookedPhysicalGrenadePose(object+0xA50,produced,&sweep,nullptr);
     check(poseCalls==3&&sweep==0);
     check(!std::memcmp(produced,sPhysicalNativeRequest.pose,sizeof(produced)));
+    check(PhysicalNativeType(PhysicalThrowables::Item::Knife)==0);
+    check(PhysicalNativeType(PhysicalThrowables::Item::Grenade)==3);
+    check(PhysicalNativeType(PhysicalThrowables::Item::Sticky)==9);
+    check(PhysicalNativeType(PhysicalThrowables::Item::Incendiary)==13);
     std::printf("Physical native boundary: %u checks passed\n",checks);return 0;
 }
