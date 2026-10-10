@@ -783,3 +783,66 @@ Receipt accepted1/id4/consumed1/launched1/rejected0. This proves regular hand-si
 spawn and consumption in this scene. Environment-blocked placement, other types,
 ordinary throw positive controls, performance comparison and actual held frontend
 remain to verify. No claim of playable grenade/knife grabbing or human acceptance.
+October10 controls28/29: low regular hand point produced requestedY.806874 and
+native ray0; that endpoint did not establish an obstruction and is INCONCLUSIVE
+for blocked placement. Do not equate a prior resting actor originY.865 with a
+measured floor surface. Regular request5 consumed/launched1, pose matched.
+Environment control29 changed ONLY the length of the owned incendiary native ray
+from.784495 to10 in ignored private Frida code. Native ray returned1 and original
+launcher retained camera translation; no predicate callbacks were needed before
+that hit. Receipt request6 consumed/launched1/rejected0. This proves the native
+blocking path remains active under the scoped hook, not an authored10m range or
+human placement test. Controller hold had expired by submission29; actual recorded
+requestY1.956514 (not the earlier low point) is authoritative. Diagnostic length
+is never a production parameter. All scripts detached. Owned game32624 stopped;
+C33 DLL/PDB restored, all36 baseline files match (after-player-sweep-source-20261010-29.json=[]).
+Next knife diagnostic must preserve original recovery callback while testing
+setting its measured producer sweep output to1. Original365FA0 tail366180 writes
+0 toR8. Existing native common query can then be reused, not a new bespoke query.
+October10 knife prototype42: in owned candidate08 PID21964, valid free-right
+hand plus private empty-stock fixture0->2; normal callback366700 consumed once.
+Frida changed ONLY the exact owned knife producer sweep output0->1. Existing
+native common query returned0, original projectile predicate then player predicate
+retained other actor and excluded exact player. Initial native pose matched hand
+request; receipt id1/consumed1/launched1/rejected0. Empty probes39/40 were NOT
+negative gameplay evidence: fresh mirror40 showed gun following the right pose;
+no free-right HandFrame existed. Holstered41 before the successful42 probe.
+
+Knife obstruction control43 (same actor path, request2) extended only the owned
+native query length1.74915->10 in ignored private code. Query1 and original camera
+fallback demonstrate native blocked placement also works for knife. Not a
+production10m range. Callback/recovery setup remain original native366700.
+Owned21964 stopped, C33 DLL/PDB restored, all36 baseline files match receipt
+(after-knife-sweep-prototype-20261010-43.json=[]), including stock fixture not
+persisting into profile files. Private hold helper72083 finished/reset.
+
+Source now enables *sweep=1 only for our owned knife component680 after copying
+the immutable validated hand pose; unrelated knife producer still writes0.
+Grenade flags remain original. Boundary101 checks include both producer paths,
+unrelated knife and exact copied pose. Full candidate09 built:
+DLL7DB53D885D905555752A783BD6CD66FA34110FD159120D32C9E62461C8FF838A
+PDB3A6D605D4B9DED05E08F00ECD3EB0AEEC2F151599502F8ADA032F7D30A112407
+Exact symbols09 and HandFrame232/Request128 recorded. Next live script44 only
+OBSERVES sweep output (no Frida write); private stock fixture stays isolated.
+Knife recovery/contact/mesh correspondence and frontend remain unfinished.
+October10 compiled knife source53 passed on candidate09 PID28064. NO Frida
+sweep override: sourceKnifeSweep1, exact player exclusion via original predicate,
+query0 and initial pose matches requested hand point; id1/consumed1/launched1/
+rejected0. Private stock fixture0->2 only in owned process. Ordinary producer
+paths are separately covered by source fixture101; native ordinary-throw positive
+control remains to do.
+
+Knife geometry54 request2 consumed/launched1/rejected0. Native full actor VT is
+A8E420. Best actual native render is kind2/index2016/instances3; root translation
+matches full+C0 with squared difference2.88e-13; basis error ~2.6e-5 across native
+physics/render observation. This establishes render/physics frame correspondence,
+not mesh identity. One-shot ReadIAIndex succeeded HRESULT0, R16,4032 bytes, IB
+ByteWidth21390336. GeometryMeta stopped at stage1 before vertices; existing
+range/base/count guards prevented vertex capture. Indices were not emitted by
+old stage2-only serializer, so do NOT guess which guard failed or change limits.
+Next instrument must emit stage1 indices and guard metadata, then diagnose exact
+range/base/count before selecting a bounded readback. Render counters635452 /
+184 matches /24 minimum captures are instrumentation coverage, not release FPS.
+No GPU diagnostic is in production code. Owned28064 stopped after native/source
+proof; C33 DLL/PDB restored, all36 files match after-knife-source-20261010-54.json=[];
+hold helper94058 finished/reset. Current private runtime remains owned.

@@ -91,11 +91,14 @@ static bool PhysicalNativeOwns(void* component,unsigned offset){
 }
 static void PhysicalNativeReplacePose(void* component,float* pose,unsigned* sweep,unsigned offset){
     if(!PhysicalNativeOwns(component,offset)||!pose)return;
-    // Original producer and common native sweep remain authoritative. The knife
-    // producer disables this sweep; retain that behavior until separately proven.
-    __try {memcpy(pose,sPhysicalNativeRequest.pose,sizeof(sPhysicalNativeRequest.pose));}
+    // Original grenade sweep remains authoritative. A controller-positioned
+    // knife reuses that same native placement query instead of spawning through
+    // an obstruction; the normal camera-origin knife path still retains zero.
+    __try {
+        memcpy(pose,sPhysicalNativeRequest.pose,sizeof(sPhysicalNativeRequest.pose));
+        if(offset==0x680&&sweep)*sweep=1;
+    }
     __except(EXCEPTION_EXECUTE_HANDLER){}
-    (void)sweep;
 }
 static void HookedPhysicalGrenadePose(void* component,float* pose,unsigned* sweep,const float* reference){
     sPhysicalGrenadePose(component,pose,sweep,reference);

@@ -59,6 +59,10 @@ static bool NativePredicate(void* opaque,void* argument,void* candidate){
     if(candidate==predicateChild)candidate=predicatePlayer;
     return candidate&&candidate!=*(void**)opaque;
 }
+static unsigned poseCalls=0;
+static void OriginalPose(void*,float* pose,unsigned* sweep,const float*){
+    ++poseCalls;std::memset(pose,0,64);if(sweep)*sweep=0;
+}
 int main(){
     const auto dispatch=&DispatchPhysicalNative;check(dispatch!=nullptr);
     static_assert(sizeof(PhysicalNativeRequest)==128,"Private release request ABI");
@@ -147,5 +151,20 @@ int main(){
     check(sPhysicalNativeSweepScope==&scope);
     expectedLaunchScope=raiseLaunch=false;
     sPhysicalNativeSweepScope=nullptr;
+    // Only our knife producer enables the existing common native sweep. An
+    // unrelated knife retains its original pose/sweep and executes once.
+    sPhysicalNativeSlot=0;sPhysicalNativeRequest.item=PhysicalThrowables::Item::Knife;
+    object[0x4DA]=14;*(void**)(object+0x680+0xA8)=object;
+    sPhysicalKnifePose=OriginalPose;sPhysicalGrenadePose=OriginalPose;
+    float produced[16]={};unsigned sweep=7;poseCalls=0;
+    HookedPhysicalKnifePose(object+0x680,produced,&sweep,nullptr);
+    check(poseCalls==1&&sweep==1);
+    check(!std::memcmp(produced,sPhysicalNativeRequest.pose,sizeof(produced)));
+    sweep=7;HookedPhysicalKnifePose(unrelated+0x680,produced,&sweep,nullptr);
+    check(poseCalls==2&&sweep==0);check(produced[0]==0&&produced[15]==0);
+    sPhysicalNativeSlot=1;sPhysicalNativeRequest.item=PhysicalThrowables::Item::Grenade;object[0x4DA]=3;
+    HookedPhysicalGrenadePose(object+0xA50,produced,&sweep,nullptr);
+    check(poseCalls==3&&sweep==0);
+    check(!std::memcmp(produced,sPhysicalNativeRequest.pose,sizeof(produced)));
     std::printf("Physical native boundary: %u checks passed\n",checks);return 0;
 }
