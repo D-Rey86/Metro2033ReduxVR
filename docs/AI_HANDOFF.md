@@ -1,3 +1,31 @@
+# PAUSED at Dustin's explicit request — October 10
+
+Dustin requested temporary C-drive breathing room, then "Once you're done freeing
+up space, pause for a bit". CLEANUP COMPLETE. Do not resume feature work, launch
+Metro, or take UI control until Dustin asks to resume.
+
+C: now ~21.42GB decimal /19.95GiB free. Lossless NTFS compression ONLY generated
+ignored Builds BMP/BIN/PDB: earlier443physicalBMPs10.13GB->5.37GB, broader2882files
+40.85GB->24.10GB. No files deleted/moved. Paths/content/source/saves/candidates/
+baselines retained. Report cleanup-complete-paused-20261010-403.json. All36 current
+protectedfiles AND matching baselinebackupsverified unchanged aftercompression.
+OwnedMetro31024 closed; installedDLL/PDB acceptedC33 restored. PrivateSteamVR
+13208/13708/37048/3508 left unchanged; normalpaths/settings untouched.
+
+Featurecheckpoint: candidate17 c34-native-cancel-guard-17 fullbuild/192checks393
+pass; independentguard399 all13bytesmatchlive122. Nativecancel runtimeproof NOT
+executed. Sourcebaseline0efe77c retained; current native/tests/docsdirty, uncommitted.
+Sourcefix/rootcause details in developmentdoc. Exact17 maps/request144/Hand232.
+DLL8E243AE26D56EDA8658C375611482678130758D802A22B1CA9E9396425F7C1A8
+PDB647FF78619F7F893102EB0CAA55215D4A5018CCEF749346DAD28F5549EC9E6D4.
+Afteruserresumes, freshbaseline/launch_native_cancel17.ps1; use prepared394 probes:
+cancel req1 expected1/0/1; samegame knife req2/worldX2 thenregular req3/worldY2
+expected1/1/0. Freshoutput>=404. Holdright .25 .10 -.10 60 immediately before2sec
+trace. Nativebase1C5B90 capture addedcancelprobe. Restore afterseries/failure.
+Frontend pickup/heldrender/controllerthrow NOT implemented; scene lifetime still
+unqualified. Candidate15 failed omittedREX guard;16 failed diskfull;17 corrected.
+Do not rerun tests/builds or continue duringpause. No subagents.
+---
 # Current physical throwable development — October 10
 
 Continue the authorized grenade/knife work. Dustin gave permission to use the
@@ -141,4 +169,10 @@ Do not use a bare output name or wrong request ABI. Empty traces are not negativ
 Builds use isolated build_candidate.ps1, postbuild deployment disabled; exact PDB
 inspection helpers regenerate maps. Ignored probe-env holds Frida/SciPy;
 plot-env holds plotting packages only. No release dependency changes.
+
+
+
+
+
+
 

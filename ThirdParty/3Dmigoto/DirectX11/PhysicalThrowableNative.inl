@@ -17,6 +17,7 @@ static volatile LONG sPhysicalNativePhase=0; // idle, queued, dispatching, waiti
 static volatile LONG sPhysicalNativeConsumed=0,sPhysicalNativeLaunched=0;
 static volatile LONG sPhysicalNativeLaunchAttempted=0,sPhysicalNativeVelocityApplied=0;
 static volatile LONG sPhysicalNativeAngularApplied=0;
+static volatile LONG sPhysicalNativeDeferredFinished=0;
 static volatile LONG sPhysicalNativeSlot=4;
 static volatile PVOID sPhysicalNativeObject=nullptr;
 static PhysicalNativeRequest sPhysicalNativeRequest;
@@ -29,6 +30,7 @@ typedef void(*tPhysicalNativePose)(void*,float*,unsigned*,const float*);
 typedef ULONG_PTR(*tPhysicalNativeConsume)(void*,void*,float,int);
 typedef void(*tPhysicalNativeGrenade)(void*,void**,int,int,int,int,int,float,int);
 typedef void(*tPhysicalNativeKnifeNotify)(void*,void*,void*);
+typedef void(*tPhysicalNativeDeferred)(void*,const float*,float,int,int,int);
 typedef bool(*tPhysicalNativePredicate)(void*,void*,void*);
 struct PhysicalNativeFilter {void* context; tPhysicalNativePredicate predicate;};
 typedef bool(*tPhysicalNativeRay)(void*,void*,const PhysicalNativeFilter*);
@@ -42,6 +44,7 @@ static tPhysicalNativePose sPhysicalGrenadePose=nullptr,sPhysicalKnifePose=nullp
 static tPhysicalNativeConsume sPhysicalNativeConsume=nullptr;
 static tPhysicalNativeGrenade sPhysicalNativeGrenade=nullptr;
 static tPhysicalNativeKnifeNotify sPhysicalNativeKnifeNotify=nullptr;
+static tPhysicalNativeDeferred sPhysicalNativeDeferred=nullptr;
 typedef void(*tPhysicalNativeAngular)(void*,const float*);
 static tPhysicalNativeAngular sPhysicalNativeAngular=nullptr,sPhysicalNativeBodyAngular=nullptr;
 static __declspec(thread) const float* sPhysicalNativeAngularScope=nullptr;
@@ -192,6 +195,35 @@ static int HookedPhysicalNativeLaunch(void* component,int lifetime,float strengt
     }
     return result;
 }
+static void HookedPhysicalNativeDeferred(void* component,const float* spin,float strength,
+    int launch,int returnStock,int lifetime){
+    unsigned long long request=0;void* object=nullptr;
+    const LONG phase=InterlockedCompareExchange(&sPhysicalNativePhase,0,0);
+    void* candidate=InterlockedCompareExchangePointer(&sPhysicalNativeObject,nullptr,nullptr);
+    if((phase==2||phase==3)&&candidate&&(BYTE*)component==(BYTE*)candidate+0xA50){
+        AcquireSRWLockShared(&sPhysicalNativeLock);
+        if(PhysicalNativeOwns(component,0xA50)){
+            __try {if(*((BYTE*)component+0xC9)){
+                request=sPhysicalNativeRequest.request;object=candidate;
+            }}__except(EXCEPTION_EXECUTE_HANDLER){}
+        }
+        ReleaseSRWLockShared(&sPhysicalNativeLock);
+    }
+    sPhysicalNativeDeferred(component,spin,strength,launch,returnStock,lifetime);
+    // Native2639C0 clears pendingC9 on both its launch and no-launch paths.
+    // Record its return without dereferencing the actor again. Cancellation
+    // consumed stock is still Metro's result; it must never be refunded here.
+    if(request){
+        // No lock is held across native callbacks. A late return from an older
+        // operation cannot mark a newly queued request as complete.
+        AcquireSRWLockExclusive(&sPhysicalNativeLock);
+        const LONG current=InterlockedCompareExchange(&sPhysicalNativePhase,0,0);
+        if((current==2||current==3)&&sPhysicalNativeRequest.request==request
+            &&InterlockedCompareExchangePointer(&sPhysicalNativeObject,nullptr,nullptr)==object)
+            InterlockedExchange(&sPhysicalNativeDeferredFinished,1);
+        ReleaseSRWLockExclusive(&sPhysicalNativeLock);
+    }
+}
 static bool InstallPhysicalNative(){
     static bool attempted=false;
     if(attempted)return InterlockedCompareExchange(&sPhysicalNativeReady,0,0)!=0;
@@ -208,6 +240,7 @@ static bool InstallPhysicalNative(){
     static const BYTE predicate[]={0x40,0x53,0x48,0x83,0xEC,0x20,0x49,0x8B,0xC0,0x48,0x8B,0xD9,0x4D,0x85,0xC0};
     static const BYTE angular[]={0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x20,0x33,0xFF};
     static const BYTE bodyAngular[]={0x48,0x89,0x6C,0x24,0x20,0x56,0x48,0x83,0xEC,0x40,0x48,0x8B,0x01};
+    static const BYTE deferred[]={0x40,0x53,0x48,0x83,0xEC,0x20,0x80,0xB9,0xC9,0x00,0x00,0x00,0x00};
     __try {
         if(memcmp(base+0x263BD0,launch,sizeof(launch))||memcmp(base+0x360150,grenade,sizeof(grenade))
             ||memcmp(base+0x2FE670,knife,sizeof(knife))||memcmp(base+0x35FCA0,clone,sizeof(clone))
@@ -215,9 +248,10 @@ static bool InstallPhysicalNative(){
             ||memcmp(base+0x2626E0,consume,sizeof(consume))
             ||memcmp(base+0x7289D0,ray,sizeof(ray))||memcmp(base+0x66960,predicate,sizeof(predicate))
             ||memcmp(base+0x753040,angular,sizeof(angular))
-            ||memcmp(base+0x74BBB0,bodyAngular,sizeof(bodyAngular)))return false;
+            ||memcmp(base+0x74BBB0,bodyAngular,sizeof(bodyAngular))
+            ||memcmp(base+0x2639C0,deferred,sizeof(deferred)))return false;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
-    SIZE_T ids[7]={};DWORD error=0;
+    SIZE_T ids[8]={};DWORD error=0;
     error=cHookMgr.Hook(&ids[0],(LPVOID*)&sPhysicalNativeLaunch,base+0x263BD0,HookedPhysicalNativeLaunch);
     if(!error)error=cHookMgr.Hook(&ids[1],(LPVOID*)&sPhysicalGrenadePose,base+0x360150,HookedPhysicalGrenadePose);
     if(!error)error=cHookMgr.Hook(&ids[2],(LPVOID*)&sPhysicalKnifePose,base+0x2FE670,HookedPhysicalKnifePose);
@@ -225,7 +259,8 @@ static bool InstallPhysicalNative(){
     if(!error)error=cHookMgr.Hook(&ids[4],(LPVOID*)&sPhysicalNativeRay,base+0x7289D0,HookedPhysicalNativeRay);
     if(!error)error=cHookMgr.Hook(&ids[5],(LPVOID*)&sPhysicalNativeAngular,base+0x753040,HookedPhysicalNativeAngular);
     if(!error)error=cHookMgr.Hook(&ids[6],(LPVOID*)&sPhysicalNativeBodyAngular,base+0x74BBB0,HookedPhysicalNativeBodyAngular);
-    if(error){for(unsigned i=0;i<7;++i)if(ids[i])cHookMgr.Unhook(ids[i]);return false;}
+    if(!error)error=cHookMgr.Hook(&ids[7],(LPVOID*)&sPhysicalNativeDeferred,base+0x2639C0,HookedPhysicalNativeDeferred);
+    if(error){for(unsigned i=0;i<8;++i)if(ids[i])cHookMgr.Unhook(ids[i]);return false;}
     sPhysicalNativeBase=base;
     sPhysicalNativePredicate=(tPhysicalNativePredicate)(base+0x66960);
     sPhysicalNativeGrenade=(tPhysicalNativeGrenade)(base+0x35FCA0);
@@ -244,6 +279,7 @@ bool QueuePhysicalNativeRelease(const PhysicalNativeRequest* request){
         InterlockedExchange(&sPhysicalNativeConsumed,0);InterlockedExchange(&sPhysicalNativeLaunched,0);
         InterlockedExchange(&sPhysicalNativeLaunchAttempted,0);InterlockedExchange(&sPhysicalNativeVelocityApplied,0);
         InterlockedExchange(&sPhysicalNativeAngularApplied,0);
+        InterlockedExchange(&sPhysicalNativeDeferredFinished,0);
         InterlockedExchangePointer(&sPhysicalNativeObject,nullptr);
         InterlockedExchange(&sPhysicalNativePhase,1);
     }
@@ -272,7 +308,9 @@ static void DispatchPhysicalNative(){
     if(!InstallPhysicalNative())return;
     if(InterlockedCompareExchange(&sPhysicalNativePhase,2,1)!=1){
         if(InterlockedCompareExchange(&sPhysicalNativePhase,0,0)==3
-            &&InterlockedCompareExchange(&sPhysicalNativeLaunchAttempted,0,0))CompletePhysicalNative(false);
+            &&(InterlockedCompareExchange(&sPhysicalNativeLaunchAttempted,0,0)
+                ||InterlockedCompareExchange(&sPhysicalNativeDeferredFinished,0,0)))
+            CompletePhysicalNative(!InterlockedCompareExchange(&sPhysicalNativeLaunchAttempted,0,0));
         return;
     }
     void* player=nullptr;WeaponNativeSnapshot native={};BodyThrowableDisplay::Stock stock;

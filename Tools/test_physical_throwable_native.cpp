@@ -70,6 +70,29 @@ static bool CatchAngularFault(void* physics,bool selected=true){
 static ULONG_PTR OriginalConsume(void* component,void*,float,int skip){++originalConsumes;if(!skip)--*(unsigned*)((BYTE*)component+0xCC);return 17;}
 static void Velocity(void*,const float* v){++velocityCalls;std::memcpy(lastVelocity,v,sizeof(lastVelocity));}
 static void OtherVelocity(void*,const float*){}
+static unsigned deferredCalls=0,deferredScenario=0;
+static void OriginalDeferred(void* component,const float* spin,float strength,int launch,int returnStock,int lifetime){
+    ++deferredCalls;check(strength==.25f&&returnStock==1&&lifetime==3000);
+    check(launch==0||launch==1);
+    if(deferredScenario==5)RaiseException(0xE0000003,0,0,nullptr);
+    if(*((BYTE*)component+0xC9)){
+        if(launch)HookedPhysicalNativeLaunch(component,lifetime,strength,spin);
+        *((BYTE*)component+0xC9)=0;
+    }
+    if(deferredScenario==4){
+        // A render acknowledgement/new queue may occur before the old native
+        // helper returns. Even reusing the same actor cannot finish that request.
+        PhysicalNativeRequest next=sPhysicalNativeRequest;next.request++;
+        CompletePhysicalNative(true);PhysicalNativeResult old;
+        check(TakePhysicalNativeResult(&old));check(QueuePhysicalNativeRelease(&next));
+        sPhysicalNativePhase=3;
+    }
+}
+static bool CatchDeferredFault(void* component){
+    __try {HookedPhysicalNativeDeferred(component,nullptr,.25f,0,1,3000);}
+    __except(EXCEPTION_EXECUTE_HANDLER){return true;}
+    return false;
+}
 static void* predicatePlayer=nullptr;
 static void* predicateChild=nullptr;
 static unsigned predicateCalls=0;
@@ -85,6 +108,7 @@ static void OriginalPose(void*,float* pose,unsigned* sweep,const float*){
 }
 int main(){
     const auto dispatch=&DispatchPhysicalNative;check(dispatch!=nullptr);
+    check(!InstallPhysicalNative()); // Test executable must fail the Metro byte guards.
     static_assert(sizeof(PhysicalNativeRequest)==144,"Private release request ABI");
     static_assert(sizeof(PhysicalNativeResult)==16,"Native receipt ABI");
     alignas(16) BYTE object[0xB60]={},player[0x100]={},unrelated[0xB60]={};
@@ -232,5 +256,33 @@ int main(){
     check(PhysicalNativeType(PhysicalThrowables::Item::Grenade)==3);
     check(PhysicalNativeType(PhysicalThrowables::Item::Sticky)==9);
     check(PhysicalNativeType(PhysicalThrowables::Item::Incendiary)==13);
+    sPhysicalNativeDeferred=OriginalDeferred;sPhysicalNativeReady=1;
+    sPhysicalNativeSweepScope=nullptr;expectedLaunchScope=false;
+    // A native no-launch return is terminal, without inventory mutation/refund.
+    for(unsigned scenario=0;scenario<6;++scenario){
+        deferredScenario=scenario;sPhysicalNativePhase=0;request.request=100+scenario*2;
+        request.item=PhysicalThrowables::Item::Grenade;object[0x4DA]=3;
+        check(QueuePhysicalNativeRelease(&request));sPhysicalNativePhase=3;sPhysicalNativeObject=object;
+        object[0xA50+0xC9]=scenario==2?0:1;unrelated[0xA50+0xC9]=1;
+        sPhysicalNativeConsumed=1;deferredCalls=0;
+        const unsigned stockBefore=*(unsigned*)(object+0xA50+0xCC);
+        if(scenario==5){check(CatchDeferredFault(object+0xA50));check(!sPhysicalNativeDeferredFinished);}
+        else{
+            if(scenario==1)expectedLaunchScope=true;
+            HookedPhysicalNativeDeferred((scenario==3?unrelated:object)+0xA50,nullptr,.25f,scenario==1?1:0,1,3000);
+            expectedLaunchScope=false;
+            check(sPhysicalNativeDeferredFinished==(scenario<2?1:0));
+            if(scenario==0){
+                DispatchPhysicalNative();check(TakePhysicalNativeResult(&receipt));
+                check(receipt.request==request.request&&receipt.consumed&&!receipt.launched&&receipt.rejected);
+            }
+            if(scenario==1){
+                DispatchPhysicalNative();check(TakePhysicalNativeResult(&receipt));
+                check(receipt.consumed&&receipt.launched&&!receipt.rejected);
+            }
+        }
+        check(deferredCalls==1);check(*(unsigned*)(object+0xA50+0xCC)==stockBefore);
+        if(sPhysicalNativePhase!=0){CompletePhysicalNative(true);check(TakePhysicalNativeResult(&receipt));}
+    }
     std::printf("Physical native boundary: %u checks passed\n",checks);return 0;
 }
