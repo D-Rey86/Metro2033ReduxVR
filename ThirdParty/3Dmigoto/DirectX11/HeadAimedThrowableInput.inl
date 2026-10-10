@@ -13,7 +13,7 @@ static volatile LONG sThrowableNativePending=0;
 static PhysicalThrowables::Interaction sHeadAimedThrowInteraction;
 static bool HeadAimedNativeReleaseEnabled(){return true;}
 static bool ThrowableOwnsHand(unsigned hand){return InterlockedCompareExchange(&sThrowableHeldHand,0,0)==LONG(hand);}
-void SetThrowableHandProfilesReady(bool left,unsigned mask){InterlockedExchange(&sThrowableProfilesReady[left?0:1],LONG(mask&3));}
+void SetThrowableHandProfilesReady(bool left,unsigned mask){InterlockedExchange(&sThrowableProfilesReady[left?0:1],LONG(mask&15));}
 static ThrowableHoldingState ReadThrowableHolding(){
     AcquireSRWLockShared(&sThrowableHoldingLock);const auto state=sThrowableHolding;
     ReleaseSRWLockShared(&sThrowableHoldingLock);return state;
@@ -54,7 +54,7 @@ static int FindThrowablePickup(const EquipmentSnapshot& snapshot,unsigned hand,c
     }
     const unsigned ready=unsigned(InterlockedCompareExchange(&sThrowableProfilesReady[hand],0,0));
     int best=-1;float nearest=1e9f;
-    for(unsigned i=0;i<2;++i){
+    for(unsigned i=0;i<4;++i){
         if(!(ready&(1u<<i))||!(stock.known&(1u<<i))||!stock.counts[i])continue;
         float item[12],relative[12];
         if(!EquipmentMount(EquipmentLayout::Knife+i,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::Knife+i),item))continue;
@@ -63,7 +63,9 @@ static int FindThrowablePickup(const EquipmentSnapshot& snapshot,unsigned hand,c
         else{float mount[12];if(!TrackingItemToHead(snapshot.head,item,scale,mount)
             ||!ChargerHandleGrab::ContactInHandle(controller,left.controllerFromModel,mount,G->vrEyeOffsetView[0],relative))continue;}
         if(!BodyThrowableGrab::Hit(i,relative,half))continue;
-        const float d=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
+        // Native grenade meshes have different authored origins. Rank actual
+        // contacted bodies rather than unrelated mount translations.
+        const float d=BodyThrowableGrab::CentreDistanceSquared(i,relative);
         if(d<nearest){nearest=d;best=int(i);}
     }
     return best;

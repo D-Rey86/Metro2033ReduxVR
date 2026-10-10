@@ -15,6 +15,9 @@
 #include "EmbeddedPrologueLeftHandPose.h"
 #if defined(METRO_ARTICULATED_HANDS)
 #include "HandArticulationRuntime.h"
+#if defined(METRO_PHYSICAL_THROWABLES)
+#include "BodyThrowableHeldGeometry.h"
+#endif
 static unsigned sLateVisibleFreeRightFrame=~0u;
 #endif
 #include "JournalHandRouting.h"
@@ -22814,13 +22817,16 @@ static bool ApplyFreeHandFingerPose(bool left,float*palette,size_t count,bool ex
          {L"VisualGestures/held-throwable-hands/knife-late-right.rig",L"VisualGestures/held-throwable-hands/regular-late-right.rig"}}};
     auto& holding=held[lateVisible?1:0][left?0:1];unsigned mask=0;
     for(unsigned i=0;i<2;++i)if(holding[i].Initialize(paths[lateVisible?1:0][left?0:1][i],palm,first))mask|=1u<<i;
+    // The three native grenade bodies share the geometry-qualified holding
+    // profile. Each still uses its own exact mesh origin, stock and native type.
+    mask=BodyThrowableHeldGeometry::AvailableItems(mask);
     VRPose::SetThrowableHandProfilesReady(left,mask);
     unsigned item=0;
     if(VRPose::GetThrowableHoldingProfile(left,&item)){
-        if(item>=2||!(mask&(1u<<item)))return false;
+        if(item>=4||!(mask&(1u<<item)))return false;
         const float pressure=curls[2];curls[0]=1;
         for(unsigned i=1;i<5;++i)curls[i]=pressure;
-        return holding[item].Apply(G->frame_no,curls,palette,count,false);
+        return holding[BodyThrowableHeldGeometry::GripProfile(item)].Apply(G->frame_no,curls,palette,count,false);
     }
 #endif
     if(!rig.Initialize(path,palm,first))return false;

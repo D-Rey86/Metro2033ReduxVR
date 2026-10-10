@@ -102,3 +102,97 @@ Left trigger arming did not open the equipment wheel; both grip-release paths
 recover. Evidence head01-return-proof, head01-right-grenade-release,
 head01-left-grenade-knives JSONL and held/released mirrors. Controller replay and
 normal skeleton only: no HMD comfort or alternate-skeleton acceptance claim.
+
+Native cancellation fixture request5 changes only the already-measured deferred
+helper's launch argument1->0 (caller2FCE72, pendingC9==1). It retains original
+returnStock1/lifetime3000. Native consumes the last knife, returns without launch,
+adapter finished1/attempted0/launched0, phase3->0 and hand returns to free. No
+manual refund or post-return actor dereference. This qualifies no-launch recovery
+in this normal private scene; actual scene teardown remains a distinct test.
+
+All-grenade candidate02 extends pickup/held rendering to sticky/incendiary using
+the existing grenade finger profiles. Real authored-origin alignment is measured
+from shared packed mesh positions: sticky[178,0,4] and fire[0,0,4] native vertex
+units. Correspondence counts507/648 and396/688; remaining geometry is checked
+directly, not assumed identical. Complete native prop/hand triangle SAT over
+168 pressure/hand/normal-alternate samples has ZERO intersections. Existing
+knife/regular reference transforms and pickup bounds are byte-identical to f0eb80a.
+81 focused grab/profile-map checks pass; full candidate02 build succeeds.
+DLL398057CEEFB2AD09E9E0C3D533E9D968AC1E8DD2313C3FF094E937BA3F8743ED,
+PDBC09B61A2AB4B3871E924BAAE383667AED6F077E6BB0DE6B9F87D1B3175AD7793.
+No variant runtime acceptance yet. Maps symbols-all02/types-all02. Native request
+and hand ABIs unchanged from head01. Eight existing rig files reused; no new
+camera/RT/physics query/device enumeration or per-frame allocation/logging.
+
+Candidate02 runtime correctly acquires fire item3 with both hands, keeps stock4,
+and returns without launch. Held poses return valid, profiles15/15, but prop is
+invisible. Both held mirrors confirm missing mesh. FAILED visual admission;
+owned Metro39724 stopped, f0eb80a head01 DLL/PDB restored, ALL44 paths match
+before-head-all02 baseline. Root cause: BodyThrowableRender still admitted
+heldThrowableItem<2 from the first milestone. Replaced with actual holders array
+size4; remaining drawing already selects each cached mesh/texture by actual item.
+No grip transform adjustment. Candidate03 is rebuilding; do not deploy02 again.
+
+Candidate03 contains the held-render admission fix and is archived without runtime
+qualification. Measured all02 body snapshot shows sticky/fire hand-contact volumes
+both overlap at either mesh centre, for both hands. Mount-origin distances at the
+sticky centre are sticky .087649m versus fire .064035m: old ranking selects fire.
+BodyThrowableGrab now ranks squared distance to the actual PickupBounds centre.
+Geometry, hand volumes, equipment priority and stock eligibility are unchanged.
+89 focused checks pass; full candidate04 build passes with unchanged272-byte frame.
+DLL79ECCA7185F2FBC7E442C7A5E08CBBD23737721CB2EB8EF2EE1EA35D31D95BAF,
+PDBB1078C78ED573E4CC8004D8986534394E42502E5FC0A8137B4E69618898ED2A3.
+Owned private Metro31552 launched under before-head-all04/receipt.json (44 paths).
+Variant runtime verification is in progress; no acceptance claim yet.
+
+Candidate04 private game proves held fire/sticky meshes visible in BOTH hands.
+Fire return tests keep stock4 and generate zero launches. Fire armed releases
+requests1/2 consume4->3->2, native returns1 both; sticky fixture grants2 temporary
+process-local units, requests3/4 consume2->1->0 with correct item2 despite adjacent
+positive fire stock. All native receipts consume1/launch1/phase3->0/free hand.
+Native velocities remain31 from original263FD2, directed around frozenhead forward.
+Evidence all04-fire-return01/fire-release01/sticky-release01 JSONL and held mirrors.
+The nearby explosions kill the private player after both sticky launches. Fixture
+cleanup detects equipment/interface identity changed and correctly refuses a stale
+write (fixtureRestoreError), rather than claiming restoration. All granted units
+were already consumed; fresh observer proves stock[3,2,0,2], no pending/held state.
+Reloading checkpoint to qualify recovery; protected saves will be restored before
+ending private tests. No fixture is part of production code.
+
+Recovery qualification: private death/checkpoint reload changes epoch3167->3169
+and restores stock[3,2,0,4]; free hands reacquire knife/regular and knife releases.
+Actual VR menu L3+R3 while holding knife cancels reservation, item disappears,
+stock unchanged, no native launch; closing menu recovers body epoch3406 and
+requires a fresh grip. all04-menu-cancel03 proves this with an actual menu mirror.
+Earlier Escape/right-application-menu attempts did NOT open pause (keyboard poll
+and application-menu is crouch); those traces are not cancellation proof.
+
+Tracking invalidation could not be replayed: this private driver has no tracking
+command. The unsupported test request aborts, then its input lease expires and
+normally releases knife. This is a harness limitation, NOT proof of tracking-loss
+recovery; decision-core invalid-hand coverage exists, actual device loss remains
+for headset testing. Initial yaw test used degrees but protocol uses radians and
+rejected it; no production change followed either invalid test. Correct 1.5707963
+radian controller yaw test succeeds using left fire item3, request10, one native
+consumption, return1, direction dot frozen head .999968387. Controller rotation
+does not steer the simplified native release. Head rotation math is separately
+covered by12903 coordinate tests.
+
+Performance source audit: pickup SAT/centre rank only on fresh acquisition or
+held release; idle hands do no item transforms/SAT. Profile loading is cached,
+stock read once per frame, existing rendered hand contacts/head axes and opaque
+pass are reused. No added camera/render texture/physics query/global object scan,
+input-device enumeration, dynamic allocations or formatted per-frame diagnostics.
+Idle receipt poll uses a cheap try-lock; no measured headset frame-time claim.
+Owned Metro31552 closed after verification; protected-file restoration and final
+candidate installation are pending. Eight hand rigs remain unchanged.
+
+Final installation: all44 baseline paths restored first (zero mismatches), then
+candidate04 DLL/PDB installed. Final expected44 paths match (candidate DLL/PDB,
+original saves/settings/calibration and eight unchanged rigs). Receipts
+all04-restored-receipt.json/all04-final-installed-receipt.json. Owned private
+Metro31552 and SteamVR17668/35600/14756 stopped; no normal runtime started.
+All46 build-source hashes still match candidate04. Source audit and diff checks
+pass. User-facing controls/limits: HEAD_AIMED_THROWABLES_TESTING_2026-10-10.md.
+Next dependency is real headset/controller acceptance, including tracking loss,
+release feel and held positions; alternate skeleton live acceptance remains.

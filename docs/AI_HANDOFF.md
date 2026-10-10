@@ -1,3 +1,46 @@
+# Installed test build — October 10
+
+No Metro or private SteamVR process remains. Candidate04 is installed:
+DLL79ECCA7185F2FBC7E442C7A5E08CBBD23737721CB2EB8EF2EE1EA35D31D95BAF.
+All44 expected protected paths match after restoring baseline first, then only
+installing candidate DLL/PDB. Saves, settings, calibration and eight rigs preserved.
+Body grabbing/held rendering/head-aimed native throwing now privately verified
+for knife, regular, sticky and incendiary with BOTH hands. Sticky test inventory
+was process-local and consumed; no production inventory setter. Actual VR menu
+cancellation, death/checkpoint reload, knife/regular regressions and90degcontroller
+head-directed release are proven. Unsupported tracking test is explicitly invalid,
+not a production failure or tracking-loss acceptance. See latestdevelopmentdoc.
+User-facing instructions: HEAD_AIMED_THROWABLES_TESTING_2026-10-10.md.
+Next real dependency: Dustin's normal headset/controller acceptance and tracking
+loss, plus alternate-skeleton live acceptance. Do not open a supervised VR run
+until he says headset/runtime ready. Oldphysicalwork saved3e05ef4/archivebranch.
+Current codex/head-aimed-body-throwables; no subagents; no push/public release.
+
+---
+Superseded runtime records below.
+
+# Latest runtime state — October 10, candidate04
+
+Dustin is away and authorized autonomous private game/runtime work. No user dependency.
+Previous physical work is preserved at 3e05ef4 on codex/physical-throwables-checkpoint-20261010.
+Current branch codex/head-aimed-body-throwables; verified milestones25876e8/f0eb80a.
+Owned private Metro31552 is loading candidate04, DLL79ECCA7185F2FBC7E442C7A5E08CBBD23737721CB2EB8EF2EE1EA35D31D95BAF.
+Private server17668/compositor35600/monitor14756. Restore44 protected paths using
+H:/MetroVR-private-work/body-throwables-20261009/before-head-all04/receipt.json if any hypothesis fails.
+Baseline is verified head01. Candidate02 failed held fire rendering and was fully restored.
+Candidate03 render fix archived; candidate04 also corrects measured overlap ranking from
+mount origin to actual mesh centre. 89 focused checks/full build pass. Variant live proof pending.
+Head01 proves both-hand knife/regular grab/hold/return/armed release, one native consumption
+per launch and normal-scene no-launch cancellation recovery. Sticky/fire and scene transition
+remain. Do not claim static geometry proves live visual correctness. Exact all04 symbol/types
+and observer scripts under Builds/head-aimed-throwables-20261010.
+Use existing guarded controller helpers and Computer Use skill. Eight hand rigs unchanged.
+No global runtime/settings changes; temporary outputs/objects on H; bounded C captures.
+See HEAD_AIMED_THROWABLES_DEVELOPMENT_2026-10-10.md for current evidence.
+
+---
+Historical notes below may describe superseded runtime states.
+
 # Active head-aimed body throwables â€” October 10
 
 Dustin resumed and explicitly authorized allcomputer/game/privateSteamVR work while

@@ -3,6 +3,16 @@
 #include "EquipmentBodyFrame.h"
 #include "NativeVisualMount.h"
 namespace BodyThrowableGrab {
+inline float CentreDistanceSquared(unsigned item,const float relative[12]){
+    const float* bounds=BodyThrowableHeldGeometry::PickupBounds(item);
+    if(!bounds)return INFINITY;
+    float distance=0;
+    for(unsigned r=0;r<3;++r){
+        const float delta=relative[r*4+3]-(bounds[r]+bounds[r+3])*.5f;
+        distance+=delta*delta;
+    }
+    return distance;
+}
 // Actual native knife handle / grenade body AABB versus the existing measured
 // hand contact OBB. This is independent of the broad label-proximity sphere.
 inline bool Hit(unsigned item,const float relative[12],EquipmentBody::Point handHalf){

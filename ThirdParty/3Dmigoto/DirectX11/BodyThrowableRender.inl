@@ -56,7 +56,7 @@
         }
 #if defined(METRO_PHYSICAL_THROWABLES)
         heldThrowableValid=throwablePoseValid&&VRPose::GetThrowableHeldPose(heldThrowableParent,&heldThrowableItem)
-            &&heldThrowableItem<2;
+            &&heldThrowableItem<ARRAYSIZE(holders);
 #endif
     }
     const bool allowed=throwablePoseValid&&generation==current;
