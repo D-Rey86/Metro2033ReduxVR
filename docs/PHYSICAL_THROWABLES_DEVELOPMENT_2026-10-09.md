@@ -501,3 +501,30 @@ use verified live instruction bytes, not that failed offline disassembly.
 Also live full-actor vtable478 target6A6880 takes TWO Vec3 outputs: it is not the
 unary getter called on the other secondary interface by the helper. Never call
 it with a guessed cloning ABI (none was called).
+
+
+### Wrist spin coordinate conversion implemented
+
+PhysicalThrowableSpace.h adds TrackingAngularVelocityToWorld. Angular velocity
+is an axial vector: the existing tracking->native chart has one reflection,
+so its spin conversion is the negative of the linear-vector rotation. Angular
+speed remains radians/second; neither world scale nor camera translation is a
+spin multiplier. The function reuses validated rigid head/view rotations and
+preserves output on failure. It adds no renderer/native callback work while
+unused; the release frontend and native angular setter are not wired yet.
+
+An independent Rodrigues rotating-point fixture compares native omega x native
+lever with transformed central point displacement, across24 rotated camera/head
+pairs and scales0.5/1/2. Camera translation invariance and failure behavior also
+pass. The first compile caught a shadowed test-local name under/WX; renamed
+before any deployment. angular-space-12.exe:10243 total coordinate/cache/spin
+checks pass. This is mathematical/static evidence, not an in-headset spin test.
+Native 263BD0 assembly passes its original fourth spin-vector argument to
+physics vtable58 after vtable40 linear velocity; a controlled runtime axis test
+is still required before changing native angular velocity.
+
+Next private CPU10 observer has no draw-time JS callback or sample cap on
+search. A coherent560-byte minimum snapshot is guarded by an externally
+allocated atomic lock; it copies the native pose and exact raw object, instance,
+bone and resulting root together. Actual preflight10 passes. Owned launch17
+PID39176 / fresh before-native-cpu-10 uses immutable internal frame05 build.

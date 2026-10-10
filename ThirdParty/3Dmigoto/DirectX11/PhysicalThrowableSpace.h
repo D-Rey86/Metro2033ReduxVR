@@ -68,4 +68,13 @@ inline bool TrackingVelocityToWorld(const float trackingFromHead[12],const float
     if(!MountFinite(result,3))return false;
     std::memcpy(worldVelocity,result,sizeof(result));return true;
 }
+// Angular velocity is an axial vector. The tracking -> native chart has one
+// reflection, so spin needs the opposite sign to a linear vector. Radians per
+// second are independent of world scale and camera/locomotion translation.
+inline bool TrackingAngularVelocityToWorld(const float trackingFromHead[12],const float firstEyeView[12],
+    const float trackingAngular[3],float worldAngular[3]){
+    if(!NativeVisualReplay::MountFinite(trackingAngular,3))return false;
+    const float axial[3]={-trackingAngular[0],-trackingAngular[1],-trackingAngular[2]};
+    return TrackingVelocityToWorld(trackingFromHead,firstEyeView,1.f,axial,worldAngular);
+}
 }

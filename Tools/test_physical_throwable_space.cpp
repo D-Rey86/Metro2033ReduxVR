@@ -130,5 +130,41 @@ int main(){
     check(!handFrame.Store(submitted,newView,correction,head,eyeOffsets[0],1,100,3,2,7,0));
     std::memcpy(bad,head,sizeof(bad));bad[0]=2;
     check(!handFrame.Store(submitted,newView,correction,bad,eyeOffsets[0],1,100,3,2,7,11));
+    // Independent rotating-point control: map actual point displacement, then
+    // compare with native omega x native lever. A polar-vector spin sign fails.
+    for(unsigned n=0;n<24;++n){
+        const float camera[3]={float(n),-2.f,140.f},spinZero[3]={};
+        float nativeView[12],trackingHead[12],inverseHead[12];
+        view(.13f*n,-.09f*n,camera,spinZero,nativeView);
+        view(-.11f*n,.07f*n,camera,spinZero,inverseHead);
+        check(MountInverse(inverseHead,trackingHead));
+        const float omega[3]={.2f+.09f*n,-.4f+.03f*n,.7f-.04f*n};
+        const float lever[3]={.12f-.002f*n,-.04f,.08f+.001f*n};
+        const double speed=std::sqrt(double(omega[0])*omega[0]+double(omega[1])*omega[1]+double(omega[2])*omega[2]);
+        constexpr double dt=.001;
+        double rotated[2][3]={};
+        for(unsigned side=0;side<2;++side){
+            const double angle=(side?1:-1)*speed*dt,c=std::cos(angle),s=std::sin(angle);
+            double axis[3],dot=0;for(unsigned r=0;r<3;++r){axis[r]=omega[r]/speed;dot+=axis[r]*lever[r];}
+            for(unsigned r=0;r<3;++r)rotated[side][r]=lever[r]*c
+                +(axis[(r+1)%3]*lever[(r+2)%3]-axis[(r+2)%3]*lever[(r+1)%3])*s
+                +axis[r]*dot*(1-c);
+        }
+        float physicalSlope[3];for(unsigned r=0;r<3;++r)physicalSlope[r]=float((rotated[1][r]-rotated[0][r])/(2*dt));
+        float angular[3];check(TrackingAngularVelocityToWorld(trackingHead,nativeView,omega,angular));
+        for(float scale : {.5f,1.f,2.f}){
+            float nativeLever[3],slope[3];
+            check(TrackingVelocityToWorld(trackingHead,nativeView,scale,lever,nativeLever));
+            check(TrackingVelocityToWorld(trackingHead,nativeView,scale,physicalSlope,slope));
+            float fromSpin[3];for(unsigned r=0;r<3;++r)fromSpin[r]=angular[(r+1)%3]*nativeLever[(r+2)%3]-angular[(r+2)%3]*nativeLever[(r+1)%3];
+            close(fromSpin,slope,3,.00001f);
+        }
+        trackingHead[3]+=200;trackingHead[7]-=50;nativeView[11]+=300;
+        check(TrackingAngularVelocityToWorld(trackingHead,nativeView,omega,actual));close(actual,angular,3);
+    }
+    std::memcpy(actual,saved,sizeof(saved));
+    check(!TrackingAngularVelocityToWorld(head,eyeView,nullptr,actual));close(actual,saved,3);
+    check(!TrackingAngularVelocityToWorld(head,eyeView,velocity,nullptr));
+    check(!TrackingAngularVelocityToWorld(bad,eyeView,velocity,actual));close(actual,saved,3);
     std::printf("Physical throwable space: %u checks passed\n",checks);return 0;
 }
