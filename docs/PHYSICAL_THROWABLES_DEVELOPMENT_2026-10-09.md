@@ -999,3 +999,98 @@ Source fixes actualknife nativeID/counter/callback dependency and preserves
 existing grenadepaths and nativeplayer/collision behavior. No bodypickup/held
 render/controller releasefrontend yet. Continueall4 measuredgrips/lifecycle/spin
 controls and implementation; no useraction needed.
+
+Angular159 nativeZinput[0,0,2] measured15 pose samples/232ms wall/234nativeclock
+delta. Source12 regularrelease regression also passes consumed1/launched1/
+rejected0 and nativequeryplayerexclusion/query0. Probecommands only nativeVT58
+753040 afterphase4, no inventoryfixture/poseparamwrite. Actorfalls2.40687->2.16895
+without lateral translation. Observedrotation axis aligns NEGATIVEinitialmodelX
+(dot.99999977), notworldZ orinitialmodelZ; fittedspeed2.0917rad/wallsec. Thisone
+axisdoesNOTestablishgeneralbindingorunits. Native7530A0 rotatesinputusing body
+quat->matrix69B30 before childVT58 (74BBB0), whose chaincalls physicsactorVT140.
+Needmeasurethatmatrix/actualchildinput thenindependentaxes/zero toqualifyunits.
+
+Innerchildhookattachedinsidecallbackbutno explicitflushbeforeimmediateNativeFunction
+call; missinghookoutputis NOT proofbodycallabsent. OfficialFridaJSAPI documents
+explicitInterceptor.flush for suchcases; defaultNativeFunction alreadyallows
+Interceptorcallbacks, do NOT assume defaultsuppresses them or add trapsallwithout
+need. Preservefirsttrace; add observers/flush to exactSAMEinput in freshbaseline.
+Owned35364 stopped,C33DLL/PDBrestored,all36filesmatch after-angular-z...159.json=[].
+Privatehold20281completed/reset. No productionangularcodechanged.
+
+Angularoriginal182 succeeds source12regularreceipt/query. Original753040 input
+[0,0,7], bodyquat[fromnormalnativegetGlobalPose-likeout] matrix69B30 captured at
+753138; child74BBB0 input[5.869148,1.975227,3.263679] equals B*[0,0,7]within2.4e-7.
+BodyB differsmodelR/bodyZ=-modelX. Originalcallobserved innativeenginecontext;
+bridge-reentrantNativeFunctiondiagnostic168 hadnoinnercallbacksdespiteflush,
+soNO assumptionsaboutmissingcalls/defaulttraps. Owned15160 stopped,C33restored,
+all36matchafter182=[]. ControlledworldZprototype195 (owned33004) now overrides
+onlyownedchild74BBB0/caller7531E3 parameter[0,0,2] inside ORIGINAL angularfacade
+call/lock, no second setter. NeedglobalZaxis/unitproof beforeproductionwiring.
+Angular159 leading2.09fit contaminatedbyalreadyintegratednative7 spinfirststep
+(.1156945=7/60*.9916667), thennew2steps(.0330555=2/60*.9916667)decayratio.9916667.
+
+Rightofflinegrip191 FAILS192:165triintersections/index tipbone69. Rootcause197:
+unposednative/defaultrightfingerclosedcurveat.65 isNOTmirrorofleftcurve; thumb0
+mirroragrees1e-7 butfourfingerrotation/translationstronglydiffer. DoNOTshiftprop.
+Part0handextract174 INVALID(no rightfingerbones); propercombinedhands part1
+contains1177verts perhand/bones0..105. Correct180rightNPZ usesactualpart1.
+183leftpalmskinmatchesacceptedpreferredleft1.6e-8, rightpalmskinisdifferent.
+198rawmesh0exactmirrorpositions duequantization:1114/1177nearestmatches differ
+onlypackedX-1quant(3/8192), otherswristasymmetry. No handmeshtranslationguessed.
+
+FreshC++helper189 supportsactualnativepalm51/105; freshleft196 paletteEXACTequals
+old25thumb0/fingers.65 baseline. Held-onlyrightprofile202 retargetsmeasuredleft
+heldpalette32 through actualrightinversebind/parent matrices, retainsEXACTnative
+rightjointroottranslations (maxprepreservationerror.471micrometre). No default
+freehandrigtouched. Staticactualrightwholemesh204:3077broadpairs/0triintersections
+with SAME proptransform191; fixesmeasuredcurvecause, no proptranslationadjustment.
+Held-onlyleftprofile206 endpoints reproduceleft32; roottranslationerror.266um.
+Heldthumbcontrol1 keepsmeasuredcontactposture; fourfingercontrolsgradual0..1.
+42exactC++profileposes/fullactualhand+regulargrenademesh checks208:21samplesper
+handall0intersections. This isofflinefinite-sampleproof, NOT runtimecomfort or
+allintermediatecontinuoussweepproof. Profilesprivateonly, notdeployed. Private
+plot-env Matplotlib/NumPyadded becausebundled/defaultPythonlackplotlibrary; no
+release dependency. sourceactualknife9e06658 remainsunchanged.
+
+October10 world-angular qualification and source candidate13:
+- Actual knife WORLD-X216:14samples, axiserror2.46e-6; firststep.03288899,
+  native decayratio.98666682 (knife differs from grenade). Receipt1/1/0,
+  actualknife stock3->2, original sweep/player exclusion preserved, no exceptions.
+- Regular WORLD-Y244:14samples, axiserror3.68e-6, firststep.03305567,
+  decayratio.99166814; receipt1/1/0. Regular zero256:14samples,
+  maxrotation1.79e-7 radians; receipt1/1/0. Private overrides reused ORIGINAL
+  angular child call under existing facade lock; no second setter or query.
+- Owned36964/29816/14376 stopped; C33DLL/PDB restored; all36 files match
+  respective baseline231/245/257=[]. Normal runtime/settings/saves preserved.
+- Source adapter now appends world angularVelocity[3] at request offset128:
+  Request144, HandFrame232 unchanged. Two exact-byte-guarded hooks retain original
+  facade753040/child74BBB0; TLS scope admits ONLY original launcher263FDF,
+  owned physics object, child caller7531E3. Original body iteration/orientation
+  lookup/locks remain; only owned child input replaced. Missing application
+  rejects terminalreceipt. No per-frame allocations/logging/extra physics queries.
+- 134 boundarychecks pass; fullprivate candidate13 builds DLL
+  C5AF2C890A0163FE693AEB1A80B5CCD787B8A2814366F1FC044842D5FBA9FC42,
+  PDB7295C59E87BC4FC6E6242B016B88DC7E6EA8933B94A68321EAAF2584D75835F7.
+  NativeSymbols13 fresh/request144. LIVE SOURCE PROOF STILL PENDING.
+- Offline knife profiles222 normalbothhands pressure224 all42samples0hits.
+  Fixed actualknife transform217/pairedrightreflection223, leftnativecurve
+  thumb1/fingers.9 retargeted to actual rightbind, exactroottranslations retained.
+- Alternate family exactnamedbind remap240 fourprofiles succeeds. Actualalternate
+  fullmesh pressure247:regularbothhands42samples0hits; knifebothhands fullgrip
+ 12hits each (allprevious40samples0). Diagnosis258 examples middle fingertip
+  bip01_[lr]_finger22 intersects knife triangles. Profiles remain private;
+  no deployment/approximate prop shifts. Need measured alternate fingercontact
+  endpoint correction and renewed fullgeometry/runtime proof.
+- Frontend bodypickup/heldrender/controllerthrow, sticky/fire grips, lifecycle
+  interruption/recovery verification remain unfinished. No useraction needed.
+
+Alternate knife contact correction266 changes ONLY middle digit2 closed locals to measured pressure.95 endpoint247; exact native translations preserved (max .201um). New actualalternate wholemesh42samples267 ALL0hits. Props unchanged/default free rigs untouched. Still private/offline.
+Source13 firstlive272 FAILED angularapplication (flag0/native15spin persists, receipt consumed1/launch1/reject1). Owned32824 stopped/C33restored/all36match273=[]. No speculative code change. SAMEcandidate13 diagnostic274 measures caller passed to selection and child hook before altering source; Frida observer effects must be distinguished. Owned37996 currently active/private.
+
+Source13 cleanobserver288 PASSES realknife: actualcaller263FDF/selection1, ORIGINAL childinput[2,0,0], angularApplied1/receipt1/1/0, 14samplesworldaxiserror2.96e-6/firststep.03288902/knife decay.98666613. No Frida angularparam writes. Earlier272/285 failure was observer _ReturnAddress contamination; doNOTrelaxcaller guard. Owned6752 stopped/C33restored/all36match299=[].
+Independent foreignnested fixture firstfailed98: unselected facade inherited outerAngularScope. Source now temporarily clears onlythat nestedforeignscope and restores onnormal/exception return; nullscopeunselectedfastpath retained. 141checks/fullcandidate14pass. DLL93E3F4CC6E2ABBBD0601ABD8E1A2E1DB550EB4F53D3A5C6BBF3B1A3F9C6925AB PDB30D152FC1F6C129879306381B7A915E4636E83DC752D719D98DC53FABF0A060A. Exact14maps/Request144. Privateowned25708 active for knifeX/regularY/firezero native stock regressions. No sourcecommit/deploymentto user baselineyet.
+
+Candidate14knife306/regular307 LIVE PASS angularApplied1/receipt1/1/0/nativeplacement+sweep/playerexclude preserved; axiserrors3.50e-6/2.97e-6, exact measured nativeknife/grenadedamping preserved. Fire308 ALSO receipt1/1/0/angularApplied1/world0 with14pose samples. Then18 firstchance systemexceptions outsideMetro codeafterreceipt. NOT proven crash/regression; need fullmodule/code/backtrace and baselinecomparison. Owned25708 stopped/C33restored/all36match313=[]. Samecandidate14fireONLY315 owned38268 active; request1/actualtype13stock4/nootherthrows; bounded8sec detailedExceptions + KernelBase.RaiseException codes/flags/trace, no sourcechanges. Need gameplay/focus/holster/holdtrace thenmirroraliveandbaselinecleanup.
+
+Fire-only324 rootcause qualified: sourceAngularApplied1/receipt1/1/0. KernelBase.RaiseException code40010006/flags0/2params originates OutputDebugStringA; matching firstchance exceptions typeSYSTEM/moduleKERNELBASE, phase0(aftercompletedreceipt), not accessviolations. Installed Windows SDKwinnt.h2624/ntstatus.h1390 define DBG_PRINTEXCEPTION_C=40010006. Freshmirror325 shows NORMALdeathmenu/nativefire burned simulatedplayer; process respondingTrue. Diagnostictraceunload delayed untilownedprocessstop; no gamecrash observed. Owned38268 stopped/C33DLL/PDBrestored/all36baseline matches328=[]. No fix or settingschange needed. Candidate14 nativeangular path verified actualknife/regular/fire. Sticky unavailable(count0) stillunverified, as are frontend/grips/lifecycle/recovery. Saveadaptercheckpoint, continueauthorizedwork.

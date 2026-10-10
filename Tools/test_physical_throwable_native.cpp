@@ -29,8 +29,18 @@ static bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* o
 static unsigned checks=0,originalLaunches=0,velocityCalls=0,originalConsumes=0;
 static int launchResult=1;
 static bool expectedLaunchScope=false,raiseLaunch=false;
-static float lastVelocity[3]={};
+static bool raiseAngular=false,applyAngular=true;
+static unsigned angularCalls=0,bodyAngularCalls=0;
+static float lastVelocity[3]={},lastAngular[3]={};
 static void check(bool ok){++checks;if(!ok){std::fprintf(stderr,"native boundary check %u failed\n",checks);std::exit(1);}}
+static void OriginalBodyAngular(void*,const float* v){
+    ++bodyAngularCalls;std::memcpy(lastAngular,v,sizeof(lastAngular));
+    if(raiseAngular)RaiseException(0xE0000002,0,0,nullptr);
+}
+static void OriginalAngular(void* physics,const float* v){
+    ++angularCalls;
+    PhysicalNativeBodyAngularCall(physics,v,sPhysicalNativeBase+0x7531E3);
+}
 static int OriginalLaunch(void* component,int,float,const float*){
     ++originalLaunches;
     check((sPhysicalNativeSweepScope!=nullptr)==expectedLaunchScope);
@@ -39,6 +49,10 @@ static int OriginalLaunch(void* component,int,float,const float*){
         check(sPhysicalNativeSweepScope->player==sPhysicalNativeRequest.player);
     }
     if(raiseLaunch)RaiseException(0xE0000001,0,0,nullptr);
+    if(expectedLaunchScope&&applyAngular&&launchResult){
+        const float original[3]={0,0,7};
+        PhysicalNativeAngularCall(*(void**)((BYTE*)component-0xA50+0x318),original,true);
+    }
     return launchResult;
 }
 static bool CatchLaunchFault(void* component){
@@ -46,7 +60,13 @@ static bool CatchLaunchFault(void* component){
     __except(EXCEPTION_EXECUTE_HANDLER){return true;}
     return false;
 }
-static DWORD WINAPI CheckOtherThread(void*){return sPhysicalNativeSweepScope==nullptr?0:1;}
+static DWORD WINAPI CheckOtherThread(void*){return !sPhysicalNativeSweepScope&&!sPhysicalNativeAngularScope?0:1;}
+static bool CatchAngularFault(void* physics,bool selected=true){
+    const float original[3]={0,0,7};
+    __try {PhysicalNativeAngularCall(physics,original,selected);}
+    __except(EXCEPTION_EXECUTE_HANDLER){return true;}
+    return false;
+}
 static ULONG_PTR OriginalConsume(void* component,void*,float,int skip){++originalConsumes;if(!skip)--*(unsigned*)((BYTE*)component+0xCC);return 17;}
 static void Velocity(void*,const float* v){++velocityCalls;std::memcpy(lastVelocity,v,sizeof(lastVelocity));}
 static void OtherVelocity(void*,const float*){}
@@ -65,7 +85,7 @@ static void OriginalPose(void*,float* pose,unsigned* sweep,const float*){
 }
 int main(){
     const auto dispatch=&DispatchPhysicalNative;check(dispatch!=nullptr);
-    static_assert(sizeof(PhysicalNativeRequest)==128,"Private release request ABI");
+    static_assert(sizeof(PhysicalNativeRequest)==144,"Private release request ABI");
     static_assert(sizeof(PhysicalNativeResult)==16,"Native receipt ABI");
     alignas(16) BYTE object[0xB60]={},player[0x100]={},unrelated[0xB60]={};
     void* owner=(BYTE*)player+0xA0;void** ownerReference=&owner;
@@ -74,10 +94,12 @@ int main(){
     *(void**)(object+0xA50+0xA8)=object;*(void**)(object+0x318)=&physics;
     sPhysicalNativeBase=(BYTE*)(reinterpret_cast<ULONG_PTR>(&Velocity)-0x753350);
     sPhysicalNativeLaunch=OriginalLaunch;sPhysicalNativeConsume=OriginalConsume;sPhysicalNativeReady=1;
+    sPhysicalNativeAngular=OriginalAngular;sPhysicalNativeBodyAngular=OriginalBodyAngular;
     currentHand.valid=true;currentHand.frame=10;currentHand.recenter=3;currentHand.device=2;currentHand.epoch=7;currentHand.generation=11;
     PhysicalNativeRequest request;request.request=1;request.player=player;request.item=PhysicalThrowables::Item::Grenade;
     request.pose[0]=request.pose[5]=request.pose[10]=request.pose[15]=1;
     request.velocity[0]=2;request.velocity[1]=-3;request.velocity[2]=4;request.frame={10,3,2,1,7,11};
+    request.angularVelocity[0]=1;request.angularVelocity[1]=2;request.angularVelocity[2]=3;
     check(QueuePhysicalNativeRelease(&request));check(!QueuePhysicalNativeRelease(&request));
     PhysicalNativeResult receipt;check(!TakePhysicalNativeResult(&receipt));
     CompletePhysicalNative(true);check(TakePhysicalNativeResult(&receipt));check(receipt.request==1&&receipt.rejected&&!receipt.consumed&&!receipt.launched);check(!TakePhysicalNativeResult(&receipt));
@@ -88,6 +110,7 @@ int main(){
     currentHand.device++;check(!QueuePhysicalNativeRelease(&request));currentHand.device--;
     G->frame_no=12;currentHand.frame=12;check(!QueuePhysicalNativeRelease(&request));G->frame_no=10;currentHand.frame=10;
     check(!QueuePhysicalNativeRelease(nullptr));
+    request.angularVelocity[0]=NAN;check(!QueuePhysicalNativeRelease(&request));request.angularVelocity[0]=1;
     // Native success, native rejection, and successful native launch with an
     // unsupported velocity setter must each yield a terminal, truthful receipt.
     for(unsigned scenario=0;scenario<3;++scenario){
@@ -104,6 +127,8 @@ int main(){
         check(originalLaunches==1&&sPhysicalNativeLaunchAttempted==1);
         check(velocityCalls==(scenario==0?1u:0u));
         if(scenario==0)for(unsigned i=0;i<3;++i)check(lastVelocity[i]==request.velocity[i]);
+        if(scenario!=1)for(unsigned i=0;i<3;++i)check(lastAngular[i]==request.angularVelocity[i]);
+        check(!sPhysicalNativeAngularScope);
         CompletePhysicalNative(false);check(TakePhysicalNativeResult(&receipt));
         check(receipt.consumed&&receipt.launched==(scenario!=1)&&receipt.rejected==(scenario!=0));
         check(!QueuePhysicalNativeRelease(&request));
@@ -138,6 +163,42 @@ int main(){
     ignored=other;check(!PhysicalNativeSelectSweep(&original,caller));ignored=object;
     PhysicalNativeFilter otherPredicate={&ignored,nullptr};
     check(!PhysicalNativeSelectSweep(&otherPredicate,caller));
+    // Exact original facade/caller ownership and thread-local scope are both
+    // necessary. An unrelated actor or a different call retains native spin.
+    const float nativeSpin[3]={0,0,7},outerSpin[3]={4,5,6};
+    check(PhysicalNativeSelectAngular(&physics,sPhysicalNativeBase+0x263FDF));
+    check(!PhysicalNativeSelectAngular(unrelated,sPhysicalNativeBase+0x263FDF));
+    check(!PhysicalNativeSelectAngular(&physics,sPhysicalNativeBase+0x263FDE));
+    check(PhysicalNativeSelectBodyAngular(nativeSpin,sPhysicalNativeBase+0x7531E3)==nativeSpin);
+    sPhysicalNativeAngularScope=outerSpin;
+    check(PhysicalNativeSelectBodyAngular(nativeSpin,sPhysicalNativeBase+0x7531E3)==outerSpin);
+    check(PhysicalNativeSelectBodyAngular(nativeSpin,sPhysicalNativeBase+0x7531E2)==nativeSpin);
+    PhysicalNativeAngularCall(&physics,nativeSpin,true);
+    check(sPhysicalNativeAngularScope==outerSpin);
+    for(unsigned i=0;i<3;++i)check(lastAngular[i]==sPhysicalNativeRequest.angularVelocity[i]);
+    sPhysicalNativeAngularScope=nullptr;sPhysicalNativeAngularApplied=0;
+    PhysicalNativeAngularCall(&physics,nativeSpin,false);
+    for(unsigned i=0;i<3;++i)check(lastAngular[i]==nativeSpin[i]);
+    check(!sPhysicalNativeAngularApplied);
+    sPhysicalNativeAngularScope=outerSpin;
+    PhysicalNativeAngularCall(unrelated,nativeSpin,false);
+    check(sPhysicalNativeAngularScope==outerSpin);
+    for(unsigned i=0;i<3;++i)check(lastAngular[i]==nativeSpin[i]);
+    check(!sPhysicalNativeAngularApplied);
+    raiseAngular=true;check(CatchAngularFault(unrelated,false));
+    check(sPhysicalNativeAngularScope==outerSpin);raiseAngular=false;
+    sPhysicalNativeAngularScope=nullptr;
+    // Native launch without an owned child angular call cannot claim that the
+    // physical release was fully applied.
+    sPhysicalNativeLaunchAttempted=sPhysicalNativeLaunched=sPhysicalNativeVelocityApplied=1;
+    CompletePhysicalNative(false);check(sPhysicalNativeResult.rejected);
+    sPhysicalNativePhase=2;
+    sPhysicalNativeAngularScope=outerSpin;raiseAngular=true;
+    otherThread=CreateThread(nullptr,0,CheckOtherThread,nullptr,0,nullptr);
+    check(otherThread&&WaitForSingleObject(otherThread,5000)==WAIT_OBJECT_0);
+    check(GetExitCodeThread(otherThread,&threadResult)&&threadResult==0);CloseHandle(otherThread);
+    check(CatchAngularFault(&physics));check(sPhysicalNativeAngularScope==outerSpin);
+    raiseAngular=false;sPhysicalNativeAngularScope=nullptr;
     PhysicalNativeSweepFilter selected={&original,player};
     predicateCalls=0;check(!PhysicalNativeSweepCandidate(&selected,predicateArgument,object));check(predicateCalls==1);
     predicateCalls=0;check(!PhysicalNativeSweepCandidate(&selected,predicateArgument,player));check(predicateCalls==2);
