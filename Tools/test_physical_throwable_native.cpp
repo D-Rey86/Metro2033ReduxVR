@@ -1,0 +1,90 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowables.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowableHandFrame.h"
+namespace VRMenu { bool IsOpen(){return false;} }
+static bool IsPauseMenuExpected(){return false;}
+static bool IsNativeMainMenuActive(){return false;}
+static bool IsJournalPresented(){return false;}
+struct WeaponNativeSnapshot {void* equipment=nullptr;bool quiet=false;};
+namespace BodyThrowableDisplay {struct Stock {unsigned known=0,counts[4]={};};}
+static bool ResolveMetroPlayer(void**){return false;}
+static bool ReadWeaponNative(void*,WeaponNativeSnapshot*){return false;}
+static bool ReadThrowableStock(void*,BodyThrowableDisplay::Stock*){return false;}
+struct HookManager {template<class T> DWORD Hook(SIZE_T*,LPVOID*,BYTE*,T){return ERROR_NOT_SUPPORTED;}void Unhook(SIZE_T){} };
+static HookManager cHookMgr;
+struct FrameGlobal {unsigned frame_no=10;};
+static FrameGlobal globalFrame;static FrameGlobal* G=&globalFrame;
+static PhysicalThrowables::HandFrame currentHand;
+static bool trackingAvailable=true;
+static bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out){
+    if(!trackingAvailable||!right)return false;*out=currentHand;return true;
+}
+#include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowableNative.inl"
+static unsigned checks=0,originalLaunches=0,velocityCalls=0,originalConsumes=0;
+static int launchResult=1;
+static float lastVelocity[3]={};
+static void check(bool ok){++checks;if(!ok){std::fprintf(stderr,"native boundary check %u failed\n",checks);std::exit(1);}}
+static int OriginalLaunch(void*,int,float,const float*){++originalLaunches;return launchResult;}
+static ULONG_PTR OriginalConsume(void* component,void*,float,int skip){++originalConsumes;if(!skip)--*(unsigned*)((BYTE*)component+0xCC);return 17;}
+static void Velocity(void*,const float* v){++velocityCalls;std::memcpy(lastVelocity,v,sizeof(lastVelocity));}
+static void OtherVelocity(void*,const float*){}
+int main(){
+    const auto dispatch=&DispatchPhysicalNative;check(dispatch!=nullptr);
+    static_assert(sizeof(PhysicalNativeRequest)==128,"Private release request ABI");
+    static_assert(sizeof(PhysicalNativeResult)==16,"Native receipt ABI");
+    alignas(16) BYTE object[0xB60]={},player[0x100]={},unrelated[0xB60]={};
+    void* owner=(BYTE*)player+0xA0;void** ownerReference=&owner;
+    void* physicsTable[12]={};void** physics=physicsTable;
+    *(void***)(object+0x118)=ownerReference;object[0x4DA]=3;
+    *(void**)(object+0xA50+0xA8)=object;*(void**)(object+0x318)=&physics;
+    sPhysicalNativeBase=(BYTE*)(reinterpret_cast<ULONG_PTR>(&Velocity)-0x753350);
+    sPhysicalNativeLaunch=OriginalLaunch;sPhysicalNativeConsume=OriginalConsume;sPhysicalNativeReady=1;
+    currentHand.valid=true;currentHand.frame=10;currentHand.recenter=3;currentHand.device=2;currentHand.epoch=7;currentHand.generation=11;
+    PhysicalNativeRequest request;request.request=1;request.player=player;request.item=PhysicalThrowables::Item::Grenade;
+    request.pose[0]=request.pose[5]=request.pose[10]=request.pose[15]=1;
+    request.velocity[0]=2;request.velocity[1]=-3;request.velocity[2]=4;request.frame={10,3,2,1,7,11};
+    check(QueuePhysicalNativeRelease(&request));check(!QueuePhysicalNativeRelease(&request));
+    PhysicalNativeResult receipt;check(!TakePhysicalNativeResult(&receipt));
+    CompletePhysicalNative(true);check(TakePhysicalNativeResult(&receipt));check(receipt.request==1&&receipt.rejected&&!receipt.consumed&&!receipt.launched);check(!TakePhysicalNativeResult(&receipt));
+    request.request=2;trackingAvailable=false;check(!QueuePhysicalNativeRelease(&request));trackingAvailable=true;
+    currentHand.recenter++;check(!QueuePhysicalNativeRelease(&request));currentHand.recenter--;
+    currentHand.epoch++;check(!QueuePhysicalNativeRelease(&request));currentHand.epoch--;
+    currentHand.generation++;check(!QueuePhysicalNativeRelease(&request));currentHand.generation--;
+    currentHand.device++;check(!QueuePhysicalNativeRelease(&request));currentHand.device--;
+    G->frame_no=12;currentHand.frame=12;check(!QueuePhysicalNativeRelease(&request));G->frame_no=10;currentHand.frame=10;
+    check(!QueuePhysicalNativeRelease(nullptr));
+    // Native success, native rejection, and successful native launch with an
+    // unsupported velocity setter must each yield a terminal, truthful receipt.
+    for(unsigned scenario=0;scenario<3;++scenario){
+        request.request=2+scenario;check(QueuePhysicalNativeRelease(&request));
+        sPhysicalNativePhase=scenario==1?3:2;sPhysicalNativeObject=object;
+        originalLaunches=velocityCalls=originalConsumes=0;launchResult=scenario==1?0:1;
+        physicsTable[8]=scenario==2?(void*)OtherVelocity:(void*)Velocity;
+        *(unsigned*)(object+0xA50+0xCC)=2;
+        check(HookedPhysicalNativeConsume(object+0xA50,player,1,0)==17);
+        check(originalConsumes==1&&sPhysicalNativeConsumed==1&&*(unsigned*)(object+0xA50+0xCC)==1);
+        const float spin[4]={};check(HookedPhysicalNativeLaunch(object+0xA50,1,1,spin)==launchResult);
+        check(originalLaunches==1&&sPhysicalNativeLaunchAttempted==1);
+        check(velocityCalls==(scenario==0?1u:0u));
+        if(scenario==0)for(unsigned i=0;i<3;++i)check(lastVelocity[i]==request.velocity[i]);
+        CompletePhysicalNative(false);check(TakePhysicalNativeResult(&receipt));
+        check(receipt.consumed&&receipt.launched==(scenario!=1)&&receipt.rejected==(scenario!=0));
+        check(!QueuePhysicalNativeRelease(&request));
+    }
+    // A different component still reaches the original functions, with no
+    // override, native ownership receipt, or duplicate consumption.
+    request.request=5;check(QueuePhysicalNativeRelease(&request));sPhysicalNativePhase=2;sPhysicalNativeObject=object;
+    originalLaunches=velocityCalls=originalConsumes=0;launchResult=1;physicsTable[8]=(void*)Velocity;
+    *(unsigned*)(unrelated+0xA50+0xCC)=2;
+    check(HookedPhysicalNativeConsume(unrelated+0xA50,player,1,0)==17);
+    check(HookedPhysicalNativeLaunch(unrelated+0xA50,1,1,nullptr)==1);
+    check(originalConsumes==1&&originalLaunches==1&&velocityCalls==0);
+    check(!sPhysicalNativeConsumed&&!sPhysicalNativeLaunchAttempted&&!sPhysicalNativeLaunched);
+    CompletePhysicalNative(true);check(TakePhysicalNativeResult(&receipt));
+    std::printf("Physical native boundary: %u checks passed\n",checks);return 0;
+}

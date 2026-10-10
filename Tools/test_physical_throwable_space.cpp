@@ -108,6 +108,19 @@ int main(){
             check(!handFrame.Matches(102,3,2,7,11));check(!handFrame.Matches(99,3,2,7,11));
             check(!handFrame.Matches(100,4,2,7,11));check(!handFrame.Matches(100,3,1,7,11));
             check(!handFrame.Matches(100,3,2,8,11));check(!handFrame.Matches(100,3,2,7,12));
+            ReleaseFrame releaseFrame{100,3,2,1,7,11};
+            check(releaseFrame.Matches(handFrame,100));check(releaseFrame.Matches(handFrame,101));
+            check(!releaseFrame.Matches(handFrame,102));check(!releaseFrame.Matches(handFrame,99));
+            auto newer=handFrame;newer.frame=102;
+            // A current hand cannot revive an expired queued release.
+            check(!releaseFrame.Matches(newer,102));
+            newer=handFrame;newer.recenter++;check(!releaseFrame.Matches(newer,100));
+            newer=handFrame;newer.device++;check(!releaseFrame.Matches(newer,100));
+            newer=handFrame;newer.epoch++;check(!releaseFrame.Matches(newer,100));
+            newer=handFrame;newer.generation++;check(!releaseFrame.Matches(newer,100));
+            newer=handFrame;newer.valid=false;check(!releaseFrame.Matches(newer,100));
+            auto wrongHand=releaseFrame;wrongHand.hand=2;check(!wrongHand.Matches(handFrame,100));
+            check(!ReleaseFrame{}.Matches(handFrame,100));
             float native[16],render[12],previous[12],physical[3],eyeModel[12],expectedChild[12];
             check(handFrame.Item(child,render,native,physical));MountMultiply(worldItem,child,expectedChild);
             for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)check(std::abs(native[c*4+r]-expectedChild[r*4+c])<.00008f);

@@ -6,6 +6,7 @@ struct PhysicalNativeRequest {
     void* player=nullptr;
     PhysicalThrowables::Item item=PhysicalThrowables::Item::Count;
     float pose[16]={},velocity[3]={};
+    PhysicalThrowables::ReleaseFrame frame;
 };
 struct PhysicalNativeResult {
     unsigned long long request=0;
@@ -13,6 +14,7 @@ struct PhysicalNativeResult {
 };
 static volatile LONG sPhysicalNativePhase=0; // idle, queued, dispatching, waiting, complete
 static volatile LONG sPhysicalNativeConsumed=0,sPhysicalNativeLaunched=0;
+static volatile LONG sPhysicalNativeLaunchAttempted=0,sPhysicalNativeVelocityApplied=0;
 static volatile LONG sPhysicalNativeSlot=4;
 static volatile PVOID sPhysicalNativeObject=nullptr;
 static PhysicalNativeRequest sPhysicalNativeRequest;
@@ -35,6 +37,11 @@ static volatile LONG sPhysicalNativeReady=0;
 static unsigned PhysicalNativeType(PhysicalThrowables::Item item){
     static const unsigned types[4]={14,3,9,13};
     return unsigned(item)<4?types[unsigned(item)]:~0u;
+}
+static bool PhysicalNativeFrameValid(const PhysicalNativeRequest& request){
+    PhysicalThrowables::HandFrame current;
+    return request.frame.hand<2&&GetPhysicalThrowableHand(request.frame.hand!=0,&current)
+        &&request.frame.Matches(current,G->frame_no);
 }
 static bool PhysicalNativePoseValid(const PhysicalNativeRequest& request){
     if(!request.request||!request.player||unsigned(request.item)>=4
@@ -94,9 +101,16 @@ static int HookedPhysicalNativeLaunch(void* component,int lifetime,float strengt
         void** vt=physics?*(void***)physics:nullptr;
         if(vt&&vt[0x40/8]==sPhysicalNativeBase+0x753350){
             ((void(*)(void*,const float*))vt[0x40/8])(physics,sPhysicalNativeRequest.velocity);
-            InterlockedExchange(&sPhysicalNativeLaunched,1);
+            InterlockedExchange(&sPhysicalNativeVelocityApplied,1);
         }
     }__except(EXCEPTION_EXECUTE_HANDLER){}}
+    if(ours&&ownedPlayer){
+        // Original launch success and applying our velocity are separate facts.
+        // Publish completion only after both have finished; an unsupported
+        // velocity setter must not leave a consumed release waiting forever.
+        InterlockedExchange(&sPhysicalNativeLaunched,result!=0);
+        InterlockedExchange(&sPhysicalNativeLaunchAttempted,1);
+    }
     return result;
 }
 static bool InstallPhysicalNative(){
@@ -127,7 +141,8 @@ static bool InstallPhysicalNative(){
     InterlockedExchange(&sPhysicalNativeReady,1);return true;
 }
 bool QueuePhysicalNativeRelease(const PhysicalNativeRequest* request){
-    if(!request||!PhysicalNativePoseValid(*request)||!InterlockedCompareExchange(&sPhysicalNativeReady,0,0))return false;
+    if(!request||!PhysicalNativePoseValid(*request)||!InterlockedCompareExchange(&sPhysicalNativeReady,0,0)
+        ||!PhysicalNativeFrameValid(*request))return false;
     if(!TryAcquireSRWLockExclusive(&sPhysicalNativeLock))return false;
     const bool available=InterlockedCompareExchange(&sPhysicalNativePhase,0,0)==0
         &&request->request>sPhysicalNativeSequence;
@@ -135,6 +150,7 @@ bool QueuePhysicalNativeRelease(const PhysicalNativeRequest* request){
         sPhysicalNativeRequest=*request;sPhysicalNativeSequence=request->request;sPhysicalNativeResult={};
         InterlockedExchange(&sPhysicalNativeSlot,LONG(request->item));
         InterlockedExchange(&sPhysicalNativeConsumed,0);InterlockedExchange(&sPhysicalNativeLaunched,0);
+        InterlockedExchange(&sPhysicalNativeLaunchAttempted,0);InterlockedExchange(&sPhysicalNativeVelocityApplied,0);
         InterlockedExchangePointer(&sPhysicalNativeObject,nullptr);
         InterlockedExchange(&sPhysicalNativePhase,1);
     }
@@ -153,19 +169,22 @@ static void CompletePhysicalNative(bool rejected){
     sPhysicalNativeResult.request=sPhysicalNativeRequest.request;
     sPhysicalNativeResult.consumed=InterlockedCompareExchange(&sPhysicalNativeConsumed,0,0)!=0;
     sPhysicalNativeResult.launched=InterlockedCompareExchange(&sPhysicalNativeLaunched,0,0)!=0;
-    sPhysicalNativeResult.rejected=rejected;
+    sPhysicalNativeResult.rejected=rejected||
+        (InterlockedCompareExchange(&sPhysicalNativeLaunchAttempted,0,0)
+            &&(!sPhysicalNativeResult.launched||!InterlockedCompareExchange(&sPhysicalNativeVelocityApplied,0,0)));
     InterlockedExchange(&sPhysicalNativePhase,4);
 }
 static void DispatchPhysicalNative(){
     if(!InstallPhysicalNative())return;
     if(InterlockedCompareExchange(&sPhysicalNativePhase,2,1)!=1){
         if(InterlockedCompareExchange(&sPhysicalNativePhase,0,0)==3
-            &&InterlockedCompareExchange(&sPhysicalNativeLaunched,0,0))CompletePhysicalNative(false);
+            &&InterlockedCompareExchange(&sPhysicalNativeLaunchAttempted,0,0))CompletePhysicalNative(false);
         return;
     }
     void* player=nullptr;WeaponNativeSnapshot native={};BodyThrowableDisplay::Stock stock;
     const unsigned slot=unsigned(sPhysicalNativeRequest.item),type=PhysicalNativeType(sPhysicalNativeRequest.item);
-    if(VRMenu::IsOpen()||IsPauseMenuExpected()||IsNativeMainMenuActive()||IsJournalPresented()
+    if(!PhysicalNativeFrameValid(sPhysicalNativeRequest)
+        ||VRMenu::IsOpen()||IsPauseMenuExpected()||IsNativeMainMenuActive()||IsJournalPresented()
         ||!ResolveMetroPlayer(&player)||player!=sPhysicalNativeRequest.player
         ||!ReadWeaponNative(player,&native)||!native.quiet||!ReadThrowableStock(player,&stock)
         ||!(stock.known&(1u<<slot))||!stock.counts[slot]){CompletePhysicalNative(true);return;}
@@ -197,6 +216,6 @@ static void DispatchPhysicalNative(){
         }
     }__except(EXCEPTION_EXECUTE_HANDLER){CompletePhysicalNative(true);return;}
     if(!invoked||!InterlockedCompareExchange(&sPhysicalNativeConsumed,0,0)){CompletePhysicalNative(true);return;}
-    if(InterlockedCompareExchange(&sPhysicalNativeLaunched,0,0))CompletePhysicalNative(false);
+    if(InterlockedCompareExchange(&sPhysicalNativeLaunchAttempted,0,0))CompletePhysicalNative(false);
     else InterlockedExchange(&sPhysicalNativePhase,3);
 }

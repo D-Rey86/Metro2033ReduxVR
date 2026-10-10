@@ -569,3 +569,32 @@ world-model lead. Palette bases0/3 are the captured near-identity skin rows.
 This distinguishes the actual source used by the tested helper route from static
 asset-name assumptions. regular-render-geometry-proof-13.json records hashes
 and scope. Further item/held grip and release frontend verification remains.
+
+### Release context and truthful terminal receipts (source/private candidate06)
+
+ReleaseFrame stamps the hand, source frame, recenter, device, body epoch and
+render generation. Queue and input-thread dispatch both require a current cached
+hand matching that stamp and a current/previous release frame. A newly valid hand
+cannot revive an old release; no runtime searches or extra graphics/physics work.
+The immutable accepted pose is retained. The internal request ABI is now128
+bytes; frame05/old96-byte probe addresses must never be used against candidate06.
+
+Source audit identifies a terminal failure: previous launch flag meant velocity
+setter success, so original native success with a different setter could enter
+waiting forever. LaunchAttempted is published after original launch and velocity
+work finish; native launch success and velocity application have separate flags.
+The receipt reports launched accurately and rejected on launch/velocity failure,
+with actual consumption retained and no refund/inventory setter. Waiting also
+completes when a known original launch attempt rejected. Deferred work without a
+launch attempt remains pending; lifecycle/cancellation audit is still incomplete.
+
+release-frame-14:11683 mathematical/cache/context checks pass. New Windows native
+boundary fixture includes the actual adapter source:50 checks cover queue
+identity/loss/age, original success/rejection, unsupported velocity setter, exact
+consumption, one-time acknowledgements, monotonic requests and unrelated native
+components reaching original functions with no override. These are mocked native
+contracts, not runtime/HMD correctness. Full release candidate c34-release-frame-06
+build passes. DLL EDDE72D32CE47B1569CD309EA6C144E2922766E5DD1BD02327E69603744F253C,
+PDB84479AA3BCD9F2312EBC71763F14FDEB96DA4B50D814CAE483486DDF263A469E.
+Geometry launch19 PID7428 stopped; all36 baseline comparisons empty; C33 restored.
+Next: actual stale-request rejection and valid-release regression on candidate06.

@@ -60,4 +60,14 @@ struct HandFrame {
         return true;
     }
 };
+// Identity of the render/physical frame used to freeze a release. A newer hand
+// sample may validate that identity, but must never replace the release pose.
+struct ReleaseFrame {
+    unsigned frame=~0u,recenter=0,device=~0u,hand=2;
+    std::uint64_t epoch=0,generation=0;
+    bool Matches(const HandFrame& current,unsigned renderFrame)const{
+        return hand<2&&epoch&&generation&&renderFrame-frame<=1
+            &&current.Matches(renderFrame,recenter,device,epoch,generation);
+    }
+};
 }
