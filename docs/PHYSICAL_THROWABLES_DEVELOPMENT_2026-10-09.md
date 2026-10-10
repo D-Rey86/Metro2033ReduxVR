@@ -862,3 +862,25 @@ new launch PID10264, before-knife-measured-20261010-66/receipt.json. Exact symbo
 Safe-mode prompt declined through supported Sky. Await fresh menu observations,
 then holster/wake and hold-pose60 while trace_knife_geometry_measured_20261010_66.js
 runs4seconds with NEW receipt. Mesh identity/format remains unproved until then.
+CRITICAL October10 correction: mesh75 succeeded (IB4032bytes, VB75904bytes,
+stride32,423 referenced vertices), but ZERO match the holder's att_knife223.
+Preview76 shows rectangular device geometry, not an identified knife. All16
+knife-named candidate model parts match0 (77); broader exact20-byte search over
+291 archived models (22MB) identifies durshlag.model, and audit80 matches ALL423
+records to that asset's part0, texture wpn34/wpn34_claymore_mine. Therefore the
+path previously called knife (type14 /365FA0 /366700 /4FAC40) is NOT qualified as
+throwing knife. The mine evidence supersedes earlier knife launch/recovery/mesh
+claims; do not connect body pickup to it or deploy a guessed replacement type.
+Need corroborate exact native type/class/normal knife action, while excluding
+capture/shadow ambiguity. Current shader physics/root correspondence alone does
+not establish object semantic identity. The scoped collision fix is proven for
+regular grenade; alleged knife tests establish that tested native path only.
+
+Owned10264 stopped; C33 DLL/PDB restored; all36 files match after-knife-measured-
+20261010-75.json=[]; hold13119 finished. Current owned baseline C33 launch37172,
+before-real-knife-census-20261010-81/receipt.json; no candidate DLL installed.
+Read-only inventory/class census82 prepared (MSVC installed rttidata.h signature1
+relative COL checked, bounds/pSelf/name checks; absent RTTI yieldsnull). No calls
+or stock changes. Progress menus to gameplay, then run82 and existing inventory
+census to identify supported interfaces. Normal native UI/action trace is next.
+User action is not needed; continue under explicit authorization.

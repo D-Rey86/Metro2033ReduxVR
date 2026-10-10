@@ -1,3 +1,59 @@
+# CRITICAL CURRENT OVERRIDE - October 10 real knife identification
+
+Dustin authorized unattended work and computer/game/private SteamVR use until
+actual user action is needed. Continue; no subagents. Keep analysis SHORT; earlier
+long invented-word analysis is unreliable. Only source, tool output and receipts
+are evidence. Do not infer fields/functions/model semantics from imagined names.
+
+Owned baseline C33 Metro PID37172 ACTIVE (accepted DLL72AE63BE...AF87, matchingPDB).
+No experimental DLL installed. Baseline before-real-knife-census-20261010-81/receipt.json.
+Private runtime owned launcher13208/server13708/compositor37048/monitor3508,
+process-only VR_PATHREG_OVERRIDE to runtime-01. Safe mode declined; Continue just
+sent real-knife-loading-20261010-86.bmp. Inspect fresh loading/PressContinue,
+advance through observed UI and focus with supported Sky. Then run read-only
+read_inventory_names_20261010_82.js via trace_native.py PID37172 --seconds1 NEW
+receipt. Also existing Tools/observe_native_throwable_inventory.py read-only
+census. Need identify actual native throwing knife by class/UI/normal callback.
+
+CRITICAL CORRECTION: assumed knife type14 /365FA0 /366700 /4FAC40 is UNQUALIFIED.
+Actual mesh75 capture succeeded IB4032/VB75904/stride32/423 referenced vertices.
+Matches holder att_knife223: ZERO. Preview76 rectangular device. All knife-named
+archive parts77 match0. Exact20-byte search over291 archived models79 identifies
+durshlag.model; independent audit80 matches ALL423 to part0 whose texture is
+wpn34/wpn34_claymore_mine. This is mine geometry. Earlier claims of knife-native
+launch/recovery/mesh proof are superseded. Determine true knife contract AND
+exclude capture/shadow ambiguity before changing native IDs or deploying fixes.
+Do not connect gameplay pickup to type14 or make another guessed type adjustment.
+User was informed that alleged knife tests validated mine path, not throwing knife.
+No source remapping/guard change has been made yet: diagnose with read-only census
+and observed native UI/callback before editing. Candidate09 still contains the
+misnamed experimental knife path; NEVER install it as human-playable throwing.
+
+Source branch codex/ik-hands-collision latest058e79f docs; c2e81d5 source owned
+component680 sweep change UNQUALIFIED as knife; ec1d02a source scoped native
+query7289D0 hook validated for regular grenade. Original66960 predicate filters
+projectile then player, exact same-thread owned scope/caller7289BD/object select.
+No extra query/allocation/production diagnostics. TLS __finally cleanup tested.
+Regular source26 query0/hand pose/exact consumption passes. Extended private
+query controls29/43 preserve blocked native fallback;10m NEVER production.
+Fixture101 passed but typed semantic mapping is not proven by those tests.
+
+All owned experiments through PID10264 stopped and C33 restored after each;
+all36 baseline files match, latest after-knife-measured-20261010-75.json=[].
+Private hold13119 finished/reset. Nine calibrated mounts/defaults preserved.
+C33 archive and exact restore hashes remain historical below. No saves/settings
+changed. Current C33 gameplay body knife count mapping may also be unqualified;
+trace actual inventory meaning before changing accepted behavior.
+
+UNFINISHED: actual knife native mapping/callback/count, body pickup/held render/
+input frontend, all4 measured grips, spin proof/wiring, remaining mesh/lifecycle/
+ordinary-action/performance controls and human throwing feel. Do not claim a
+playable throwing feature or ask Dustin to test pickup. Offline regular grip
+23/32/34/35 remains static private candidate only. Evidence in development doc.
+
+Historical blocks below superseded.
+
+---
 # CURRENT: resumed grenade/knife work, October 10
 
 User explicitly authorized unattended computer/game/private SteamVR work until
