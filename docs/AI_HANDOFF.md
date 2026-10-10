@@ -5,8 +5,8 @@ actual user action is needed. Continue; do not stop after checkpoints. No subage
 Keep analysis short and concrete; only source/receipts are facts.
 Branch codex/ik-hands-collision; latest c2e81d5, prior ec1d02a.
 
-Owned Metro PID26348 ACTIVE, c34-knife-sweep-09 installed (fresh launch for mesh
-range inspection). Baseline before-knife-range-20261010-55/receipt.json (36 files).
+Owned Metro PID10264 ACTIVE, c34-knife-sweep-09 installed (fresh launch for mesh
+range inspection). Baseline before-knife-measured-20261010-66/receipt.json (36 files).
 DLL7DB53D885D905555752A783BD6CD66FA34110FD159120D32C9E62461C8FF838A
 PDB3A6D605D4B9DED05E08F00ECD3EB0AEEC2F151599502F8ADA032F7D30A112407
 Exact native symbols09 / hand-reference-symbols09; HandFrame232 / Request128.
@@ -15,7 +15,7 @@ Only child-process VR_PATHREG_OVERRIDE to runtime-01; normal SteamVR untouched.
 Safe-mode dialog just declined with supported Sky Alt_L+n; observe fresh mirrors
 and progress title->Continue->loading->PressContinue. Restore focus with Sky if
 mirror lags while game frames advance. Then holster, hold-pose60, run new range
-probe trace_knife_geometry_range_20261010_55.js --seconds4 --pid26348, NEW receipt.
+probe trace_knife_geometry_measured_20261010_66.js --seconds4 --pid10264, NEW receipt.
 This probe uses private empty-knife stock fixture and queue request1. It emits
 partial index bytes/guard metadata if one-shot vertex capture guard rejects.
 
@@ -55,6 +55,11 @@ comparison, deferred no-attempt lifetime/concurrency audit, human throwing feel.
 Do not claim playable grabbing/throwing yet or ask Dustin to test pickup.
 Offline regular grenade grip/thumb fit (23/32/34/35) remains static private only.
 Full evidence in PHYSICAL_THROWABLES_DEVELOPMENT_2026-10-09.md.
+
+
+LATEST: range64 proves count2372 exceeds1024; bounded probe66 now reads75904bytes
+and fixes partial index serialization (meta10 vs stage1 meta3=0). Owned26348 stopped
+and all36 baseline restored. Current fresh PID10264 needs menus/holster/hold60.
 
 Historical blocks below superseded.
 

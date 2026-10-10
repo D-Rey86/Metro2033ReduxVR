@@ -846,3 +846,19 @@ range/base/count before selecting a bounded readback. Render counters635452 /
 No GPU diagnostic is in production code. Owned28064 stopped after native/source
 proof; C33 DLL/PDB restored, all36 files match after-knife-source-20261010-54.json=[];
 hold helper94058 finished/reset. Current private runtime remains owned.
+October10 range64 directly identifies the geometry guard: index2016, first916380,
+base206874, lo0/hi2371, contiguous2372, guard status2 (exceeded1024). Existing
+65536-byte vertex capacity is smaller than2372*32=75904. The attempted partial
+serializer still read meta3=0 at stage1 (instead of index metadata10=4032), so raw
+unique indices were not preserved; diagnosis65 explicitly records that limitation.
+No production model/pose change was made. Native rendering minimum distance0 and
+normal consumption succeeded again. Owned26348 stopped, C33 restored, all36
+baseline files match after-knife-range-20261010-65.json=[]. Hold55602 finished.
+
+Next private probe66 reads only measured max2372 vertices (75904bytes), retains
+all other bounds/type guards, fixes partial index serializer to metadata10. No
+arbitrary guard increase or production readback. Candidate09 unchanged, owned
+new launch PID10264, before-knife-measured-20261010-66/receipt.json. Exact symbols09.
+Safe-mode prompt declined through supported Sky. Await fresh menu observations,
+then holster/wake and hold-pose60 while trace_knife_geometry_measured_20261010_66.js
+runs4seconds with NEW receipt. Mesh identity/format remains unproved until then.
