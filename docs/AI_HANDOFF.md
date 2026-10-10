@@ -1,3 +1,64 @@
+# CURRENT: resumed grenade/knife work, October 10
+
+User explicitly authorized unattended computer/game/private SteamVR work until
+actual user action is needed. Continue; do not stop after checkpoints. No subagents.
+Keep analysis short and concrete; only source/receipts are facts.
+Branch codex/ik-hands-collision; latest c2e81d5, prior ec1d02a.
+
+Owned Metro PID26348 ACTIVE, c34-knife-sweep-09 installed (fresh launch for mesh
+range inspection). Baseline before-knife-range-20261010-55/receipt.json (36 files).
+DLL7DB53D885D905555752A783BD6CD66FA34110FD159120D32C9E62461C8FF838A
+PDB3A6D605D4B9DED05E08F00ECD3EB0AEEC2F151599502F8ADA032F7D30A112407
+Exact native symbols09 / hand-reference-symbols09; HandFrame232 / Request128.
+Private runtime owned launcher13208/server13708/compositor37048/monitor3508.
+Only child-process VR_PATHREG_OVERRIDE to runtime-01; normal SteamVR untouched.
+Safe-mode dialog just declined with supported Sky Alt_L+n; observe fresh mirrors
+and progress title->Continue->loading->PressContinue. Restore focus with Sky if
+mirror lags while game frames advance. Then holster, hold-pose60, run new range
+probe trace_knife_geometry_range_20261010_55.js --seconds4 --pid26348, NEW receipt.
+This probe uses private empty-knife stock fixture and queue request1. It emits
+partial index bytes/guard metadata if one-shot vertex capture guard rejects.
+
+COMPLETED this resume: scoped native query7289D0 hook preserves original query,
+only same-thread owned launch + exact caller7289BD + ignored object/predicate
+selects wrapping. Original66960 filters projectile, then player with native
+owner/child normalization. No extra query/allocation/diagnostics in production.
+TLS scope restores via __finally, nesting/exception/other-thread tests passed.
+Knife producer enables existing native sweep ONLY for owned component680;
+ordinary knife stays original0, grenade flag unchanged. Full builds08/09 pass;
+actual boundary fixture101 checks pass. Live regular source26 and knife source53
+prove query0/player exclusion/requested hand pose/exact one consumed+launched.
+Private extended-length controls29/43 prove native blocked query1 still falls
+back to original camera. 10m diagnostic NEVER production. Low endpoint28 was
+inconclusive (not an evidenced surface); no guessed floor or nearby pose fix.
+
+Knife geometry54 on previous PID28064: native full actor VT A8E420; actual native
+render kind2/index2016/instances3 matches physics C0 translation squared error
+2.88e-13, basis ~2.6e-5. Mesh correspondence NOT proven: ReadIAIndex HRESULT0,
+R16 stride2,4032bytes, IB width21390336; stage1 stopped before vertices. Old
+serializer omitted partial indices, so cannot identify guard failure yet.
+DO NOT change guard limits or held transforms without range55 evidence.
+Native readback helper/CModule external writable storage already fixed; direct
+extern-float comparisons bug avoided via local previousMinimum. No JS draw loops.
+Prepared geometry55 records index/first/base/lo/hi/begin/count/status and partial
+indices. Shader context offsets16/2112/2120 and G/frame_no4860 verified exactPDB09.
+
+Earlier owned PIDs19156/32624/21964/28064 stopped and C33 DLL/PDB restored each;
+all36 comparisons empty, latest after-knife-source-20261010-54.json=[]. Restore
+only owned trial with matching path/PID; WaitForExit before copying DLL/PDB.
+C33 hashes/archive remain below. Preserve all9 calibrated equipment defaults.
+
+UNFINISHED: body pickup + held render/input frontend, authored grips all4 items,
+angular velocity native proof/wiring, remaining sticky/incendiary solid mesh
+proof, knife recovery/contact, ordinary throw positive controls, performance
+comparison, deferred no-attempt lifetime/concurrency audit, human throwing feel.
+Do not claim playable grabbing/throwing yet or ask Dustin to test pickup.
+Offline regular grenade grip/thumb fit (23/32/34/35) remains static private only.
+Full evidence in PHYSICAL_THROWABLES_DEVELOPMENT_2026-10-09.md.
+
+Historical blocks below superseded.
+
+---
 # RESUMED PHYSICAL THROWABLES - 2026-10-10
 
 Dustin explicitly resumed unattended work and authorized computer, Metro and
