@@ -1,3 +1,24 @@
+# Current investigation: palm / wrist knife contact
+
+Dustin supplied 2026-10-10 16-30-26.mp4 in C:/Users/Dustin/Videos.
+Clip shows right-hand palm crossing knife, successful pickups after farther
+reach; he reports wrist contact required despite palm calibration outline.
+No proven cause or production changes. Installed fix02 A787A2F1... remains.
+Read-only exact-PDB collector prepared/syntax checked:
+Builds/head-aimed-throwables-20261010/read_palm_contact_live01.py.
+Use --pid CURRENT --seconds60 --out FRESH absoluteJSONL path onH.
+It uses only ReadProcessMemory, verifies executable/DLL hashes, collects snapshots,
+contact/hand frames, grip state/curls and calibration/camera fields20Hz.
+PDB maps/frame extracts: H:/MetroVR-private-work/body-throwables-20261009/palm-contact-video-20261010.
+WorldScaleSettings888710+12; Gview3096, correction3208, eyes3568, frame4860.
+Normal gameplay Ready requested asynchronously; no reply yet, no Metro active.
+Preserve normal SteamVR session; noUI/newlaunch without user readiness.
+Video alone cannot determine3D contact or grip timing; do not guess anoffset.
+See latestfollowup in KNIFE_PICKUP_CALIBRATION_FIX_2026-10-10.md.
+
+---
+Previous records below.
+
 # Latest candidate — knife pickup and grab calibration fix
 
 Dustin tested candidate04: throwing works well, but syringe wins knife pickup;

@@ -70,3 +70,28 @@ needed to establish real controller reach and visual correctness.
 
 Future arm-mounted knife placement should be considered once stable IK arms and
 forearm tracking exist; it is outside this pickup/calibration fix.
+
+## Follow-up: visible palm versus wrist pickup
+
+Dustin supplied C:/Users/Dustin/Videos/2026-10-10 16-30-26.mp4 and reports that
+calibration marks the palm, but pickup requires the wrist end to reach the knife.
+The52.3-second clip shows repeated right-hand reaches and successful knife holds.
+Extracted frames around9s and20-23s show the reported screen-space alignment.
+These images alone do not establish depth, actual contact transforms or grip edges.
+
+Source trace confirms right calibration and pickup both use SharedRightHandBox;
+right palette substitution occurs before contact publication. No measured root
+cause yet, so no game code, transform or installed build has changed. Candidate02
+DLL hash remains A787A2F1FDB80544FD49B68C12E8C895716F000A68A03F716260126A758E326C.
+
+Prepared exact-PDB, bounded ReadProcessMemory-only collector:
+Builds/head-aimed-throwables-20261010/read_palm_contact_live01.py. It captures60s
+at20Hz, coherent body/controller snapshots, contact volumes, actual submitted
+hand frames, grip/trigger state, curl pressure, calibration state and camera/eye
+chart. No injection, remote calls, input, settings or game writes. Syntax checked;
+live collection has not run because Metro is closed and Dustin has not replied
+Ready to the request to load normal gameplay. Preserve his runtime/session.
+Symbols/types and original-size extracted frames are under
+H:/MetroVR-private-work/body-throwables-20261009/palm-contact-video-20261010.
+Next step: observe palm/wrist attempts, compare transforms and acquisition timing,
+then change only the measured cause. Do not fit an offset from the2D video.
