@@ -528,3 +528,44 @@ search. A coherent560-byte minimum snapshot is guarded by an externally
 allocated atomic lock; it copies the native pose and exact raw object, instance,
 bone and resulting root together. Actual preflight10 passes. Owned launch17
 PID39176 / fresh before-native-cpu-10 uses immutable internal frame05 build.
+
+CPU10 completed native regular release (consumed1/launched1/rejected0,2->1),
+634853 direct indexed callbacks and166 sub-millimeter root comparisons, but
+no minimum record. This is an observer failure, not absent grenade geometry.
+Owned launch17 stopped; all36 baseline file comparisons empty; C33 restored.
+
+Harmless host controls11-13 isolate another Frida/TinyCC external-data issue:
+a floating comparison directly against an extern float generates COMISS
+against the import/GOT slot rather than the pointee. Reading the extern into
+a local first produces the correct comparison. control13 records both code
+bytes and results: direct/arg reject4000 vs1e20; local/argLocal accept and
+store4000. No game code changed for this finding. CPU11 uses a local minimum.
+Full extracted observer fixture cpu-minimum-host-fixture-11 saves coherent
+far distance4, exact distance0/nativeX2/rootX2/frame123, preserves the better
+snapshot after a worse candidate, and counts1 exact match.
+Owned launch18 PID31200 uses the same immutable frame05 DLL/PDB, fresh
+before-native-cpu-11 baseline, private registry only. Runtime test pending.
+
+### Regular native render correspondence and consecutive releases
+
+CPU11 (launch18) saves the real426-index instanced draw: translation error0,
+maximum basis error1.49e-8 against the live typed projectile C0. CPU12 repeats
+on request2 in the same session: source pointer changes after request1, counts
+2->1->0, each consumed1/launched1/rejected0. Second draw translation error0,
+basis3.28e-6. No same-source rejection/clone fix is justified. Launch18 stopped
+and all36 before-native-cpu-11 baseline comparisons empty.
+
+Geometry12 performed the one-shot native draw-thread readback, but a misplaced
+JS emission callback omitted its output; do not count missing evidence as a
+failed GPU read. Corrected13 (owned launch19 PID7428, fresh before-native-geometry-13)
+saves the coherent426-index draw with exactly identical native/render transform
+(all12 floats), plus852 index bytes/26848 vertex bytes. Native C++ readback
+returns HRESULT0 for both and performs one index/vertex pair only. No JS draw
+callback, writable CModule internal globals, or GPU work in production was added.
+
+All85 referenced packed position/normal/UV records (first20 bytes) exactly
+match the existing regular HUD-body package; none match the external390-vertex
+world-model lead. Palette bases0/3 are the captured near-identity skin rows.
+This distinguishes the actual source used by the tested helper route from static
+asset-name assumptions. regular-render-geometry-proof-13.json records hashes
+and scope. Further item/held grip and release frontend verification remains.
