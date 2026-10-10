@@ -1,6 +1,7 @@
 #pragma once
 #include "NativeVisualReplayState.h"
 #include "VRPose.h"
+#include "EquipmentGrabGeometry.h"
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "BodyThrowableCounter.h"
 #endif
@@ -38,7 +39,7 @@ public:
 #if defined(METRO_SHARED_BODY_GRAB)
             (4*426);
 #else
-            (10*30);
+            (EquipmentGrab::MaxBoxes*30);
 #endif
         buffer.Usage=D3D11_USAGE_DYNAMIC;buffer.BindFlags=D3D11_BIND_VERTEX_BUFFER;buffer.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
         D3D11_DEPTH_STENCIL_DESC depth={};depth.DepthEnable=FALSE;
@@ -85,7 +86,7 @@ public:
     bool Draw(ID3D11DeviceContext1* context,ID3D11RenderTargetView* const targets[2],
         const D3D11_VIEWPORT& viewport,const float eyeMatrix[2][16],
         const VRPose::EquipmentGrabBox* boxes,unsigned count){
-        if(!ready_||!count||count>10||!targets[0]||!targets[1])return false;
+        if(!ready_||!count||count>EquipmentGrab::MaxBoxes||!targets[0]||!targets[1])return false;
         NativeVisualReplay::Scope scope(context,state_);if(!scope.Active())return false;
         context->VSSetShader(vs_.Get(),nullptr,0);context->PSSetShader(ps_.Get(),nullptr,0);
         context->GSSetShader(nullptr,nullptr,0);context->HSSetShader(nullptr,nullptr,0);context->DSSetShader(nullptr,nullptr,0);
@@ -94,12 +95,12 @@ public:
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
         context->OMSetDepthStencilState(depth_.Get(),0);context->OMSetBlendState(nullptr,nullptr,~0u);
         context->RSSetState(raster_.Get());context->RSSetViewports(1,&viewport);
-        for(unsigned eye=0;eye<2;++eye){Vertex vertices[10*30];unsigned n=0;
+        for(unsigned eye=0;eye<2;++eye){Vertex vertices[EquipmentGrab::MaxBoxes*30];unsigned n=0;
             for(unsigned i=0;i<count;++i){const auto& b=boxes[i];float mvp[16];
                 VRPose::Multiply4x4Affine3x4(eyeMatrix[eye],b.mount,mvp);
                 auto vertex=[&](const float point[3],unsigned axis){Vertex& v=vertices[n++];
                     for(unsigned r=0;r<4;++r)v.p[r]=mvp[r*4]*point[0]+mvp[r*4+1]*point[1]+mvp[r*4+2]*point[2]+mvp[r*4+3];
-                    const bool hand=b.item==5;
+                    const bool hand=b.item==EquipmentGrab::HandBoxItem;
                     v.color[0]=hand?.9f:b.selected?(axis==0?1.f:.25f):.1f;
                     v.color[1]=hand?.9f:b.selected?(axis==1?1.f:.25f):.85f;
                     v.color[2]=hand?.9f:b.selected?(axis==2?1.f:.25f):.85f;v.color[3]=1;
@@ -109,7 +110,7 @@ public:
                     end[axis]=b.high[axis];vertex(a,axis);vertex(end,axis);
                 }
                 // Palm-centre cross makes the point-based targets unambiguous.
-                if(b.item==5)for(unsigned axis=0;axis<3;++axis){float a[3]={},end[3]={};a[axis]=-.006f;end[axis]=.006f;vertex(a,axis);vertex(end,axis);}
+                if(b.item==EquipmentGrab::HandBoxItem)for(unsigned axis=0;axis<3;++axis){float a[3]={},end[3]={};a[axis]=-.006f;end[axis]=.006f;vertex(a,axis);vertex(end,axis);}
             }
             D3D11_MAPPED_SUBRESOURCE mapped={};if(FAILED(context->Map(vertices_.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped)))return false;
             memcpy(mapped.pData,vertices,sizeof(Vertex)*n);context->Unmap(vertices_.Get(),0);

@@ -34,6 +34,13 @@ int main(){for(auto driver:{D3D_DRIVER_TYPE_HARDWARE,D3D_DRIVER_TYPE_WARP}){
         c->Unmap(readback.Get(),0);check(count>100);centre[e]=float(sum)/count;
     }
     check(centre[1]-centre[0]>10&&centre[1]-centre[0]<15);printf("PASS %s stereo pixels and state restoration\n",driver==D3D_DRIVER_TYPE_HARDWARE?"hardware":"WARP");
+    // Full calibration capacity: nine equipment types, five syringe slots and
+    // two hand contacts. The knife (id5) is an item, not the old hand sentinel.
+    VRPose::EquipmentGrabBox boxes[EquipmentGrab::MaxBoxes];
+    for(unsigned i=0;i<EquipmentGrab::MaxBoxes;++i){boxes[i]=box;boxes[i].item=i<13?i%EquipmentGrab::Count:EquipmentGrab::HandBoxItem;}
+    check(renderer.Draw(c1.Get(),targets,viewport,eyes,boxes,EquipmentGrab::MaxBoxes));
+    check(!renderer.Draw(c1.Get(),targets,viewport,eyes,boxes,EquipmentGrab::MaxBoxes+1));
+    c->IAGetPrimitiveTopology(&topology);check(topology==D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
     for(unsigned e=0;e<2;++e)c->ClearRenderTargetView(views[e].Get(),clear);
     VRPose::ThrowableHolder holders[4]={};holders[0].counter=true;holders[0].count=4294967295u;
     holders[0].mount[3]=-.1f;holders[0].mount[7]=-.1f;holders[0].mount[11]=.5f;

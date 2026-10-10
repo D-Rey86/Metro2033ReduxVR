@@ -54,7 +54,12 @@ testing. Start your normal runtime for the headset test. If Metro asks about saf
 mode after the private test exit, choose **No** to retain the normal settings.
 
 Installed DLL SHA256:
-`79ECCA7185F2FBC7E442C7A5E08CBBD23737721CB2EB8EF2EE1EA35D31D95BAF`.
+`A787A2F1FDB80544FD49B68C12E8C895716F000A68A03F716260126A758E326C`.
 
 The development evidence and remaining limits are recorded in
 `HEAD_AIMED_THROWABLES_DEVELOPMENT_2026-10-10.md`.
+
+The knife pouch and all four throwable grab areas now participate in grab-area
+calibration, with either grip selecting/saving the size. The latest pickup/
+calibration candidate still needs live VR acceptance; details are in
+KNIFE_PICKUP_CALIBRATION_FIX_2026-10-10.md.

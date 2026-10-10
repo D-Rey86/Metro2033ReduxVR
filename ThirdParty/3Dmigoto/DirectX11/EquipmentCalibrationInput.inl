@@ -18,7 +18,7 @@ static bool RightCalibrationBox(const EquipmentSnapshot& snapshot,float box[12],
     NativeVisualReplay::MountMultiply(snapshot.right,local,box);
     return NativeVisualReplay::MountFinite(box,12)&&EquipmentBody::Finite(half);
 }
-static int FindRightCalibrationPickup(const EquipmentSnapshot& snapshot){
+static int FindRightCalibrationPickup(const EquipmentSnapshot& snapshot,bool sizing=false){
     float box[12];EquipmentBody::Point half;
     const float scale=TrackingWorldScale();
     if(!std::isfinite(scale)||scale<=0||!RightCalibrationBox(snapshot,box,half))return -1;
@@ -41,11 +41,12 @@ static int FindRightCalibrationPickup(const EquipmentSnapshot& snapshot){
             NativeVisualReplay::MountMultiply(inverse,box,relative);
             // Same native visual units and SAT policy as right-hand syringe pickup.
             for(float& v:relative)v*=scale;
-            if(i<EquipmentGrab::Count){if(!EquipmentGrabHit(i,relative,half))continue;}
+            if(i<EquipmentLayout::Knife||sizing){if(!EquipmentGrabHit(i,relative,half))continue;}
 #if METRO_SHARED_BODY_GRAB
             else if(!BodyThrowableGeometry::Near({relative[3]/scale,relative[7]/scale,relative[11]/scale},{},false))continue;
 #endif
-            const float distance=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
+            float distance=0;const auto bounds=EquipmentGrab::Base(i,scale);
+            for(unsigned r=0;r<3;++r){const float d=relative[r*4+3]-(i>=EquipmentLayout::Knife?(bounds.low[r]+bounds.high[r])*.5f:0.f);distance+=d*d;}
             if(distance<nearest){nearest=distance;hit=int(i);}
         }
     }
@@ -58,9 +59,10 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
     static EquipmentLayout::TwoHandDrag drag;
     static EquipmentGrab::Settings grabSaved=LoadEquipmentGrabSettings(),grabPreview=grabSaved;
     static EquipmentGrab::Repeat repeat[3];
-    static bool previousGrip=false;
+    static bool previousGrips[2]={};static int sizingHand=-1;
     static unsigned long long grabEpoch=0;
-    const bool pressed=grip&&!previousGrip;previousGrip=grip;
+    const bool pressed[2]={grip&&!previousGrips[0],rightGrip&&!previousGrips[1]};
+    previousGrips[0]=grip;previousGrips[1]=rightGrip;
     static unsigned recenter=~0u,device=~0u,rightDevice=~0u;
     static bool releaseGuard=false;
     static bool initialized=false;
@@ -100,13 +102,16 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
     recenter=snapshot.recenter;device=sChargerInputLeftIndex;rightDevice=sHealingInputRightIndex;
     const bool sizing=IsEquipmentGrabCalibrationActive();
     int selected=int(InterlockedCompareExchange(&sEquipmentGrabSelected,0,0));
-    if(!sizing||!valid||!snapshot.leftValid||poseReset||grabEpoch!=snapshot.body.epoch){
+    if(!sizing||!valid||(!snapshot.leftValid&&!snapshot.rightValid)
+        ||(sizingHand==0&&!snapshot.leftValid)||(sizingHand==1&&!snapshot.rightValid)
+        ||poseReset||grabEpoch!=snapshot.body.epoch){
         grabPreview=grabSaved;selected=-1;InterlockedExchange(&sEquipmentGrabSelected,-1);
+        sizingHand=-1;
         for(auto& r:repeat)r=EquipmentGrab::Repeat{};
     }
     grabEpoch=snapshot.body.epoch;
     int hit=-1;float nearest=1e9f;
-    if(active&&valid&&snapshot.leftValid&&!releaseGuard&&(sizing?(pressed&&selected<0):drag.WantsPickup(0,grip))){
+    if(active&&valid&&snapshot.leftValid&&!releaseGuard&&(sizing?(pressed[0]&&selected<0):drag.WantsPickup(0,grip))){
         bool touches[EquipmentLayout::Count]={RenderedHandTouchesChargerHandle(),
             InterlockedCompareExchange(&sGasMaskVisualReady,0,0)&&TouchesVisibleGasMask(snapshot),
             InterlockedCompareExchange(&sFilterVisualReady,0,0)&&TouchesVisibleFilter(snapshot),
@@ -117,7 +122,7 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
         AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
         const float scale=TrackingWorldScale();
 #if METRO_SHARED_BODY_GRAB
-        const bool throwableContact=!sizing&&InterlockedCompareExchange(&sThrowableVisualReady,0,0)
+        const bool throwableContact=InterlockedCompareExchange(&sThrowableVisualReady,0,0)
             &&contact.valid&&snapshot.frame-contact.frame<=1&&contact.epoch==snapshot.body.epoch
             &&contact.recenter==snapshot.recenter&&contact.device==sChargerInputLeftIndex
             &&std::isfinite(scale)&&scale>0;
@@ -131,25 +136,30 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
                     &&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
                     &&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue)){
 #if METRO_SHARED_BODY_GRAB
-                    if(i>=EquipmentLayout::Knife&&!BodyThrowableGeometry::Near(
-                        {relative[3]/scale,relative[7]/scale,relative[11]/scale},{},false))continue;
+                    if(i>=EquipmentLayout::Knife){
+                        if(sizing){if(!EquipmentGrabHit(i,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue)))continue;}
+                        else if(!BodyThrowableGeometry::Near({relative[3]/scale,relative[7]/scale,relative[11]/scale},{},false))continue;
+                    }
 #endif
-                    const float d=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
+                    float d=0;const auto bounds=EquipmentGrab::Base(i,scale);
+                    for(unsigned r=0;r<3;++r){const float delta=relative[r*4+3]-(i>=EquipmentLayout::Knife?(bounds.low[r]+bounds.high[r])*.5f:0.f);d+=delta*delta;}
                     if(d<nearest){nearest=d;hit=int(i);}
                 }
             }
     }
-    if(sizing&&valid&&snapshot.leftValid&&!releaseGuard){
-        if(pressed){
+    int resizePressHand=pressed[0]&&snapshot.leftValid?0:pressed[1]&&snapshot.rightValid?1:-1;
+    if(sizing&&valid&&!releaseGuard){
+        if(resizePressHand>=0){
             if(selected>=0){
                 if(SaveEquipmentGrabSettings(grabPreview)){grabSaved=grabPreview;InterlockedExchange(&sEquipmentCalibrationStatus,7);}
                 else{grabPreview=grabSaved;InterlockedExchange(&sEquipmentCalibrationStatus,8);}
-                selected=-1;
-            }else selected=hit;
+                selected=-1;sizingHand=-1;
+            }else{selected=resizePressHand?FindRightCalibrationPickup(snapshot,true):hit;
+                sizingHand=selected>=0?resizePressHand:-1;}
             InterlockedExchange(&sEquipmentGrabSelected,selected);
             for(auto& r:repeat)r=EquipmentGrab::Repeat{};
-            if(sVRSystem&&sChargerInputLeftIndex<vr::k_unMaxTrackedDeviceCount)
-                sVRSystem->TriggerHapticPulse(sChargerInputLeftIndex,0,1500);
+            const auto resizeDevice=resizePressHand?sHealingInputRightIndex:sChargerInputLeftIndex;
+            if(sVRSystem&&resizeDevice<vr::k_unMaxTrackedDeviceCount)sVRSystem->TriggerHapticPulse(resizeDevice,0,1500);
         }
         if(selected>=0){
             const float axes[3]={width,height,depth};const auto now=GetTickCount64();

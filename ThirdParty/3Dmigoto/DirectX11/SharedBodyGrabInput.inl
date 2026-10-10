@@ -16,6 +16,9 @@ static bool UpdateSharedBodyRightRoute(bool grip,bool leftGrip,bool blocked){
                 ||(sGasMaskVisualWorn&&IsLeftHandNearHead());
         }
         if(!blocked){
+#if defined(METRO_PHYSICAL_THROWABLES)
+            const bool throwableContact=AvailableBodyThrowablePickup(snapshot,1,nullptr)>=0;
+#endif
             if(!sGasMaskVisualWorn&&TouchesVisibleGasMask(snapshot,true))pickup=SharedBodyGrab::Pickup::Mask;
             else if(sGasMaskVisualWorn){
                 if(TouchesVisibleFilter(snapshot,true))pickup=SharedBodyGrab::Pickup::Filter;
@@ -24,12 +27,18 @@ static bool UpdateSharedBodyRightRoute(bool grip,bool leftGrip,bool blocked){
                 void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
                 unsigned bits=0;
                 if(ReadHealingInventory(player,&bits))syringe=FindSharedHealingPickup(snapshot,HealingVisual::Count(bits));
+#if defined(METRO_PHYSICAL_THROWABLES)
+                if(syringe>=0&&ThrowableWinsSyringeContact(snapshot,1,syringe))syringe=-1;
+#endif
                 if(syringe>=0)pickup=SharedBodyGrab::Pickup::Syringe;
             }
             // A syringe at its calibrated chest mount can put the physical
             // controller inside the broad face sphere. Measured item contact
             // wins over that sphere, just as existing filter contact does.
             if(pickup==SharedBodyGrab::Pickup::None&&sGasMaskVisualWorn
+#if defined(METRO_PHYSICAL_THROWABLES)
+                &&!throwableContact
+#endif
                 &&BodyHandNearHead(snapshot,true,.32f)&&!BodyRightNearChest(snapshot)
                 &&!WeaponShoulderDrawAreaOwned(snapshot))pickup=SharedBodyGrab::Pickup::Face;
             contact=pickup!=SharedBodyGrab::Pickup::None;

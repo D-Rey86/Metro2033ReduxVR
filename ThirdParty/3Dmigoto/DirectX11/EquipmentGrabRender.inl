@@ -4,7 +4,7 @@ if(boundary&&phase==2&&ready&&known
     &&sceneUpdate.replay&&generation==current&&G->vrCachedViewValid&&G->vrStereoParamsValid){
     if(grabDevice!=device.Get()){grabRenderer.reset();grabDevice=device.Get();grabFrame=~0u;}
     if(grabFrame!=frame){
-        VRPose::EquipmentGrabBox boxes[10];const unsigned count=VRPose::GetEquipmentGrabBoxes(boxes,10);
+        VRPose::EquipmentGrabBox boxes[EquipmentGrab::MaxBoxes];const unsigned count=VRPose::GetEquipmentGrabBoxes(boxes,EquipmentGrab::MaxBoxes);
 #if defined(METRO_SHARED_BODY_GRAB)
         VRPose::ThrowableHolder holders[4];
         const bool holdersValid=VRPose::GetThrowableHolders(holders);

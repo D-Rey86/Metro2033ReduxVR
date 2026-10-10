@@ -196,3 +196,8 @@ All46 build-source hashes still match candidate04. Source audit and diff checks
 pass. User-facing controls/limits: HEAD_AIMED_THROWABLES_TESTING_2026-10-10.md.
 Next dependency is real headset/controller acceptance, including tracking loss,
 release feel and held positions; alternate skeleton live acceptance remains.
+
+Dustin accepted the overall head-aimed throwing feel but reports syringe priority
+at knife pouch and absent throwable sizing wireframes. Measured/source fixes and
+installed candidate02 qualifications are in KNIFE_PICKUP_CALIBRATION_FIX_2026-10-10.md.
+Native launch remains unchanged; real-controller acceptance of this fix is pending.

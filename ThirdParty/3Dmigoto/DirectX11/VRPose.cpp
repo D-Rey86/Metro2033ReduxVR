@@ -33,6 +33,7 @@
 #include "NativeVisualMount.h"
 #include "EquipmentLayout.h"
 #include "EquipmentGrabGeometry.h"
+#include "EquipmentGrabSettingsFile.h"
 #if defined(METRO_GAS_MASK_VISUAL)
 #include "GasMaskVisualMount.h"
 #include "GasMaskDamage.h"
@@ -10359,6 +10360,10 @@ namespace VRPose {
 #if defined(METRO_GAS_MASK_VISUAL)
 #include "GasMaskVisualInput.inl"
 #include "FilterVisualInput.inl"
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_PHYSICAL_THROWABLES)
+static bool ThrowableWinsSyringeContact(const EquipmentSnapshot&,unsigned,int);
+static int AvailableBodyThrowablePickup(const EquipmentSnapshot&,unsigned,float*);
+#endif
 #include "HealingVisualInput.inl"
 #include "LighterVisualInput.inl"
 #include "PneumaticPumpInput.inl"
@@ -10369,6 +10374,10 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
     unsigned bits=0;
     contacts.syringe=InterlockedCompareExchange(&sHealingVisualReady,0,0)
         &&ReadHealingInventory(player,&bits)?FindHealingPickup(snapshot,HealingVisual::Count(bits)):-1;
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_PHYSICAL_THROWABLES)
+    if(contacts.syringe>=0&&ThrowableWinsSyringeContact(snapshot,0,contacts.syringe))contacts.syringe=-1;
+    contacts.throwable=AvailableBodyThrowablePickup(snapshot,0,nullptr);
+#endif
 }
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "SharedBodyGrabInput.inl"

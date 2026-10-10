@@ -51,7 +51,18 @@ for item,name in enumerate(['knife','grenade','sticky','incendiary']):
   selected=selected[(selected[:,2]>=body[0]+offset[2])&(selected[:,2]<=body[1]+offset[2])]
  centre=np.array([-.5,-9.5,-.5] if item==0 else [-.5,-.5,169.5])*3/8192
  rotation=np.array([[1,0,0],[0,0,-1],[0,1,0]] if item==0 else [[1,0,0],[0,0,1],[0,-1,0]])
- mount=(selected-centre)@rotation.T;bounds.append(np.r_[mount.min(0),mount.max(0)])
+ mount=(selected-centre)@rotation.T
+ if item==0:
+  # Pickup includes the exact rendered pouch as well as the exposed handle.
+  # This changes contact bounds only; held reference transforms stay unchanged.
+  holder=a.native_items/'knife-holder/body'
+  holder_raw=(holder/'vertices.bin').read_bytes()
+  holder_points=np.array([struct.unpack_from('<3h',holder_raw,i) for i in range(0,len(holder_raw),32)])*3/8192
+  holder_indices=np.frombuffer((holder/'indices.bin').read_bytes(),dtype='<u4')
+  holder_points=holder_points[np.unique(holder_indices)]-np.array([-9,-37.5,26])*3/8192
+  holder_points[:,2]+=(75+56.5)*3/8192+.002 # BodyThrowableGeometry::HolderBacking(0)
+  mount=np.vstack([mount,holder_points])
+ bounds.append(np.r_[mount.min(0),mount.max(0)])
  for side in range(2):
   target=np.load(r/props[min(item,1)][side])['item']
   fit_points=points if item<2 else regular_points

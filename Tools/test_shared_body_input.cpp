@@ -1,5 +1,6 @@
 #define NOMINMAX
 #define METRO_SHARED_BODY_GRAB 1
+#define METRO_PHYSICAL_THROWABLES 1
 #include <Windows.h>
 #include <cmath>
 #include <cstdio>
@@ -63,6 +64,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot&,void*,ChestPicku
 static bool fixtureHealing=false;static int fixtureSyringe=-1;
 static bool ReadHealingInventory(void*,unsigned* bits){*bits=fixtureHealing?31:0;return fixtureHealing;}
 static int FindSharedHealingPickup(const EquipmentSnapshot&,unsigned){return fixtureSyringe;}
+static bool fixtureThrowable=false,fixtureThrowableCloser=false;
+static int AvailableBodyThrowablePickup(const EquipmentSnapshot&,unsigned,float*){return fixtureThrowable?0:-1;}
+static bool ThrowableWinsSyringeContact(const EquipmentSnapshot&,unsigned,int){return fixtureThrowable&&fixtureThrowableCloser;}
 #include "../ThirdParty/3Dmigoto/DirectX11/SharedBodyGrabInput.inl"
 static unsigned checks=0;
 static void check(bool value){++checks;if(!value){std::printf("FAIL %u\n",checks);std::exit(1);}}
@@ -128,5 +132,17 @@ int main(){
     check(!tick(false));check(!tick(true));
     check(SharedBodyRightPickup()==SharedBodyGrab::Pickup::Syringe&&sSharedBodyRightSyringe==4);
     check(maskActions==beforeSyringeMaskActions&&sGasMaskVisualWorn);check(!tick(false));
+    // A closer throwable leaves the right press for its own frontend, and the
+    // broad face sphere cannot turn that same press into mask removal.
+    fixtureThrowable=fixtureThrowableCloser=true;
+    check(!tick(true));check(!sSharedBodyRightOwns&&SharedBodyRightPickup()==SharedBodyGrab::Pickup::None);
+    check(maskActions==beforeSyringeMaskActions&&fixtureWorn);check(!tick(false));
+    // A syringe nearer than the throwable still acquires and retains its slot.
+    fixtureThrowableCloser=false;check(!tick(true));
+    check(sSharedBodyRightOwns&&sSharedBodyRightSyringe==4);
+    fixtureThrowableCloser=true;check(!tick(true));check(sSharedBodyRightSyringe==4);check(!tick(false));
+    fixtureSyringe=-1;check(!tick(true));check(!sSharedBodyRightOwns&&maskActions==beforeSyringeMaskActions);check(!tick(false));
+    ChestPickupContacts contact;contact.filter=0;contact.syringe=-1;check(!contact.Any());
+    contact.throwable=0;check(contact.Any());
     std::printf("PASS %u actual shared route / mask / filter arbitration checks\n",checks);
 }

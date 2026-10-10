@@ -1,3 +1,26 @@
+# Latest candidate — knife pickup and grab calibration fix
+
+Dustin tested candidate04: throwing works well, but syringe wins knife pickup;
+left only grabs low on pouch, right cannot. Throwable wireframes absent.
+Diagnosed measured pouch/hand/syringe overlap plus fixed legacy5 sizing/render
+limits. Candidate c35-knife-calibration-fix-02 is INSTALLED, not live-VR-accepted.
+DLLA787A2F1FDB80544FD49B68C12E8C895716F000A68A03F716260126A758E326C.
+Baseline44 paths at H:/MetroVR-private-work/body-throwables-20261009/knife-calibration-fix01/receipt.json.
+Final expected44 paths match (onlyDLL/PDBreplaced). Native throwing and allheld
+transforms/rigs unchanged. Syringe/throwable overlap chooses closer eligible
+centre, knife pickup includes exact rendered pouch, broad face sphere cannot
+steal throwable contact. Mask/filter contact/retained ownership preserved.
+Calibration supports9 types, either hand,15box capacity, V1->V2size migration.
+150277geometry/storage,89body,80shared-route checks and hardware/WARP stereo
+renderer checks pass; fullbuild49sourcehashes match. Live VR still needed.
+No Metro launched, normal SteamVRserver3480 preserved; Dustin is present so
+follow desktop-presence and supervised-launch readiness rules. Do not stop/reset
+his session based on results. See KNIFE_PICKUP_CALIBRATION_FIX_2026-10-10.md.
+Dustin may place knives on arms after IK; future preference, no IK work started.
+
+---
+Superseded runtime records below.
+
 # Installed test build — October 10
 
 No Metro or private SteamVR process remains. Candidate04 is installed:

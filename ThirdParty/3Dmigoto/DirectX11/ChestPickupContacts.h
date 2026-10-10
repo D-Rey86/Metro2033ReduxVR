@@ -4,5 +4,6 @@
 struct ChestPickupContacts {
     int filter=-1;
     int syringe=-2;
-    bool Any() const {return filter==1||syringe>=0;}
+    int throwable=-1;
+    bool Any() const {return filter==1||syringe>=0||throwable>=0;}
 };

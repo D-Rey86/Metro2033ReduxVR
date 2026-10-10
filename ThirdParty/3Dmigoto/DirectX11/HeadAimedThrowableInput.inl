@@ -40,7 +40,7 @@ bool GetThrowableHeldPose(float submitted[12],unsigned* item){
     if(!hand.ItemFromReference(BodyThrowableHeldGeometry::ReferenceFromItem(unsigned(state.hand),unsigned(state.item)),submitted,native,physical))return false;
     *item=unsigned(state.item);return true;
 }
-static int FindThrowablePickup(const EquipmentSnapshot& snapshot,unsigned hand,const BodyThrowableDisplay::Stock& stock){
+static int FindThrowablePickupUncached(const EquipmentSnapshot& snapshot,unsigned hand,const BodyThrowableDisplay::Stock& stock,float* distance){
     using namespace NativeVisualReplay;
     const float scale=TrackingWorldScale();if(!std::isfinite(scale)||scale<=0)return -1;
     float box[12],controller[12];EquipmentBody::Point half{};HandContactDescriptor left;
@@ -62,13 +62,64 @@ static int FindThrowablePickup(const EquipmentSnapshot& snapshot,unsigned hand,c
             MountMultiply(inverse,box,relative);for(float& value:relative)value*=scale;}
         else{float mount[12];if(!TrackingItemToHead(snapshot.head,item,scale,mount)
             ||!ChargerHandleGrab::ContactInHandle(controller,left.controllerFromModel,mount,G->vrEyeOffsetView[0],relative))continue;}
-        if(!BodyThrowableGrab::Hit(i,relative,half))continue;
+        if(!EquipmentGrabHit(EquipmentLayout::Knife+i,relative,half))continue;
         // Native grenade meshes have different authored origins. Rank actual
         // contacted bodies rather than unrelated mount translations.
         const float d=BodyThrowableGrab::CentreDistanceSquared(i,relative);
         if(d<nearest){nearest=d;best=int(i);}
     }
+    if(distance)*distance=nearest;
     return best;
+}
+static int FindThrowablePickup(const EquipmentSnapshot& snapshot,unsigned hand,const BodyThrowableDisplay::Stock& stock,float* distance=nullptr){
+    if(hand>1)return -1;
+    // Syringe arbitration and acquisition reuse the same completed snapshot.
+    // Input-thread-only cache; never perform the same item/contact SAT twice.
+    struct ContactCache {unsigned frame=~0u,recenter=0,profiles=0;unsigned long long epoch=0;
+        BodyThrowableDisplay::Stock stock;int item=-1;float distance=1e9f;};
+    static ContactCache cached[2];auto& c=cached[hand];
+    const unsigned profiles=unsigned(InterlockedCompareExchange(&sThrowableProfilesReady[hand],0,0));
+    if(c.frame!=snapshot.frame||c.epoch!=snapshot.body.epoch||c.recenter!=snapshot.recenter
+        ||c.profiles!=profiles||c.stock.known!=stock.known||memcmp(c.stock.counts,stock.counts,sizeof(stock.counts))){
+        c.frame=snapshot.frame;c.epoch=snapshot.body.epoch;c.recenter=snapshot.recenter;c.profiles=profiles;c.stock=stock;
+        c.distance=1e9f;c.item=FindThrowablePickupUncached(snapshot,hand,stock,&c.distance);
+    }
+    if(distance)*distance=c.distance;return c.item;
+}
+// Resolve only syringe/throwable ambiguity. Existing mask/filter/charger/lighter
+// routing and retained presses keep their established ownership.
+static int AvailableBodyThrowablePickup(const EquipmentSnapshot& snapshot,unsigned hand,float* distance){
+    if(hand>1||IsEquipmentCalibrationActive()||VRMenu::IsOpen()
+        ||IsPauseMenuExpected()||!IsGameplayModeActive()||IsJournalPresented()
+        ||VRMenu::GetSettings().gamepadMode||VRMenu::GetSettings().leftHandedMode
+        ||ScriptedHandPerformanceActive()||IsChargerVisualActive()
+        ||!InterlockedCompareExchange(&sThrowableVisualReady,0,0)
+        ||(hand&&!IsNativePrimaryEmptyForFreeHand()))return -1;
+    void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
+    if(!player||!sGasMaskVisualKnown||sGasMaskVisualFrame!=snapshot.frame)return -1;
+    PhysicalThrowables::HandFrame frame;
+    if(!GetPhysicalThrowableHand(hand!=0,&frame)||!frame.referenceValid)return -1;
+    const auto stock=ThrowableStockForFrame(snapshot.frame,player);
+    return FindThrowablePickup(snapshot,hand,stock,distance);
+}
+static bool ThrowableWinsSyringeContact(const EquipmentSnapshot& snapshot,unsigned hand,int syringe){
+    if(syringe<0)return false;
+    float throwableDistance;
+    if(AvailableBodyThrowablePickup(snapshot,hand,&throwableDistance)<0)return false;
+    float item[12],relative[12];EquipmentBody::Point half;const float scale=TrackingWorldScale();
+    if(!EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(unsigned(syringe)),item))return false;
+    if(hand){float inverse[12],box[12];
+        if(!SharedRightHandBox(snapshot,box,half)||!NativeVisualReplay::MountInverse(item,inverse))return false;
+        NativeVisualReplay::MountMultiply(inverse,box,relative);for(float& v:relative)v*=scale;
+    }else{HandContactDescriptor contact;
+        AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
+        float controller[12],mount[12];
+        if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller)
+            ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
+            ||!ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue))return false;
+    }
+    const float syringeDistance=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
+    return throwableDistance<syringeDistance;
 }
 static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,bool rightBusy,bool haveLeft,bool haveRight,
     bool leftTrigger=false,bool rightTrigger=false){
