@@ -9,6 +9,10 @@
     static bool throwablePoseValid=false;
     static VRPose::ThrowableHolder holders[4];
     static float throwableParent[8][12];
+#if defined(METRO_PHYSICAL_THROWABLES)
+    static bool heldThrowableValid=false;static unsigned heldThrowableItem=0;
+    static float heldThrowableParent[12];
+#endif
     if(sceneUpdate.invalidate){throwableGate=Boundary{};throwableFrame=~0u;throwablePoseValid=false;}
     if(ready&&device&&!attemptedThrowables){
         attemptedThrowables=true;
@@ -50,6 +54,10 @@
                 throwablePoseValid=throwablePoseValid&&ComposeHeadCenteredMount(holders[0].mount,G->vrViewCorrection3x4,
                     G->vrEyeOffsetView[0],mesh,throwableParent[4]);}
         }
+#if defined(METRO_PHYSICAL_THROWABLES)
+        heldThrowableValid=throwablePoseValid&&VRPose::GetThrowableHeldPose(heldThrowableParent,&heldThrowableItem)
+            &&heldThrowableItem<2;
+#endif
     }
     const bool allowed=throwablePoseValid&&generation==current;
     if(!boundary)throwableGate.Draw(frame,current,phase,allowed);
@@ -81,6 +89,15 @@
                             for(auto& eye:eyes)eye.liveTextures[0]=grenadeCounts[i-1].View();}
                         passed=throwable[i]->ForReplay(0)->ReplayStereo(context,eyes);}
                 }
+#if defined(METRO_PHYSICAL_THROWABLES)
+                if(passed&&heldThrowableValid){
+                    memcpy(instance,heldThrowableParent,12*sizeof(float));
+                    // Reuse the same cached mesh and count texture. The ink is
+                    // contextual to the holder, including while picking it up.
+                    for(auto& eye:eyes)eye.liveTextures[0]=heldThrowableItem?grenadeCounts[heldThrowableItem-1].View():nullptr;
+                    passed=throwable[heldThrowableItem]->ForReplay(0)->ReplayStereo(context,eyes);
+                }
+#endif
             }
             throwableGate.Complete(permission,passed);
         }

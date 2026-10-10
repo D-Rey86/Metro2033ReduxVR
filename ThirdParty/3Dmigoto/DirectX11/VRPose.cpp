@@ -8954,11 +8954,12 @@ namespace VRPose {
 	static void DispatchPendingNightVisionAction();
 #if defined(METRO_PHYSICAL_THROWABLES)
     static void DispatchPhysicalNative();
+    static bool HeadAimedNativeReleaseEnabled();
 #endif
 	static void DispatchPendingNativeFlashlightAction()
 	{
 #if defined(METRO_PHYSICAL_THROWABLES)
-        DispatchPhysicalNative();
+        if(HeadAimedNativeReleaseEnabled())DispatchPhysicalNative();
 #endif
 #if defined(METRO_WEAPON_HOLSTER)
         DispatchWeaponHolster();
@@ -10370,12 +10371,16 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 }
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "SharedBodyGrabInput.inl"
+#if defined(METRO_PHYSICAL_THROWABLES)
+static int ThrowableReservedItem();
+#endif
 #include "BodyThrowableVisual.inl"
 #if defined(METRO_PHYSICAL_THROWABLES)
 #if !defined(METRO_WEAPON_HOLSTER)
 #error Physical throwables require the verified weapon/equipment adapter
 #endif
 #include "PhysicalThrowableNative.inl"
+#include "HeadAimedThrowableInput.inl"
 #endif
 #endif
 #include "EquipmentCalibrationInput.inl"
@@ -11100,6 +11105,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
             UpdateFilterVisualInput(false,true);
             UpdateHealingVisualInput(false,true,false);
             InterlockedExchange(&sSharedBodyLeftBusy,0);
+#if defined(METRO_PHYSICAL_THROWABLES)
+            UpdateThrowableBodyInput(false,false,true,true,false,false);
+#endif
 #endif
 			return;
         }
@@ -11147,7 +11155,13 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 #endif
         static bool wasLeftGripForWeaponAcquire = false;
 #if defined(METRO_SHARED_BODY_GRAB)
-        const bool sharedLeftBlocked=sSharedLeftRelease.Update(SharedBodyRightOwns(),leftGrip);
+        const bool sharedOtherBlocksLeft=sSharedLeftRelease.Update(SharedBodyRightOwns(),leftGrip);
+#if defined(METRO_PHYSICAL_THROWABLES)
+        const bool throwableLeftBlock=ThrowableOwnsHand(0),throwableRightBlock=ThrowableOwnsHand(1);
+        const bool sharedLeftBlocked=sharedOtherBlocksLeft||throwableLeftBlock;
+#else
+        const bool sharedLeftBlocked=sharedOtherBlocksLeft;
+#endif
 #else
         const bool sharedLeftBlocked=false;
 #endif
@@ -11206,10 +11220,17 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
         const bool chargerGripConsumed = UpdateNativeChargerGesture(equipmentGrip);
 #if defined(METRO_SHARED_BODY_GRAB)
         const bool sharedRightRoute=UpdateSharedBodyRightRoute(weaponGrip,leftGrip,
-            calibrationOwnsInput||pumpGripConsumed||chargerGripConsumed||lighterGripConsumed);
+            calibrationOwnsInput||pumpGripConsumed||chargerGripConsumed||lighterGripConsumed
+#if defined(METRO_PHYSICAL_THROWABLES)
+            ||throwableRightBlock
+#endif
+            );
         sSharedLeftRelease.Update(sharedRightRoute,leftGrip);
         const bool bodyGrip=sharedRightRoute?weaponGrip:leftGrip;
         UpdateWeaponShoulder(haveRight,weaponGrip,sharedRightRoute||calibrationOwnsInput||VRMenu::IsOpen()
+#if defined(METRO_PHYSICAL_THROWABLES)
+            ||throwableRightBlock
+#endif
             ||(haveRight&&right.rAxis[1].x>.1f)||(haveLeft&&left.rAxis[1].x>.5f)
             ||(haveLeft&&(left.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))));
 #else
@@ -11258,8 +11279,19 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
         }
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
+#if defined(METRO_PHYSICAL_THROWABLES)
+        UpdateThrowableBodyInput(leftGrip,weaponGrip,
+            calibrationOwnsInput||sharedOtherBlocksLeft||pumpGripConsumed||lighterGripConsumed||chargerGripConsumed
+                ||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed
+                ||InterlockedCompareExchange(&sTwoHandGripAcquireAuthorized,0,0)!=0,
+            calibrationOwnsInput||sharedRightRoute,haveLeft,haveRight);
+#endif
         InterlockedExchange(&sSharedBodyLeftBusy,!sharedRightRoute
-            &&(pumpGripConsumed||lighterGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed)?1:0);
+            &&(pumpGripConsumed||lighterGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed
+#if defined(METRO_PHYSICAL_THROWABLES)
+                ||ThrowableOwnsHand(0)
+#endif
+                )?1:0);
 #endif
 #else
 		const bool healingGripConsumed=false;

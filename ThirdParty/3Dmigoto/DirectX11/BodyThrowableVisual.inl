@@ -34,6 +34,14 @@ static bool ReadThrowableStock(void* player,BodyThrowableDisplay::Stock* stock){
         return equipment==*(const BYTE**)((const BYTE*)player+0xB70);
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
+static BodyThrowableDisplay::Stock ThrowableStockForFrame(unsigned frame,void* player){
+    static SRWLOCK lock=SRWLOCK_INIT;
+    static unsigned cachedFrame=~0u;static void* cachedPlayer=nullptr;
+    static BodyThrowableDisplay::Stock stock;
+    AcquireSRWLockExclusive(&lock);
+    if(frame!=cachedFrame||player!=cachedPlayer){stock={};if(!ReadThrowableStock(player,&stock))stock={};cachedFrame=frame;cachedPlayer=player;}
+    const auto result=stock;ReleaseSRWLockExclusive(&lock);return result;
+}
 
 bool GetThrowableHolders(ThrowableHolder out[4]){
     if(!out||!InterlockedCompareExchange(&sThrowableVisualReady,0,0)||!IsGameplayModeActive()
@@ -51,9 +59,11 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
     if(cachedFrame==snapshot.frame&&cachedRecenter==snapshot.recenter&&cachedEpoch==snapshot.body.epoch&&cachedPlayer==player){
         memcpy(out,cached,sizeof(cached));return true;
     }
-    static unsigned stockFrame=~0u;static void* stockPlayer=nullptr;
-    static BodyThrowableDisplay::Stock stock;
-    if(stockFrame!=snapshot.frame||stockPlayer!=player){stock={};if(!ReadThrowableStock(player,&stock))stock={};stockFrame=snapshot.frame;stockPlayer=player;}
+    auto stock=ThrowableStockForFrame(snapshot.frame,player);
+#if defined(METRO_PHYSICAL_THROWABLES)
+    const int reserved=ThrowableReservedItem();
+    if(reserved>=0&&reserved<4&&stock.counts[reserved])--stock.counts[reserved];
+#endif
     EquipmentBody::Point rightPalm={};bool rightValid=false;
     HandContactDescriptor contact;
     AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);

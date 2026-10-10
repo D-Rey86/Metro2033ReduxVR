@@ -22803,6 +22803,26 @@ static bool ApplyFreeHandFingerPose(bool left,float*palette,size_t count,bool ex
         :(left?L"VisualGestures/native-hands/normal-left.rig":L"VisualGestures/native-hands/normal-right.rig");
     const unsigned palm=lateVisible?(left?57:126):(left?51:105);
     const unsigned first=lateVisible?(left?3:72):(left?0:54);
+#if defined(METRO_PHYSICAL_THROWABLES)
+    // Load the two measured holding profiles while this hand is still free.
+    // Initialize is a constant-time cached readiness check after the first call.
+    static HandArticulation::Runtime held[2][2][2];
+    static const wchar_t* paths[2][2][2]={
+        {{L"VisualGestures/held-throwable-hands/knife-normal-left.rig",L"VisualGestures/held-throwable-hands/regular-normal-left.rig"},
+         {L"VisualGestures/held-throwable-hands/knife-normal-right.rig",L"VisualGestures/held-throwable-hands/regular-normal-right.rig"}},
+        {{L"VisualGestures/held-throwable-hands/knife-late-left.rig",L"VisualGestures/held-throwable-hands/regular-late-left.rig"},
+         {L"VisualGestures/held-throwable-hands/knife-late-right.rig",L"VisualGestures/held-throwable-hands/regular-late-right.rig"}}};
+    auto& holding=held[lateVisible?1:0][left?0:1];unsigned mask=0;
+    for(unsigned i=0;i<2;++i)if(holding[i].Initialize(paths[lateVisible?1:0][left?0:1][i],palm,first))mask|=1u<<i;
+    VRPose::SetThrowableHandProfilesReady(left,mask);
+    unsigned item=0;
+    if(VRPose::GetThrowableHoldingProfile(left,&item)){
+        if(item>=2||!(mask&(1u<<item)))return false;
+        const float pressure=curls[2];curls[0]=1;
+        for(unsigned i=1;i<5;++i)curls[i]=pressure;
+        return holding[item].Apply(G->frame_no,curls,palette,count,false);
+    }
+#endif
     if(!rig.Initialize(path,palm,first))return false;
     const bool applied=rig.Apply(G->frame_no,curls,palette,count,exactClosed);
     if(applied&&!left&&lateVisible)sLateVisibleFreeRightFrame=G->frame_no;
