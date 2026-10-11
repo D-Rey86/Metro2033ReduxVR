@@ -22,6 +22,7 @@ static unsigned sLateVisibleFreeRightFrame=~0u;
 #endif
 #include "JournalHandRouting.h"
 #include "LateVisibleChargerRightPalm.h"
+#include "FreeHandPlacement.h"
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "SharedBodyGrab.h"
 #include "SharedHandContactBounds.h"
@@ -17307,7 +17308,15 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 				// Rotating offsets as large as 40 cm by D made the grip orbit as the
 				// player/controller turned, even though rotation already happens
 				// about that grip below.
-				const float controllerSpaceAdjust[3] = { adj[0], adj[1], adj[2] };
+				float controllerSpaceAdjust[3] = { adj[0], adj[1], adj[2] };
+				// Unlike weapon grip corrections, the free hand's saved position
+				// is a mounting offset from the controller to its anatomical palm.
+				// Keeping it fixed in head space detaches that mounting point as
+				// the controller turns. Preserve its settled pose and carry the
+				// offset with the same physical rotation as the hand. The charger
+				// has its own verified native placement/calibration contract.
+				if (rightHandOnly && !chargerRightHand)
+					FreeHandPlacement::RotateOffset(D, adj, controllerSpaceAdjust);
 				// Put the grip AT the controller.
 				//
 				// The old form was rest-anchor plus a hand-picked offset:

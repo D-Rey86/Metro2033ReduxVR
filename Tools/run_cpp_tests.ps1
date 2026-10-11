@@ -28,6 +28,7 @@ $tests = @(
     @{ Source = 'test_hand_articulation_runtime.cpp'; Extra = @(); Isolated = $true },
     @{ Source = 'test_hand_arm_ik.cpp'; Extra = @() },
     @{ Source = 'test_weapon_holster.cpp'; Extra = @() },
+    @{ Source = 'test_free_hand_placement.cpp'; Extra = @() },
     @{ Source = 'test_equipment_layout.cpp'; Extra = @('/wd4505'); Isolated = $true; Fixture = @('fixtures/approved_vr_equipment_layout_2026-10-09.txt','fixtures/approved_vr_equipment_layout.txt') },
     @{ Source = 'test_pneumatic_pump.cpp'; Extra = @() },
     @{ Source = 'test_helsing_pump.cpp'; Extra = @() },

@@ -1,3 +1,36 @@
+# Latest result: holstered right-hand mount follows controller rotation
+
+c42-free-right-hand-mount-01 is INSTALLED and qualified in private Metro.
+Dustin accepted the c41 grenade fuse appearance; those sources are unchanged.
+The independent right hand had a saved palm mounting offset fixed in head
+coordinates while its parent rotated. A measured replay established the cause.
+The offset now rotates by the existing physical delta before view cancellation,
+preserving the exact neutral pose. Charger and weapon placement remain unchanged.
+
+DLL SHA256: 942B2F9953CDEBF7FBF0E80F7EF2F77205CD87E6239E14E882B93CF638912EDD
+PDB SHA256: EB31B9D7EBBFFA17A10FCA4A96D6CD24A31B30446E3DC51DDDC159FEA6CF5696
+Branch: codex/head-aimed-body-throwables
+Owner: docs/FREE_RIGHT_HAND_ROTATION_2026-10-11.md
+Evidence/rollback: H:/MetroVR-private-work/body-throwables-20261009/native-fuse-20261011/hand-pivot01
+Fresh baseline-receipt.json covers 44 files and the accepted c41 DLL/PDB.
+
+Normalized controller-relative mount drift: baseline .125328 m; candidate
+2.00e-7 m over +/-0.6-radian yaw/pitch/roll. Both neutral hand transforms match
+exactly; left hand unchanged. Both-eye captures inspected. Right knife, regular
+grenade and syringe pickup/carry/rotation/cancel passed; grenade arming/fuse,
+analog curls and shoulder drawing/reholstering passed without stock consumption.
+Eight targeted C++ tests pass. Live scope is current normal-hand profile, 1.0x;
+physical headset feel and other level/hardware coverage are not claimed.
+
+All 52 compiled source hashes match; only HackerContext.cpp and new
+FreeHandPlacement.h differ from c41. No new queries, reads, allocations or
+release diagnostics. Private Metro exited through Quit Game; owned private
+SteamVR stopped. All 44 baseline files restored/hash verified, then qualified
+DLL/PDB installed. Only those two protected files differ. No game/runtime remains.
+Saves, normal settings, layout/calibration and eight hand rigs are unchanged.
+Next: Dustin's normal-headset check of free right-hand rotation. Preserve that
+active session until he requests a restart/close. Heavy artifacts remain on H:.
+
 # Latest result: flat held-fuse layer removed; smoke preserved
 
 c41-native-fuse-no-flat-01 is INSTALLED and qualified in private gameplay.
