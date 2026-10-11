@@ -1,3 +1,34 @@
+# Latest result: revised reference-style fuse sparks installed
+
+Dustin approved normal/private runtime switch: "We can try it and see how it looks."
+c39-reference-spark-streaks-02 INSTALLED after Dead City private gameplay tests.
+DLL 3D73738D7C66E4920B75C672B330704FE81F8B0D77CAC5AEF4324D7A83093A03.
+PDB 48E31DA971C9D82847F9CD4B34CFCB429022500705F60C16FA3634888F863AEF.
+Original yellow core + 25 irregular 3D spark ribbons, no copied video artwork.
+Both eyes/both hands/all three grenade types captured; regular and sticky
+state traces prove prepared-only cue and one native consumption per throw.
+Incendiary both hands captured; stock4->2, but right throw lacks full trace.
+Timed right incendiary pause cancellation hides cue/item; stock unchanged.
+GPU/WARP stereo/alpha/context and calibration/count tests already passed;
+50 production source hashes verified again before final installation.
+First launch exited before prepared FX; c38 restored immediately, then c38
+and exact c39 retry stayed running. Cause unproven; no guessed startup fix.
+All owned Metro/private SteamVR processes closed. Restored/verified44 protected
+paths before installing only c39 DLL/PDB. Saves, user settings, normal SteamVR/
+OpenVR registry, layout/calibration and eight hand rigs match pre-test baseline.
+Evidence H:/MetroVR-private-work/body-throwables-20261009/fuse-reference-20261010:
+restored-baseline44.json, final-protected44.json, candidate-throws01.jsonl,
+candidate-sticky-cancel01.jsonl, candidate-cancel02.jsonl, stereo BMPs.
+Sticky fixture private/process-local only: independent reader proves0->2->1->0;
+redirected fixture callback log empty, not evidence. No fixture installed.
+See GRENADE_SPARK_REFERENCE_2026-10-10.md for evidence and qualification limits.
+Preserved rollback c38 / source9d6d570; artwork source committed583f770.
+Await Dustin's normal headset visual acceptance. No active user test session;
+do not launch a supervised normal VR game without headset/runtime Ready.
+No AMD hardware or whole-game frame-time result claimed. No subagents.
+
+---
+
 # Latest work: reference-style fuse sparks candidate, not installed
 
 Dustin says c38 is visible but visually poor; supplied watermarked fuse-sparks
