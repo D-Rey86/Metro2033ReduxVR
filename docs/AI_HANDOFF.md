@@ -1,3 +1,31 @@
+# Latest result: prepared grenade fuse cue installed
+
+Dustin accepted c37 pickup improvement, then requested visible fuse feedback
+and authorized private game/SteamVR work. Original procedural ember + five
+sparks at measured native mesh fuse ends, regular/sticky/incendiary either hand.
+Uses existing Armed state. No cooking timer or projectile FX change; native
+throw/inventory/timing, all hand transforms and calibration remain unchanged.
+
+INSTALLED c38-prepared-fuse-cue-01:
+DLL 8B5EB9D214CBDF6818218C3FB422D5A09933D2C1CACCE0B3A804FF719242EE17.
+PDB B6652438AB52CDBCDB7D152C7AB7F225E3F261D5A688857703EACD99B9D52003.
+Full build50sourcehashes, GPU/WARP fuse/stereo/alpha/context tests and existing
+ownership990/pickup89/routing80/healing163+633/calibration/count tests pass.
+Actual Dead City private tests: all3types/bothhands cue, persists after trigger
+release, one consumption/throw. Timed pause cancellation hides cue/held item,
+stock unchanged. Earlier externally timed Escape missed window; excluded.
+Sticky process-local fixture2 consumed; refused delayed restore after interface
+changed; current stock0. No fixture in installed build.
+All owned Metro/private SteamVR processes closed. 44 protected paths verified
+baseline plus testedDLL/PDB only; saves/settings/layout/calibration/8rigs intact.
+Evidence H:/MetroVR-private-work/body-throwables-20261009/fuse-cue-20261010.
+Baseline before-fuse-cue01/receipt.json and accepted source3d98ab4 retained.
+See GRENADE_FUSE_CUE_2026-10-10.md. Need Dustin's headset visibility/comfort
+acceptance; private nullHMD does not establish that. No active test session.
+
+---
+Previous records follow.
+
 # Current result: knife/syringe arbitration fixed on both hands
 
 Dustin authorized private desktop/runtime tests with "Go ahead." c35 source

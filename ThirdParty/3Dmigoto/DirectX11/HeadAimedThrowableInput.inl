@@ -4,6 +4,7 @@ struct ThrowableHoldingState {
     int hand=-1,item=-1;
     unsigned frame=~0u,recenter=0;
     unsigned long long epoch=0;
+    bool prepared=false;
 };
 static SRWLOCK sThrowableHoldingLock=SRWLOCK_INIT;
 static ThrowableHoldingState sThrowableHolding;
@@ -30,7 +31,8 @@ bool GetThrowableHoldingProfile(bool left,unsigned* item){
     if(state.hand!=(left?0:1)||state.item<0||G->frame_no-state.frame>1)return false;
     *item=unsigned(state.item);return true;
 }
-bool GetThrowableHeldPose(float submitted[12],unsigned* item){
+bool GetThrowableHeldPose(float submitted[12],unsigned* item,bool* prepared){
+    if(prepared)*prepared=false;
     if(!submitted||!item||InterlockedCompareExchange(&sThrowableNativePending,0,0))return false;const auto state=ReadThrowableHolding();
     if(state.hand<0||state.item<0||G->frame_no-state.frame>1||VRMenu::IsOpen()
         ||IsPauseMenuExpected()||IsEquipmentCalibrationActive()||!IsGameplayModeActive())return false;
@@ -38,7 +40,7 @@ bool GetThrowableHeldPose(float submitted[12],unsigned* item){
     if(!GetPhysicalThrowableHand(state.hand!=0,&hand)||hand.epoch!=state.epoch||hand.recenter!=state.recenter)return false;
     float native[16],physical[3];
     if(!hand.ItemFromReference(BodyThrowableHeldGeometry::ReferenceFromItem(unsigned(state.hand),unsigned(state.item)),submitted,native,physical))return false;
-    *item=unsigned(state.item);return true;
+    *item=unsigned(state.item);if(prepared)*prepared=state.prepared;return true;
 }
 static int FindThrowablePickupUncached(const EquipmentSnapshot& snapshot,unsigned hand,const BodyThrowableDisplay::Stock& stock,float* distance){
     using namespace NativeVisualReplay;
@@ -180,6 +182,7 @@ static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,
     InterlockedExchange(&sThrowableNativePending,sHeadAimedThrowInteraction.Pending()?1:0);
     ThrowableHoldingState next;next.hand=sHeadAimedThrowInteraction.Owner();next.item=sHeadAimedThrowInteraction.HeldItem();
     next.frame=have?snapshot.frame:G->frame_no;next.epoch=c.epoch;next.recenter=c.recenter;
+    next.prepared=next.item>0&&!sHeadAimedThrowInteraction.Pending()&&sHeadAimedThrowInteraction.Armed();
     AcquireSRWLockExclusive(&sThrowableHoldingLock);sThrowableHolding=next;ReleaseSRWLockExclusive(&sThrowableHoldingLock);
     InterlockedExchange(&sThrowableHeldHand,next.hand);
     if((event.action==Action::Acquire||event.action==Action::Arm)&&sVRSystem&&event.hand<2&&c.devices[event.hand]<vr::k_unMaxTrackedDeviceCount)
