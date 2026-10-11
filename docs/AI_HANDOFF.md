@@ -1,3 +1,36 @@
+# Latest result: native grenade fuse effects installed
+
+c40-native-held-fuse-03 is INSTALLED and privately qualified. This supersedes
+c39's rejected procedural sparks. Regular, sticky and incendiary grenades use
+the game's native weapons\fitil and weapons\fitil_smoke in either hand.
+The cue follows the measured fuse tip, survives long holds by reusing native
+visual cycles, and clears on cancellation/release. No damage/cooking timer or
+inventory change is added by the cue.
+
+DLL SHA256: 3894A908D202D9E6C3DC8E620CF66A76A39598C60E489FE9654B7843C459884E
+PDB SHA256: 04E26969DE48CDC758328388A355890FE4E15681292FDB52E520CA07F309668A
+Branch: codex/head-aimed-body-throwables
+Owner: docs/NATIVE_HELD_FUSE_2026-10-10.md
+Evidence: H:/MetroVR-private-work/body-throwables-20261009/native-fuse-20261010
+Rollback: before-native-fuse40-runtime01/receipt.json (44 protected paths).
+All saves, normal SteamVR/OpenVR settings, calibration/layout and eight hand
+rigs were restored and hash verified; only qualified DLL/PDB differ. All owned
+private Metro/SteamVR processes are closed. Normal headset visual acceptance
+is the next user check. No normal/supervised VR session was launched.
+
+Short native throws passed all three grenade types in both hands. The final
+build also passed a 16.985-second armed hold, controller translation and
+45-degree rotation, both-eye captures, and pause cancellation without stock
+consumption. Native wrappers are reused across visual cycles. c40-02 expired
+its native effects during long holds and was immediately rolled back; do not
+install it. Use actual recorded item enums when classifying replay artifacts.
+One right sticky target selected a nearby regular grenade while stock remained;
+the separate actual right sticky check passed. Pickup code is unchanged.
+
+Heavy build objects/captures stayed on H:. Automatic approval review rejected
+deleting disposable c40 intermediates with "blocked by policy"; they remain.
+Do not delete the snapshots, candidate DLL/PDBs or native RE/runtime receipts.
+
 # Latest result: revised reference-style fuse sparks installed
 
 Dustin approved normal/private runtime switch: "We can try it and see how it looks."

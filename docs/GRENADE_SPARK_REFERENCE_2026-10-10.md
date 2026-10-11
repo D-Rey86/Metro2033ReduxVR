@@ -1,3 +1,12 @@
+# Superseded by native fuse effects
+
+Dustin rejected c39's procedural artwork and identified a native lit fuse on
+the regular grenade. Native `weapons\fitil` and `weapons\fitil_smoke` now replace
+the procedural draw for all held grenade types. Qualified c40-03 is installed;
+see [the native fuse handoff](NATIVE_HELD_FUSE_2026-10-10.md) for runtime proof,
+native cycle handling, protected-state restoration and remaining headset QA.
+The older c39 records below remain rollback/history evidence.
+
 # Fuse reference improvement candidate
 
 Dustin reports c38 is visible but visually unsatisfactory, and provided

@@ -42,6 +42,7 @@ bool GetThrowableHeldPose(float submitted[12],unsigned* item,bool* prepared){
     if(!hand.ItemFromReference(BodyThrowableHeldGeometry::ReferenceFromItem(unsigned(state.hand),unsigned(state.item)),submitted,native,physical))return false;
     *item=unsigned(state.item);if(prepared)*prepared=state.prepared;return true;
 }
+#include "NativeThrowableFuse.inl"
 static int FindThrowablePickupUncached(const EquipmentSnapshot& snapshot,unsigned hand,const BodyThrowableDisplay::Stock& stock,float* distance){
     using namespace NativeVisualReplay;
     const float scale=TrackingWorldScale();if(!std::isfinite(scale)||scale<=0)return -1;
@@ -150,9 +151,11 @@ static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,
     BodyThrowableDisplay::Stock stock;if(c.enabled)stock=ThrowableStockForFrame(snapshot.frame,player);
     c.known=stock.known;memcpy(c.counts,stock.counts,sizeof(c.counts));
     PhysicalNativeRequest releaseRequest;
+    PhysicalThrowables::HandFrame fuseHand;bool haveFuseHand=false;
     for(unsigned h=0;h<2;++h){
         auto& hand=c.hands[h];PhysicalThrowables::HandFrame frame;
         hand.valid=c.enabled&&haveInput[h]&&GetPhysicalThrowableHand(h!=0,&frame)&&frame.referenceValid;
+        if(hand.valid&&sHeadAimedThrowInteraction.Owner()==int(h)){fuseHand=frame;haveFuseHand=true;}
         hand.free=hand.valid&&!busy[h]&&(!h||IsNativePrimaryEmptyForFreeHand());
         if(hand.free&&!hand.grip&&sHeadAimedThrowInteraction.Owner()==int(h)
             &&InterlockedCompareExchange(&sPhysicalNativeReady,0,0)){
@@ -185,6 +188,7 @@ static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,
     next.prepared=next.item>0&&!sHeadAimedThrowInteraction.Pending()&&sHeadAimedThrowInteraction.Armed();
     AcquireSRWLockExclusive(&sThrowableHoldingLock);sThrowableHolding=next;ReleaseSRWLockExclusive(&sThrowableHoldingLock);
     InterlockedExchange(&sThrowableHeldHand,next.hand);
+    NativeThrowableFuse::Tick(next,player,haveFuseHand?&fuseHand:nullptr);
     if((event.action==Action::Acquire||event.action==Action::Arm)&&sVRSystem&&event.hand<2&&c.devices[event.hand]<vr::k_unMaxTrackedDeviceCount)
         sVRSystem->TriggerHapticPulse(c.devices[event.hand],0,1000);
 }

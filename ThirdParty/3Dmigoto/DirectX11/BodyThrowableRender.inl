@@ -12,8 +12,6 @@
 #if defined(METRO_PHYSICAL_THROWABLES)
     static bool heldThrowableValid=false,heldThrowablePrepared=false;static unsigned heldThrowableItem=0;
     static float heldThrowableParent[12];
-    static float heldFuseClip[2][16],heldFuseProjection[2][16];
-    static unsigned heldFuseFrame=~0u;static bool fuseReady=false;
 #endif
     if(sceneUpdate.invalidate){throwableGate=Boundary{};throwableFrame=~0u;throwablePoseValid=false;}
     if(ready&&device&&!attemptedThrowables){
@@ -40,9 +38,6 @@
             if(grabDevice!=device.Get()){grabRenderer.reset();grabDevice=device.Get();grabFrame=~0u;}
             if(!grabRenderer)grabRenderer.reset(new EquipmentGrabRenderer);
             if(!grabRenderer->Init(device.Get()))result=E_FAIL;
-#if defined(METRO_PHYSICAL_THROWABLES)
-            if(SUCCEEDED(result))fuseReady=grabRenderer->InitFuse(device.Get());
-#endif
         }
         VRPose::SetThrowableVisualReady(SUCCEEDED(result));
         LogInfo("Body throwable visuals: asset initialization %08X\n",unsigned(result));
@@ -102,28 +97,10 @@
                     // contextual to the holder, including while picking it up.
                     for(auto& eye:eyes)eye.liveTextures[0]=heldThrowableItem?grenadeCounts[heldThrowableItem-1].View():nullptr;
                     passed=throwable[heldThrowableItem]->ForReplay(0)->ReplayStereo(context,eyes);
-                    if(passed&&heldThrowablePrepared&&fuseReady){
-                        // Freeze the same completed eye charts used by held
-                        // equipment before the transparent phase can reuse them.
-                        for(unsigned e=0;e<2;++e){float corrected[16];
-                            memcpy(heldFuseProjection[e],G->vrEyeProjection4x4[e],sizeof(heldFuseProjection[e]));
-                            VRPose::Multiply4x4Affine3x4(heldFuseProjection[e],e?sEye1ViewCorrection3x4:camera.correction,corrected);
-                            VRPose::Multiply4x4Affine3x4(corrected,heldThrowableParent,heldFuseClip[e]);
-                        }
-                        heldFuseFrame=frame;
-                    }
+
                 }
 #endif
             }
-#if defined(METRO_PHYSICAL_THROWABLES)
-            if(phase==2&&heldThrowableValid&&heldThrowablePrepared&&fuseReady&&heldFuseFrame==frame){
-                EyeBindings eyes[2];passed=routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,eyes);
-                if(passed){ID3D11RenderTargetView* outputs[2]={eyes[0].outputs[0],eyes[1].outputs[0]};
-                    passed=grabRenderer->DrawFuse(context,outputs,sRSViewport,heldFuseClip,heldFuseProjection,
-                        heldThrowableItem,true,double(now)*.001);
-                }
-            }
-#endif
             throwableGate.Complete(permission,passed);
         }
     }
