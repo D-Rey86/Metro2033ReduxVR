@@ -68,7 +68,10 @@ public:
             "float4 ps(O v):SV_Target{float r=dot(v.c.xy,v.c.xy);"
             "float halo=saturate(1-r);halo*=halo;"
             "float core=saturate(1-r*6);"
-            "return float4(float3(1,.22,.025)*halo*v.c.z+float3(1,.7,.3)*core*v.c.z,0);}";
+            "if(v.c.w>.5){float end=saturate((1-abs(v.c.x))*5);"
+            "halo=saturate(1-v.c.y*v.c.y);halo=halo*halo*end;"
+            "core=saturate(1-abs(v.c.y)*4)*end;}"
+            "return float4(float3(1,.48,.055)*halo*v.c.z+float3(1,.9,.5)*core*v.c.z,0);}";
         Microsoft::WRL::ComPtr<ID3DBlob> ps;
         D3D11_BLEND_DESC blend={};auto& b=blend.RenderTarget[0];
         b.BlendEnable=TRUE;b.SrcBlend=b.DestBlend=D3D11_BLEND_ONE;b.BlendOp=D3D11_BLEND_OP_ADD;
@@ -83,6 +86,8 @@ public:
         const D3D11_VIEWPORT& viewport,const float itemClip[2][16],const float projection[2][16],
         unsigned item,bool prepared,double seconds){
         if(!fuseReady_||!targets[0]||!targets[1])return false;
+        for(unsigned e=0;e<2;++e)if(!std::isfinite(projection[e][0])||!std::isfinite(projection[e][5])
+            ||std::abs(projection[e][0])<1e-6f||std::abs(projection[e][5])<1e-6f)return false;
         ThrowableFuseCue::Sprite sprites[ThrowableFuseCue::Capacity];
         const unsigned count=ThrowableFuseCue::Build(item,prepared,seconds,sprites);
         if(!count)return true;
@@ -96,13 +101,23 @@ public:
         context->RSSetState(raster_.Get());context->RSSetViewports(1,&viewport);
         static const float corners[6][2]={{-1,-1},{-1,1},{1,1},{-1,-1},{1,1},{1,-1}};
         for(unsigned e=0;e<2;++e){Vertex vertices[ThrowableFuseCue::Capacity*6];unsigned n=0;
-            for(unsigned i=0;i<count;++i){const auto& s=sprites[i];float centre[4];
-                for(unsigned r=0;r<4;++r)centre[r]=itemClip[e][r*4]*s.point[0]+itemClip[e][r*4+1]*s.point[1]
+            for(unsigned i=0;i<count;++i){const auto& s=sprites[i];float head[4],tail[4];
+                for(unsigned r=0;r<4;++r){head[r]=itemClip[e][r*4]*s.point[0]+itemClip[e][r*4+1]*s.point[1]
                     +itemClip[e][r*4+2]*s.point[2]+itemClip[e][r*4+3];
-                if(!std::isfinite(centre[3])||centre[3]<=0)continue;
+                    tail[r]=itemClip[e][r*4]*s.tail[0]+itemClip[e][r*4+1]*s.tail[1]
+                        +itemClip[e][r*4+2]*s.tail[2]+itemClip[e][r*4+3];}
+                if(!std::isfinite(head[3])||!std::isfinite(tail[3])||head[3]<=0||tail[3]<=0)continue;
+                // Project both endpoints in the actual eye chart. Expand in
+                // eye-view metres, keeping the two ends' independent depth.
+                const float dx=(head[0]/head[3]-tail[0]/tail[3])/projection[e][0];
+                const float dy=(head[1]/head[3]-tail[1]/tail[3])/projection[e][5];
+                const float length=std::sqrt(dx*dx+dy*dy);
+                const float ux=length>1e-8f?dx/length:1.f,uy=length>1e-8f?dy/length:0.f;
                 for(const auto& corner:corners){auto& v=vertices[n++];
-                    for(unsigned r=0;r<4;++r)v.p[r]=centre[r]+s.radius*(projection[e][r*4]*corner[0]+projection[e][r*4+1]*corner[1]);
-                    v.color[0]=corner[0];v.color[1]=corner[1];v.color[2]=s.intensity;v.color[3]=0;
+                    const float* end=corner[0]>0?head:tail;
+                    const float x=s.radius*(ux*corner[0]-uy*corner[1]),y=s.radius*(uy*corner[0]+ux*corner[1]);
+                    for(unsigned r=0;r<4;++r)v.p[r]=end[r]+projection[e][r*4]*x+projection[e][r*4+1]*y;
+                    v.color[0]=corner[0];v.color[1]=corner[1];v.color[2]=s.intensity;v.color[3]=i>=2?1.f:0.f;
                 }
             }
             if(!n)continue;

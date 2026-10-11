@@ -1,3 +1,23 @@
+# Latest work: reference-style fuse sparks candidate, not installed
+
+Dustin says c38 is visible but visually poor; supplied watermarked fuse-sparks
+MP4 as reference. Original procedural revision: yellow core, 25 irregular
+3D spark ribbons. No stock video/asset reused. c39-reference-spark-streaks-02
+BUILT, not installed/live qualified. GPU/WARP stereo/alpha/context and existing
+calibration/count rendering pass; full build50source hashes.
+DLL 3D73738D7C66E4920B75C672B330704FE81F8B0D77CAC5AEF4324D7A83093A03.
+PDB 48E31DA971C9D82847F9CD4B34CFCB429022500705F60C16FA3634888F863AEF.
+Installed c38 unchanged: 8B5EB9D214CBDF6818218C3FB422D5A09933D2C1CACCE0B3A804FF719242EE17.
+Prior source baseline9d6d570 retained. No input, timing, mount or hand changes.
+Evidence H:/MetroVR-private-work/body-throwables-20261009/fuse-reference-20261010;
+fuse-preview-03.gif actual standalone shader, magnified, not in-game proof.
+See GRENADE_SPARK_REFERENCE_2026-10-10.md for measured reference and iterations.
+Normal SteamVR server39636/compositor39976 is open, no Metro. PRESERVE it.
+Asked asynchronously whether Dustin authorizes closing it for private runtime
+qualification. Await approval; do not install/launch or close normal session
+without it. All prior c38 private processes were closed/restored last turn.
+
+---
 # Latest result: prepared grenade fuse cue installed
 
 Dustin accepted c37 pickup improvement, then requested visible fuse feedback

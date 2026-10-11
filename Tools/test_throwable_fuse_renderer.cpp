@@ -31,7 +31,9 @@ int main(){
         desc.BindFlags=0;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         check(SUCCEEDED(d->CreateTexture2D(&desc,nullptr,readback.GetAddressOf())));
         const float clear[4]={.05f,.05f,.05f,.4f};
-        const float projection[2][16]={{8,0,0,0,0,8,0,0,0,0,1,0,0,0,0,1},{8,0,0,0,0,8,0,0,0,0,1,0,0,0,0,1}};
+        // Keep the sticky mesh's authored X offset plus the full spark cloud
+        // inside both targets; edge clipping would bias the centroid test.
+        const float projection[2][16]={{4,0,0,0,0,4,0,0,0,0,1,0,0,0,0,1},{4,0,0,0,0,4,0,0,0,0,1,0,0,0,0,1}};
         float clip[2][16];memcpy(clip,projection,sizeof(clip));clip[1][3]=.2f;
         D3D11_VIEWPORT viewport={0,0,256,256,0,1};ID3D11RenderTargetView* targets[2]={views[0].Get(),views[1].Get()};
         c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);c->OMSetRenderTargets(1,targets,nullptr);
