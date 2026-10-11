@@ -1,5 +1,11 @@
 # Native held grenade fuse
 
+Current installed rendering is c41-01. See the
+[component and placement qualification](NATIVE_FUSE_COMPONENT_PLACEMENT_2026-10-11.md)
+for the small flat spark-layer exclusion, preserved smoke group, retained tuft's
+measured wick placement, final hashes and fresh rollback. The c40-03 results below
+remain the verified native-adapter baseline.
+
 ## Scope and current qualification
 
 Dustin observed Redux's regular grenade fuse after throwing and requested reuse
@@ -9,7 +15,7 @@ instances of those existing native particle definitions. No game particle files
 are redistributed, and no grenade actor, inventory setter, damage timer or
 cooking behavior is introduced.
 
-Candidate `c40-native-held-fuse-03` is qualified in private gameplay and installed.
+Baseline `c40-native-held-fuse-03` was qualified in private gameplay and installed.
 Its DLL SHA256 is `3894A908D202D9E6C3DC8E620CF66A76A39598C60E489FE9654B7843C459884E`;
 PDB SHA256 is `04E26969DE48CDC758328388A355890FE4E15681292FDB52E520CA07F309668A`.
 Branch: `codex/head-aimed-body-throwables`.

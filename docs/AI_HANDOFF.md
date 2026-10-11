@@ -1,3 +1,37 @@
+# Latest result: flat held-fuse layer removed; smoke preserved
+
+c41-native-fuse-no-flat-01 is INSTALLED and qualified in private gameplay.
+Dustin clarified that everything should remain except the red-circled flat layer.
+The complete native smoke group is preserved; the held renderer excludes only
+weapons\group_items\fitil_iskry_02_sm. The retained main spark tuft is centered
+on the measured wick point, as originally requested. Native shared definitions,
+world/thrown effects, input, inventory and damage behavior are unchanged.
+
+DLL SHA256: 5E5FE1C67BA4033C78A515233C3B4249B7540E543B43F1A4B3B932F8CC8C3AAC
+PDB SHA256: 74F2631A860555BC15524331F4AC955F6605AD7B4F62A7FCD95FEE70403AAF12
+Branch: codex/head-aimed-body-throwables
+Owner: docs/NATIVE_FUSE_COMPONENT_PLACEMENT_2026-10-11.md
+Evidence: H:/MetroVR-private-work/body-throwables-20261009/native-fuse-20261011/removal01
+Fresh rollback: removal01/baseline-receipt.json (44 protected files).
+Final restoration and installed-file receipts are in that same directory.
+
+All three grenade types passed in both hands, including native consumption.
+A 17.016-second armed hold passed native cycle restarts, movement, 45-degree yaw,
+both-eye captures and cancellation without consumption. 498 prepared samples
+were visible/unblocked; all recorded retained-center-to-wick chart errors were zero.
+A bounded native submit observer proved preserved smoke/main-spark submissions
+and zero excluded flat-child submissions. It detached before cleanup. Only the
+NativeThrowableFuse.inl build source differs from verified c40-03; all 51 source
+hashes still match the installed candidate. No extra global particle hook,
+camera, render target, physics or device query was added to release.
+
+Private Metro exited through native Quit Game. The owned private runtime is
+closed. Original saves, normal runtime settings, calibration/layout and eight
+hand rigs are restored/hash verified; only qualified DLL/PDB differ. No normal
+headset session was opened. Headset visual acceptance is the next user check.
+Preserve that active user test session until Dustin asks for a change/restart.
+Build objects, native game assets, captures and fixtures remain private on H:.
+
 # Latest result: native grenade fuse effects installed
 
 c40-native-held-fuse-03 is INSTALLED and privately qualified. This supersedes

@@ -13,6 +13,11 @@ typedef void (*Gather)(void*);
 typedef void (*Submit)(void*,void*,const float*,void**,unsigned,unsigned,void*);
 struct Effect {void* wrapper=nullptr;void* core=nullptr;};
 static Effect effects[2];
+// Borrowed PE child of our owned spark group. Never edit the shared template.
+static BYTE* sparkEntries=nullptr;
+static BYTE* sparkEntry=nullptr;
+static void* spark=nullptr;
+alignas(16) static float sparkChart[12]={};
 static BYTE* base=nullptr;
 static Gather gather=nullptr;
 static SRWLOCK lock=SRWLOCK_INIT;
@@ -26,6 +31,7 @@ static const float zero[3]={},one[3]={1,1,1};
 
 static void ClearLocked(){
     InterlockedExchange(&visible,0);
+    spark=nullptr;sparkEntry=sparkEntries=nullptr;
     for(auto& e:effects){
         if(e.wrapper){
             __try {
@@ -38,6 +44,41 @@ static void ClearLocked(){
         e=Effect{};
     }
     owner=nullptr;heldHand=heldItem=-1;epoch=0;
+}
+static bool UpdateSparkChart(const float* wick){
+    BYTE* group=(BYTE*)effects[1].wrapper;
+    const unsigned count=*(unsigned short*)(group+0x112);
+    BYTE* entries=*(BYTE**)(group+0x108);
+    // Native visual-cycle restarts temporarily clear the child vector.
+    // Its parent remains owned; resolve again after native Update rebuilds it.
+    if(!count){spark=nullptr;sparkEntry=sparkEntries=nullptr;return true;}
+    if(count!=2||!entries)return false;
+    if(entries!=sparkEntries){
+        BYTE* selected=nullptr;bool flat=false;
+        for(unsigned i=0;i<count;++i){
+            BYTE* entry=entries+i*0x68;
+            BYTE* definition=*(BYTE**)(entry+8);
+            BYTE* name=definition?*(BYTE**)(definition+8):nullptr;
+            if(!name||*(void**)entry!=group)return false;
+            if(!strcmp((char*)name+0x14,"weapons\\group_items\\fitil_iskry_02")){
+                if(selected)return false;selected=entry;
+            }else if(!strcmp((char*)name+0x14,"weapons\\group_items\\fitil_iskry_02_sm"))flat=true;
+            else return false;
+        }
+        if(!selected||!flat)return false;
+        sparkEntries=entries;sparkEntry=selected;
+    }
+    void* child=*(void**)(sparkEntry+0x10);
+    if(!child){spark=nullptr;return true;}
+    if(child!=spark&&(*(void**)child!=base+0xC0CAD0||*(void**)((BYTE*)child+0x80)!=base+0xC0CB60))return false;
+    spark=child;
+    // PE Update derives this world-space center from its simulated bounds.
+    // Move only the retained tuft's render chart to the exact wick point;
+    // preserve native simulation and the entire smoke group's transform.
+    const float* center=(float*)((BYTE*)spark+0x20);
+    for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)
+        sparkChart[r*4+c]=c==3?wick[r*4+3]-center[r]:(r==c?1.f:0.f);
+    return NativeVisualReplay::MountFinite(sparkChart,12);
 }
 static void SubmitScene(void* scene){
     if(!InterlockedCompareExchange(&visible,0,0)||!TryAcquireSRWLockShared(&lock))return;
@@ -53,10 +94,12 @@ static void SubmitScene(void* scene){
         seen[cursor++&3]={scene,frame};
         void* manager=*(void**)(base+0xD01E10);
         if(!manager||*(void**)((BYTE*)*(void**)manager+0x48)!=base+0x7DDC70)__leave;
-        // Both emitters simulate in world space. Use Metro's own identity
-        // chart and submission method, which retains the queued references.
-        for(auto& e:effects)if(e.wrapper)
-            ((Submit)(base+0x7DDC70))(manager,scene,(float*)(base+0xD04070),&e.wrapper,1,1,nullptr);
+        // Preserve the whole smoke group. Submit only the named spark PE,
+        // excluding the flat _sm sprite from our held visual. Native Submit
+        // retains queued references; the parent owns the borrowed child.
+        if(effects[0].wrapper)
+            ((Submit)(base+0x7DDC70))(manager,scene,(float*)(base+0xD04070),&effects[0].wrapper,1,1,nullptr);
+        if(spark)((Submit)(base+0x7DDC70))(manager,scene,sparkChart,&spark,1,1,nullptr);
     }__except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&visible,0);}
     ReleaseSRWLockShared(&lock);
 }
@@ -145,7 +188,8 @@ static void Tick(const ThrowableHoldingState& state,void* player,const PhysicalT
                     if(!((Active)(base+0x834200))(e.core))((Start)(base+0xECAB0))(e.core,rows,zero,1,1);
                     ((Move)(base+0x834400))(e.core,rows,zero,one);((Update)(base+0x834F40))(e.core,0);
                 }
-                InterlockedExchange(&visible,1);
+                valid=UpdateSparkChart(rows);
+                if(valid)InterlockedExchange(&visible,1);
             }
         }__except(EXCEPTION_EXECUTE_HANDLER){valid=false;}
     }
