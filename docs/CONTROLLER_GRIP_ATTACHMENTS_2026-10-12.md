@@ -4,9 +4,11 @@ Status: experimental implementation on `codex/controller-grip-attachments`, base
 on `e2ae95c`. The pose producer and hand consumer remain separate, default-off
 build options. Grip-local calibration has passed private Index/Vive qualification;
 the startup/recenter gate correction has passed the private Vive recenter replay.
-c47-controller-grip-cache-recovery-01 is temporarily installed for continued
-private investigation. This is **not a completed public hand/weapon alignment
-release**.
+c47-controller-grip-cache-recovery-01 passed the private rotation/recenter
+replay and is installed for a later physical hand-fit check. The separate c48
+native weapon-draw investigation is archived and its private source removed.
+Dustin requested a pause; no game/private runtime remains. This is **not a
+completed public hand/weapon alignment release**.
 
 Dustin reported that c42 moved the right hand off his controller. Its private
 rotation qualification did not establish physical alignment. c41 remains the
@@ -113,14 +115,13 @@ task receipts.
 The trial covers normal and audited late-visible free hands. It retains legacy
 paths for charger, journal, prologue, other late-game skeletons, gamepad mode,
 left-handed mode, invalid tracking and missing/malformed components. Those paths
-have not been requalified in this trial. The normal left consumer still enters
-through the existing startup-settlement gate, so initial frames may use legacy
-placement even though its settled trial mount is independent of that anchor.
+have not all been requalified. Since c46, a completely validated normal left-hand
+grip mount bypasses the legacy startup-settlement gate; unsupported paths retain
+their previous admission conditions.
 
-The trial intentionally evaluates the anatomical default without applying old
-head/raw-controller hand offsets. It does **not** yet provide grip-local menu
-calibration. Existing calibration files are preserved. Do not silently reinterpret
-them as grip-local offsets or advertise the old menu as effective for this trial.
+The anatomical default does not apply old head/raw-controller hand offsets.
+c45 added grip-local menu calibration and separate versioned persistence.
+Existing calibration files remain preserved and are never reinterpreted.
 
 Weapons have not been migrated. Their existing raw-controller aim tilt and
 barrel biases remain intact. Replacing only their rendering pose would risk
@@ -135,9 +136,8 @@ work must continue. There are no Galaxy XR-specific default offsets. Private
 profiles cannot certify a real driver, but calibration, startup/recenter behavior,
 other controller profiles and weapon investigation can proceed without him.
 
-Continue the versioned grip-local calibration with identity defaults and explicit
-menu save; complete startup/recenter tests; qualify additional skeleton/controller
-paths; migrate guns with shared sight/shot transforms. Real physical fit checks
+Continue qualification of additional skeleton/controller paths and migrate guns
+with shared sight/shot transforms. Real physical fit checks
 remain part of eventual release qualification across available hardware. Keep
 AMD/NVIDIA compatibility and frame-time consistency checks in that qualification.
 
@@ -262,6 +262,31 @@ Build succeeded with all 57 compiled source hashes matching. Its live Metro
 qualification is still in progress; transient driver behavior is modeled at
 the exact API boundary, not claimed as a reproduced Galaxy XR hardware fault.
 
+Subsequent c47 live qualification passed 536 stable rotation rows: grip error
+below 1.13e-7 metres, mount variation below 1.55e-7 and final watch-relative
+variation below 1.83e-7. Stock remained 3/2/0/4 plus five syringes. Both-eye
+captures were inspected. The new normal-runtime census supplied 336 static
+component fixtures and passed 25,200 composition/chart cases.
+
+The 1,349-row c47 recenter recording published both new-origin hands at frame
+81415, the first new-origin input frame. One read caught that input frame before
+its hand draw (previous hand frame 81413/origin 0); the following observation
+already contained hand frame 81415/origin 1. Preserve that transition row in the
+freshness report: publication is not atomic across all input/render structures.
+There was no sustained settlement delay. 1,345 stable rows retained grip/mount/
+watch invariants. This is a render-frame result, not sub-frame latency proof.
+
+c47 Metro exited gracefully and all 46 latest-baseline paths were restored and
+hash verified before private c48 instrumentation (restoration4701.json). The
+owned private runtime was retained for the next experiment. The exploratory
+post-frame palette-map reads are not authoritative draw captures: Metro reuses
+the game palette for other objects, and the private left-hand palette's untouched
+right region is a raw pose, not proof of what the native right draw consumed.
+c48 copies the existing raw/uploaded CPU caches and native instance at the actual
+admitted right-hand and exact SMG/revolver body draws, at most 256 records. It
+does not change attachment arithmetic or add GPU readbacks. Its temporary source
+and probe are preserved on H: and must be removed from production afterward.
+
 The c46 default-off build/link also passed (DLL 3485C994741F324879690BC29E740ED235855AE1FB07D4D1FC4BE41E7E8F3446).
 The later cache edit is confined to the excluded feature include.
 
@@ -274,3 +299,25 @@ baseline-after-user-normal-receipt01.json retained that settings revision before
 starting the next authorized private experiment. Never restore the older normal
 settings over his newer state. Current owned runtime/process records are in
 owned-vive4701-processes.json and launch-vive4701-game.json.
+
+### Paused checkpoint after the bounded weapon capture
+
+weapon-draw-vive4801-smg.bin contains 128 paired right-hand/SMG frames. The hand
+is drawn first in each pair. Both native instance matrices match; all raw and
+uploaded 3,856-byte palettes are current at the exact draw, and their copied
+values match. The gun-root-relative anatomical grip varies up to 4.89e-4 in
+rotation coefficients and 1.56e-4 metres in translation during this idle sample.
+This establishes a current-frame common-parent opportunity; it does not establish
+an exact static grip offset or qualification across other guns/animations.
+No gun attachment, shot direction or effect arithmetic was changed.
+
+The diagnostic Metro exited gracefully; exact owned private runtime processes
+were stopped. The request marker was preserved by archival. All 47 latest
+baseline paths were restored/hash verified (restoration4801.json); the 16 private
+source insertions were removed, restoring HackerContext.cpp byte-exact. Then
+qualified c47 DLL/PDB were installed for the later physical hand check. The
+installation receipt verifies only those two binary paths differ. Existing
+saves/calibration/layout/rigs and newer normal SteamVR settings remain unchanged.
+No game/runtime remains. Dustin said "I'll do it later. Pause for now"; work is
+paused until he asks to resume. Gun integration and remaining qualification are
+still outstanding; no universal public-release acceptance is claimed.

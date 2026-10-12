@@ -1,56 +1,76 @@
-# Active work: universal controller grip attachments (2026-10-12)
+# PAUSED at Dustin's request (2026-10-12)
 
-Branch: codex/controller-grip-attachments, based on e2ae95c.
+Dustin: "I'll do it later. Pause for now." Stop task work until he resumes.
+No Metro/private SteamVR/compiler remains. No automation/active goal was created.
+The optional actual-controller probe is complete. The physical hand test is
+pending for later; do not launch apps or restart his testing session on your own.
+
+Branch: codex/controller-grip-attachments (production commit84a402f).
 Owner: docs/CONTROLLER_GRIP_ATTACHMENTS_2026-10-12.md.
 Evidence: H:/MetroVR-private-work/controller-grip-20261012.
 
-Dustin explicitly authorized continued private SteamVR/Metro work. Do not stop
-for optional hardware data while independent work can proceed, and do not ask
-for permission again for this task. Universal PCVR alignment is the requirement;
-no brand-specific default offset has been introduced. His anger concerns
-unnecessary stopping and wasted authorized time. Continue actual work until a
-real dependency or explicit pause, rather than just proposing it.
+INSTALLED for later physical testing: c47-controller-grip-cache-recovery-01.
+DLL710143B25A728AD811BFD4FD530E44E8E563D24A9FD06E0E6B7F970430E19E3C.
+PDB621D47A3B2A4761BC562F86A4ACD50EFCD3B965410F15D4623C83F28EF6FD409.
+Only DLL/PDB differ from the latest47-path baseline. Saves, legacy calibration,
+layout, eight held-item rigs and newer normal SteamVR settings are preserved.
+New grip v1/temp and private capture marker are absent. The candidate changes
+qualified free hands/left normal hand, NOT armed gun placement. Physical fit
+has not been accepted. c42 was pre-task installed but rejected for physical fit;
+c41 remains last user-accepted. The new features stay default-off in project.
 
-The optional actual-controller probe is DONE: Galaxy XR's connection exposes
-Touch/Quest Plus render models with valid static grip components on both roles.
-Eight measured matrices passed 600 composition checks. No input or settings
-were changed; normal SteamVR was preserved. He needs no further action for that
-probe. Universal design does not yet prove every controller's physical fit.
+Actual Galaxy XR connection presents Touch/Quest Plus render models with valid
+static grip data on both roles. Eight actual matrices passed600 checks; the48-
+model census supplied336 static fixtures and passed25,200 composition cases.
+Private Touch/Index/Vive mounts passed. c45 calibration passed independent-hand
+Apply, free/armed menu routing, restart persistence and digital grip support.
+c46 corrected the left startup/recenter gate, preserving legacy basis capture.
+c47 fixes advertised component queries latching after one startup failure;
+29 exact-provider boundary checks and10,000 steady frames passed. c46's default-
+off build/link passed; subsequent provider include is excluded in that mode.
 
-Default-off anatomical hand mounts passed private Touch, Index and Vive tests.
-Grip-local calibration passed independent-hand Apply, free/armed menu routing,
-persistence and digital grip. Commit14723ac removes the unnecessary left-hand
-legacy settlement gate only after a complete absolute mount validates. Both
-hands published at the first observed recenter frame109910, zero old-origin
-rows, maximum pose age one frame. Watch/rotation invariants passed.
+c47 live rotation:536 stable rows, grip error<1.13e-7m; watch/captures passed.
+Stock3/2/0/4 throwables and5 syringes unchanged. Recenter published both hands at
+first new-origin render frame81415. One external row caught input before that
+hand draw (old81413); next observation had81415. Do not claim zero mixed-phase
+rows or sub-frame latency proof. No sustained old settlement delay remained.
 
-New exact-provider boundary tests reproduced one failed advertised component
-query latching forever. c47 retries unresolved queries at most once per second,
-preserves resolved components and still clears charts on device/model events.
-29 recovery/tracking/cache checks and 10,000 steady frames pass. c46's default-off
-build passed; c47's include is excluded in that mode. Live c47 testing continues.
+Native gun investigation is preserved, not yet integrated. c48 bounded draw
+capture contains128 paired right-hand12132/SMG16251 frames. Hand draw precedes
+gun in every pair; both native instances match, raw/uploaded3856-byte palettes
+are current and identical at these draws. The gun-root-relative anatomical grip
+varies up to4.89e-4 in rotation coefficients/1.56e-4m in translation during this
+idle sample. Do not replace it with an unmeasured static offset. Draw-time data:
+weapon-draw-vive4801-smg.bin, provenance .json, analysis-arrays.npz. After-frame
+map reads are exploratory: Metro reuses the game palette, and the private left
+CB right region alone is not authority for the native right draw.
 
-Temporary installed candidate: c47-controller-grip-cache-recovery-01.
-DLL: 710143B25A728AD811BFD4FD530E44E8E563D24A9FD06E0E6B7F970430E19E3C.
-PDB: 621D47A3B2A4761BC562F86A4ACD50EFCD3B965410F15D4623C83F28EF6FD409.
-Private Metro PID6176. Owned Vive runtime server38420/compositor46436/monitor28692.
-Use hand-client09.exe with runtime-vive01/openvrpaths.vrpath; it supports digital
-and analog MetroSim grips and refuses real hardware. Read_weapon_mount4701.py
-is a prepared bounded read-only capture of existing native palette/instance
-caches; map layout was measured with the same compiler, runtime unqualified yet.
+c48 diagnostic DLL87681C4924128BCBB6C99BBB2B5D184B87064D4A86423FA7D8EF0D8FA09DB7B8
+and PDB26269F0DAA8967EC80C553870C8697DE012A6200D7EDD411439F3C005DEAC215 are archived
+in candidates/c48-native-controller-weapon-probe-01. Its16 temporary source
+insertions were removed; HackerContext.cpp restored exactly toA67F6AF696AAC6F756836CC6F04B214D7DBA78C126B5660E3F35B2EDCE905443.
+Private inl/reconstructable source remain on H:, never committed to production.
+Metro exited through Quit Game; exact owned runtime processes stopped. Marker
+was archived reversibly. restoration4801.json verified47 baseline paths before
+installing qualified c47; hand-candidate-installed-after4801.json verifies that
+only the installed binaries then changed. No private capture remains enabled.
 
-USE baseline-after-user-normal-receipt01.json for the NEXT restoration. It
-retains the newer normal steamvr.vrsettings after Dustin's actual-controller
-session; do not overwrite that with the original snapshot. All other 46 path
-states matched the earlier baseline before c47 install. New v1/temp files were
-absent. Record before/after ownership and preserve generated settings by archival.
-c42 is pre-task installed state, NOT user-accepted (physical alignment rejected).
-c41 remains last user-accepted. Heavy artifacts belong on H:.
+USE baseline-weapon-probe4801-receipt.json (or baseline-after-user-normal-
+receipt01.json for46 original paths) for any later rollback. These preserve
+Dustin's newer normal steamvr.vrsettings after his normal controller measurement;
+never restore older normal settings over it. Preserve generated files by archival.
+All heavy artifacts/build objects on H: (~17.9GiB free at last check).
 
-This is NOT a completed public hand/weapon alignment release. Continue native
-weapon grip and shared barrel/shot investigation, special skeleton/fallback
-coverage, and qualification. Real hardware physical fit and AMD/NVIDIA frame
-times remain release checks; the optional Galaxy probe must not block work.
+ON RESUME: continue universal PCVR architecture, not a Galaxy-specific tune.
+Read physical-test feedback if supplied. Independent native gun work must not
+stop for optional hardware input. Next: current-frame common attachment derived
+from native hand parent/palm and measured controller grip; keep gun rendering,
+canonical barrel/reticle/shot direction and effects on the same transform;
+preserve two-hand support and separate calibration semantics. No gun consumer
+or ControllerWeaponMount.h has been implemented yet. Special skeleton/fallback,
+real hardware physical fit and AMD/NVIDIA frame-time qualification remain.
+Dustin's earlier broad permission applied to active task work, but the explicit
+pause currently supersedes it. Do not resume until asked.
 
 Historical records follow; their "latest" labels reflect earlier tasks.
 
