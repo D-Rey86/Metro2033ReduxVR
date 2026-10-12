@@ -5,39 +5,52 @@ Owner: docs/CONTROLLER_GRIP_ATTACHMENTS_2026-10-12.md.
 Evidence: H:/MetroVR-private-work/controller-grip-20261012.
 
 Dustin explicitly authorized continued private SteamVR/Metro work. Do not stop
-for an optional Galaxy XR probe while independent work can proceed, and do not
-ask for permission again for this task. Universal alignment is the requirement;
-no controller-brand-specific default offset has been introduced. His latest
-anger concerns unnecessary stopping and wasted authorized time. Continue actual
-work until a real dependency or explicit pause, rather than just proposing it.
+for optional hardware data while independent work can proceed, and do not ask
+for permission again for this task. Universal PCVR alignment is the requirement;
+no brand-specific default offset has been introduced. His anger concerns
+unnecessary stopping and wasted authorized time. Continue actual work until a
+real dependency or explicit pause, rather than just proposing it.
 
-Default-off grip components/anatomical hand mounts passed private Touch, Index
-and Vive profile tests. Versioned grip-local calibration passed independent-hand
-Apply, free/armed menu routing, persistence across restart/profile changes and
-digital grip input. c46 bypasses the left legacy settlement gate only after a
-complete absolute mount validates, without capturing an unready legacy basis.
-The recenter replay published both hands at the first observed new-origin frame
-109910, with zero old-origin rows and maximum pose age one frame. Default
-rotation and watch hierarchy checks also passed. See owner for exact limits.
+The optional actual-controller probe is DONE: Galaxy XR's connection exposes
+Touch/Quest Plus render models with valid static grip components on both roles.
+Eight measured matrices passed 600 composition checks. No input or settings
+were changed; normal SteamVR was preserved. He needs no further action for that
+probe. Universal design does not yet prove every controller's physical fit.
 
-Current temporary candidate: c46-controller-grip-startup-02.
-DLL: 5D3E7084A357A555BA68A69F1CEF37ABAFCD503C4B971561247CC2FE09D4504F.
-PDB: 7C47CC6F8AA00F16286FC56E3CC50070AFEC54195B9E91B35E80C156DB65D3FE.
-Private Metro PID34244, Vive runtime server27656/compositor19472/monitor20324.
+Default-off anatomical hand mounts passed private Touch, Index and Vive tests.
+Grip-local calibration passed independent-hand Apply, free/armed menu routing,
+persistence and digital grip. Commit14723ac removes the unnecessary left-hand
+legacy settlement gate only after a complete absolute mount validates. Both
+hands published at the first observed recenter frame109910, zero old-origin
+rows, maximum pose age one frame. Watch/rotation invariants passed.
+
+New exact-provider boundary tests reproduced one failed advertised component
+query latching forever. c47 retries unresolved queries at most once per second,
+preserves resolved components and still clears charts on device/model events.
+29 recovery/tracking/cache checks and 10,000 steady frames pass. c46's default-off
+build passed; c47's include is excluded in that mode. Live c47 testing continues.
+
+Temporary installed candidate: c47-controller-grip-cache-recovery-01.
+DLL: 710143B25A728AD811BFD4FD530E44E8E563D24A9FD06E0E6B7F970430E19E3C.
+PDB: 621D47A3B2A4761BC562F86A4ACD50EFCD3B965410F15D4623C83F28EF6FD409.
+Private Metro PID6176. Owned Vive runtime server38420/compositor46436/monitor28692.
 Use hand-client09.exe with runtime-vive01/openvrpaths.vrpath; it supports digital
-and analog MetroSim grips and refuses real hardware. Normal sessions are not ours.
+and analog MetroSim grips and refuses real hardware. Read_weapon_mount4701.py
+is a prepared bounded read-only capture of existing native palette/instance
+caches; map layout was measured with the same compiler, runtime unqualified yet.
 
-The fresh baseline-calibration-receipt.json covers 46 paths (original 44 plus
-new v1/temp filenames, initially absent). c45 was restored before c46 work;
-restoration4502.json records that verified state. Preserve generated calibration
-by reversible archival, and use this fresh receipt for eventual restoration.
-c42 is the pre-task installed state, NOT user-accepted: its physical alignment
-was rejected. c41 remains last user-accepted. Heavy artifacts belong on H:.
+USE baseline-after-user-normal-receipt01.json for the NEXT restoration. It
+retains the newer normal steamvr.vrsettings after Dustin's actual-controller
+session; do not overwrite that with the original snapshot. All other 46 path
+states matched the earlier baseline before c47 install. New v1/temp files were
+absent. Record before/after ownership and preserve generated settings by archival.
+c42 is pre-task installed state, NOT user-accepted (physical alignment rejected).
+c41 remains last user-accepted. Heavy artifacts belong on H:.
 
-This is NOT a completed public hand/weapon alignment release. Next independent
-work: weapon/native grip and shared barrel/shot contract investigation, special
-skeleton/fallback coverage, and default-off compile validation. Actual physical
-fit across available hardware and AMD/NVIDIA frame times remain release checks.
+This is NOT a completed public hand/weapon alignment release. Continue native
+weapon grip and shared barrel/shot investigation, special skeleton/fallback
+coverage, and qualification. Real hardware physical fit and AMD/NVIDIA frame
+times remain release checks; the optional Galaxy probe must not block work.
 
 Historical records follow; their "latest" labels reflect earlier tasks.
 

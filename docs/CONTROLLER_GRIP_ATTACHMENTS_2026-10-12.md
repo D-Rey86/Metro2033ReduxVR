@@ -4,8 +4,9 @@ Status: experimental implementation on `codex/controller-grip-attachments`, base
 on `e2ae95c`. The pose producer and hand consumer remain separate, default-off
 build options. Grip-local calibration has passed private Index/Vive qualification;
 the startup/recenter gate correction has passed the private Vive recenter replay.
-c46-controller-grip-startup-02 is temporarily installed for continued private
-investigation. This is **not a completed public hand/weapon alignment release**.
+c47-controller-grip-cache-recovery-01 is temporarily installed for continued
+private investigation. This is **not a completed public hand/weapon alignment
+release**.
 
 Dustin reported that c42 moved the right hand off his controller. Its private
 rotation qualification did not establish physical alignment. c41 remains the
@@ -230,3 +231,46 @@ passed 545 stable rows; both-eye captures show the hands and retained wrist
 watch. Native stock stayed 3/2/0/4 throwables. These are private API/chart
 measurements, not real-controller latency, physical fit, or GPU performance
 acceptance. Gun migration and unsupported/special skeleton coverage remain.
+
+### Actual controller metadata and bounded cache recovery
+
+Dustin supplied the optional normal-runtime Ready on October 12. The read-only
+components-galaxy-normal01.json census completed in under a second without
+inputs, events, bindings, manifest changes, game launch, or runtime restart.
+His connection presents oculus_quest_plus_controller_left/right and oculus_touch
+controller type. Both roles supply valid static handgrip, OpenXR grip, handmodel
+and aim components. Eight measured matrices passed 600 composition/startup/
+tracking/chart cases. No brand-specific offset was copied into defaults.
+The normal-runtime census resolves static handgrip components on 48 model names,
+including Touch, Index, Vive, PSVR2, Pico and Focus3 aliases. That is metadata
+coverage, not physical acceptance for every controller or third-party driver.
+
+The exact production provider, compiled against a deterministic API boundary,
+reproduced a cache defect before source mutation: advertised component queries
+returning false once never recovered without an unrelated device event. The
+provider now retries unresolved advertised queries at most once per second,
+preserves other resolved static components during those retries, and clears
+all old charts on device/model invalidation. 29 cache/recovery/origin/tracking
+checks and 10,000 steady frames pass; resolved frames perform no new component
+query or property enumeration. Malformed/dynamic data still rejects explicitly.
+The runtime-boundary fixture is Tools/test_controller_grip_runtime.cpp.
+
+c47-controller-grip-cache-recovery-01 DLL:
+710143B25A728AD811BFD4FD530E44E8E563D24A9FD06E0E6B7F970430E19E3C.
+PDB: 621D47A3B2A4761BC562F86A4ACD50EFCD3B965410F15D4623C83F28EF6FD409.
+Build succeeded with all 57 compiled source hashes matching. Its live Metro
+qualification is still in progress; transient driver behavior is modeled at
+the exact API boundary, not claimed as a reproduced Galaxy XR hardware fault.
+
+The c46 default-off build/link also passed (DLL 3485C994741F324879690BC29E740ED235855AE1FB07D4D1FC4BE41E7E8F3446).
+The later cache edit is confined to the excluded feature include.
+
+When Dustin opened normal SteamVR, private clients refused its non-null HMD;
+no simulated input was sent. Metro/private runtime had exited. Both game
+binaries were restored/hash verified, and all protected game/save/calibration
+paths matched the baseline. The only changed original path was his current
+normal steamvr.vrsettings; it was preserved. After his runtime closed, a fresh
+baseline-after-user-normal-receipt01.json retained that settings revision before
+starting the next authorized private experiment. Never restore the older normal
+settings over his newer state. Current owned runtime/process records are in
+owned-vive4701-processes.json and launch-vive4701-game.json.

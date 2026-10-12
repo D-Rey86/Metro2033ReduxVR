@@ -29,7 +29,12 @@ static void ResolveGripComponents(unsigned hand) {
     if (!source.dirty) return;
     const ULONGLONG now = GetTickCount64();
     if (source.retryAfter && now < source.retryAfter) return;
-    for (auto& component : source.components) component = ControllerGripPose::Component{};
+    // A device/model invalidation discards every old chart. A retry of an
+    // advertised but temporarily unavailable component keeps the other static
+    // charts already measured for this same device/model.
+    const bool retrying = source.retryAfter != 0;
+    if (!retrying)
+        for (auto& component : source.components) component = ControllerGripPose::Component{};
     source.retryAfter = 0; source.dirty = false;
     if (!sVRSystem || device >= vr::k_unMaxTrackedDeviceCount) return;
     vr::ETrackedPropertyError error = vr::TrackedProp_Success;
@@ -49,12 +54,19 @@ static void ResolveGripComponents(unsigned hand) {
     }
     vr::RenderModel_ControllerMode_State_t mode{};
     for (unsigned i = 0; i < 4; ++i) {
+        if (source.components[i].ready) continue;
         if (!models->RenderModelHasComponent(source.model, kGripComponentNames[i])) continue;
         vr::RenderModel_ComponentState_t component{};
         if (models->GetComponentStateForDevicePath(source.model, kGripComponentNames[i],
             source.path, &mode, &component)) source.components[i].Store(kGripSpaces[i],
                 &component.mTrackingToComponentLocal.m[0][0],
                 (component.uProperties & vr::VRComponentProperty_IsStatic) != 0);
+        else {
+            // Metadata can precede a driver's component state. Without this
+            // bounded retry, one failed startup query lasts until an unrelated
+            // device event, even after the driver can supply the measured pose.
+            source.dirty = true; source.retryAfter = now + 1000;
+        }
     }
 }
 static void PublishControllerGripPoses() {
