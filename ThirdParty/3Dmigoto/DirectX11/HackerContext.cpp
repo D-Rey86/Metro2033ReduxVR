@@ -23,6 +23,12 @@ static unsigned sLateVisibleFreeRightFrame=~0u;
 #include "JournalHandRouting.h"
 #include "LateVisibleChargerRightPalm.h"
 #include "FreeHandPlacement.h"
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+#if !defined(METRO_CONTROLLER_GRIP_POSES) || !defined(METRO_ARTICULATED_HANDS) || !defined(METRO_SHARED_BODY_GRAB)
+#error Controller grip hand trial requires pose producer, articulation and shared body grab.
+#endif
+#include "ControllerHandMount.h"
+#endif
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "SharedBodyGrab.h"
 #include "SharedHandContactBounds.h"
@@ -17172,6 +17178,10 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 			float ctrl[3] = { 0, 0, 0 };
 			float chargerPalm[3] = {};
 			bool chargerPalmValid = false;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+            float controllerHandModelGrip[12] = {};
+            bool controllerHandModelGripValid = false;
+#endif
 			const bool absolutePlacement = !leftHand
 				&& (kWeaponAbsolutePlacement || rightHandOnly)
 				&& VRPose::GetControllerRelativeToHead(ctrl);
@@ -17414,6 +17424,19 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                                 if(sHealingRightSubmittedGrip.frame!=G->frame_no)
                                     healingRightGripValid=HealingVisual::RightModelGrip(reinterpret_cast<const float*>(boneBytes),964,indexCount==17784,healingRightGrip);
                             }
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+                            // Reuse this existing exact-draw palette read. The
+                            // anatomical attachment follows the palm skin, not
+                            // the finger-dependent weighted rotation centroid.
+                            // Normal and audited late-visible binds agree.
+                            controllerHandModelGripValid = !chargerRightHand
+                                && !VRPose::IsJournalPresented()
+                                && (indexCount == 12132 || (indexCount == 17784
+                                    && sLateVisibleFreeRightFrame == G->frame_no))
+                                && ControllerHandMount::ModelFromGrip(
+                                    reinterpret_cast<const float*>(boneBytes), 964,
+                                    indexCount == 17784 ? 126u : 105u, false, controllerHandModelGrip);
 #endif
 							free(boneBytes);
 							for (int i = 0; i < 3; ++i)
@@ -17810,6 +17833,22 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 					ApplyWeaponParamsCPU(modernInst, dispatchParams);
 				}
 #if defined(METRO_GAS_MASK_VISUAL)
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+                if (rightHandOnly && controllerHandModelGripValid
+                    && !VRMenu::GetSettings().gamepadMode && !VRMenu::GetSettings().leftHandedMode) {
+                    float headGrip[12], headParent[12], identity[12] = {1,0,0,0,0,1,0,0,0,0,1,0};
+                    if (sWeaponFirstEyeCorrectionValid
+                        && VRPose::GetControllerAttachmentPoseHeadRelative(false,
+                            ControllerGripPose::Space::HandGrip, headGrip)
+                        && ControllerHandMount::HeadParent(headGrip, controllerHandModelGrip,
+                            VRPose::GetTrackingWorldScale(), weaponScale, headParent)) {
+                        // Same head/first-eye chart as the existing equipment
+                        // publisher. Material row four remains native payload.
+                        NativeVisualReplay::ComposeHeadCenteredMount(headParent,
+                            sWeaponFirstEyeCorrection, G->vrEyeOffsetView[0], identity, modernInst);
+                    }
+                }
+#endif
                 if(rightHandOnly){memcpy(sHealingRightInstance,modernInst,sizeof(modernInst));sHealingRightInstanceFrame=G->frame_no;}
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
@@ -23677,6 +23716,29 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 					* watchWristReference[skeletonIndex][2];
 		}
 
+		// Measurement-only: compare Metro's animated anatomical landmarks after
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if (!prologueSkeleton && !lateGameSkeleton && !VRPose::IsChargerVisualActive()
+            && !VRPose::IsJournalPresented() && !VRMenu::GetSettings().gamepadMode
+            && !VRMenu::GetSettings().leftHandedMode && G->vrCachedViewValid) {
+            float modelGrip[12], headGrip[12], hand[12], watch[12];
+            if (ControllerHandMount::ModelFromGrip(palette.data(), unsigned(palette.size()),
+                    lateVisibleSkeleton ? 57u : 51u, true, modelGrip)
+                && VRPose::GetControllerAttachmentPoseHeadRelative(true,
+                    ControllerGripPose::Space::HandGrip, headGrip)
+                && ControllerHandMount::HeadParent(headGrip, modelGrip,
+                    VRPose::GetTrackingWorldScale(), 1.f, hand)
+                && ControllerHandMount::WristChildParent(hand, wristPoint,
+                    watchWristReference[skeletonIndex], watch)) {
+                for (unsigned r = 0; r < 3; ++r) {
+                    hand[r*4+3] -= G->vrEyeOffsetView[0][r];
+                    watch[r*4+3] -= G->vrEyeOffsetView[0][r];
+                }
+                memcpy(desiredInstance, hand, sizeof(hand));
+                memcpy(desiredWatchInstance, watch, sizeof(watch));
+            }
+        }
+#endif
 		// Measurement-only: compare Metro's animated anatomical landmarks after
 		// the exact desired transform against the live controller pose. This
 		// distinguishes a pose-space error from a wrong rotation pivot.

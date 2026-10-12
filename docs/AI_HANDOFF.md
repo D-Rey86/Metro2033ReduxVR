@@ -1,3 +1,41 @@
+# Latest result: controller grip attachment foundation (2026-10-12)
+
+Active branch: codex/controller-grip-attachments, based on e2ae95c.
+Owner: docs/CONTROLLER_GRIP_ATTACHMENTS_2026-10-12.md.
+Dustin reported c42 moves the right hand off his real controller. c42's private
+rotation test did NOT qualify physical alignment; c41 remains last user-accepted.
+
+New default-off pose producer caches measured SteamVR handgrip/OpenXR/handmodel/
+aim components separately. An absolute anatomical hand-mount trial removes the
+settled startup basis from normal/late-visible free-hand placement. Trial02 passed
+private Touch yaw/pitch/roll grip-point, watch-hierarchy and right knife/grenade/
+syringe carry checks. Trial01's watch regression was rejected, restored, traced
+to a chart mismatch, and corrected by preserving the established relative parent.
+
+c44-controller-grip-hands-02 DLL:
+DF1F95DFAB18E666FD1C00E36B754340AC7BEE6415A8C0C7D77585E7C790FBDC
+PDB: ABDD70794ED5A6EAEFA3A5BDB50C5979CCFF1049DEFA16AF1AFD2F9C54BF9F51
+Evidence: H:/MetroVR-private-work/controller-grip-20261012
+Candidate: H:/MetroVR-private-work/body-throwables-20261009/candidates/c44-controller-grip-hands-02
+
+This is NOT a completed public hand/weapon alignment release. Physical Galaxy XR
+fit, grip-local calibration, first-frame/recenter behavior, additional skeletons
+and weapon migration remain. Trial hand consumer ignores old hand offsets to
+evaluate the measured default; no legacy files were reinterpreted or replaced.
+
+Private Metro exited through Quit Game; owned private SteamVR stopped. All 44
+fresh pre-task baseline files restored and hash verified. Installed DLL is c42:
+942B2F9953CDEBF7FBF0E80F7EF2F77205CD87E6239E14E882B93CF638912EDD
+No game/runtime remains. Heavy artifacts are on H:. Use this task's fresh receipt,
+not older settings/save receipts. The trial is preserved, NOT left installed.
+
+Pending request: Dustin should start normal SteamVR with Galaxy XR controllers
+awake, leave Metro closed, and reply Ready for a read-only component census.
+Permission to use the computer/private runtime for this task is already granted;
+do not ask again. A supervised real VR launch still needs headset/runtime readiness.
+
+Historical records follow; their "latest" labels reflect earlier tasks.
+
 # Latest result: holstered right-hand mount follows controller rotation
 
 c42-free-right-hand-mount-01 is INSTALLED and qualified in private Metro.

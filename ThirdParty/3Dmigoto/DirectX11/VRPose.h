@@ -1,5 +1,8 @@
 #pragma once
 #include <cstdint>
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+#include "ControllerGripPose.h"
+#endif
 #if defined(METRO_PHYSICAL_THROWABLES)
 namespace PhysicalThrowables { struct HandFrame; }
 #endif
@@ -408,6 +411,11 @@ namespace VRPose {
 	// The controller's rotation relative to the headset, in game view space,
 	// measured from a rest pose captured once tracking settles. The weapon's
 	// instance transform is local-to-VIEW, so this drops almost straight in.
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+    bool GetControllerAttachmentPose(bool left, ControllerGripPose::Space space, float out[12]);
+    bool GetControllerAttachmentPoseHeadRelative(bool left, ControllerGripPose::Space space, float out[12]);
+    float GetTrackingWorldScale();
+#endif
 	bool GetWeaponRotationDelta(float out[9]);
 
 	// How far the controller has moved from its rest position, in game view

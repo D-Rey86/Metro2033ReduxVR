@@ -1,3 +1,5 @@
+> 2026-10-12 update: Dustin reported the c42 hand no longer aligns with his real controller. Its private qualification did not establish physical alignment. See CONTROLLER_GRIP_ATTACHMENTS_2026-10-12.md for the active investigation.
+
 # Holstered right-hand rotation correction
 
 Status: `c42-free-right-hand-mount-01` installed after private Metro qualification.

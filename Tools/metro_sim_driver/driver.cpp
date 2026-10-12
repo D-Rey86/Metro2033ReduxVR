@@ -33,6 +33,15 @@ public:
         props->SetStringProperty(container, vr::Prop_TrackingSystemName_String, "metro_sim");
         props->SetInt32Property(container, vr::Prop_ControllerRoleHint_Int32, role_);
         props->SetStringProperty(container, vr::Prop_ControllerType_String, "metro_sim");
+#if defined(METRO_SIM_RENDERMODEL_TOUCH)
+        props->SetStringProperty(container, vr::Prop_RenderModelName_String,
+            role_ == vr::TrackedControllerRole_LeftHand ? "oculus_cv1_controller_left" : "oculus_cv1_controller_right");
+#elif defined(METRO_SIM_RENDERMODEL_INDEX)
+        props->SetStringProperty(container, vr::Prop_RenderModelName_String,
+            role_ == vr::TrackedControllerRole_LeftHand ? "valve_controller_knu_1_0_left" : "valve_controller_knu_1_0_right");
+#elif defined(METRO_SIM_RENDERMODEL_VIVE)
+        props->SetStringProperty(container, vr::Prop_RenderModelName_String, "vr_controller_vive_1_5");
+#endif
 #if defined(METRO_SIM_ANALOG_GRIP)
         props->SetStringProperty(container, vr::Prop_InputProfilePath_String, "{metro_sim}/input/analog_profile.json");
         props->SetInt32Property(container,vr::Prop_Axis2Type_Int32,vr::k_eControllerAxis_Trigger);

@@ -580,6 +580,8 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <MetroGasMaskVisual Condition="'$(MetroGasMaskVisual)'==''">true</MetroGasMaskVisual>
     <MetroTestHarness Condition="'$(MetroTestHarness)'==''">false</MetroTestHarness>
     <MetroArticulatedHands Condition="'$(MetroArticulatedHands)'==''">false</MetroArticulatedHands>
+    <MetroControllerGripPoses Condition="'$(MetroControllerGripPoses)'==''">false</MetroControllerGripPoses>
+    <MetroControllerGripHands Condition="'$(MetroControllerGripHands)'==''">false</MetroControllerGripHands>
     <MetroWeaponHolster Condition="'$(MetroWeaponHolster)'==''">false</MetroWeaponHolster>
     <MetroSharedBodyGrab Condition="'$(MetroSharedBodyGrab)'==''">false</MetroSharedBodyGrab>
     <MetroPhysicalThrowables Condition="'$(MetroPhysicalThrowables)'==''">false</MetroPhysicalThrowables>
@@ -618,6 +620,12 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(MetroArticulatedHands)'=='true'">
     <ClCompile><PreprocessorDefinitions>METRO_ARTICULATED_HANDS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroControllerGripPoses)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_CONTROLLER_GRIP_POSES=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroControllerGripHands)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_CONTROLLER_GRIP_HANDS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(MetroWeaponHolster)'=='true'">
     <ClCompile><PreprocessorDefinitions>METRO_WEAPON_HOLSTER=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>

@@ -200,6 +200,9 @@ namespace {
 	bool sReferenceTiltInverseValid = false;
 	vr::TrackedDevicePose_t sFrameRenderPoses[vr::k_unMaxTrackedDeviceCount];
 	bool sFrameRenderPosesValid = false;
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+#include "ControllerGripPoseRuntime.inl"
+#endif
 #if defined(METRO_ARTICULATED_HANDS)
     // Filled by the existing controller-state polls; no additional enumeration.
     static vr::TrackedDeviceIndex_t sFingerControllerIndices[2] = {
@@ -1424,6 +1427,15 @@ namespace {
 static unsigned sGlobalLastShotFrame = 0xFFFFFFFF;
 
 namespace VRPose {
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+    bool GetControllerAttachmentPose(bool left, ControllerGripPose::Space space, float out[12]) {
+        return ReadControllerAttachmentPose(left, space, out);
+    }
+    bool GetControllerAttachmentPoseHeadRelative(bool left, ControllerGripPose::Space space, float out[12]) {
+        return ReadControllerAttachmentPose(left, space, out, true);
+    }
+    float GetTrackingWorldScale() { return TrackingWorldScale(); }
+#endif
 	bool PresentMenuOverlay(ID3D11Texture2D *texture)
 	{
 		return ShowMenuOverlay(texture);
@@ -5696,6 +5708,10 @@ namespace VRPose {
 		if (!sVRSystem)
 			return false;
 		vr::TrackedDeviceIndex_t idx = sVRSystem->GetTrackedDeviceIndexForControllerRole(role);
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+        if (role == vr::TrackedControllerRole_LeftHand || role == vr::TrackedControllerRole_RightHand)
+            sGripControllerIndices[role == vr::TrackedControllerRole_LeftHand ? 0 : 1] = idx;
+#endif
 #if defined(METRO_ARTICULATED_HANDS)
         const unsigned fingerSide=role==vr::TrackedControllerRole_LeftHand?0:1;
         if(role==vr::TrackedControllerRole_LeftHand||role==vr::TrackedControllerRole_RightHand){
@@ -10977,6 +10993,16 @@ static int ThrowableReservedItem();
 		bool recentered = false;
 		uint32_t lastRecenterEvent = 0;
 		while (sVRSystem && sVRSystem->PollNextEvent(&event, sizeof(event))) {
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+            if (event.eventType == vr::VREvent_TrackedDeviceActivated
+                || event.eventType == vr::VREvent_TrackedDeviceDeactivated
+                || event.eventType == vr::VREvent_TrackedDeviceUpdated
+                || (event.eventType == vr::VREvent_PropertyChanged
+                    && event.data.property.prop == vr::Prop_RenderModelName_String)) {
+                for (auto& source : sGripComponentSources)
+                    if (source.device == event.trackedDeviceIndex) { source.dirty = true; source.retryAfter = 0; }
+            }
+#endif
 #if defined(METRO_ARTICULATED_HANDS)
             if(event.eventType==vr::VREvent_TrackedDeviceActivated
                 ||event.eventType==vr::VREvent_TrackedDeviceDeactivated
@@ -11096,6 +11122,9 @@ static int ThrowableReservedItem();
 		vr::VRControllerState_t left, right;
 		bool haveLeft = GetControllerState(vr::TrackedControllerRole_LeftHand, &left);
 		bool haveRight = GetControllerState(vr::TrackedControllerRole_RightHand, &right);
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+        PublishControllerGripPoses();
+#endif
 #if defined(METRO_ARTICULATED_HANDS)
         PublishFingerInput(haveLeft,haveRight,left,right);
 #endif
