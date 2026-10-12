@@ -29,10 +29,13 @@ fresh pre-task baseline files restored and hash verified. Installed DLL is c42:
 No game/runtime remains. Heavy artifacts are on H:. Use this task's fresh receipt,
 not older settings/save receipts. The trial is preserved, NOT left installed.
 
-Pending request: Dustin should start normal SteamVR with Galaxy XR controllers
-awake, leave Metro closed, and reply Ready for a read-only component census.
-Permission to use the computer/private runtime for this task is already granted;
-do not ask again. A supervised real VR launch still needs headset/runtime readiness.
+The hardware request is OPTIONAL and must not block independent work. Dustin
+explicitly corrected that stop: this must be universal. Calibration and broader
+profile validation have resumed under the existing permission. No Galaxy XR
+offset is embedded. Do not ask for that measurement before continuing work.
+Current calibration candidate c45-controller-grip-calibration-02 is being tested
+in private Index SteamVR. See the owner document's continuing-work section.
+The historical restoration/no-runtime status above predates this resumed test.
 
 Historical records follow; their "latest" labels reflect earlier tasks.
 

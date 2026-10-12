@@ -5765,8 +5765,13 @@ void HackerContext::DrawVRMenu()
 		text("HIGHER = TURN YOUR HEAD FARTHER BEFORE EQUIPMENT FOLLOWS",-0.66f,ys[4]-0.065f,0.0035f,0.70f,0.65f,0.52f);
 		row(-0.76f,ys[5],0.76f,0.038f); buttonAt("RESET BODY TURNING",-0.28f,ys[5],0.56f,false,true);
 	} else {
-		text("WEAPON OFFSET",-0.72f,0.54f,0.0058f,0.88f,0.88f,0.88f);
-		text("OFFSETS ARE SAVED PER GUN",-0.72f,0.49f,0.0042f,0.70f,0.52f,0.52f);
+        bool rightGripHand=false,leftGripHand=false;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        rightGripHand=VRPose::IsControllerGripHandApplied(false);
+        leftGripHand=VRPose::IsControllerGripHandApplied(true);
+#endif
+		text(rightGripHand?"RIGHT HAND OFFSET":"WEAPON OFFSET",-0.72f,0.54f,0.0058f,0.88f,0.88f,0.88f);
+		text(rightGripHand?"HOLSTERED HAND ADJUSTMENT":"OFFSETS ARE SAVED PER GUN",-0.72f,0.49f,0.0042f,0.70f,0.52f,0.52f);
 		text("LEFT HAND OFFSET",0.08f,0.54f,0.0058f,0.88f,0.88f,0.88f);
 		const char *axis[6]={"POSITION X","POSITION Y","POSITION Z","ROTATION PITCH","ROTATION YAW","ROTATION ROLL"};
 		const float ys[6]={0.43f,0.30f,0.17f,0.04f,-0.09f,-0.22f};
@@ -5774,9 +5779,9 @@ void HackerContext::DrawVRMenu()
 		float leftPosition[3]={},leftRotation[3]={};
 		const bool weaponReady=VRPose::GetCurrentWeaponMenuAdjust(weaponPosition,weaponRotation);
 		VRPose::GetCurrentLeftHandMenuAdjust(leftPosition,leftRotation);
-		for(int i=0;i<6;++i){ row(-0.78f,ys[i],-0.02f,0.052f); const float v=i<3?weaponPosition[i]:weaponRotation[i-3]; sliderAt(axis[i],-0.72f,ys[i],0.62f,v,i<3?-1.0f:-180.0f,i<3?1.0f:180.0f,weaponReady); }
-		row(-0.78f,-0.33f,-0.02f,0.040f); buttonAt("APPLY WEAPON",-0.58f,-0.33f,0.38f,false,weaponReady);
-		for(int i=0;i<6;++i){ row(0.02f,ys[i],0.78f,0.052f); const float v=i<3?leftPosition[i]:leftRotation[i-3]; sliderAt(axis[i],0.08f,ys[i],0.62f,v,i<3?-0.75f:-85.0f,i<3?0.75f:85.0f,true); }
+		for(int i=0;i<6;++i){ row(-0.78f,ys[i],-0.02f,0.052f); const float v=i<3?weaponPosition[i]:weaponRotation[i-3]; const float limit=i<3?(rightGripHand?.75f:1.f):180.f; sliderAt(axis[i],-0.72f,ys[i],0.62f,v,-limit,limit,weaponReady); }
+		row(-0.78f,-0.33f,-0.02f,0.040f); buttonAt(rightGripHand?"APPLY RIGHT HAND":"APPLY WEAPON",-0.58f,-0.33f,rightGripHand?.46f:.38f,false,weaponReady);
+		for(int i=0;i<6;++i){ row(0.02f,ys[i],0.78f,0.052f); const float v=i<3?leftPosition[i]:leftRotation[i-3]; const float limit=i<3?.75f:(leftGripHand?180.f:85.f); sliderAt(axis[i],0.08f,ys[i],0.62f,v,-limit,limit,true); }
 		row(0.02f,-0.33f,0.78f,0.040f); buttonAt("APPLY LEFT HAND",0.17f,-0.33f,0.46f,false,true);
 		row(-0.76f,-0.455f,0.00f,0.040f); buttonAt("RESET ADVANCED",-0.62f,-0.455f,0.48f,false,true);
 		row(0.00f,-0.455f,0.76f,0.040f); buttonAt("RESET ALL VALUES",0.10f,-0.455f,0.52f,false,true);
@@ -17838,14 +17843,14 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                     && !VRMenu::GetSettings().gamepadMode && !VRMenu::GetSettings().leftHandedMode) {
                     float headGrip[12], headParent[12], identity[12] = {1,0,0,0,0,1,0,0,0,0,1,0};
                     if (sWeaponFirstEyeCorrectionValid
-                        && VRPose::GetControllerAttachmentPoseHeadRelative(false,
-                            ControllerGripPose::Space::HandGrip, headGrip)
+                        && VRPose::GetControllerHandGripPoseHeadRelative(false, headGrip)
                         && ControllerHandMount::HeadParent(headGrip, controllerHandModelGrip,
                             VRPose::GetTrackingWorldScale(), weaponScale, headParent)) {
                         // Same head/first-eye chart as the existing equipment
                         // publisher. Material row four remains native payload.
-                        NativeVisualReplay::ComposeHeadCenteredMount(headParent,
-                            sWeaponFirstEyeCorrection, G->vrEyeOffsetView[0], identity, modernInst);
+                        if(NativeVisualReplay::ComposeHeadCenteredMount(headParent,
+                            sWeaponFirstEyeCorrection, G->vrEyeOffsetView[0], identity, modernInst))
+                            VRPose::NoteControllerGripHandApplied(false);
                     }
                 }
 #endif
@@ -23534,6 +23539,9 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 	float desiredInstance[12];
 	float correction[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 	bool placementSolved = false;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    bool controllerGripHandSolved=false;
+#endif
 	float controllerDelta[3] = { 0,0,0 };
 	const bool haveControllerDelta = VRPose::GetLeftHandTranslationDelta(controllerDelta);
 	float controllerPosition[3] = { 0,0,0 };
@@ -23724,8 +23732,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
             float modelGrip[12], headGrip[12], hand[12], watch[12];
             if (ControllerHandMount::ModelFromGrip(palette.data(), unsigned(palette.size()),
                     lateVisibleSkeleton ? 57u : 51u, true, modelGrip)
-                && VRPose::GetControllerAttachmentPoseHeadRelative(true,
-                    ControllerGripPose::Space::HandGrip, headGrip)
+                && VRPose::GetControllerHandGripPoseHeadRelative(true, headGrip)
                 && ControllerHandMount::HeadParent(headGrip, modelGrip,
                     VRPose::GetTrackingWorldScale(), 1.f, hand)
                 && ControllerHandMount::WristChildParent(hand, wristPoint,
@@ -23736,6 +23743,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
                 }
                 memcpy(desiredInstance, hand, sizeof(hand));
                 memcpy(desiredWatchInstance, watch, sizeof(watch));
+                controllerGripHandSolved=true;
             }
         }
 #endif
@@ -24042,6 +24050,9 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 					sizeof(sLeftHandNativeInstance));
 				sLeftHandCompletedInstanceFrame = G->frame_no;
 				sLeftHandCompletedInstanceIsPrologue = prologueSkeleton;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+                if(controllerGripHandSolved)VRPose::NoteControllerGripHandApplied(true);
+#endif
 				sLeftWatchCompletedInstanceFrame = G->frame_no;
 				float inverseNativeHand[16];
 				if (InvertAffineInstance(sLeftHandNativeInstance, inverseNativeHand)) {
@@ -24135,6 +24146,9 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 		}
 	}
 	left_hand_placement_fallback:
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    if(placementSolved && controllerGripHandSolved)VRPose::NoteControllerGripHandApplied(true);
+#endif
 	if (!placementSolved) {
 		// Keep the user's calibrated position even during a transient frame in
 		// which the controller or weapon instance is unavailable. Without this

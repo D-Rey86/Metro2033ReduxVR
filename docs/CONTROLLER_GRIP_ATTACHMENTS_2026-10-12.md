@@ -125,17 +125,18 @@ misaligning sights, shots, laser and muzzle effects. Derive model grip and barre
 frames per admitted weapon profile, then make rendering and shot direction
 consume the same measured transform before enabling that consumer.
 
-Next required evidence is a read-only census with Dustin's actual Galaxy XR
-controllers awake on his normal runtime, followed by a supervised physical fit
-check of a concrete trial. Private Touch render-model simulation cannot certify
-the Galaxy XR driver's grip frame. The probe needs normal SteamVR already
-running and Metro closed; it neither launches a runtime nor sends inputs.
+A real-controller census and physical fit check are compatibility checks, not
+prerequisites for independent implementation. Dustin corrected the decision to
+stop for Galaxy XR input: the design must be universal and authorized unattended
+work must continue. There are no Galaxy XR-specific default offsets. Private
+profiles cannot certify a real driver, but calibration, startup/recenter behavior,
+other controller profiles and weapon investigation can proceed without him.
 
-After physical frame confirmation: implement separate, versioned grip-local
-calibration with identity defaults and explicit menu save; complete startup and
-recenter tests; qualify the additional skeleton/controller paths; migrate guns
-with shared sight/shot transforms. Keep AMD/NVIDIA compatibility and frame-time
-consistency checks in the release qualification.
+Continue the versioned grip-local calibration with identity defaults and explicit
+menu save; complete startup/recenter tests; qualify additional skeleton/controller
+paths; migrate guns with shared sight/shot transforms. Real physical fit checks
+remain part of eventual release qualification across available hardware. Keep
+AMD/NVIDIA compatibility and frame-time consistency checks in that qualification.
 
 ## Runtime cost
 
@@ -146,3 +147,59 @@ uses fixed-size stack matrices and a small SRW-locked snapshot. Consumers reuse
 existing palette readbacks. No new GPU readback, camera, query, render target,
 object scan, heap allocation, manifest mutation or per-frame log was added.
 Actual frame-time cost has not yet been measured on real VR hardware.
+
+## Continuing work after the hardware-gate correction
+
+ControllerGripCalibration.h now supplies identity defaults and cached grip-local
+corrections for either hand. Separate versioned storage rejects old raw/head-space
+files, future versions, truncation and nonfinite/out-of-range data. Applying one
+hand saves only its committed preview, preserving the other hand's unsaved state.
+Atomic file replacement and a separate save lock keep disk writes out of the
+render snapshot lock. Initial loading runs on the existing input path once.
+
+The advanced menu keeps weapon calibration while armed and presents the free
+right-hand controls while the qualified grip hand is rendered. Left-hand controls
+use grip-local storage only on the qualified new path; unsupported legacy paths
+retain their own files. Both new pose and hand flags remain default-off.
+
+24,000 additional controller-profile/local-calibration cases and storage rejection
+cases passed. c45-controller-grip-calibration-02 built with 57 source hashes.
+DLL: 3A2F3903E0842834D161C265E4B1FB4C4F66369D2CA4D59AE24EF453631B3A58.
+PDB: D48EB7A5CD87DBF65D209DA1BC1CB10A14A8E84AAB5D28A3ACDB2ECB06F1EB00.
+Runtime menu/calibration validation is in progress in a private Index render-model
+profile; no runtime acceptance for this calibration candidate is claimed yet.
+The extended baseline-calibration-receipt.json covers 46 paths including both
+new calibration filenames and preserves the original 44-file snapshot.
+
+### Calibration/profile qualification before the startup correction
+
+c45-02 passed the private Index default and calibrated rotation runs (618 and
+617 stable rows); maximum grip errors stayed below 1.22e-7 metres and mount
+variation below 1.76e-7. The menu presented RIGHT HAND OFFSET while holstered
+and WEAPON OFFSET after drawing the weapon. One-hand Apply did not commit the
+other hand's preview. Menu capture used the existing OpenVR overlay image API,
+not a new game rendering resource.
+
+After a process/runtime restart into the Vive render-model profile with digital
+grip input, both saved previews/committed offsets loaded exactly. 617 stable
+rotation rows stayed below 1.19e-7 metres grip error and 1.95e-7 mount variation;
+watch relative variation stayed below 1.49e-7. Stock remained 3/2/0/4 throwables
+and five syringes. This is profile/API qualification, not real hardware latency
+or physical-fit acceptance.
+
+The recenter input experiment then proved a remaining legacy gate: origin changed
+to 1 while both new grip samples were valid at frame 105320. The right hand
+published origin 1 immediately; the left kept origin 0/frame 105315 through
+frame 105329, reaching origin 1/frame 105333 roughly 0.16 seconds after reset.
+RecenterAiming clears sLeftHandAnchored and sLeftHandSettle; the left renderer
+requires GetLeftHandRotationDelta and GetLeftHandTranslationDelta even on its
+new absolute grip path. GetLeftHandRotationDelta returns false for its first
+30 settlement polls. This gate is unnecessary once the component, palm model
+mount and coherent head pose are qualified.
+
+The baseline was restored before changing that gate. Owned Metro exited through
+Quit Game and the owned private runtime stopped. All 44 original existing files
+were restored/hash verified. The generated v1 calibration file was preserved
+in H:/MetroVR-private-work/controller-grip-20261012/archived-calibration4502.txt;
+both new calibration filenames are absent from the game folder as before the
+experiment. restoration4502.json records the 46 protected paths and zero sessions.

@@ -3,6 +3,9 @@
 #if defined(METRO_CONTROLLER_GRIP_POSES)
 #include "ControllerGripPose.h"
 #endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+#include "ControllerGripCalibration.h"
+#endif
 #if defined(METRO_PHYSICAL_THROWABLES)
 namespace PhysicalThrowables { struct HandFrame; }
 #endif
@@ -415,6 +418,11 @@ namespace VRPose {
     bool GetControllerAttachmentPose(bool left, ControllerGripPose::Space space, float out[12]);
     bool GetControllerAttachmentPoseHeadRelative(bool left, ControllerGripPose::Space space, float out[12]);
     float GetTrackingWorldScale();
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    bool GetControllerHandGripPoseHeadRelative(bool left,float out[12]);
+    void NoteControllerGripHandApplied(bool left);
+    bool IsControllerGripHandApplied(bool left);
 #endif
 	bool GetWeaponRotationDelta(float out[9]);
 

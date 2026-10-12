@@ -203,6 +203,9 @@ namespace {
 #if defined(METRO_CONTROLLER_GRIP_POSES)
 #include "ControllerGripPoseRuntime.inl"
 #endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+#include "ControllerGripCalibrationRuntime.inl"
+#endif
 #if defined(METRO_ARTICULATED_HANDS)
     // Filled by the existing controller-state polls; no additional enumeration.
     static vr::TrackedDeviceIndex_t sFingerControllerIndices[2] = {
@@ -1435,6 +1438,17 @@ namespace VRPose {
         return ReadControllerAttachmentPose(left, space, out, true);
     }
     float GetTrackingWorldScale() { return TrackingWorldScale(); }
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    bool GetControllerHandGripPoseHeadRelative(bool left,float out[12]) {
+        float pose[12];
+        return ReadControllerAttachmentPose(left,ControllerGripPose::Space::HandGrip,pose,true)
+            && ApplyGripCalibration(left,pose,out);
+    }
+    void NoteControllerGripHandApplied(bool left) {
+        InterlockedExchange(&sGripHandAppliedFrame[left?0:1],LONG(G->frame_no));
+    }
+    bool IsControllerGripHandApplied(bool left) { return GripHandApplied(left); }
 #endif
 	bool PresentMenuOverlay(ID3D11Texture2D *texture)
 	{
@@ -5788,6 +5802,9 @@ namespace VRPose {
 
 	bool GetCurrentWeaponMenuAdjust(float position[3], float rotationDegrees[3])
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return ReadGripCalibration(false,position,rotationDegrees);
+#endif
 		LoadWeaponAdjusts();
 		if (position) memcpy(position, sWeaponAdjust, sizeof(sWeaponAdjust));
 		if (rotationDegrees) {
@@ -5800,6 +5817,9 @@ namespace VRPose {
 
 	bool AdjustCurrentWeaponMenuPosition(int axis, float deltaMetres)
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return AdjustGripCalibration(false,false,axis,deltaMetres);
+#endif
 		if (axis < 0 || axis >= 3 || !IsWeaponBodyRecentlySeen(2)
 			|| sActiveWeaponProfileKey < 0) return false;
 		const std::unordered_set<unsigned> &meshes = !sActiveWeaponMeshes.empty()
@@ -5816,6 +5836,9 @@ namespace VRPose {
 
 	bool AdjustCurrentWeaponMenuRotation(int axis, float deltaDegrees)
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return AdjustGripCalibration(false,true,axis,deltaDegrees);
+#endif
 		if (axis < 0 || axis >= 3 || !IsWeaponBodyRecentlySeen(2)
 			|| sActiveWeaponProfileKey < 0) return false;
 		const std::unordered_set<unsigned> &meshes = !sActiveWeaponMeshes.empty()
@@ -5835,6 +5858,9 @@ namespace VRPose {
 
 	bool SaveCurrentWeaponMenuAdjust()
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return SaveGripCalibration(false);
+#endif
 		if (!IsWeaponBodyRecentlySeen(2) || sActiveWeaponProfileKey < 0) {
 			LogInfo("VRPose weapon: menu save ignored (no identified held weapon)\n");
 			return false;
@@ -5857,6 +5883,9 @@ namespace VRPose {
 
 	bool GetCurrentLeftHandMenuAdjust(float position[3], float rotationDegrees[3])
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(true))return ReadGripCalibration(true,position,rotationDegrees);
+#endif
 		LoadLeftHandAdjust();
 		if (position) memcpy(position, sLeftHandAdjust, sizeof(sLeftHandAdjust));
 		if (rotationDegrees) {
@@ -5869,6 +5898,9 @@ namespace VRPose {
 
 	bool AdjustCurrentLeftHandMenuPosition(int axis, float deltaMetres)
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(true))return AdjustGripCalibration(true,false,axis,deltaMetres);
+#endif
 		if (axis < 0 || axis >= 3) return false;
 		LoadLeftHandAdjust();
 		sLeftHandAdjust[axis] = (std::max)(-0.75f, (std::min)(0.75f,
@@ -5878,6 +5910,9 @@ namespace VRPose {
 
 	bool AdjustCurrentLeftHandMenuRotation(int axis, float deltaDegrees)
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(true))return AdjustGripCalibration(true,true,axis,deltaDegrees);
+#endif
 		if (axis < 0 || axis >= 3) return false;
 		LoadLeftHandAdjust();
 		const float deltaRadians = deltaDegrees * 0.01745329251994329577f;
@@ -5888,6 +5923,9 @@ namespace VRPose {
 
 	bool SaveCurrentLeftHandMenuAdjust()
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(true))return SaveGripCalibration(true);
+#endif
 		LoadLeftHandAdjust();
 		return SaveLeftHandAdjust();
 	}
@@ -11124,6 +11162,9 @@ static int ThrowableReservedItem();
 		bool haveRight = GetControllerState(vr::TrackedControllerRole_RightHand, &right);
 #if defined(METRO_CONTROLLER_GRIP_POSES)
         PublishControllerGripPoses();
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        LoadGripCalibration();
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
         PublishFingerInput(haveLeft,haveRight,left,right);
