@@ -1,9 +1,11 @@
 # Controller grip attachment investigation
 
-Status: experimental foundation on `codex/controller-grip-attachments`, based on
-`e2ae95c`. The new pose producer and hand consumer are separate, default-off
-build options. The current installed DLL was restored to the exact pre-task
-c42 build. This is **not a completed public hand/weapon alignment release**.
+Status: experimental implementation on `codex/controller-grip-attachments`, based
+on `e2ae95c`. The pose producer and hand consumer remain separate, default-off
+build options. Grip-local calibration has passed private Index/Vive qualification;
+the startup/recenter gate correction has passed the private Vive recenter replay.
+c46-controller-grip-startup-02 is temporarily installed for continued private
+investigation. This is **not a completed public hand/weapon alignment release**.
 
 Dustin reported that c42 moved the right hand off his controller. Its private
 rotation qualification did not establish physical alignment. c41 remains the
@@ -166,8 +168,8 @@ retain their own files. Both new pose and hand flags remain default-off.
 cases passed. c45-controller-grip-calibration-02 built with 57 source hashes.
 DLL: 3A2F3903E0842834D161C265E4B1FB4C4F66369D2CA4D59AE24EF453631B3A58.
 PDB: D48EB7A5CD87DBF65D209DA1BC1CB10A14A8E84AAB5D28A3ACDB2ECB06F1EB00.
-Runtime menu/calibration validation is in progress in a private Index render-model
-profile; no runtime acceptance for this calibration candidate is claimed yet.
+The qualification results below supersede this candidate's initial in-progress
+status; they do not establish real hardware physical fit or public acceptance.
 The extended baseline-calibration-receipt.json covers 46 paths including both
 new calibration filenames and preserves the original 44-file snapshot.
 
@@ -203,3 +205,28 @@ were restored/hash verified. The generated v1 calibration file was preserved
 in H:/MetroVR-private-work/controller-grip-20261012/archived-calibration4502.txt;
 both new calibration filenames are absent from the game folder as before the
 experiment. restoration4502.json records the 46 protected paths and zero sessions.
+
+### Qualified startup/recenter gate correction
+
+c46-controller-grip-startup-02 DLL:
+5D3E7084A357A555BA68A69F1CEF37ABAFCD503C4B971561247CC2FE09D4504F.
+PDB: 7C47CC6F8AA00F16286FC56E3CC50070AFEC54195B9E91B35E80C156DB65D3FE.
+All 57 compiled production source hashes matched. The complete absolute grip
+parent is validated before bypassing the left legacy settlement gate. Legacy
+basis capture still requires its original valid deltas, so an early canonical
+frame cannot contaminate later fallback rendering.
+
+In recenter-vive4602.jsonl (1,351 read-only rows), both hands published origin 1
+at frame 109910, the first observed frame with the new origin. No row contained
+a valid new-origin grip with an old-origin hand. Maximum hand-pose age afterward
+was one frame. This replaces c45's approximately 0.16-second left-hand delay.
+The separate freshness report includes all transition rows; the transform
+analysis does not hide a delayed publication by rejecting stale samples.
+
+Across 1,348 stable recenter rows, grip-point error was below 1.04e-7 metres,
+mount variation below 1.36e-7, watch hierarchy error below 3.81e-8, and final
+watch-relative variation below 9.43e-8. The preceding default rotation replay
+passed 545 stable rows; both-eye captures show the hands and retained wrist
+watch. Native stock stayed 3/2/0/4 throwables. These are private API/chart
+measurements, not real-controller latency, physical fit, or GPU performance
+acceptance. Gun migration and unsupported/special skeleton coverage remain.

@@ -23550,7 +23550,27 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 		VRPose::GetLeftHandControllerRelativeToHead(controllerPosition);
 	const bool haveControllerR =
 		VRPose::GetLeftHandControllerRotationRelativeToHead(controllerR);
-	if (nativeValid && submittedValid && haveControllerD && haveControllerDelta
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    // A qualified absolute mount has no dependency on the legacy startup or
+    // recenter anchor. Validate the complete replacement before bypassing its
+    // settlement gate, so missing components/unsupported palettes retain the
+    // exact previous fallback behavior.
+    float absoluteGripHand[12], absoluteModelGrip[12], absoluteHeadGrip[12];
+    const bool haveAbsoluteGripHand=!prologueSkeleton && !lateGameSkeleton
+        && !VRPose::IsChargerVisualActive() && !VRPose::IsJournalPresented()
+        && !VRMenu::GetSettings().gamepadMode && !VRMenu::GetSettings().leftHandedMode
+        && G->vrCachedViewValid
+        && ControllerHandMount::ModelFromGrip(palette.data(),unsigned(palette.size()),
+            lateVisibleSkeleton?57u:51u,true,absoluteModelGrip)
+        && VRPose::GetControllerHandGripPoseHeadRelative(true,absoluteHeadGrip)
+        && ControllerHandMount::HeadParent(absoluteHeadGrip,absoluteModelGrip,
+            VRPose::GetTrackingWorldScale(),1.f,absoluteGripHand);
+#endif
+	if (nativeValid && submittedValid && ((haveControllerD && haveControllerDelta)
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        || haveAbsoluteGripHand
+#endif
+        )
 		&& haveControllerPosition && haveControllerR) {
 		memcpy(currentInstance, submittedInstance, sizeof(currentInstance));
 
@@ -23642,6 +23662,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 			* (liveControllerLocalBase[3] * liveControllerLocalBase[7]
 				- liveControllerLocalBase[4] * liveControllerLocalBase[6]);
 		if (!prologueSkeleton && !gameplayControllerLocalBaseValid
+            && haveControllerD && haveControllerDelta
 			&& _finite(baseMax) && _finite(baseDet)
 			&& baseMax > 0.01f && baseMax < 8.0f && fabsf(baseDet) > 1.0e-6f) {
 			memcpy(gameplayControllerLocalBase, liveControllerLocalBase,
@@ -23649,7 +23670,11 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 			gameplayControllerLocalBaseValid = true;
 			LogInfo("VRPose hand: captured stable controller-local authored basis\n");
 		}
-		if (!prologueSkeleton && !gameplayControllerLocalBaseValid)
+		if (!prologueSkeleton && !gameplayControllerLocalBaseValid
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+            && !haveAbsoluteGripHand
+#endif
+            )
 			goto left_hand_placement_fallback;
 		// Complete the controller-local matrix before using any of its columns.
 		// These used to be combined in one nested loop, so desiredInstance row 0
@@ -23726,22 +23751,15 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 
 		// Measurement-only: compare Metro's animated anatomical landmarks after
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-        if (!prologueSkeleton && !lateGameSkeleton && !VRPose::IsChargerVisualActive()
-            && !VRPose::IsJournalPresented() && !VRMenu::GetSettings().gamepadMode
-            && !VRMenu::GetSettings().leftHandedMode && G->vrCachedViewValid) {
-            float modelGrip[12], headGrip[12], hand[12], watch[12];
-            if (ControllerHandMount::ModelFromGrip(palette.data(), unsigned(palette.size()),
-                    lateVisibleSkeleton ? 57u : 51u, true, modelGrip)
-                && VRPose::GetControllerHandGripPoseHeadRelative(true, headGrip)
-                && ControllerHandMount::HeadParent(headGrip, modelGrip,
-                    VRPose::GetTrackingWorldScale(), 1.f, hand)
-                && ControllerHandMount::WristChildParent(hand, wristPoint,
-                    watchWristReference[skeletonIndex], watch)) {
+        if(haveAbsoluteGripHand) {
+            float watch[12];
+            if(ControllerHandMount::WristChildParent(absoluteGripHand,wristPoint,
+                watchWristReference[skeletonIndex],watch)) {
+                memcpy(desiredInstance,absoluteGripHand,sizeof(absoluteGripHand));
                 for (unsigned r = 0; r < 3; ++r) {
-                    hand[r*4+3] -= G->vrEyeOffsetView[0][r];
+                    desiredInstance[r*4+3] -= G->vrEyeOffsetView[0][r];
                     watch[r*4+3] -= G->vrEyeOffsetView[0][r];
                 }
-                memcpy(desiredInstance, hand, sizeof(hand));
                 memcpy(desiredWatchInstance, watch, sizeof(watch));
                 controllerGripHandSolved=true;
             }
