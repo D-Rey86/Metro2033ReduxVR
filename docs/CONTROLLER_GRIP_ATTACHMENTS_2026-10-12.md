@@ -2,14 +2,14 @@
 
 Status (2026-10-13): c47 was rejected by Dustin's physical test: holding the
 controllers straight pointed both hands upward. The c49 palm-frame correction
-and c50 menu correction passed private qualification; c50-02 is installed for
-Dustin's physical position/rotation check. The pose/hand build options remain
+and c50 menu correction passed private qualification. Dustin accepted c50-02
+hand position/rotation: "Yep that's perfect." The pose/hand build options remain
 separate and default-off. No completed universal hand/weapon release is claimed.
 The archived c48 native gun investigation has not been integrated.
 
 Dustin reported that c42 moved the right hand off his controller. Its private
-rotation qualification did not establish physical alignment. c41 remains the
-last user-accepted build; c42 must not be described as user-accepted.
+rotation qualification did not establish physical alignment. c41 was the prior
+accepted build; c50-02 is now the accepted hand baseline. c42 was not accepted.
 
 ## Cause and coordinate contract
 
@@ -447,3 +447,14 @@ private anatomical/frame checks cannot substitute for it. Missing HandModel
 retains legacy behavior. Armed gun placement/aim/effects, other skeleton routes,
 all-controller release coverage and real AMD/NVIDIA frame times are not qualified
 by these observations. The broader native gun investigation remains archived.
+
+
+### Physical acceptance: October 13
+
+Dustin replied "Yep that's perfect" after the installed default hand position and
+rotation check. c50-02 is the verified hand baseline for his physical setup.
+`user-accepted-c50-02.json` preserves this acceptance with the verified binary
+hashes and source commits 6c94a90/d64746b. Earlier pending-fit statements above
+are historical. Preserve the candidate and take a fresh user-file baseline before
+another experiment; do not restore pre-test saves/settings over later changes.
+This acceptance does not certify every driver or include armed gun migration.

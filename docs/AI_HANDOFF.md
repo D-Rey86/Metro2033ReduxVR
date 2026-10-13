@@ -1,4 +1,16 @@
-# October 13: hand correction installed; physical fit check pending
+# October 13: hand position and rotation accepted by Dustin
+
+Dustin replied "Yep that's perfect" to the installed c50-02 hand check.
+This is now the last user-accepted hand baseline, superseding c41 for this scope.
+user-accepted-c50-02.json records the reply, scope, source commits and verified
+installed DLL/PDB hashes in H:/MetroVR-private-work/controller-palm-20261013.
+Preserve this build before future experiments. Take a fresh save/settings baseline;
+previous restoration receipts describe pre-test files, not current user state.
+Do not change or close Dustin's active testing session because of this feedback.
+No further physical hand-fit test is required for his setup. Other drivers and
+armed gun migration remain outside this acceptance.
+
+## Installation checkpoint before Dustin's acceptance (historical)
 
 Dustin resumed: "Continue. You have permission to do whatever you need. Do
 whatever you can without me because I'll be unavailable for awhile."
