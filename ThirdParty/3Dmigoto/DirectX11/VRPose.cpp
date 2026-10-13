@@ -4,6 +4,7 @@
 #include "HealingRightGrip.h"
 #endif
 #include "VRPose.h"
+#include "ControllerMenuAxes.h"
 #if defined(METRO_PHYSICAL_THROWABLES)
 #include "PhysicalThrowables.h"
 #include "PhysicalThrowableSpace.h"
@@ -213,10 +214,14 @@ namespace {
     struct FingerGripSource {
         vr::TrackedDeviceIndex_t device=vr::k_unTrackedDeviceIndexInvalid;
         bool dirty=true,analog=false;
+        bool axis2Known=false;
+        int axis2Type=0;
         HandFingerInput::GripSignal signal;
     };
     static FingerGripSource sFingerGripSources[2];
 #endif
+    static vr::TrackedDeviceIndex_t sMenuRightDevice=vr::k_unTrackedDeviceIndexInvalid;
+    static ControllerMenuAxes::Types sMenuRightAxes;
 
 	void GetTrackedPosesForFrame(vr::TrackedDevicePose_t out[vr::k_unMaxTrackedDeviceCount])
 	{
@@ -5725,6 +5730,7 @@ namespace VRPose {
 		if (!sVRSystem)
 			return false;
 		vr::TrackedDeviceIndex_t idx = sVRSystem->GetTrackedDeviceIndexForControllerRole(role);
+        if(role==vr::TrackedControllerRole_RightHand)sMenuRightDevice=idx;
 #if defined(METRO_CONTROLLER_GRIP_POSES)
         if (role == vr::TrackedControllerRole_LeftHand || role == vr::TrackedControllerRole_RightHand)
             sGripControllerIndices[role == vr::TrackedControllerRole_LeftHand ? 0 : 1] = idx;
@@ -5735,11 +5741,12 @@ namespace VRPose {
             sFingerControllerIndices[fingerSide]=idx;
             auto& source=sFingerGripSources[fingerSide];
             if(source.dirty||source.device!=idx){
-                source.device=idx;source.dirty=false;source.analog=false;
+                source.device=idx;source.dirty=false;source.analog=false;source.axis2Known=false;
                 source.signal.Reset();
                 if(idx<vr::k_unMaxTrackedDeviceCount){
                     vr::ETrackedPropertyError error=vr::TrackedProp_Success;
                     const auto type=sVRSystem->GetInt32TrackedDeviceProperty(idx,vr::Prop_Axis2Type_Int32,&error);
+                    source.axis2Known=error==vr::TrackedProp_Success;source.axis2Type=type;
                     // SteamVR's legacy scalar axis 2 is Grip Value. A second
                     // joystick/trackpad uses vector2 instead; never treat it as grip.
                     source.analog=error==vr::TrackedProp_Success&&type==vr::k_eControllerAxis_Trigger;
@@ -11034,6 +11041,13 @@ static int ThrowableReservedItem();
 		bool recentered = false;
 		uint32_t lastRecenterEvent = 0;
 		while (sVRSystem && sVRSystem->PollNextEvent(&event, sizeof(event))) {
+            if(event.trackedDeviceIndex==sMenuRightAxes.device &&
+                (event.eventType==vr::VREvent_TrackedDeviceActivated
+                ||event.eventType==vr::VREvent_TrackedDeviceDeactivated
+                ||event.eventType==vr::VREvent_TrackedDeviceUpdated
+                ||(event.eventType==vr::VREvent_PropertyChanged
+                    &&event.data.property.prop>=vr::Prop_Axis2Type_Int32
+                    &&event.data.property.prop<=vr::Prop_Axis4Type_Int32)))sMenuRightAxes.Invalidate();
 #if defined(METRO_CONTROLLER_GRIP_POSES)
             if (event.eventType == vr::VREvent_TrackedDeviceActivated
                 || event.eventType == vr::VREvent_TrackedDeviceDeactivated
@@ -11405,12 +11419,32 @@ static int ThrowableReservedItem();
 		// neutral, so trigger pressure cannot become menu navigation.
 		float menuLeftY = haveLeft ? left.rAxis[0].y : 0.0f;
 		float menuRightX = haveRight ? right.rAxis[0].x : 0.0f;
-		if (fabsf(menuRightX) < 0.55f && haveRight) {
-			for (int axis = 2; axis < 5; ++axis) {
-				if (fabsf(right.rAxis[axis].x) > fabsf(menuRightX))
-					menuRightX = right.rAxis[axis].x;
-			}
-		}
+        if(!haveGamepad && VRMenu::IsOpen() && haveRight
+            && (!std::isfinite(menuRightX) || fabsf(menuRightX)<.55f)){
+            const auto now=(sMenuRightAxes.dirty || sMenuRightAxes.device!=sMenuRightDevice)
+                ?GetTickCount64():0;
+            const auto vectors=sMenuRightAxes.Resolve(sMenuRightDevice,now,[&](unsigned axis,int& type){
+#if defined(METRO_ARTICULATED_HANDS)
+                // Reuse the grip classification already resolved by this same
+                // controller poll; no duplicate axis-2 property query.
+                const auto& grip=sFingerGripSources[1];
+                if(axis==2 && grip.device==sMenuRightDevice && !grip.dirty && grip.axis2Known){
+                    type=grip.axis2Type;return true;
+                }
+#endif
+                vr::ETrackedPropertyError error=vr::TrackedProp_Success;
+                type=sVRSystem->GetInt32TrackedDeviceProperty(sMenuRightDevice,
+                    static_cast<vr::ETrackedDeviceProperty>(vr::Prop_Axis0Type_Int32+axis),&error);
+                // Unknown means this driver does not expose that optional
+                // control. Cache absence until an actual device/property event;
+                // only transient property failures need the bounded retry.
+                if(error==vr::TrackedProp_UnknownProperty){type=vr::k_eControllerAxis_None;return true;}
+                return error==vr::TrackedProp_Success;
+            });
+            const float axes[5]={right.rAxis[0].x,right.rAxis[1].x,right.rAxis[2].x,
+                right.rAxis[3].x,right.rAxis[4].x};
+            menuRightX=ControllerMenuAxes::Horizontal(axes,vectors);
+        }
 		if (!haveGamepad)
 			VRMenu::UpdateNavigation(haveLeft ? left.rAxis[0].x : 0.0f,
 				menuLeftY,

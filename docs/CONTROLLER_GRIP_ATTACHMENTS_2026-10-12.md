@@ -2,7 +2,8 @@
 
 Status (2026-10-13): c47 was rejected by Dustin's physical test: holding the
 controllers straight pointed both hands upward. The c49 palm-frame correction
-is undergoing private qualification. The pose/hand build options remain
+and c50 menu correction passed private qualification; c50-02 is installed for
+Dustin's physical position/rotation check. The pose/hand build options remain
 separate and default-off. No completed universal hand/weapon release is claimed.
 The archived c48 native gun investigation has not been integrated.
 
@@ -385,3 +386,64 @@ native fuse visible during the 12-second armed hold, stock stayed 3/2/0/4 and
 syringes five. The syringe route is slot0, not a Boolean. Both-eye captures were
 inspected. Physical fit, other skeleton paths and real hardware frame time are
 still downstream checks, not established by these private observations.
+
+
+Index c49: 567 rows/558 stable; palm position error <=1.17e-7m, mount variation
+<=1.85e-7, watch relative error8.61e-8/final variation1.98e-7. Both-eye captures
+passed. Its menu test independently reproduced an older input bug: three right-
+grip tab changes left the right palm-local X preview at.002m despite no stick
+adjustment. The fallback scanned axes2..4 without filtering scalar axis types.
+
+c50 adds `ControllerMenuAxes::Types` and changes only VRPose.cpp fromc49.
+Only joystick/trackpad secondary axes may feed horizontal menu navigation;
+axis0 remains authoritative. The mask resolves while the motion-controller menu
+owns input, reuses the finger producer's axis2 property result, and stays cached.
+Controller replacement and tracked property events invalidate it; transient
+failures retry no faster than1Hz. The private Index driver's axis3/4 are
+UnknownProperty(error4), so c50-02 caches their absence rather than retrying
+permanent missing controls. The measured developer census is axis-types-
+index5001.txt.19 pure cases include scalar grip/trigger rejection, alternate
+vector axes, absence, transient recovery and controller replacement, with20,000
+steady frames without extra metadata queries. No gameplay grip binding changed.
+c50-01 is an intermediate cached-absence prototype, not the final candidate.
+
+
+### Final c50-02 qualification and installation
+
+The final build is `c50-controller-palm-menu-axes-02`:
+DLL `8914DA8B0967A321F629B80C9C2FF6A3F82A05B65AD1C63E2D99108B073D73DF`,
+PDB `80A2634AB640A04855610473298A38231CBCC333FCCD7BDECD4253E91F43FE9B`.
+Of the 58 compiled source hashes, only VRPose.cpp differs from c49 plus the new
+menu header. Rendering, mounts and held-item geometry remain the qualified c49
+sources (`source-scope5002.json`). The final hand-flags-default-off build also
+linked successfully: DLL `0CB0446793AF0D27DEB0913539EC2E53A008FB80D576D3285AF439B9668E3C52`.
+
+Private Index gameplay proves three right-grip tab changes leave both palm-local
+previews at zero. Deliberate .002m right and left X changes Apply independently,
+persist as `METRO_HANDPALM 2`, and survive another tab cycle without adjustment.
+The cached secondary-axis mask remains known=28, vectors=0, dirty=false and
+retryAfter=0. No repeated metadata query is needed for the absent optional axes.
+See `menu-index5002-qualification.json` and its raw recordings.
+
+With both .002m local corrections applied, 567 rotation rows/558 stable retain
+palm position error <=1.23e-7m, mount variation <=1.86e-7 and watch final relative
+variation <=2.04e-7. Both-eye captures were inspected. A separate 196-row grip
+sweep proves gradual finger curls through 0/.25/.5/.75/1 in both hands, returning
+to open. Stock remains 3/2/0/4 plus five syringes with no held item. The menu's
+temporarily blocked healing observer reports zero; it returns to five once the
+menu closes. This is observer state, not consumed inventory.
+
+Metro exited through its native Pause/Quit confirmation. Only the exact owned
+null-HMD runtime processes were stopped. `restoration-index5002.json` verifies
+all 49 fresh protected user paths against the latest accepted baseline; generated
+private palm calibration was reversibly archived, not deleted. Final installation
+receipt `installed-candidate5002.json` verifies only DLL/PDB changed and the new
+palm calibration is absent. Saves, normal SteamVR settings, legacy calibration,
+body layout and eight held-item rigs are unchanged. No game/runtime remains.
+
+The candidate is ready for Dustin to check the default hand position and rotation
+with real controllers before calibration. Physical palm fit remains unaccepted;
+private anatomical/frame checks cannot substitute for it. Missing HandModel
+retains legacy behavior. Armed gun placement/aim/effects, other skeleton routes,
+all-controller release coverage and real AMD/NVIDIA frame times are not qualified
+by these observations. The broader native gun investigation remains archived.

@@ -1,3 +1,71 @@
+# October 13: hand correction installed; physical fit check pending
+
+Dustin resumed: "Continue. You have permission to do whatever you need. Do
+whatever you can without me because I'll be unavailable for awhile."
+The prior PAUSED section below is historical; do not treat it as current.
+
+c47 was physically rejected: straight controllers rendered both hands upward.
+Cause: its hand consumer paired the fingers -Z model basis with HandGrip rather
+than HandModel/palm. Runtime Quest Plus charts differ by 44.437deg; Index 55.474deg.
+No angle is baked into the fix. c49 reads Space::HandModel, retains legacy when
+missing, and stores METRO_HANDPALM 2 offsets in vr_controller_hand_palm_v2.txt.
+Source committed 6c94a90. No armed gun change. Physical fit remains unaccepted.
+
+Evidence: H:/MetroVR-private-work/controller-palm-20261013. Fresh 49-path baseline
+preserves Oct13 saves and current normal SteamVR settings (9522186A...), not the
+older Oct12 receipt. baseline-receipt.json archives rejected c47; verified-
+baseline-receipt.json uses the same current user files plus accepted c41.
+Final private Metro exited gracefully and its owned runtime stopped. All 49
+protected paths were restored and verified before installing c50-02. Only
+DLL/PDB now differ; saves, settings, legacy calibration/layout and held-item
+rigs are preserved. No game, runtime, reader or compiler remains active.
+
+c49 private Touch rotation 567 rows/557 stable and Index 567/558 stable passed;
+full palm orientation is checked by converting the existing syringe reference
+through its own bind, not comparing syringe orientation directly to palm axes.
+Touch recenter 1,346 rows: first new input/both hands frame 53063, one mixed
+pre-draw external row; no sustained settlement wait. Right knife/grenade/syringe
+pickup/carry/rotate/cancel passed, 12sec armed native fuse; stock 3/2/0/4 plus
+five syringes unchanged. Geometry negative controls detect the old wrong chart.
+Pure mount 6,426, calibration 25,200, provider 35 checks plus 20,000 steady frames
+passed; default-off build passed.
+
+Index menu testing exposed a second root cause: changing tabs with right grip
+nudged right preview X .002m. The fallback scanned axes2..4 without type checks,
+including scalar grip. c50 caches vector metadata, reuses finger axis2 data,
+accepts only trackpad/joystick fallback, invalidates on device/property events
+and retries transient failures <=1Hz. Absent optional properties are cached None.
+Menu-closed frames add no query; stable menu frames stay cached. Only VRPose.cpp
+and new ControllerMenuAxes.h differ from c49 production sources.
+19 pure menu/scalar/vector/cache/retry cases and 20,000 steady frames passed.
+
+Final c50-02 Index testing proved tab grip leaves both previews unchanged,
+independent right/left Apply persists exact .002m test offsets, and another tab
+cycle adds no adjustment. Those private offsets were archived during restoration;
+vr_controller_hand_palm_v2.txt is absent for Dustin's fresh default test.
+567 rotation rows/558 stable passed with both local offsets applied. Both-eye
+captures were inspected; both grips produced gradual 0/.25/.5/.75/1 curls.
+Stock stayed 3/2/0/4 and five syringes after the menu closed. The cached healing
+count reads zero while the menu blocks its update, not an inventory loss.
+Final candidate and hand-flags-default-off builds linked successfully.
+
+INSTALLED: c50-controller-palm-menu-axes-02.
+DLL 8914DA8B0967A321F629B80C9C2FF6A3F82A05B65AD1C63E2D99108B073D73DF.
+PDB 80A2634AB640A04855610473298A38231CBCC333FCCD7BDECD4253E91F43FE9B.
+Receipts: installed-candidate5002.json, restoration-index5002.json,
+menu-index5002-qualification.json, curls-index5002-qualification.json,
+poses-index5002-analysis.json and source-scope5002.json in the evidence root.
+No private diagnostics or extra GPU resources are in this candidate.
+
+Next required check: Dustin's actual-controller hand position AND rotation,
+before changing calibration. Private tests prove frame composition and tested
+paths, not physical palm fit, all-driver compatibility or hardware frame time.
+Do not promise all controllers align automatically: missing HandModel retains
+legacy. Armed gun placement/aim/effects are still legacy; archived c48 research
+is preserved, not integrated. No new goal, automation or publication.
+
+---
+
 # PAUSED at Dustin's request (2026-10-12)
 
 Dustin: "I'll do it later. Pause for now." Stop task work until he resumes.
