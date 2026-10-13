@@ -87,7 +87,7 @@ public:
             snprintf(response, size, "%s", control_.Apply(request, GetTickCount64()) ? "ok" : "rejected");
         }
     }
-    vr::DriverPose_t PoseFrom(const metro_sim::Pose& position) const {
+    vr::DriverPose_t PoseFrom(const metro_sim::Pose& position,bool tracking) const {
         vr::DriverPose_t pose{};
         pose.qWorldFromDriverRotation.w = pose.qDriverFromHeadRotation.w = pose.qRotation.w = 1;
         // Deterministic tracking-space test fixture, not a user calibration/gesture transform.
@@ -108,13 +108,15 @@ public:
             pose.qRotation.y=sy*cp*cr-cy*sp*sr;
             pose.qRotation.z=cy*cp*sr-sy*sp*cr;
         }
-        pose.deviceIsConnected = pose.poseIsValid = true;
-        pose.result = vr::TrackingResult_Running_OK;
+        pose.deviceIsConnected = true;
+        pose.poseIsValid = tracking;
+        pose.result = tracking ? vr::TrackingResult_Running_OK : vr::TrackingResult_Running_OutOfRange;
         return pose;
     }
     vr::DriverPose_t GetPose() override {
         std::lock_guard<std::mutex> lock(mutex_);
-        return PoseFrom(control_.ReadPose(GetTickCount64()));
+        const auto now=GetTickCount64();
+        return PoseFrom(control_.ReadPose(now),control_.ReadTracking(now));
     }
     void Frame() {
         if (index_ == vr::k_unTrackedDeviceIndexInvalid) return;
@@ -124,6 +126,7 @@ public:
         if (!lock.owns_lock()) return; // Never block vrserver's main loop.
         const auto state = control_.Read(now);
         const auto position = control_.ReadPose(now);
+        const bool tracking=control_.ReadTracking(now);
         lock.unlock();
         nextFrame_ = now + 10;
         auto* input = vr::VRDriverInput();
@@ -134,7 +137,7 @@ public:
 #endif
         input->UpdateScalarComponent(tx_, state.x, 0);
         input->UpdateScalarComponent(ty_, state.y, 0);
-        const auto pose = PoseFrom(position);
+        const auto pose = PoseFrom(position,tracking);
         vr::VRServerDriverHost()->TrackedDevicePoseUpdated(index_, pose, sizeof(pose));
     }
 };

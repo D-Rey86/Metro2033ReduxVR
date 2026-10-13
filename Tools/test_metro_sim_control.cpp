@@ -75,5 +75,25 @@ int main() {
     CHECK(c.Read(1902).grip==1);
     CHECK(c.Apply("set 42 12 500 0 0 0 0",1903));
     CHECK(c.Read(1903).grip==0);
-    puts("PASS: input/pose session, replay, bounds, finite and expiry gates; independent leases");
+    CHECK(c.ReadTracking(0)&&c.ReadTracking(1903));
+    CHECK(!c.Apply("tracking 41 13 500 0",1903));
+    CHECK(!c.Apply("tracking 42 12 500 0",1903));
+    CHECK(!c.Apply("tracking 42 13 0 0",1903));
+    CHECK(!c.Apply("tracking 42 13 1001 0",1903));
+    CHECK(!c.Apply("tracking 42 13 500 2",1903));
+    CHECK(!c.Apply("tracking 42 13 500 0 extra",1903));
+    CHECK(c.Sequence()==12&&c.ReadTracking(1903));
+    CHECK(c.Apply("tracking 42 13 500 0",1903));
+    CHECK(!c.ReadTracking(2402)&&c.ReadTracking(2403));
+    CHECK(c.Apply("pose6 42 14 1000 .2 -.3 -.4 .5 .25 -1.5",1904));
+    CHECK(c.ReadPose(1904).valid&&!c.ReadTracking(1904));
+    CHECK(c.Apply("set-grip 42 15 1 0 0 0 0 .25",1904));
+    CHECK(!c.ReadTracking(1905)&&c.Read(1905).grip==0&&c.ReadPose(1905).valid);
+    CHECK(!c.Apply("tracking 42 15 1000 1",1905));
+    CHECK(!c.ReadTracking(1905)&&c.Sequence()==15);
+    CHECK(c.Apply("tracking 42 16 1000 1",1905));
+    CHECK(c.ReadTracking(1905)&&c.ReadTracking(2905));
+    CHECK(c.Apply("tracking 42 17 1 0",2906));
+    CHECK(!c.ReadTracking(2906)&&c.ReadTracking(2907));
+    puts("PASS: input/pose/tracking session, replay, bounds, finite and expiry gates; independent leases");
 }

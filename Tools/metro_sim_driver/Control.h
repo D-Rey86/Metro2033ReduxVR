@@ -19,6 +19,15 @@ public:
         unsigned ttl = 0, buttons = 0;
         float trigger = 0, x = 0, y = 0, grip = 0;
         char extra = 0;
+        if (!strncmp(request,"tracking ",9)) {
+            unsigned valid=0;
+            const int fields=sscanf_s(request,"tracking %llu %llu %u %u %c",
+                &session,&sequence,&ttl,&valid,&extra,1u);
+            if(fields!=4 || session!=session_ || sequence<=sequence_
+                || ttl<1 || ttl>1000 || valid>1)return false;
+            sequence_=sequence;trackingExpires_=now+ttl;trackingValid_=valid!=0;
+            return true;
+        }
         if (!strncmp(request,"pose6 ",6)) {
             float px=0,py=0,pz=0,yaw=0,pitch=0,roll=0;
             const int fields=sscanf_s(request,"pose6 %llu %llu %u %f %f %f %f %f %f %c",
@@ -57,6 +66,9 @@ public:
     }
     Input Read(uint64_t now) const { return now < expires_ ? input_ : Input{}; }
     Pose ReadPose(uint64_t now) const { return now < poseExpires_ ? pose_ : Pose{}; }
+    // Loss is leased independently of pose/input. An unattended simulator
+    // always restores tracking within one second; ordinary fixtures stay valid.
+    bool ReadTracking(uint64_t now) const { return now >= trackingExpires_ || trackingValid_; }
     uint64_t Session() const { return session_; }
     uint64_t Sequence() const { return sequence_; }
 private:
@@ -64,5 +76,7 @@ private:
     Input input_{};
     uint64_t poseExpires_=0;
     Pose pose_{};
+    uint64_t trackingExpires_=0;
+    bool trackingValid_=true;
 };
 }

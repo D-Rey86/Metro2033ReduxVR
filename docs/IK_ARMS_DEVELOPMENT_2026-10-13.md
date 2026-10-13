@@ -5,6 +5,41 @@ Work is active on `codex/ik-arms`, from user-accepted hand commits
 computer, game and private SteamVR use until his participation is required.
 Do not stop solely for optional hardware data. No publication is authorized.
 
+## Forearm pronation and tracking recovery checkpoint
+
+Private c56 (DLL `0B93123B4A835D06A7EC5D1A5A77815AB1D94D4CC3CDECAB2E817CD5A80BE270`)
+projects wrist residual onto the solved lower-arm axis, unwraps per-side angles,
+and distributes twist by measured joint distance along that segment. This is an
+explicit linear policy, not a claim about native animation coefficients. Shared
+cuff targets preserve upper targets and leave palm/finger rows unchanged.
+54 independent Rodrigues controls pass 9,575 checks including ambiguous
+half-turn handling, invalid history, pivots and atomic rejection.
+Sixteen both-eye rotation images remain private; inspected cuffs stay connected.
+`geometry03-touch-lifecycle01.json` contains 1,079 consistent completed states;
+its sampled angles do not establish temporal coverage of every image stage.
+`geometry03-recenter01.json` records generation 0 -> 1, history clearing and
+recovery (196 samples, 59 invalid histories, 137 completed targets).
+
+The old simulator rejected tracking commands before changing tracking; that
+attempt does not count as tracking qualification. A new private Touch driver
+adds independently leased validity (<=1 second, automatically restores valid),
+without changing pose/input leases or device connectivity. Policy tests pass,
+and the SDK observes valid/invalid/valid for each connected controller.
+`geometry03-tracking04-analysis.json` records 392 consistent game states, 307
+completed targets, two invalid intervals with history cleared, recovery after
+each, and both cuff counters advancing. The SDK fixture derives neutral palm
+poses from the actual HandModel component; it never guesses controller offsets.
+
+Both c56 sessions exited gracefully. Exact owned runtimes stopped; markers were
+archived. `restoration-geometry03.json` and `restoration-tracking04.json` verify
+all 49 fresh protected paths; only DLL/PDB needed restoration to accepted c50.
+Temporary rendering source remains private and the original source is restored.
+No normal game/runtime settings or saves were changed. These tests qualify the
+fixed-reference normal empty-hand fixture, not natural shoulders, armed arms,
+other rigs, scaling, physical comfort, performance, or all-controller support.
+Independent work continues with torso/shoulder and elbow placement; no human
+participation is currently needed.
+
 ## Verified baseline and experiment boundary
 
 Accepted hand candidate: c50-controller-palm-menu-axes-02, DLL

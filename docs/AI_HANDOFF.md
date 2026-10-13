@@ -1,34 +1,44 @@
-# CURRENT ACTIVE IK: private c55 geometry qualified; next forearm twist
+# CURRENT ACTIVE IK: c56 twist/reset qualified; next natural shoulders/elbows
 
-Dustin's unattended computer/game/private runtime permission continues. Do not
-stop for optional human data; independent IK work remains. Gun alignment reminder
-heartbeat gun-alignment-after-ik is active; notify once after IK actually completed
-and accepted, then pause. Do not start guns yet. Branch codex/ik-arms.
+Unattended authorization continues. Do not stop for optional human data. Gun
+alignment reminder heartbeat gun-alignment-after-ik remains quiet until IK
+completed and accepted; guns are separate follow-up. Branch codex/ik-arms.
+No human currently needed. Independent torso/armed/scale/rig/performance work remains.
 
-c55 geometry session completed: Metro PID28048 exited gracefully; owned Touch
-runtime stopped, marker archived. restoration-geometry02.json verifies all49
-fresh baseline paths; only DLL/PDB restored to accepted c50-02. No game/runtime/
-reader/compiler remains. geometry02-control.txt remains0. Private candidate,
-source, images and receipts are preserved on H; source byte-exact restored.
+CURRENT SESSION CLOSED: c56 PID32728 old Touch and PID35980 tracking Touch both
+exited gracefully. Exact owned runtimes (including new private Room Setup) stopped.
+Markers archived. restoration-geometry03.json and restoration-tracking04.json
+verify all49 fresh protected paths; only DLL/PDB restored to accepted c50-02.
+Original source byte-exact restored. geometry03-control.txt=0. No active game,
+runtime, reader/compiler. Private helpers/candidates/images remain on H.
 
-c53 wrist target comparison proved all neutral +/-0.6 yaw/pitch/roll states; max
-position residual1.693e-7, rotation coefficient2.385e-7, 128 samples per side.
-c54 failed acquisition order: hand BEFORE sleeve on shared reused b8; restored
-all49 immediately. c55 prepares audited bind source + explicit fixed measured
-shoulders to produce one common target BEFORE either draw. Native targets/pivots,
-shared cuff rebasing and exact unselected bytes pass19 independent controls.
-Both cuff counters apply (right twice per native split);16 both-eye rotation
-captures show connected arms/hands/watch. Fixed asymmetric native shoulders are
-DIAGNOSTIC ONLY, not natural VR torso defaults. Pronating/twisting is absent.
-Read-only 396 same-frame target samples were recorded AFTER the orientation sweep;
-not full temporal coverage. Renderer/body fit/hardware/performance not qualified.
+c56 DLL0B93123B4A835D06A7EC5D1A5A77815AB1D94D4CC3CDECAB2E817CD5A80BE270.
+54 independent Rodrigues controls pass9575 checks, ambiguous half-turn previous
+history handling/atomic invalid history included. 16 both-eye rotation images,
+1079 consistent completed sweep states (not every image state temporally),
+recenter generation0->1 clearing/recovery:196 states/59 invalid/137 completed.
+New independently leased tracking-validity simulator driver DLL34D606D367861E75650D50F6AD3D40A5CCC8E32146CE589F4545FC99F49B6436;
+offline controls + standalone SDK valid/invalid/valid both connected hands pass.
+geometry03-tracking04-analysis.json:392 states,307 completed, two invalid
+intervals/history clears/recoveries, both cuff counters advance. Old driver
+rejected tracking before any loss; that earlier attempt is NOT qualification.
 
-Next: forearm pronation from accepted wrist residual projected onto lower axis,
-with explicit linear distance-based twist policy and per-side unwrap/reset state.
-Preserve palms/fingers/watch/contact publishers; same targets in both part charts.
-Then torso/reach inference, armed/equipment/native scenes/clothing checks and
-real comfort acceptance. No human currently needed. No publishing authorized.
-See docs/IK_ARMS_DEVELOPMENT_2026-10-13.md for full receipts and gates.
+hand-client16 private fixture derives neutral palms +/-.15,-.12,-.5 using actual
+HandModel component inverse; tracking ticks in left/right receipts. Read-only
+observer requires exactDLL/exe/PDB and stable same-frame header; all bounded.
+New runtime-touch-tracking02 prepared and preserved, normal global config unchanged.
+geometry03-symbols.txt now PID35980 addresses; session-specific copies preserved.
+Re-resolve PDB addresses on next launch. Fresh protected baseline remains c50.
+
+Native geometry root remains asymmetric fixed DIAGNOSTIC shoulders, bind bend
+produces unnaturally wide elbows. No universal torso/head-neck offset qualified.
+All3 audited skeletons include neck but NO head/camera; bind root != headset datum.
+Next bake measured native neutral arm/palm reference to remove bind T-pose bend,
+then establish explicit torso shoulder model with existing cached equipment frame.
+Armed guns must remain unchanged, scale1-only limitation needs engineering, cached
+identity/performance/prologue/equipment paths need regression gates before release.
+Static getter/accessor leads remain unresolved; don't call guessed native setters.
+Do not end work at this checkpoint. See IK_ARMS_DEVELOPMENT_2026-10-13.md.
 
 # Prior checkpoint (historical)
 
