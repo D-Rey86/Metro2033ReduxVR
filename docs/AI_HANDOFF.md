@@ -1,3 +1,31 @@
+# ACTIVE: October 13 IK arms
+
+Dustin authorized starting IK arms with unattended computer/game/private SteamVR
+access; continue until his participation is needed. Branch codex/ik-arms from
+09afb9f. Owner docs/IK_ARMS_DEVELOPMENT_2026-10-13.md is the current checkpoint.
+Accepted hand baseline c50-02 is preserved in fresh 49-path baseline under
+H:/MetroVR-private-work/ik-arms-20261013. Native c51 capture passed 128 paired
+sleeve/hand frames; c51 restored all protected paths. New measured rig exporter
+and atomic skin writer pass focused controls plus 90 native oracle cases.
+They are not integrated into runtime IK; do not call the feature complete.
+
+PRIVATE EXPERIMENTS COMPLETE: c51 native draw copy and c52 sleeve weight sweep.
+Both-eye images and acknowledged stages show localized native sleeve deformation;
+right upper-arm visibility is partial. C52 Metro exited gracefully, exact owned
+runtime stopped, marker archived, all49 current user paths verified/restored.
+Accepted c50-02 is installed again. No active game/runtime/reader/compiler.
+Temporary source was removed byte-exact after building and is preserved on H:.
+Do not commit diagnostic includes/markers or game-derived arrays.
+
+CONTINUE: connect a measured two-segment solve to verified wrist targets in a
+private normal/free-hand prototype, preserving palms/fingers/controller contacts.
+Use explicit native shoulder inputs first to isolate geometry from body inference;
+then qualify a shared body-frame shoulder/reach model. No human participation is
+currently needed; don't stop for optional hardware data. No goal, automation or
+publication was created. See owner for exact receipts and remaining gates.
+
+---
+
 # October 13: hand position and rotation accepted by Dustin
 
 Dustin replied "Yep that's perfect" to the installed c50-02 hand check.
