@@ -1,14 +1,10 @@
 # Controller grip attachment investigation
 
-Status: experimental implementation on `codex/controller-grip-attachments`, based
-on `e2ae95c`. The pose producer and hand consumer remain separate, default-off
-build options. Grip-local calibration has passed private Index/Vive qualification;
-the startup/recenter gate correction has passed the private Vive recenter replay.
-c47-controller-grip-cache-recovery-01 passed the private rotation/recenter
-replay and is installed for a later physical hand-fit check. The separate c48
-native weapon-draw investigation is archived and its private source removed.
-Dustin requested a pause; no game/private runtime remains. This is **not a
-completed public hand/weapon alignment release**.
+Status (2026-10-13): c47 was rejected by Dustin's physical test: holding the
+controllers straight pointed both hands upward. The c49 palm-frame correction
+is undergoing private qualification. The pose/hand build options remain
+separate and default-off. No completed universal hand/weapon release is claimed.
+The archived c48 native gun investigation has not been integrated.
 
 Dustin reported that c42 moved the right hand off his controller. Its private
 rotation qualification did not establish physical alignment. c41 remains the
@@ -31,15 +27,15 @@ fallback pretending to be a grip pose. Unsupported mappings retain legacy
 rendering.
 
 The installed SteamVR census contained 46 models with static `handgrip`
-components, 30 with `openxr_grip`, and 38 with `openxr_handmodel`. The hand trial
-uses `handgrip` explicitly. This is local runtime coverage, not proof that every
+components, 30 with `openxr_grip`, and 38 with `openxr_handmodel`. The rejected c43-c47 hand trial
+used `handgrip` explicitly; c49 uses `openxr_handmodel`. This is local runtime coverage, not proof that every
 public controller driver supplies an equivalent component.
 
 The native anatomical mount derives from the audited normal hand bind rigs in
 `Builds/hand-analog-grip-20261006/authored-endpoints-01`. Native +X follows the
 fingers; the thumb side is right +Y/left -Y; native closed-finger tracks establish
-+Z as the palm-facing side. SteamVR's hand convention uses fingers -Z and palms
-inward. The model/tracking chart contains one handedness reflection. Runtime
++Z as the palm-facing side. The hand-model/palm convention uses extended index -Z and palms
+inward. Pairing this basis with a grip frame was the c47 semantic error. The model/tracking chart contains one handedness reflection. Runtime
 device and component poses must remain proper rigid transforms.
 
 The reference point is the existing geometry-audited syringe/throwable grip,
@@ -52,7 +48,11 @@ Sources: [Valve hand skeleton](https://github.com/ValveSoftware/openvr/wiki/Hand
 [render-model attachment contract](https://github.com/ValveSoftware/openvr/wiki/Render-Model-Reference),
 [UEVR OpenVR runtime](https://github.com/praydog/UEVR/blob/master/src/mods/vr/runtimes/OpenVR.cpp).
 
-## Trials and evidence
+## Historical trials and evidence
+
+The c44-c47 numerical checks below establish consistency with the supplied
+frame, not correct physical anatomy. Their handgrip selection was rejected.
+See the October 13 correction at the end before using these as qualification.
 
 Heavy artifacts and fresh 44-file baseline receipt:
 `H:/MetroVR-private-work/controller-grip-20261012`.
@@ -321,3 +321,67 @@ saves/calibration/layout/rigs and newer normal SteamVR settings remain unchanged
 No game/runtime remains. Dustin said "I'll do it later. Pause for now"; work is
 paused until he asks to resume. Gun integration and remaining qualification are
 still outstanding; no universal public-release acceptance is claimed.
+
+## October 13: grip axis incorrectly used as the extended-finger axis
+
+Dustin's screenshot and physical report reject c47's default rotation. SOURCE:
+`GetControllerHandGripPoseHeadRelative` explicitly read `Space::HandGrip` while
+`ControllerHandMount` paired it with fingers -Z. SPEC: the OpenXR grip -Z follows
+the tube through curled fingers, whereas palm/hand-model -Z follows the extended
+index. Valve maps `openxr_handmodel` to palm_ext; their SDK describes this pose as
+suitable for hand visuals. Grip and hand anatomy are different charts.
+
+The measured Quest Plus matrices differ by 44.437 degrees in pitch. Index's
+measured forward-axis discrepancy is 55.474 degrees. Neither difference is
+baked into the mod. c49's hand consumer explicitly reads the already cached
+`Space::HandModel` for either role. Missing palm metadata retains the existing
+legacy path, rather than pretending a grip or aim frame is a palm. This means
+unsupported drivers are not yet certified for automatic default alignment.
+
+Independent native metacarpal landmarks confirm the existing bind: longitudinal,
+thumb-side and palm-normal directions agree with the hand-model axes within
+1.86, 6.35 and 5.92 degrees respectively. The original arithmetic tests could
+not detect the wrong input chart. `Tools/test_controller_hand_reference.py`
+now checks real native landmarks and includes the wrong-grip negative controls.
+No model rotation or geometry-specific constant was adjusted in this correction.
+
+Calibration now uses `vr_controller_hand_palm_v2.txt`, magic `METRO_HANDPALM 2`.
+Valid old `METRO_HANDGRIP 1` files are deliberately rejected and preserved;
+old local axes must not be reinterpreted as palm-local. Legacy offsets/layout
+and all eight held-item rigs remain independent. A new identity default is
+used when the palm file is absent. Pure storage/matrix tests passed 25,200 cases;
+35 provider boundary checks include missing palm, recenter and 20,000 cached
+steady frames. The existing 6,426 scale/skin/first-eye/watch tests also passed.
+
+Only six of the 57 compiled source hashes changed from c47: two hand call sites,
+the public hand-pose accessor and declaration, two calibration files, and the
+hand-mount comment. Producer/cache, input, inventory, native weapon transform,
+articulation and held-item geometry are unchanged. No new runtime component
+query, per-frame allocation, GPU resource/readback or release diagnostic was
+added. The default-off build compiled/linked successfully as well.
+
+c49-controller-palm-reference-01 DLL:
+`68560A01C1C1874D1BFCD234E78208B52D8672F8CF860E82CF1FB9178BAFF501`.
+PDB: `ABE3EEBD2C9405AF314B8A260878A23E4867750FB129A8BD9CEE41E9E40D389E`.
+Evidence: `H:/MetroVR-private-work/controller-palm-20261013`.
+A fresh 49-path receipt preserves Dustin's current saves/configuration, including
+his October 13 normal SteamVR settings. `verified-baseline-receipt.json` uses
+those current files plus the last accepted c41 binaries. The initial rejected
+c47 DLL/PDB are archived separately in `baseline`; do not call them accepted.
+
+The private rotation client places the measured hand-model frame at identity
+and +/-0.6 radian yaw/pitch/roll by inverting each driver's own static component,
+including its translation. It uses the existing guarded null-HMD simulator API,
+never actual controllers. Touch: 567 rows/557 stable; maximum palm position error
+1.41e-7 m, model mount variation 1.72e-7, watch relative error 8.87e-8. Full palm
+orientation (converted from the published syringe reference through its own
+bind) agrees within 2.66e-7. Do not equate the syringe reference's axes directly
+with hand-model axes: their rotations intentionally differ.
+
+Touch recenter: 1,346 rows; first new-origin input and both hand publications
+frame 53063. One external row caught input before the hand draw; no sustained
+settlement delay. Right knife/grenade/syringe pickup/carry/rotation/cancel passed,
+native fuse visible during the 12-second armed hold, stock stayed 3/2/0/4 and
+syringes five. The syringe route is slot0, not a Boolean. Both-eye captures were
+inspected. Physical fit, other skeleton paths and real hardware frame time are
+still downstream checks, not established by these private observations.

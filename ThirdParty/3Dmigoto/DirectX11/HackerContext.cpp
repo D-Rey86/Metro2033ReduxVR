@@ -17843,7 +17843,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                     && !VRMenu::GetSettings().gamepadMode && !VRMenu::GetSettings().leftHandedMode) {
                     float headGrip[12], headParent[12], identity[12] = {1,0,0,0,0,1,0,0,0,0,1,0};
                     if (sWeaponFirstEyeCorrectionValid
-                        && VRPose::GetControllerHandGripPoseHeadRelative(false, headGrip)
+                        && VRPose::GetControllerHandModelPoseHeadRelative(false, headGrip)
                         && ControllerHandMount::HeadParent(headGrip, controllerHandModelGrip,
                             VRPose::GetTrackingWorldScale(), weaponScale, headParent)) {
                         // Same head/first-eye chart as the existing equipment
@@ -23562,7 +23562,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
         && G->vrCachedViewValid
         && ControllerHandMount::ModelFromGrip(palette.data(),unsigned(palette.size()),
             lateVisibleSkeleton?57u:51u,true,absoluteModelGrip)
-        && VRPose::GetControllerHandGripPoseHeadRelative(true,absoluteHeadGrip)
+        && VRPose::GetControllerHandModelPoseHeadRelative(true,absoluteHeadGrip)
         && ControllerHandMount::HeadParent(absoluteHeadGrip,absoluteModelGrip,
             VRPose::GetTrackingWorldScale(),1.f,absoluteGripHand);
 #endif

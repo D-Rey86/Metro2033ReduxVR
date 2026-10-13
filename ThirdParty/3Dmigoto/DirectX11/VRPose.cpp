@@ -1440,9 +1440,12 @@ namespace VRPose {
     float GetTrackingWorldScale() { return TrackingWorldScale(); }
 #endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-    bool GetControllerHandGripPoseHeadRelative(bool left,float out[12]) {
+    bool GetControllerHandModelPoseHeadRelative(bool left,float out[12]) {
         float pose[12];
-        return ReadControllerAttachmentPose(left,ControllerGripPose::Space::HandGrip,pose,true)
+        // The extended index direction belongs to the palm/hand-model chart.
+        // Grip -Z follows the tube through curled fingers, not open fingers.
+        // Missing palm metadata keeps the existing legacy placement path.
+        return ReadControllerAttachmentPose(left,ControllerGripPose::Space::HandModel,pose,true)
             && ApplyGripCalibration(left,pose,out);
     }
     void NoteControllerGripHandApplied(bool left) {

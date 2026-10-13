@@ -59,11 +59,12 @@ struct Input {
 };
 struct Models {
     unsigned census = 0, queries = 0;
-    bool hasGrip = true, hasAim = false, queryUnavailable = false;
+    bool hasGrip = true, hasAim = false, hasHandModel = false, queryUnavailable = false;
     bool aimUnavailable = false, malformed = false, dynamic = false;
     bool RenderModelHasComponent(const char*, const char* component) {
         ++census; return (hasGrip && !std::strcmp(component, "handgrip"))
-            || (hasAim && !std::strcmp(component, "tip"));
+            || (hasAim && !std::strcmp(component, "tip"))
+            || (hasHandModel && !std::strcmp(component, "openxr_handmodel"));
     }
     bool GetComponentStateForDevicePath(const char*, const char* component, VRInputValueHandle_t,
         RenderModel_ControllerMode_State_t*, RenderModel_ComponentState_t* out) {
@@ -184,6 +185,29 @@ int main() {
     good &= require(!ReadControllerAttachmentPose(true, Space::HandGrip, pose), "malformed advertised pose must reject");
     reset(); vr::models.dynamic = true; PublishControllerGripPoses();
     good &= require(!ReadControllerAttachmentPose(true, Space::HandGrip, pose), "animated component must not enter static grip cache");
-    std::printf("%s %u runtime cache/recovery/origin/tracking checks; 10000 steady frames\n", good ? "PASS" : "FAIL", checks);
+    // The palm frame may never borrow the grip's axes when absent. Exercise
+    // the exact production reader with independent advertised component data.
+    reset(); PublishControllerGripPoses();
+    good &= require(!ReadControllerAttachmentPose(true, Space::HandModel, pose, true),
+        "handgrip-only driver cannot supply a hand-model pose");
+    vr::models.hasHandModel = true;
+    sGripComponentSources[0].dirty = true; sGripComponentSources[1].dirty = true;
+    PublishControllerGripPoses();
+    good &= require(ReadControllerAttachmentPose(true, Space::HandModel, pose, true)
+        && sGripPoseSamples[0][2].space == Space::HandModel,
+        "palm reader must admit its own named component");
+    good &= require(ReadControllerAttachmentPose(false, Space::HandModel, pose, true),
+        "both roles must publish palm independently");
+    ++testOrigin;
+    good &= require(!ReadControllerAttachmentPose(true, Space::HandModel, pose, true),
+        "palm must reject the old tracking origin");
+    PublishControllerGripPoses();
+    good &= require(ReadControllerAttachmentPose(true, Space::HandModel, pose, true),
+        "palm must recover on first publication after recenter");
+    const unsigned palmQueries=vr::models.queries;
+    for(unsigned i=0;i<10000;++i){++globals.frame_no;PublishControllerGripPoses();}
+    good &= require(vr::models.queries == palmQueries,
+        "using palm components must not add per-frame driver queries");
+    std::printf("%s %u runtime cache/recovery/origin/tracking checks; 20000 steady frames\n", good ? "PASS" : "FAIL", checks);
     return good ? 0 : 1;
 }

@@ -35,11 +35,14 @@ int main(int argc,char** argv) {
     require(state.committed[1].rotation[1]==0);require(state.preview[1].rotation[1]==.4f);
     file=temporary();require(state.Save(file,1));std::rewind(file);require(loaded.Load(file));std::fclose(file);
     require(loaded.preview[0].position[0]==.021f);require(loaded.preview[1].rotation[1]==.4f);
-    // Invalid legacy, future, truncated, trailing and nonfinite documents may
-    // never partly update either hand or reinterpret raw/head-space offsets.
-    const char* invalid[]={".09 -.19 .002 -.94 -1.04 -.52\n","METRO_HANDGRIP 2\n0 0 0 0 0 0\n0 0 0 0 0 0\n",
-        "METRO_HANDGRIP 1\n.02 0 0 0 0 0\n0 0 0 0", "METRO_HANDGRIP 1\n0 0 0 0 0 0\n0 0 0 0 0 0\njunk",
-        "METRO_HANDGRIP 1\n0 0 0 0 0 0\n0 0 nan 0 0 0", "METRO_HANDGRIP 1\n0 0 0 0 0 0\n.8 0 0 0 0 0"};
+    // Valid old grip-local documents are also rejected: their axes differ from
+    // palm-local offsets. Rejection must leave both hands untouched.
+    const char* invalid[]={".09 -.19 .002 -.94 -1.04 -.52\n",
+        "METRO_HANDGRIP 1\n.02 0 0 0 0 0\n0 0 0 .4 0 0\n",
+        "METRO_HANDPALM 1\n0 0 0 0 0 0\n0 0 0 0 0 0\n",
+        "METRO_HANDPALM 3\n0 0 0 0 0 0\n0 0 0 0 0 0\n",
+        "METRO_HANDPALM 2\n.02 0 0 0 0 0\n0 0 0 0", "METRO_HANDPALM 2\n0 0 0 0 0 0\n0 0 0 0 0 0\njunk",
+        "METRO_HANDPALM 2\n0 0 0 0 0 0\n0 0 nan 0 0 0", "METRO_HANDPALM 2\n0 0 0 0 0 0\n.8 0 0 0 0 0"};
     for(const auto* text:invalid){file=temporary();std::fputs(text,file);std::rewind(file);const auto before=loaded;
         require(!loaded.Load(file));require(!std::memcmp(&before,&loaded,sizeof(loaded)));std::fclose(file);}
     Offset bad;require(!bad.Adjust(false,-1,.1f));require(!bad.Adjust(false,3,.1f));

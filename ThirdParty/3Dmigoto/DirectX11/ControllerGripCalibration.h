@@ -35,18 +35,18 @@ struct Offset {
     }
     bool Apply(const float headFromGrip[12],float out[12]) const {
         if(!out || !ControllerGripPose::Rigid(headFromGrip)) return false;
-        // Translation and rotation are local to the supplied runtime grip.
+        // Translation and rotation are local to the supplied runtime palm.
         // Default identity follows every controller without a hardware offset.
         NativeVisualReplay::MountMultiply(headFromGrip,local,out);
         return ControllerGripPose::Rigid(out);
     }
 };
-// Versioned storage cannot accidentally read the old head/raw-controller files.
+// Palm-local storage cannot read old head/raw-controller or grip-local files.
 // Parse the entire document into temporary values before accepting either hand.
 inline bool Read(FILE* file,Offset out[2]) {
     if(!file || !out) return false;
     unsigned version=0;Offset next[2];
-    if(fscanf_s(file,"METRO_HANDGRIP %u",&version)!=1 || version!=1) return false;
+    if(fscanf_s(file,"METRO_HANDPALM %u",&version)!=1 || version!=2) return false;
     for(unsigned h=0;h<2;++h) {
         auto& n=next[h];
         if(fscanf_s(file," %f %f %f %f %f %f",&n.position[0],&n.position[1],&n.position[2],
@@ -60,7 +60,7 @@ inline bool Read(FILE* file,Offset out[2]) {
 }
 inline bool Write(FILE* file,const Offset offsets[2]) {
     if(!file || !offsets || !offsets[0].Valid() || !offsets[1].Valid()) return false;
-    if(std::fprintf(file,"METRO_HANDGRIP 1\n")<0) return false;
+    if(std::fprintf(file,"METRO_HANDPALM 2\n")<0) return false;
     for(unsigned h=0;h<2;++h) {
         const auto& n=offsets[h];
         if(std::fprintf(file,"%.9g %.9g %.9g %.9g %.9g %.9g\n",n.position[0],n.position[1],n.position[2],

@@ -3,8 +3,10 @@
 namespace ControllerHandMount {
 // Native bind axes measured from the audited normal hand rigs: +X follows
 // the fingers, +/-Y points toward the thumb, and +Z is the palm-facing side
-// (verified by the native closed-finger tracks). SteamVR's neutral hand frame
-// points fingers along -Z and palms inward. The signed basis carries exactly
+// (verified by the native closed-finger tracks). The runtime's HandModel/palm
+// chart points the extended index along -Z and palms inward. Do not pair this
+// bind with HandGrip/OpenXRGrip: their forward direction describes a grasp.
+// The signed basis carries exactly
 // one native-model/tracking-chart reflection. The reference point is the
 // existing geometry-audited syringe/throwable grip, mirrored for the left hand.
 inline const float* BindFromGrip(bool left) {

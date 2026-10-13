@@ -420,7 +420,7 @@ namespace VRPose {
     float GetTrackingWorldScale();
 #endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-    bool GetControllerHandGripPoseHeadRelative(bool left,float out[12]);
+    bool GetControllerHandModelPoseHeadRelative(bool left,float out[12]);
     void NoteControllerGripHandApplied(bool left);
     bool IsControllerGripHandApplied(bool left);
 #endif

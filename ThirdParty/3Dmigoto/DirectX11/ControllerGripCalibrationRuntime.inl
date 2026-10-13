@@ -4,7 +4,7 @@ static SRWLOCK sGripCalibrationSaveLock=SRWLOCK_INIT;
 static ControllerGripCalibration::State sGripCalibration;
 static volatile LONG sGripCalibrationLoaded=0;
 static volatile LONG sGripHandAppliedFrame[2]={-1,-1};
-static const char* const kGripCalibrationFile="vr_controller_hand_grip_v1.txt";
+static const char* const kGripCalibrationFile="vr_controller_hand_palm_v2.txt";
 static void LoadGripCalibration() {
     if(InterlockedCompareExchange(&sGripCalibrationLoaded,0,0))return;
     AcquireSRWLockExclusive(&sGripCalibrationLock);
@@ -46,11 +46,11 @@ static bool SaveGripCalibration(bool left) {
     auto next=sGripCalibration;
     ReleaseSRWLockShared(&sGripCalibrationLock);
     FILE* file=nullptr;
-    bool result=!fopen_s(&file,"vr_controller_hand_grip_v1.txt.tmp","w") && file;
+    bool result=!fopen_s(&file,"vr_controller_hand_palm_v2.txt.tmp","w") && file;
     if(result) {
         result=next.Save(file,left?0:1);
         if(std::fclose(file)!=0)result=false;
-        if(result)result=MoveFileExA("vr_controller_hand_grip_v1.txt.tmp",kGripCalibrationFile,
+        if(result)result=MoveFileExA("vr_controller_hand_palm_v2.txt.tmp",kGripCalibrationFile,
             MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
     }
     if(result) {
