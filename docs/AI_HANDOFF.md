@@ -1,3 +1,37 @@
+# CURRENT ACTIVE IK: private c55 geometry qualified; next forearm twist
+
+Dustin's unattended computer/game/private runtime permission continues. Do not
+stop for optional human data; independent IK work remains. Gun alignment reminder
+heartbeat gun-alignment-after-ik is active; notify once after IK actually completed
+and accepted, then pause. Do not start guns yet. Branch codex/ik-arms.
+
+c55 geometry session completed: Metro PID28048 exited gracefully; owned Touch
+runtime stopped, marker archived. restoration-geometry02.json verifies all49
+fresh baseline paths; only DLL/PDB restored to accepted c50-02. No game/runtime/
+reader/compiler remains. geometry02-control.txt remains0. Private candidate,
+source, images and receipts are preserved on H; source byte-exact restored.
+
+c53 wrist target comparison proved all neutral +/-0.6 yaw/pitch/roll states; max
+position residual1.693e-7, rotation coefficient2.385e-7, 128 samples per side.
+c54 failed acquisition order: hand BEFORE sleeve on shared reused b8; restored
+all49 immediately. c55 prepares audited bind source + explicit fixed measured
+shoulders to produce one common target BEFORE either draw. Native targets/pivots,
+shared cuff rebasing and exact unselected bytes pass19 independent controls.
+Both cuff counters apply (right twice per native split);16 both-eye rotation
+captures show connected arms/hands/watch. Fixed asymmetric native shoulders are
+DIAGNOSTIC ONLY, not natural VR torso defaults. Pronating/twisting is absent.
+Read-only 396 same-frame target samples were recorded AFTER the orientation sweep;
+not full temporal coverage. Renderer/body fit/hardware/performance not qualified.
+
+Next: forearm pronation from accepted wrist residual projected onto lower axis,
+with explicit linear distance-based twist policy and per-side unwrap/reset state.
+Preserve palms/fingers/watch/contact publishers; same targets in both part charts.
+Then torso/reach inference, armed/equipment/native scenes/clothing checks and
+real comfort acceptance. No human currently needed. No publishing authorized.
+See docs/IK_ARMS_DEVELOPMENT_2026-10-13.md for full receipts and gates.
+
+# Prior checkpoint (historical)
+
 # ACTIVE: October 13 IK arms
 
 Dustin authorized starting IK arms with unattended computer/game/private SteamVR
@@ -9,7 +43,13 @@ sleeve/hand frames; c51 restored all protected paths. New measured rig exporter
 and atomic skin writer pass focused controls plus 90 native oracle cases.
 They are not integrated into runtime IK; do not call the feature complete.
 
-PRIVATE EXPERIMENTS COMPLETE: c51 native draw copy and c52 sleeve weight sweep.
+PRIVATE EXPERIMENTS COMPLETE: c51 native draw copy, c52 sleeve weight sweep,
+and c53 actual accepted wrist-target comparison. C53 max position residual
+1.693e-7 native units (128 samples per hand), seven sampled rotations.
+Matrix audit confirms neutral and +/-0.6 yaw/pitch/roll; G/compositor counters differ. c54 failed coherent cuffs: native hands draw before sleeves on shared b8;
+same-frame gate correctly leaves cuff counters zero. All49 restored to c50,
+PID37164/private runtime closed. c55 fixed measured reference geometry is building.
+No human participation needed. See current owner for exact experiment gates.
 Both-eye images and acknowledged stages show localized native sleeve deformation;
 right upper-arm visibility is partial. C52 Metro exited gracefully, exact owned
 runtime stopped, marker archived, all49 current user paths verified/restored.
@@ -21,7 +61,9 @@ CONTINUE: connect a measured two-segment solve to verified wrist targets in a
 private normal/free-hand prototype, preserving palms/fingers/controller contacts.
 Use explicit native shoulder inputs first to isolate geometry from body inference;
 then qualify a shared body-frame shoulder/reach model. No human participation is
-currently needed; don't stop for optional hardware data. No goal, automation or
+currently needed; don't stop for optional hardware data. Gun-alignment-after-IK thread heartbeat is active: remind once after completed/accepted
+IK, then pause. User requested guns position/rotation improvement after IK.
+No goal or
 publication was created. See owner for exact receipts and remaining gates.
 
 ---

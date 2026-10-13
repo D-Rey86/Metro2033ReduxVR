@@ -123,6 +123,89 @@ separate body/torso anchor policy. It is not yet compiled or integrated.
 
 ## Remaining implementation gates
 
+c53-ik-wrist-target-observer-01 completed a read-only actual-draw comparison.
+DLL `EE40F05D80FDE5F453D0FE1994DD5A9581082B7D286609E0FACD763ADEE6AA46`,
+PDB `CF372A5D3BC07B49B21155FE62733609D36DFFA37AF02FDC37B49E0669E1CCE9`.
+256 samples (128 per side), frames 23595..25500, had same-frame uploaded palettes,
+empty native primary and no recent weapon body. The simplified target
+`HeadParent(HandModel, BindFromGrip) * bindPalm`, composed into the submitted
+view chart, matches actual `submittedParent * posedPalmSkin * bindPalm`.
+Maximum position residual: left 1.693e-7, right 1.335e-7 native units; maximum
+rotation coefficient residual: left 2.385e-7, right 1.193e-7. Seven distinct hand-model rotations were recorded: neutral plus +/-0.6 radians
+yaw, pitch and roll, each with 15..20 left-side samples. Matrix inspection confirms
+all requested orientations. G frame numbers and compositor mirror frame numbers
+are different counters; comparing their numeric values had incorrectly suggested
+the buffer filled before the sweep. This covers the private orientation sweep,
+not physical controller/torso acceptance.
+`arm-target-touch5301-analysis.json` and both target/native binary receipts live
+under the private IK root. The session PID3040 exited gracefully; its owned
+runtime stopped, marker archived, and restoration-target01.json verifies all
+49 user paths. Only DLL/PDB needed restoration. Accepted c50-02 is installed.
+
+c54-ik-arm-geometry-01 is now being built privately. Its normal-only adapter
+uses explicit live native shoulders/poles, measured segment lengths and the
+c53-proven wrist target. It computes one common view-space target per weighted
+joint, rebased separately through native sleeve and accepted hand instances.
+Only eight sleeve/four cuff rows are modified; palms/fingers remain unchanged.
+Unreachable targets reject the entire arm experiment, preserving hands. This is
+swing geometry only, with no natural torso/pronation/release acceptance.
+Exact normal mesh FNV controls were derived from audited asset streams; the
+private draw uses the existing bounded geometry verifier. Public integration
+must cache stable identities without per-frame string keys/readback.
+Nineteen actual native-pose controls pass native target/skin reconstruction,
+shared cuff rebasing through a different parent, exact unselected bytes and
+atomic unreachable rejection. Runtime/pixels remain to be measured.
+
+c54 runtime disproved the live-sleeve-before-hand acquisition assumption.
+DLL `674A82FB0B6F8265EACDF02790A3145471EA90F0B72A9993C9176DFE6C174548`,
+PDB `2BB4843814C1144642E36F9E70C5872EABA5F02D6D457D3012787DD96E6175F2`.
+The 128 paired same-frame source records show kind1 hands BEFORE kind0 sleeves,
+sharing one b8 buffer which receives different compact palettes. Sleeve solves
+run, but both cuff apply counters remain zero: the same-frame gate rejects a
+solve that does not exist until after the hand draw. Do not relax this gate or
+silently substitute previous-frame joints. Native viewer-visible sleeve checks
+are therefore not proof of coherent paired IK. This private hypothesis is being
+restored immediately before another experiment.
+Next isolate geometry from live palette acquisition: a prepared measured bind
+rig and explicit measured diagnostic shoulder/pole inputs can produce one
+independent same-frame target before either draw. Natural body-frame anchoring,
+pronation and authored-scene policy remain separate qualification gates. Never
+promote static native gun-animation shoulders as universal VR torso defaults.
+
+c54 is restored: PID37164 exited gracefully, exact owned private runtime stopped,
+marker archived. restoration-geometry01.json verifies all49 fresh user paths;
+only DLL/PDB restored to accepted c50-02. Diagnostic source is byte-exact removed.
+c55-ik-arm-fixed-geometry-01 is building a private reference-rig geometry test.
+An independently prepared bind rig plus explicit measured diagnostic shoulders
+creates the shared pose before either draw. geometry02-anchor-evidence.json
+identifies the exact c54 source frame and observed shoulder positions. These
+fixed view-space anchors are diagnostic inputs, not VR torso defaults. The
+reference/pivot tests now also translate both shoulders and endpoints independently
+of the source pose and check the resulting complete targets. All19 native cases
+pass, including shared cuff rebasing and atomic unreachable rejection.
+geometry02-control.txt value1 enables; other values disable within250ms. Unlike
+the latched CPU-probe marker, this control actually disables the geometry adapter.
+Runtime appearance and natural body/pronation policies remain unqualified.
+
+c55 private geometry now passes the limited connection gate. DLL
+`964D41E1C2192E63BAAB2A92890E8D1CC3EB59AF4E3734EC4604549C02BC9821`,
+PDB `059B86E87BE9B00E2F69D31787CB6F3B075A162B2553082473CFC07F345CD023`.
+Both cuff counters apply in normal empty-hand gameplay (right twice because of
+the native split). Sixteen both-eye images cover neutral and +/-0.6 yaw/pitch/roll
+at an explicitly reachable private palm fixture, plus raised/forward poses.
+Images show sleeves meeting both hands; the accepted watch remains on the wrist.
+No pronation distribution is applied yet, so some wrist rotations look stiff.
+Private hand-client14 derives raw driver pose from the live HandModel component;
+it uses the same exact Null HMD/device guards and <=1000ms leases as client13.
+Only stimulus positions changed to palm +/-.15,-.12,-.5 for this geometry test.
+396 consistent completed same-frame targets were recorded AFTER the sweep,
+not as a complete temporal/orientation sample. geometry02-checkpoint.json records
+that scope; no body-fit, release, AMD/NVIDIA or performance acceptance follows.
+geometry02-control was set to0 before graceful private-session cleanup.
+Next qualify forearm pronation from the wrist residual about the solved lower
+axis, explicit distance-based weighting, and per-side continuity/reset policy.
+Keep the verified swing/reference/palms and all protected baseline paths intact.
+
 Dustin requested a reminder after completed/accepted IK to improve the guns'
 controller position and rotation. The accepted c50 hands did not migrate guns.
 Thread heartbeat `gun-alignment-after-ik` is quiet until that completion and
