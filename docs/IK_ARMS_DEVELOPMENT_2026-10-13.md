@@ -123,6 +123,31 @@ separate body/torso anchor policy. It is not yet compiled or integrated.
 
 ## Remaining implementation gates
 
+Dustin requested a reminder after completed/accepted IK to improve the guns'
+controller position and rotation. The accepted c50 hands did not migrate guns.
+Thread heartbeat `gun-alignment-after-ik` is quiet until that completion and
+reminds once, then pauses. Gun migration is not part of the current IK experiment.
+
+The next pure bridge, `HandArmRetarget.h`, aligns both anatomical segment frames
+from one completed native pose to supplied IK endpoints, moving each pivot and
+endpoint together. It preserves segment lengths and rejects clamped tracking
+targets rather than moving the accepted hands. Twist extraction explicitly rejects
+the ambiguous perpendicular half-turn; unwrapping is supplied separately for a
+future per-side cache. 70,046 checks include 2,000 independently forward-built
+translated/rotated chains. This bridge is not yet runtime-integrated.
+
+Additional STATIC bone getter flow: 0xA7010 retrieves a cached 48-byte transform
+from a 144-byte bone record at receiver+50 when the index is below count byte+89;
+other ranges go through evaluation/resource data. 0xA6C20 confirms that cache
+consumer. The skeleton accessor 0x6ACE30 reads receiver+100 and tail-dispatches
+through virtual slot18. That concrete receiver/interface/target is unresolved;
+none has been called. Static cache vocabulary does not establish its runtime
+owner, freshness, shoulder datum or a safe native IK target API.
+
+Primary prior art checked directly:
+[MGS5VR arm IK](https://github.com/nikamigaming-create/MGS5VR/blob/a51c4b9660f18addc71f06208fcd357d5ad58b15/src/arm_ik.cpp).
+Its rig-specific corrective coefficients and shoulder offsets were not copied.
+
 1. Qualify live weighted swing/twist channels and actual mesh identity. Keep
    shared cuff/sleeve targets coherent and palms/fingers/controller contacts fixed.
 2. Establish a body-frame shoulder model using measured native rig dimensions,
