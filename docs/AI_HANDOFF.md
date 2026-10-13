@@ -1,3 +1,95 @@
+## Active c73 private PID32460 startup, no marker yet
+
+C73-live-native-reference-02 built/installed for owned private runtime.
+DLLAE094B06E4A7CE299200C0C674DEE4104B3223A85E332B1378830565E692B6E1,
+PDBAA5CF58240DBD208B68499BC2474B19497D00EA83E03598186FB1EB216FA6684.
+Public source/header restored byteexact. Owned runtime receipt/live launch
+H private launch-live21.json/owned-live21-runtime.json; gamePID32460.
+Sky globalikLiveWindow21 current returnedwindow1983909916.
+Startup: observed mainContinue, justsentSDKconfirm(live21-continue01.bmp).
+NEXT captureloadingPROMPT, observebeforeconfirm, enterDeadCity, create
+arm-probe-32460.txt onlyaftergameplay. Geometry0/deferred1 capture-only.
+PDBlive21-symbols.txt ready; inspect_live21.exe includesArmReference21 and
+CoreRef776-byte struct. observe_live21.py guardsnewhash and addsacquisition
+ready/pairs/rejections/acquiredFrame/generation. New acquisitionframe may
+be optimizedout; inspectsymbol availability, don'tinventmissingmeasurements.
+
+No human needed. Continue live-referencequalification/render stereo both
+armed/holstered plus tracking/recenter. Public helper/tests36,997x2passed;
+not yetcommitted. See topdevelopmentdoc for freshC72 evidence androotchoice.
+C72 closed/restored49; ownRoomSetupauto-exitedduringc73startup.
+Noactivebuild/archive/reader. Never claimphysicalfit, allrigs/scales or
+release/performancecomplete. Keepgunslegacy, reminderalreadyactive.
+
+## Current c72 restored; c73 live-reference02 building
+
+2026-10-13. c72 gamePID35684 exited gracefully and restoration-current20.json
+verified all49 protected paths, only DLL/PDB changed. No owned game/runtime now.
+C72 cached ARM1 asset rendered normal armed/holstered sleeves/cuffs both eyes.
+current20-qualification01.json: capture79 mask0; armed174 (172mask3,2warmup0)
+drawDelta530; holstered175 allmask3 drawDelta536. Phased reader fields are NOT
+an atomic replay record; source vs prepared gaps armed0=167/+1=5 due next source
+callback preceding next hand target; holsteredall0. Don't infer stale draws.
+Third-party KAT wrist overlay appeared in c72 captures; preserved app/settings.
+
+New public HandArmNativeReference.h/Tools test uncommitted: pure same-frame
+frame/generation/shared-parent, rigid palette, sharedforearm, segment agreement
+acquisition.36997 NumPy matrix/covariance/atomic rejection checks passed both
+historical128pairs and freshc72 native128pairs. Fresh source current20-native-
+reference01.bin SHA aafe1004e8d5165cbb16925fb615cac1e4e682a45e0d382d2260126cec9e8bdb,
+frames15309..15436 flags0/sizes3856/rawFrameCurrent/parentbyteexact. No gameplay
+input/source writes for probe. Native elbowpose varies greatly withanimation;
+shoulder positions same within~1e-5. Separate live retarget source from stable
+VR bend policy; never let first animation choose elbowpose.
+
+Private c73-ik-live-native-reference-02 BUILD RUNNING (exec session latest).
+01 failedcompile unqualified Vector bodypole include before using directive;
+fixed qualifiedHandArmRetarget::Vector, neverdeployed. Source/header tryfinally
+restore byteexact. Files H private core21/forearmtwist21/geometry21/acquire21/
+HackerContext-live21.cpp/build_live21.ps1. Removes historical964-float pose
+dependency: pairlive original palettes once under exact geometry/shader guards,
+prepare reference with public helper, capture shoulder datum from SAME acquisition
+frame/shared body view, keep existing measured neutral elbowpolicy explicitly
+in body_pole21 (private) rather than live animated upperdirection. Context/view
+generation invalidation resets acquisition and64failurebudget. Prototype only;
+notruntimequalified, bodyfitstillinferred and needsphysicalvalidation.
+
+NEXT finishbuild, verifypublicsource restoration, preparePDB inspector accepting
+ArmReference21 namespace, freshobserver/guards, private mode1acquisition then
+normalarmed/holstered both-eye tests and tracking/recenter. No human neededyet.
+Remaining release cleanup/config/menu/physicalfit/scales/rigs/equipment/perf.
+Keep gunslegacy; reminderalreadyactiveafterIKcompleteaccepted.
+
+IMPORTANT continueautonomously but DO NOT spend tensofminutes conceptual
+ruminating between tools (this turn did; avoid repeating). Take concrete bounded
+steps and provide commentary within60sec. No subagents authorized.
+
+## Active c72 private asset/current-source runtime verification
+
+2026-10-13. c72-ik-current-native-sleeve-barrier-01 compiled, installed only
+for owned private test. Read launch-current20.json for exact PID (latest).
+Ownership owned-current20-runtime.json. DLL
+E0A02D82C58E9EC6786FEBE7469DF53B4D3A9669C17A63365552FCF072657107;
+PDB6C80A18BEDBE1C925F5EFDCD65F1A52010BB372F40883358C98CB06FEBC665F6.
+Geometry0/deferred1 capture-only, arm-probe PID marker NOT CREATED YET.
+Public HackerContext.cpp/NativeVisualPass.h restored byte-exact after build.
+
+c70 fully verified private normal-rig stereo/rotation/tracking/recenter and
+closed/restored49. New ARM1 public loader/exporter committed bdc98a9; source
+bind arrays match c70 float32 bit-exact;27501 malformed/cache checks and
+57581 asset-backed core oracle checks. c71 asset-only compiled neverdeployed.
+c72 uses core19/forearm_twist19/geometry19 plus arm_owned20: adds current
+native sleeve qualification before any replay, called once after whichever
+(current hands or native sleeve) arrives last. Adds measured HS/DS/GS guards.
+Verify both orders and cache-fallback before claim. Private historicalnative
+reference remains; no release IK/missing menu/fit/equipment/scales/performance.
+
+No human input needed. Continue autonomously. Gun reminder remains scheduled
+after genuinely finished/accepted IK; do not alter guns in IKtask.
+All closed c51..c70 object775files losslessarchive reclaimed1.981GiB, decoded
+SHA verified inlossless-object-archive20.jsonl. c71/c72 objects untouched.
+430 BMParchives verifybyteexact receipts; PNGs kept. No user captures touched.
+
 ## Current checkpoint: c70 closed/restored, normal-rig private IK works
 
 2026-10-13. c70-owned-current-hand-sleeves-02 private qualification complete;

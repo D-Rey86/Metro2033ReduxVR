@@ -1,3 +1,41 @@
+## C72 restored; live native reference helper and C73 qualification active
+
+C72 cached ARM1/native-current barrier rendered both normal arms in both eyes
+armed and holstered. capture79states mask0/draw0; armed174states (172mask3,
+2warmup0), drawDelta530; holstered175allmask3/drawDelta536. Observer reads
+hand-state/render counters separately, so captures include source-before-hand
+and hand-before-flush phases; not an atomic replay record. No stale draw
+conclusion from inequality of sampled frame fields.
+
+C72 PID35684 exited gracefully; all49 protected paths restored/verified, only
+DLL/PDB changed (restoration-current20.json). External KAT wrist overlay
+appeared in mirrors and was preserved without changing its app/settings.
+
+Public HandArmNativeReference.h builds a reference from qualified same-frame
+unmodified hand/sleeve palettes and shared parent, checks rigid frames/shared
+forearms/segment agreement, and commits only after complete validation.
+36,997 independent NumPy matrix/covariance/atomic-rejection checks passed
+on historical128pairs and freshC72 128pairs. FreshcaptureSHA
+aafe1004e8d5165cbb16925fb615cac1e4e682a45e0d382d2260126cec9e8bdb;
+frames15309..15436, rawcurrent/sizes3856/flags0/parentsbyteexact.
+
+Native elbowvectors vary with animation; shoulderpoints agree within~1e-5.
+Private C73 uses live source only for retargeting and retains an explicit
+stable measured neutral body-space elbow policy. Body shoulder datum is
+captured using the SAME acquisition-frame shared torso/view matrix, rather
+than inverting a later activation-frame matrix against an old captured pose.
+Fit remains inferred, not physical acceptance. Private context/view-generation
+invalidation resets reference/fit and per-owner64failurebudget.
+
+C73-live-native-reference-02 compiled;01 failed unqualified Vector include
+ordering and was neverdeployed. Source/header restored byteexact. DLL
+AE094B06E4A7CE299200C0C674DEE4104B3223A85E332B1378830565E692B6E1;
+PDB AA5CF58240DBD208B68499BC2474B19497D00EA83E03598186FB1EB216FA6684.
+Owned private PID32460 in startup; launch-live21.json/owned-live21-runtime.json.
+Geometry0/deferred1, arm-probe markerNOT created yet. Complete observed
+Continue/load transition, create marker, read first acquisition; then enable
+rendering only if live pair/reference/fit/capture qualify. No human neededyet.
+
 ## ARM1 bind asset loader: static qualification; c72 runtime pending
 
 HandArmRigData.h decodes a1376-byte normal-only authored bind asset with
@@ -28,7 +66,7 @@ guards to existing VS/PS/geometry checks. Runtime verification pending.
 Owned completed c51..c70 build objects losslessly gzip-archived775 files,
 reclaimed1.981GiB, every decoded SHA verified, DLLs/PDBs/evidence preserved;
 receipt H private lossless-object-archive20.jsonl. No active builds archived.
-Completed own BMPs lossless archive now includes410 records (plus25+85 after
+Completed own BMPs lossless archive now includes430 records (plus25+85 after
 320 checkpoint), metadata preserves originals. No user captures altered.
 
 ## c70 current-hand owned sleeves: private normal-rig runtime qualification
