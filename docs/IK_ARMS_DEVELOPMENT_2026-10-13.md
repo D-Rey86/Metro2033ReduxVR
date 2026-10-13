@@ -1,3 +1,36 @@
+## ARM1 bind asset loader: static qualification; c72 runtime pending
+
+HandArmRigData.h decodes a1376-byte normal-only authored bind asset with
+exact mesh/skeleton source identities, geometry fingerprints, version/layout,
+checksum, rigid frames/inverse pairs and anatomical segment agreement.
+HandArmRigRuntime.h caches success or failure until explicit invalidation.
+No frame file reads/allocations or game-derived arrays in these public helpers.
+Tools/prepare_native_arm_runtime.py verifies original sources/decoded geometry
+and exact current qualified compact rows before exporting private data.
+
+Native source-derived normal-arm-rig19.bin is H private only, SHA
+279fe7166463798febdca9a379f5c473833cf389be8a35a0732f1114822659cc. All five
+core binding array groups match old prototype float32 values bit-exact.
+Reordered report parts produce identical bytes; altered geometry is rejected.
+27,501 C++ decode/caching/malformed checks passed; asset-backed private core
+also passes57,581 independent retarget/skin/twist/clavicle oracle checks.
+No runtime visual claim from these static checks.
+
+Private c71-ik-cached-arm-bind-asset-01 compiled, never deployed. Core19
+reads authored arrays once; historical native reference pose remains private
+and must still be replaced by qualified runtime acquisition before release.
+Private c72-current-native-sleeve-barrier-01 building: require current native
+sleeve admission as well as current hand targets; Stage or final-hand Flush
+draws once depending on source order. This prevents stale cached sleeves from
+drawing when another mesh/pipeline is active. Adds exact measured HS/DS/GS
+guards to existing VS/PS/geometry checks. Runtime verification pending.
+
+Owned completed c51..c70 build objects losslessly gzip-archived775 files,
+reclaimed1.981GiB, every decoded SHA verified, DLLs/PDBs/evidence preserved;
+receipt H private lossless-object-archive20.jsonl. No active builds archived.
+Completed own BMPs lossless archive now includes410 records (plus25+85 after
+320 checkpoint), metadata preserves originals. No user captures altered.
+
 ## c70 current-hand owned sleeves: private normal-rig runtime qualification
 
 The prior draw-order failure is resolved for both armed and holstered normal
