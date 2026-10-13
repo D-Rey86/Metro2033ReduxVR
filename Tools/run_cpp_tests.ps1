@@ -29,6 +29,8 @@ $tests = @(
     @{ Source = 'test_hand_arm_ik.cpp'; Extra = @() },
     @{ Source = 'test_hand_arm_skinning.cpp'; Extra = @() },
     @{ Source = 'test_hand_arm_retarget.cpp'; Extra = @() },
+    @{ Source = 'test_hand_arm_body_frame.cpp'; Extra = @() },
+    @{ Source = 'test_hand_arm_reach.cpp'; Extra = @() },
     @{ Source = 'test_weapon_holster.cpp'; Extra = @() },
     @{ Source = 'test_free_hand_placement.cpp'; Extra = @() },
     @{ Source = 'test_equipment_layout.cpp'; Extra = @('/wd4505'); Isolated = $true; Fixture = @('fixtures/approved_vr_equipment_layout_2026-10-09.txt','fixtures/approved_vr_equipment_layout.txt') },

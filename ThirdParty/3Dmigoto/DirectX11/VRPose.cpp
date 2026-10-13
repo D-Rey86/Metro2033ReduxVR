@@ -24,6 +24,7 @@
 #include "VRCompatibility.h"
 #include "NativeChargerInput.h"
 #include "EquipmentBodyFrame.h"
+#include "HandArmBodyFrame.h"
 #if defined(METRO_WEAPON_HOLSTER)
 #include "WeaponHolster.h"
 #endif
@@ -4482,6 +4483,15 @@ namespace VRPose {
 		float item[12];
 		return EquipmentMount(EquipmentLayout::Charger,snapshot.body,{local[0],local[1],local[2]},item)
 			&& NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out);
+	}
+	bool GetArmBodyFrameHeadRelative(float out[12], unsigned long long* epoch)
+	{
+		if(!out||!epoch)return false;
+		EquipmentSnapshot snapshot;
+		float next[12];
+		if(!GetEquipmentSnapshot(snapshot)
+			||!HandArmBodyFrame::HeadRelative(snapshot.body,snapshot.head,TrackingWorldScale(),next))return false;
+		memcpy(out,next,sizeof(next));*epoch=snapshot.body.epoch;return true;
 	}
 	static void PublishChargerAttachment(const float *controller, const float *head, bool acquire)
 	{

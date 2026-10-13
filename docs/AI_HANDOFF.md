@@ -1,3 +1,57 @@
+CURRENT SESSION CLOSED: c58 PID39672 exited gracefully, exact owned runtime
+including private Room Setup stopped; marker archived. restoration-geometry05.json
+verifies all49; only DLL/PDB restored to accepted c50. geometry05-control.txt=0.
+No active game/runtime/reader/compiler. HackerContext original byte-exact restored.
+Public shared body getter + HandArmBodyFrame now compile/full DX11 and qualify
+781/781 completed states, zero body-local shoulder drift, view projection error
+1.0876e-8. Real head motion/physical fit/performance remain unqualified. Source
+VRPose cpp/h before05 snapshots preserved. Getter currently unused in production.
+C58 symmetric bind halfwidth.1849787357 + native-centre height/depth converted
+via actual body/view at first valid frame: Y-.14407076/Z-.022907915. Explicit
+inference, not measured wearer anatomy.16 both-eye images; neutral/roll cuffs
+and watch connected. Recenter195 states all complete, generations0/1 body epochs
+4374/4375. No invalid-history interval sampled; do not claim observed clearing.
+
+New pure HandArmReach.h/test_hand_arm_reach.cpp, not runtime-integrated:
+clavicle sphere / arm reach annulus, closest rest shoulder, preserve measured
+clavicle length and never hand target.2k circle oracles exposed387 coupled strict
+clamps from rounding<=4.4409e-16. Coordinate-scaled IEEE inset fixed that root
+cause;38250 tests pass including coupled non-clamping. No visual acceptance yet.
+
+Next per-side goals from ACTUAL submitted parent * actual bound palm skin * bind
+palm. This is c53-proven equivalent for normal free hands; armed right must use
+unchanged actual gun/right parent, never migrate gun to HandModel (reminderafterIK).
+Compute each side after its hand draw-parent/palette are finalized, then sleeve
+runs independently: normal right0/3288,left3288/3288 offline verified. Trace armed
+draw order/current raw/uploads; do not use prior-frame endpoints if not ready.
+Expose cached body validHands with epoch to gate each side from existing snapshot,
+no extra input poll. Preserve pump/native scene/charger/journal/clothing owners.
+Private source tables/helpers stayH; don't publish game-derived data. Need remove
+per-frame formatted FNV identity / private probes before a normal play-test build.
+Keep working; no human currently needed. Scale/rig/performance work remains.
+
+CURRENT SESSION CLOSED: c57 Metro4332 exited gracefully, exact owned runtime
+including private Room Setup stopped, marker archived. restoration-geometry04.json
+verifies all49 fresh protected paths; only DLL/PDB restored to accepted c50.
+geometry04-control.txt=0; no active game/runtime/reader/compiler. Original
+HackerContext source restored byte-exact. Private source/candidate/images on H.
+C57 measured native-reference replay:786 same-frame completed states,16 both-eye
+captures; neutral/roll inspected cuffs/watch connected, elbows bend downward.
+Source neutral reference c54frame12147;15 transported recovery controls,
+135 independent twist controls23912 checks. Asymmetric diagnostic shoulders
+still not physical/universal torso fit. Anatomical wrist offset rotates while
+HandModel origin is held; position variation includes default/expired fixture.
+Normal sleeve offline index ranges: right0/3288, left3288/3288, no cross-side
+vertices/triangles, exact mesh/stream hashes in normal-sleeve-side-ranges04.json.
+New public pure HandArmBodyFrame.h + UNUSED VRPose GetArmBodyFrameHeadRelative
+getter avoids item-layout contamination and shares existing cached body yaw.
+Pure5344 checks pass; full DX11 compile and runtime getter qualification pending.
+Sources VRPose.cpp/h preserved before changes as body-frame-before05-* on H.
+No new input polling/orientation owner/global searches. No shoulder defaults yet.
+Next qualify shared body frame, measured native-view->head/body conversion and
+explicit inferred/calibratable shoulder fit, then per-side reach/armed/scales.
+No human needed. Keep working; do not finish at this checkpoint.
+
 # CURRENT ACTIVE IK: c56 twist/reset qualified; next natural shoulders/elbows
 
 Unattended authorization continues. Do not stop for optional human data. Gun

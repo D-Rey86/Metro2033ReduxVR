@@ -5,6 +5,64 @@ Work is active on `codex/ik-arms`, from user-accepted hand commits
 computer, game and private SteamVR use until his participation is required.
 Do not stop solely for optional hardware data. No publication is authorized.
 
+## Measured neutral reference and shared torso bridge
+
+Private c57 replaces the bind T-pose bend reference with measured native c54
+frame12147. Both parts have matching parents/shared channels; upper/lower lengths
+agree with the audited rig. The source palm relative to the recovered lower
+frame is measured from that same paired hand palette, rather than borrowed from
+the bind wrist. Fifteen independently rotated/translated native chains recover
+their original channels and shared cuff targets; 135 independent Rodrigues cases
+pass 23,912 checks against this reference, including wrap and invalid-history gates.
+Candidate DLL `37D82227D8C1DAA6558E5F5E2A79A355355F17FEA1B633767D125020F32CE056`.
+The private replay recorded786 consistent completed states during the sweep and
+16 both-eye images. Inspected neutral/roll images show downward elbow bend and
+connected cuffs/watch. The fixture holds the HandModel origin; its anatomical
+wrist offset rotates with it. Recorded position/upper variation also includes
+expired/default stimulus transitions; it is not a fixed anatomical-wrist test.
+These results still use asymmetric diagnostic shoulders, not a physical torso fit.
+`restoration-geometry04.json` verifies all49 protected paths after graceful exit
+and exact owned-runtime shutdown; only accepted c50 DLL/PDB required restoration.
+
+Offline exact normal sleeve topology has no cross-side vertices/triangles:
+right indices0..3287 and left3288..6575. The private side-range receipt preserves
+mesh/stream hashes. Independent per-side rendering remains unqualified.
+
+`GetEquipmentBodyVisualTransform` includes the saved charger's placement and
+cannot anchor shoulders directly. `HandArmBodyFrame.h` and the new unused cached
+`GetArmBodyFrameHeadRelative` adapter expose the existing inferred torso heading
+independently of item layouts. No new orientation owner, device polling or searches
+are added. 5,344 pure checks cover independently projected points, head yaw/pitch/
+roll, torso yaw, different origins, world scale and atomic invalid-frame rejection.
+The adapter compiles in full DX11 c58 and has a bounded private runtime check:
+781/781 recorded same-frame states complete; body-local shoulders stay fixed,
+the body-to-view shoulder residual is1.0876e-8, and the head-body frame is rigid.
+The experiment symmetrizes the audited bind half-width (.1849787357) and infers
+centre height/depth by converting the measured native shoulder midpoint through
+the actual view/body chart at the first valid frame. This produced Y=-.14407076,
+Z=-.022907915 on the private fixture; it is an inferred default, not wearer anatomy.
+Sixteen both-eye images show connected cuffs/watch with this common torso frame.
+195 recenter samples stay complete as generation0->1 and body epoch4374->4375;
+the adapter clears twist before solving the changed epoch, but no transient
+invalid-history interval was sampled. Stationary null-HMD tests do not qualify
+physical head motion, shoulder comfort or performance.
+Candidate c58 DLL `CB7148686A5B9D00A797A4F84D89550EBAC22134D0E9D55ACA01A309E1042109`.
+`restoration-geometry05.json` verifies49 protected paths after graceful private
+exit and exact owned-runtime shutdown; only DLL/PDB restored to accepted c50.
+All3 audited HUD skeletons have a neck root but no head/camera bone; they do not
+measure an eye-to-neck offset. Physical shoulder positions remain inferred unless
+calibrated. Continue independent implementation; no human currently needed.
+
+The next pure reach helper uses the audited clavicle segment to move the shoulder
+only when the two-link arm is outside its reach annulus. It preserves clavicle
+length and selects the nearest feasible shoulder; the tracked wrist never moves.
+2,000 independent sphere-circle comparisons exposed387 strict two-link clamps
+from roundoff <=4.4409e-16 at the exact reach boundary. A coordinate-scaled IEEE
+precision inset resolves that coupled boundary without a pose calibration or
+limb stretch. 38,250 checks cover coupled non-clamping solves, nearest shoulders,
+minimum reach, unreachable targets and atomic invalid input. Runtime/per-side
+skin integration remains pending; do not infer visible reach acceptance.
+
 ## Forearm pronation and tracking recovery checkpoint
 
 Private c56 (DLL `0B93123B4A835D06A7EC5D1A5A77815AB1D94D4CC3CDECAB2E817CD5A80BE270`)
