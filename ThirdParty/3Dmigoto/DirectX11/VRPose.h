@@ -477,7 +477,8 @@ namespace VRPose {
 	bool GetEquipmentBodyVisualTransform(const float local[3], float out[12]);
 	// Current shared torso frame, independent of all saved item placements.
 	// Outputs are committed together only after frame/recenter qualification.
-	bool GetArmBodyFrameHeadRelative(float out[12], unsigned long long* epoch);
+	bool GetArmBodyFrameHeadRelative(float out[12], unsigned long long* epoch,
+		unsigned* trackedHands=nullptr);
 #if defined(METRO_GAS_MASK_VISUAL)
 	bool GetGasMaskVisualTransform(float out[12], bool* grabbed, bool* cracked,bool* rightHand=nullptr);
 	void SetGasMaskVisualReady(bool ready);

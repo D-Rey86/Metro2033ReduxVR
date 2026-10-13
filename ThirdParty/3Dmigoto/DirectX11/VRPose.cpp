@@ -4484,14 +4484,17 @@ namespace VRPose {
 		return EquipmentMount(EquipmentLayout::Charger,snapshot.body,{local[0],local[1],local[2]},item)
 			&& NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out);
 	}
-	bool GetArmBodyFrameHeadRelative(float out[12], unsigned long long* epoch)
+	bool GetArmBodyFrameHeadRelative(float out[12], unsigned long long* epoch,
+		unsigned* trackedHands)
 	{
 		if(!out||!epoch)return false;
 		EquipmentSnapshot snapshot;
 		float next[12];
 		if(!GetEquipmentSnapshot(snapshot)
 			||!HandArmBodyFrame::HeadRelative(snapshot.body,snapshot.head,TrackingWorldScale(),next))return false;
-		memcpy(out,next,sizeof(next));*epoch=snapshot.body.epoch;return true;
+		memcpy(out,next,sizeof(next));*epoch=snapshot.body.epoch;
+		if(trackedHands)*trackedHands=(snapshot.leftValid?1u:0u)|(snapshot.rightValid?2u:0u);
+		return true;
 	}
 	static void PublishChargerAttachment(const float *controller, const float *head, bool acquire)
 	{

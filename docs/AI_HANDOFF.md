@@ -1,3 +1,308 @@
+## Current checkpoint: c70 closed/restored, normal-rig private IK works
+
+2026-10-13. c70-owned-current-hand-sleeves-02 private qualification complete;
+owned PID37516 exited gracefully and restoration-owned18.json verified all49
+protected paths, only DLL/PDB changed. No game or owned private runtime remains.
+Both armed/holstered sleeve/cuffs render with current same-frame hands in stereo.
+See top IK_ARMS_DEVELOPMENT_2026-10-13.md and H private owned18-qualification01.
+
+NEXT: release asset cache/lifecycle and diagnostic removal; physical fit/calibration,
+non-default scales, other rigs/equipment, measured performance. No human input
+needed yet. Keep working autonomously. Do not claim completed/accepted IK.
+At extreme .9m forward replay, right target exceeds measured native arm/clavicle
+reach and sleeve is correctly omitted; preserves hand, but fit/reach is unfinished.
+Stable armed AB02 verifies gun unchanged; AB01 during native animation doesn't.
+
+Public VRPose getter optional trackedHands change now qualified by independent
+384-state tracking loss/recovery and293-state recenter fixture. Private c70
+core/integration files remain H arm_owned18.inl/arm_geometry18.inl/NativeVisualPass-
+owned18.h/HackerContext-owned18.cpp. No production rendering hook added.
+Gun alignment reminder quiet heartbeat already created; keep gunslegacy now.
+
+## Active private IK continuation: owned current-hand sleeve prototype (c70)
+
+2026-10-13. c69 read-only material probe completed and restored all 49 protected paths; only DLL/PDB changed. Measured VS/PS/DS b5 is the same 64-byte source in both hand/sleeve and armed/holstered passes. Native instance last16 material bytes agree within each frame but vary over time. Preserve current values.
+
+Private c70-ik-owned-current-hand-sleeves-02 compiled. DLL A9CED91A61042CF8B41B8A8194F7404A8F9BE0E2C4EFBBABCBAC4A9C4712D906; PDB 05BC5A7E18E4BBA1951CFC5116217D79393A5BAF049FCE0EE9F1811F9E994A7B. Public source/header restored byte exact. Owned game PID37516; private runtime ownership owned-owned18-runtime.json. launch-owned18.json. Geometry control0, deferred1 capture-only. No human needed.
+
+Prototype arm_owned18 captures compact exact sleeve resources once; current normal hand pass prepares cameras/outputs/surface/material row. Identity instance and all eight weighted IK bones remove native draw-order dependency. Private b8 reused for cuff hand slices, then final sleeve palette; no writes to accepted mLeftHandBonesCB. Eye1 IK binding occurs after original frozen-left/pump setup. c70-01 failed compile (local variable scope), never deployed; fixed scope in02. Runtime/visual verification pending.
+
+Latest user asks reminder to improve guns position/rotation after IK; quiet heartbeat already active; keep legacy guns untouched in this task.
+
+ACTIVE c69 PRIVATE surface17 session PID40824.
+DLL50A4F3B50807737F4E6F0D0754EE7BA48B52DD76FAB4BF6FBD1EB579B26FFA0D,
+PDB46AF9D7DD2D3702102249B21BCB917A7B5C3F25A77F4F29F56424ADCA35CED48.
+launch-surface17.json,owned-surface17-runtime.json; exactNull+simdriverguardpassed.
+SourceContext7ABB/Pass42DF public originals restoredafterbuild. controlsgeometry0,
+deferred0,surface17-control0. inspect_surface17 freshPDB surface17-symbols.txt,
+SurfaceProbe17::states size11280 address7ffa16e19fe0 (onlyforPID40824).
+Currenttitle acknowledged viaSDK: surface17-title01.bmp. AwaitfreshmainContinue,
+loadobservedDeadCity. Then surfacecontrol1 armed16records phase1read_surface17.py;
+holsterobserved then surface2phase2. NO arm-probe marker needed yet. NoIKdraw.
+GlobalSky initialized; ikSurfaceWindow17 selectedcurrentownedMetro, idfromSky
+latestlist. UseSDK guardedclient18 (or19AB) profilesameRuntimeTouchTracking02.
+No activebuild,archive,observerprocesses. H3.50GiB C8.90GiB free.
+order16 holstered128nativepairshandsbeforecloth andinstanceMaterialrowidentical;
+armedc61opposite. Ownership-nativeordering dependency proven, cachedownedGeometry
+full8boneoverwrite staticallyproved. MeasureVS/PS/DSsurfaceCB5beforeadaptation.
+Restorehelper09 Experiment surface17 Marker arm-probe (absentokay) onlyafterowned
+MetroGRACEFULexit; thenonlyexactownedruntime and49protectedbaselinepaths.
+ContinueauthorizedIKautonomously; no humaninputneeded;gunalignmentreminderactive.
+
+HISTORICAL CHECKPOINT (superseded):
+CURRENT order16 closed/restored49; c69 surface17 observation build passed.
+order16 native holstered128pairs allhands(kind1)beforesleeve(kind0), flags0,
+instancevalid1 both, expectednativeVS/PS. Rawinstance64bytes exactlyequalwithin
+all128pairs INCLUDINGmaterialrow4. ARM armedorderc61was[0,1]; nowoppositeproven.
+readonlyorder16-holstered-native01.bin SHA0caf1274c2aea4d16ebdc324e393b5e852ef01b4f1f6fdf5efbfda28bbced991.
+Baseline49 restoredonlyDLL/PDB restoration-order16.json. Noarmdraws in order16.
+Staticasset+independentnumpy proof: normalCloth1202verts/6576indices usesEXACT8
+weightedslots0..7, ALLoverwritten bycurrentIK targets. Thus deform can use owned
+identityinstance with currenttargets*inverseBind; no previoushandtarget needed.
+owned-sleeve-space-proof17 747644weightedvertexframes, parentcancellationerror0
+onrecordednativeparents. This ismath/staticproof only, NOnewrenderer yet. Must
+measurenativecbSurface beforeadoptingcache/currenthand materialrow reuse.
+c69 adds boundedreadOnlysurface_probe17.inl: SurfaceProbe17::states[2], each
+5640bytes,16records352bytes meta16uint/source4Q/nativeparent16float/VSPSDSb5
+64byteseach. 30gameframeinterval perkind. phase1armed/2holstered from Hsurface17-
+control.txt; noNativebuffer/state/inputwrites, noarm/replaydraws, notrelease.
+DLL50A4F3B50807737F4E6F0D0754EE7BA48B52DD76FAB4BF6FBD1EB579B26FFA0D,
+PDB46AF9D7DD2D3702102249B21BCB917A7B5C3F25A77F4F29F56424ADCA35CED48.
+PublicContext7ABB andPass42DF restoredoriginal afterfullcompile. Nextguarded
+private surface17launch, geometry0/deferred0/surface0; loadobservedarmedDeadCity,
+surfacecontrol1 thenfreshinspect_surface17.exe PDBsurface17-symbols.txt,
+read_surface17.py --pid --phase1 --name fresh; thenholsterobserve,surface2,phase2.
+Noarm-probe markerneeded forsurfaceReader. ConfirmCB5stage/parts/constantschanges
+before anyrenderer adaptation. Existingnormal armfeature notcomplete; continue
+independent work, nohumanneeded. Gun alignment deferredreminderactive.
+
+HISTORICAL CHECKPOINT (superseded):
+CURRENT c68 closed/restored49 after armed success and holstered failure.
+Compact native acquisition S_OK: compactStep6, vertex38464/index13152, capture5,
+frame gate63; mode1 79statesmask0draw0 then mode2+geometry1. Armed sweep622states
+allmask3, actualparent*palmskin*bindPalm vsIKwrist max1.2997408238568653e-7;
+replaydrawdelta1916,6346solves each. 16bothEyeimages compact15-armed-sweep01,
+initialbothEyes clippedwrists, stages0/3/5 examinedcuffsconnected. AsymmetrybareR
+alsoappears c58holstered (geometry05 stage0); not by itself newregression.
+ControlledSDKoff/on/off identicalneutralfixture compact15-armed-ab01 shows gun
+andpalms unchangedwhilecuffs/sleeves connect. Previous between-session/early
+capture gunorientationdifferences are NOT evidence of IKchangingguns.
+Holstered nativegrip tap succeeds, candidatefails:59statesmask0,Stage63 andstages
+advancecurrentframes butFlushframe/ArmGeometryframe stayold, attempts/solvesflat.
+Disabled0, gracefulownedexit, restoration-compact15 all49onlyDLL/PDB. No tracking/
+reach qualification yet, no release IK. Suspect nativeordering orhandparentgate,
+NOT proven until freshholstered ArmProbe trace. Do not simplyrelaxframeguards.
+Next reuse exactc68 (no rebuild) freshprivate order16 session, controls1/geometry0.
+LoadobservedarmedDeadCity thenholsterBEFOREcreatingPIDarm-probe marker; ArmProbe
+state mustremainemptyuntilholstered. Freshinspect_buffertrace13 PDBorder16-symbols,
+read_arm_probe16.py 256x4304rawrecords validatesc68hash/exe. nativeorder/parents/raw
+palettes identify scheduling. Need autonomousworkcontinue, no humaninputneeded.
+SDKclient18 adds onlyone neutralfixture; client19 AB3stages togglesownHcontrols
+withRAIIoffcleanup, posezero/griptrigger0, exactNull+simdriverguards retained.
+PublicContext7ABB andPass42DF baseline restoredaftercompile; VRPoseoptionaltracking
+metadata anddocs remainuncommitted. Gunalignment deferredreminderstillactive.
+
+HISTORICAL CHECKPOINT (superseded):
+CURRENT c67 closed/restored49; c68 corrected compact acquisition fullbuildpassed.
+IMPORTANT correction: normal-geometry-fnv01 bytes51616 is COMBINED13152index+
+38464vertex bytes; min0/max1201 prove1202vertices x32. c67 guard usedcombinedsize
+asvertexsize, rejectedcompactStep14=2 beforehash/remap/create. Noarm/replaydraws.
+Deferred0 immediate; restoredonlyDLL/PDB, all49verified restoration-compact14.json.
+arm_deferred15.inl changes exact measuredsize38464 only; no otherguard relaxed.
+c68 DLL2447322B2055CF4D6F7DC2516FB56A17CBF2B30B7DC207E443995DF4F0FBC55B,
+PDB1BDD1919B40966FB0D61A828C3C4EB3E86FA6EE42E06A4A4A8141533F839A9C9.
+Context7ABB andPass42DF publicoriginal restoredaftercompile. Freshprivate runtime
+launch next, mode1captureonly geometry0, freshPIDmarkerafterarmedDeadCityobserved.
+inspect_buffertrace13.exe freshPDB compact15-symbols.txt; observe_compact15.py.
+Then compactstep6/FNV/nativecapturestep5/stages+qualified prerequisite; onlythen
+mode2+geometry1 and immediatebothEyevisualinspection. Still autonomousworkneeded.
+
+HISTORICAL CHECKPOINT (superseded):
+CURRENT c66 closed/restored49; c67 compact native sleeve build complete.
+Root cause measured: sleeve vertex pool91980800 exceeds64MiB CloneInputBuffer
+cap. stage201E_INVALIDARG; allcontext/device/VB/IB owners same. c66 noarmdraw.
+Accepted baseline restored (restoration-buffertrace13.json), onlyDLL/PDB.
+Private arm_deferred14.inl copies exact51616 vertex/13152index bytes at once,
+checks nativeFNV284370619E3D2907 before rebase; existing CaptureOverrides zero
+start/base, preserved indexordering/material/tessellation/instance0. No guards
+relaxed. c67 DLL2A0F65768993DBECA3829C8015FB4943D93ABB2088212CCA6E1484B2DC99E605,
+PDB27D600FE363C9AF56F4B95117A32C1D8FDF019BBFE92D340197B1558CC7B5CA6.
+HackerContext-compact14.cpp/private NativeVisualPass-buffertrace13.h temporary
+compile only; public Context7ABB and Pass42DF original hashes restored. Reader
+observe_compact14.py uses fresh compact14-symbols.txt. inspect_buffertrace13.exe
+supports new compactStep14/hash/bytes fields via namespace. Runtime notstarted
+yet; do guarded private launch/install, mode1 geometry0, freshPID marker ONLY
+in observed armed Dead City. First acquisition counters, then independent arms
+and bothEyes mode2 only onpasssuccess. No humaninputneeded; continueIKautonomous.
+Gun alignment separately deferred reminderactive. H5.00GiB C9.08 afterc66.
+
+HISTORICAL CHECKPOINT (superseded):
+CURRENT c66 PRIVATE buffer acquisition observation session active, supersedes c65.
+PID23400 launch-buffertrace13.json / owned-buffertrace13-runtime.json.
+DLL2AC4C259E57B178FA6C44E7B1040E133AEE6639940DAC1B4AC39A33FC6959A7B,
+PDB684A25B8610A2FD4815F57E1963D2FE50CE6146A205C3A7315DC27B7E9CB9DE3.
+Public HackerContext7ABB... and NativeVisualPass42DF... restored byte-exact after
+fullcompile. Header NativeVisualPass-buffertrace13.h same c65 acquisition policy,
+records ib/vb descriptors [bytes,usage,bind,cpu,misc,stride] and exact canonical/
+context/vb/ib device pointers. NativeVisualReplay::bufferTrace13 size88; step200
+rangeguard,201VBclone,202IBclone,203instancecreation; own captureStep12 records
+immediatefailure. inspect_buffertrace13.exe into buffertrace13-symbols.txt; reader
+observe_buffertrace13.py exacthash/symbolguards. Headeronly one-shot metadata,
+no per-frame logging, nativewrites, arm/replaydraws. deferred09-control1 observation,
+geometry06-control0. Marker VisualGestures/arm-probe-23400.txt NOT created yet.
+Currentgame startup. Observe title/menu/Continue/loading/world thenmarker+counters
+and exact bufferTrace13. Do not change clone/ownership/range guards until measured.
+c65 failed E_INVALIDARG80070057 after tessellation guard, step2 beforebuffer/instance
+acquisition completion; 119states mask0/gates3/draw0. Disabled immediately, owned
+session gracefulclosed, all49 restored verified onlyDLL/PDB restoration-tessellation12.
+Native tessellation already exactlymeasured c64, do notundoHS/DS. c66 preservesit.
+Need continue autonomousIK, no humaninputneeded. Main pending: native deferred
+sleevevisual+armed/holsteredbothEyes, perSidetracking/reach, releaseasset/cache/menu/
+scales/equipmentboundsaudit/performance. Gun alignment deferredreminderactive.
+H4.51GiB free, C9.13 beforec66. Oldowned BMPs gzipbyteexact receipts preserved.
+Use restore_owned09.ps1 only afterdisabled diagnostics+GRACEFULownedMetroexit,
+Experimentbuffertrace13 Markerarm-probe; exactprivate SDK/Path/StartTime guards,
+archivesPIDmarker and49hashrestoration; preservespreviousreceipts with newreverify.
+
+HISTORICAL CHECKPOINT (superseded):
+CURRENT c65 PRIVATE native tessellation replay capture-only session ACTIVE.
+PID5864 launch-tessellation12.json / owned-tessellation12-runtime.json.
+DLL59003DB09E5D84250E54DAEBDE9C61E13D50D9489C267B67494608FBDE807711,
+PDB7347E08AF05C742C2AD4419CB8EF164DC23CDDD58908400035195D8D71A9898C.
+Public HackerContext and NativeVisualPass restored byte-exact after fullbuild.
+Private NativeVisualPass-tessellation12.h extends audited3-control-point HS/DS:
+HS no resources, DS cb1/5,t0,s1. Private DS inputs owned, per-eye DS camera bytes,
+current surface snapshot; DS material reuses PS clone when nativeSRVidentitysame.
+No native resources written. Default VS/PS replay paths unchanged. arm_deferred12
+replaces09, geometry09 currentstage prerequisite retained. deferred09-control1,
+geometry06-control0: capture-only, NO arm/replay draws. Enablemode2 only after
+captureResult0, lastGate63, stages/qualified advancing and no baseline visual
+change. Then geometry06-control1, deferred09-control2, private rotation/body
+tracking/reach fixtures; if failure disable0, gracefulownedexit+all49restore.
+observe_tessellation12.py exacthash and tessellation12-symbols.txt resolvesfields
+including captureStep12 (own immediate NativeVisualReplay::acquisitionStep12).
+Inspector inspect_deferred09.exe resolves allArmDeferred/Geometry fields for5864.
+Marker VisualGestures/arm-probe-5864.txt NOT created yet. Currentgame startup.
+
+c64 complete scoped diagnosis: Pipeline11frame26398 topology35 (3CPpatchlist),
+sequence2/checksumverified. Actual+tracked VS/PS/HS/DS/GS ANDbuffers allidentical.
+VS79BA9F1ECFAF0CA1 PSBC31139F95CF5B4C HS8BF3CC0AC76E07C4 DS5F26ACBF2EE1482C,
+GSnull. Native tessellation ACTIVE, helper triangle-only rejectioncorrect, no
+stale pipeline. Keep native hull/domain; never cleartessellation/video settings.
+Scope proof pipeline11-analysis.json. c64 closed, all49 restored (first output
+receipt accidentally overwritten by second verification; exact firstrestore
+results recovered from tooltranscript inrestoration-pipeline11-first-transcript.json;
+restoration-pipeline11.json is second49verification empty restoredlist).
+restore_owned09.ps1 now preserves earlierreceipts viafresh reverifyfilename.
+No human needed. Continue IK: native deferred visual+armed/holsteredbothEye,
+perSide tracking/reach, releaseassets/cache/menu/scales/equipment/performance.
+Currentbodygrabbounds include wristforeRows45/48 and102, audit beforeacceptance.
+Gun alignment reminder afteracceptedIK active; do notmigrate guns duringIK.
+
+HISTORICAL CHECKPOINT (superseded):
+CURRENT c64 pipeline observation-only session active, supersedes c63 block.
+PID38360 launch-pipeline11.json / owned-pipeline11-runtime.json.
+DLL5969BBF4F08E24F07DECF08BBA5300F3C2228EE352F276C363CC5E5C9A8953FA,
+PDB175C8B2885D8F82FD13DE9596694FC5CBD507E5401A02ACC4985AE0FD41588E2.
+Public HackerContext and NativeVisualPass byte-exact baseline restored afterbuild.
+HackerContext-pipeline11.cpp + arm_deferred11.inl use same c62 guard/policy/no draw;
+one-shot Pipeline11 static size280 records exact native topology, source-scoped
+capture rejection tag, actual/tracked shaders/pointers/hashes and IA/CB buffers.
+pipelineSequence11 / pipelineChecksum11 prove complete CPU record. inspect_trace10
+resolves all ArmDeferred09 fields into pipeline11-symbols.txt. observe_pipeline11.py
+reads arm+deferred counters. NativeVisualPass-trace10.h unchanged guard includes
+volatile acquisitionTrace10; global textureShape10 can come from OTHER equipment
+acquisition, must not infer sleeve texture failure. Scoped pipeline11.rejectionTag
+captures exact immediate own failure. c63 globaltag365hex = firstguardHS+DS bound,
+GSnull. Exact primitive topology and actual vs tracked state still unmeasured.
+Need diagnose stale versus active pipeline before any adaptation. No IK/replay
+mode2 enabled. geometry06-control0, deferred09-control1. Marker38360 not yetcreated;
+currentgame startup. Observed source hashes original7ABB... and42DF... afterbuild.
+c63 gracefully exited, all49 restore-owned09 Experimenttrace10 receipt onlyDLL/PDB.
+Current independent tasks remain: correct deferred pass+armed/holsteredbothEye,
+trackingperSide/reach, releaseassets/cache/menu/scales/equipment/performance.
+No human input needed. Continue autonomously under existing userpermission.
+Gun alignment afteracceptedIK reminder remainsactive, do not work on it now.
+
+HISTORICAL CHECKPOINT (superseded):
+CURRENT c63 trace-only private session active, supersedes c62 block below.
+PID31656 launch-trace10.json / owned-trace10-runtime.json; DLL63133516816501DB4CD5A8E3D3DE66327C8012E27F01E27E277D05F0082E67CC,
+PDB1F38BEA61E5AC6434BDFB5C70AF79840C7F0FABADCFEADFE85A0A6C4457FA426.
+Public HackerContext / NativeVisualPass restored byte-exact after full build.
+NativeVisualPass-trace10.h identical guards + acquisitionTrace10 tags and failed
+textureShape10 only. No policy change or IK/replay rendering. deferred09-control1,
+geometry06-control0. c62 capture rejected E_NOTIMPL80004001 with stages/qualified/
+draws all0; controls0, owned cleanup, all49 restoration-deferred09.json onlyDLL/PDB.
+Find exact trace tag before adapting any unsupported pipeline/resource. Reader
+observe_trace10.py exacthash/symbols guarded; inspect_trace10.exe additionally
+reads NativeVisualReplay::acquisitionTrace10 and textureShape10. Trace symbols
+resolved in trace10-symbols.txt for31656. Arm marker not created yet. At main
+transition after title confirm. No human input needed; continue autonomous IK.
+Reusable restore_owned09.ps1 takes Experiment trace10 / Marker arm-probe after
+GRACEFUL owned game exit and diagnostics disable; exactruntimePath/StartTime and
+SDKNullsim guard then49hashrestore/archiveMarker. Do not forcekill game.
+H6.19GiB free after owned losslessBMP archival and c63 build; ~2.81GiB reclaimed.
+
+HISTORICAL CHECKPOINT (superseded):
+CURRENT PRIVATE c62 ACTIVE: deferred native sleeve capture-only qualification.
+Game PID25372, launch-deferred09.json / owned-deferred09-runtime.json.
+DLL F8799DDECE331E308066E7C6F1DDE48E766F13D35892AEFE1916268A004BB8C3,
+PDB D4F642CEAD393FD412C6C2EE70D0EF7852481A1FE291CBCF1B33B25AF4A9B05F.
+Public HackerContext and NativeVisualPass restored byte-exact after full build.
+arm_deferred09.inl private Stage captures exact native sleeve inputs via existing
+Pass; snapshots current parent/palette/cameras and copies surface constants into
+owned buffers; existing stereo MRT/depth reused. deferred09-control=1 observes,
+geometry06-control=0 leaves arms unchanged. Mode2 renders only after native
+hands complete. Enable rendering only after capture/late stereo guards pass.
+ArmGeometry09 requires current staged sleeve, actual submitted palm targets,
+per-side readyMask. Private Pass adds bounded draw range + owned constant copy.
+observe_deferred09.py reads both arm fields and deferred counters guarded exact
+DLL/exe/PDB. deferred09-symbols.txt current PID resolved before gameplay.
+Marker VisualGestures/arm-probe-25372.txt NOT created yet at this checkpoint.
+Current game is at DeadCity loading; observe prompt, advance then armed world.
+
+c60 passed: 64 CPU/GPU parents, max2.98e-8, rotation/material exact. Session
+closed; all49 restoration-parent07.json. c61 passed 691 mask3 states, endpoint
+parent*skin*bind max1.449e-7, 2165 solves each, but sleeves missing. Root cause:
+all128 paired capture rows are [sleeve,hands], so current-hand goals arrive too
+late for original sleeve draw. Disabled immediately, session closed, all49
+restoration-geometry08.json; only DLL/PDB changed. Need deferred sleeve visual,
+then independent tracking/reach, release cache/assets/menu/scales/performance.
+201 owned raw BMPs losslessly gzip archived, exact decompressed SHA verified,
+~2.81GiB reclaimed on H; original receipt lossless-bmp-archive09.jsonl. PNGs remain.
+Do not stop: user authorized autonomous IK; no human input needed yet. Gun
+alignment remains deferred reminder gun-alignment-after-ik after accepted IK.
+
+HISTORICAL PRIOR CHECKPOINT (superseded):
+CURRENT PRIVATE c60 ACTIVE: armed compute-parent observation ONLY, no IK hooks.
+DLLBE8B8B71B4C62E9C545C29EA06FA8D6EE34DAE38AF47C95C59222E301D905F1C,
+PDB2C6BAD4B02214278FCB4659550B88951AE62E0CB468607325C15F038DAF83B08.
+launch-parent07.json / owned-parent07-runtime.json identify exact session.
+HackerContext original restored after full DX11 build. Probe7 reuses existing
+64-byte staging: at most64 readbacks,30 game frames apart, no gun/hand/game/input
+writes. Activate VisualGestures/arm-parent-probe-PID.txt only in armed gameplay.
+Resolve ArmParentProbe07::state size22024 into parent07-symbol.txt. Reader
+read_arm_parent07.py bounded45sec, row344,count64 exacthash/exe/PDB guards.
+Needs SDK rotation sweep to compare actual GPU output to current CPU shadow +
+ApplyWeaponParamsCPU with exact dispatchParams; do not correct capture until measured.
+
+c59 PID33748 hypothesis FAILED: Armed right-parent copied only on CPU branch;
+normal armed hand uses kWeaponComputeDispatch GPU branch. Current-frame predicate
+correctly refuses stale parent.778 records,masks0/1,rightattempts/solves0;
+left2397 matchingattempt/solve. Failed candidate disabled immediately; exited
+gracefully, exact runtime stopped, marker archived, restoration-geometry06.json
+verifies49 accepted baseline paths; only DLL/PDB restored to c50.
+Uncommitted public VRPose getter optional trackedHands metadata (same existing
+snapshot). Before06 cpp/h snapshots preserved; compiledc59 and trackedHands3
+runtime records agree. No production IK rendering hooks committed.
+Privatecore06 caches measuredsource once, solves one sideactualParent*palmSkin*
+bind, boundedclavicle, single-side skin/twist;57581 controls pass. Audited sleeve
+right0/3288,left3288/3288; mask3usesfullnativecall,onlyonevaliduseshalf. Eye0/eye1
+armedpalette explicitlybound/restored inprivatec59 butarmedruntimeNOTqualified.
+Core/helper/source/candidate allH. SDK17 ik-reach nine boundeddepthstages ready,
+not usedyet. No human needed. Continue compute-parent trace then integration,
+per-side tracking/reach, scaling/rig/performance and physicalcomfort later.
+
 CURRENT SESSION CLOSED: c58 PID39672 exited gracefully, exact owned runtime
 including private Room Setup stopped; marker archived. restoration-geometry05.json
 verifies all49; only DLL/PDB restored to accepted c50. geometry05-control.txt=0.
