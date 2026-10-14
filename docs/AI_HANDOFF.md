@@ -1,3 +1,171 @@
+## Current checkpoint 2026-10-14 - first normal-suit IK headset trial installed
+
+Dustin authorized autonomous IK work and private SteamVR/computer use. This
+checkpoint supersedes the historical active-session and pause blocks below.
+The owned private sessions are closed. C79-01 is installed and ik_arms=1 is
+enabled for the first headset trial. IK is NOT accepted or release-complete;
+next dependency is Dustin's physical shoulder/elbow fit and frame-pacing review.
+See docs/IK_ARMS_TEST_2026-10-14.md. Branch codex/ik-arms; no publication/push.
+Keep gun-alignment-after-ik quiet until IK is completed AND accepted. No gun
+transform work was performed. The accepted C50 hand alignment remains intact.
+
+Installed c79-ik-default-scale-roundtrip-01:
+DLL BF26868F9382DCDDCFD43E6BCFC5EDAEE5EA8C8436B6260F5A19B3DB1EEFB6D5
+PDB C6B6675AEB9483D38FC2EE7471B5706DBD32F1576DE7C97045F07F43EC3F9F62
+ARM1 asset 279FE7166463798FEBDCA9A379F5C473833CF389BE8A35A0732F1114822659CC
+Private root H:/MetroVR-private-work/ik-arms-20261013. installed-c79-test32.json
+records the exact installation. baseline-release32.json preserves the accepted
+DLL/PDB/settings and all49 protected paths. Restoration verified49 before final
+installation, which changes only DLL/PDB/menu settings plus the previously
+absent optional asset. Saves/calibration/layout/normal SteamVR remain exact.
+Do not overwrite the installation merely because Dustin reports test results.
+
+Public integration now includes NativeArm modules, opt-in MetroIKArms, separate
+MetroIKDiagnostics, saved Body-menu switch (factory default off), cached typed
+geometry fingerprints, independent IK palette requests, owned compact sleeve
+geometry and native tessellation. Existing stereo surfaces/cameras are reused.
+Shipping builds have no IK counter writes/capture traces/formatted logging.
+Only cuff deformers are edited; palms/fingers and submitted parents are retained.
+Normal suit/default weapon and tracking scale/right-handed 6DoF are qualified.
+Other rigs/scales and scripted/journal/charger paths retain existing behavior.
+Local rig path is still relative to game CWD; installer/path hardening and other
+rigs/scales remain future release work. No claim of full-game/AMD qualification.
+
+C77 shipping build qualified menu enable/off, native pair ready1/pairs1, both-eye
+armed rotation8 stages, held neutral434 allmask3, independent tracking353 masks
+1/2/3, knife pickup/return both hands and right grenade pickup/return. Stock
+3/2/0/4 and five syringes unchanged. Right syringe acquisition70 states held0 /
+right route4; its sampled view matched IK-off control. Do not overstate syringe
+visual coverage or untested charger/journal/fuse actions from this session.
+C77->C79 changed only default-scale eligibility/project include. C77 failed
+world-scale UI roundtrip: 1 -> 1.05 -> 0.9999999403953552, strict ==1 blocked IK.
+Restored49 before repairing. HandArmEligibility admits only eight float epsilons
+of arithmetic residue; tracking scale/transforms are not normalized or changed.
+71 /W4 /WX checks passed, including bounded UI routes and nondefault/NaN/Inf
+rejection. C79 compiled, all82 source hashes matched. Actual game32 negative at
+1.0499999523162842 has no IK; return at 0.9999999403953552 shows both arms /mask3,
+pair1/ready1. Holstered/recenter375 states:374 mask3, one transition0; epoch
+19615->19616. Recenter fixture also opened native pause; Resume and both-eye
+captures reviewed afterward. Do not describe read-only samples as atomic draws.
+
+performance28-analysis.json: accepted C50 vs C77, same private runtime and fixed
+supersample1, mirror2268x2520, confirmed Dead City. Initial loading-screen timing
+samples excluded. Held on/off pairs: median scene GPU12.071 vs11.402 ms and
+12.023 vs11.626 ms; p95/p99 stored in receipt. Private measurements suggest
+0.4-0.7ms added GPU time, not a real-headset frame-time acceptance result. No
+additional D3D device/stress test ran during these paired samples.
+
+Earlier C75 concurrent standalone hardware test returned DXGI_DEVICE_REMOVED
+and NVIDIA event153/TDR. Restored49 immediately. Exact baseline and candidate
+NativeVisualPass each passed784 standalone hardware checks with Metro closed;
+clean candidate also passed784 WARP /W4 /WX. Concurrent cause remains unproven.
+C26 startup was killed by SteamVR auto Room Setup (vrserver log explicit Quit
+and kill of PID13000), not an observed game crash; restored49, then started the
+runtime before Metro. Long session SDK left-role loss recovered with bounded
+low-pressure digital activity (wake-left-click then wake-both). No game fix or
+normal binding/settings change was made for that private harness condition.
+
+All experiment sources/evidence are preserved. Closed captures/objects and
+c71-c75 DLL/PDBs were losslessly SHA-verified and compressed. Their hashes.json
+still names originals: decompress before reusing old candidate paths. H capture
+receipts lossless-bmp-archive09.jsonl/relocation28.jsonl and candidate/object
+receipts record recovery. Later captures are under
+C:/Users/Dustin/.codex/tmp/metro-ik-capture-staging28, also losslessly archived.
+Temporary-tool path repair is recorded in node-temp-repair24.json. Automatic
+approval review blocked deletion of unused EMPTY temp folders (blocked by policy);
+those were left in place, with no bypass. No user videos or active apps removed.
+
+Older checkpoint blocks below are historical, not the current state.
+
+## Resumed 2026-10-14 - C75 private menu qualification active
+
+Dustin authorized resuming all IK work and computer/private SteamVR use until
+his input is necessary. Do not treat older pause blocks below as current.
+No gun transform changes; gun-alignment-after-ik reminder remains pending.
+
+Current owned Metro PID38956: c75-ik-menu-acquisition-readiness-01, DLL
+68BC9EAA7ADF89A6CA30F1D8EF56029F697A3D0257E4D7C19EDE673B3C553306;
+PDB379ABB3767962D12D3BE34FE4547D15F7BE8E33B220522C03D63F84D921EEA6A.
+Private receipts launch-settings23.json/owned-settings23-runtime.json and
+NEW baseline-settings23.json preserve today's settings (normal SteamVR
+settings differed from yesterday, so never restore yesterday's baseline).
+Optional game VisualGestures/arm_rig_normal.bin was originally absent and is
+owned by owned-settings23-asset.json. Archive this exact SHA-guarded fixture
+before cleanup, then restore_settings23.ps1 -Experiment settings23 -Marker
+arm-probe verifies49 protected paths. No PID marker needed for C75.
+Public runtime/menu sources currently restored to accepted baseline; C75
+integration and source hashes preserved privately on H. Branch codex/ik-arms.
+
+C74-01 compile failed because private tessellation NativeVisualPass header
+was not staged; no deploy. C74-02 built, toggled/saved/default-off correctly
+but reference rejected64 pairs. Restored exact current49 baseline after
+graceful exit (restoration-settings22.json); only DLL/PDB/menu settings changed.
+Root SOURCE: UpdateEquipmentBodyFrame resets its snapshot while VRMenu open;
+old acquisition counted unavailable torso frames against64 failure budget.
+Captured native pair has equal parent/forearms, segment error<=1.23e-6.
+C75 gates IK while VRMenu open and defers body-unavailable attempts without
+counting rejection. No change to arm dimensions, transform or pole policy.
+
+C75 default-off79 states, no draws. Enable WHILE menu open99 states:
+ready0/pairs0/rejections0. Close menu117 states allmask3, firstpair ready1,
+pairs1/rejections0/gen50. Armed rotation809 states allmask3, actual parent*
+palm skin*bind palm vs IK wrist max1.43691e-7, replay drawdelta2863, all8
+stages both eyes reviewed (settings23-armed-sweep01 contact sheets).
+Menu-off-again99 states mode0/drawdelta0 (readyMask diagnostic remains stale
+when disabled; use mode/draw gate). Shoulder tap .22,-.18,-.08 holstered gun.
+Menu re-enable73 holstered states allmask3. Holstered rotation reader/fixture
+ACTIVE now, settings23-holstered-sweep01. Do not overlap a second SDK input.
+
+NativeVisualPass private-owned18 header passed784 WARP pixel/stereo/phase
+checks. Test compile suppressed only diagnostic local-shadow warning C4456;
+remove diagnostics before production header (do not copy temporary traces).
+Desktop node_repl cannot start: failed to write kernel assets, path not found;
+one retry/reset recovery failed. SDK menu/replay/capture controls work and are
+being used instead. No user needed for current qualification.
+
+Private sources arm_request22, geometry_core22, forearm_twist22, geometry23,
+owned22, reference_acquire23, HackerContext-settings23, VRMenu-settings22,
+build_settings23. Mesh admission now reused once per normal draw rather than
+once per split hand range; still audit string-key global matcher cost before
+release. Remove file probes/counters/captures; public production integration,
+equipment/fallback/performance checks, physical fit and wider rigs remain.
+Not user-ready, not IK-complete or accepted. Older blocks below are history.
+
+## Paused at Dustin's request - C73 qualified privately, accepted build restored
+
+2026-10-13. Development is PAUSED. Do not resume game tests or implementation
+until Dustin asks. Metro PID32460 exited gracefully via Quit Game. Exact owned
+private runtime processes were stopped. restoration-live21.json verifies all
+49 protected files against the baseline; only d3d11.dll/PDB needed restoration.
+The installed build is Dustin's accepted C50-02; saves, settings, calibration,
+body layouts and global OpenVR configuration matched their saved baseline.
+
+Branch codex/ik-arms; latest committed helper/test checkpoint 887f4e1.
+Private C73 uses qualified live native hand/sleeve reference and cached ARM1
+bind data, with same-acquisition-frame body datum. Reference acquired on its
+first pair, ready1/pairs1/rejections0/gen50. Capture-only79 states had mask0
+and no replay draw; armed174 states all mask3. Holstered rotation fixture683
+states all mask3, wrist agreement max8.9814e-08, replay draw delta2099. Both
+eyes reviewed. Tracking392 states:305 mask3/44 mask1/43 mask2, masks match
+tracked hands throughout, explicit lost/restored each hand passed. Recenter
+235 states all mask3, epochs12305 to12306 without reference reacquisition.
+Evidence remains under H:/MetroVR-private-work/ik-arms-20261013/live21-*.
+
+C74 configuration work is PRESERVED, UNBUILT AND UNDEPLOYED. Exact edited menu
+files saved as VRMenu-settings22.cpp/.h under that H private directory before
+restoring both public menu files to HEAD (clean diff). Private request22,
+geometry22, owned22, geometry_core22, forearm_twist22, HackerContext-settings22
+and build_settings22 retain the proposed settings-driven/default-off menu
+integration. Before resuming: audit those edits, share native geometry
+admission and remove release diagnostics; do not deploy the unbuilt files.
+
+Remaining: release integration, equipment regressions, broader rigs/scales,
+physical shoulder/elbow fit and comfort, and hardware frame-time qualification.
+Only normal suit/default scales/private six-DOF behavior qualified so far.
+IK is not complete or installed for user testing. Gun transforms remain legacy;
+remind Dustin to improve gun position/rotation after IK is completed and accepted
+(existing gun-alignment-after-ik heartbeat). Older blocks below are history.
+
 ## Active c73 private PID32460 startup, no marker yet
 
 C73-live-native-reference-02 built/installed for owned private runtime.

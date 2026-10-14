@@ -1462,7 +1462,7 @@ static bool IsOffscreenEffectPass(const D3D11_VIEWPORT &vp)
 //
 // Patching m_VP in the game's shared buffer was tried and broke walls and
 // floors (see Notes/20). So do not touch the shared buffer at all: bind a
-// PRIVATE constant buffer for this shader's draws only and put it back
+// Experimental constant buffer for this shader's draws only and put it back
 // afterwards. Nothing else can see it, so nothing else can break.
 //
 // DISCOVERY: this exact shader is not exclusive to the flash. Pulling every
@@ -5750,7 +5750,11 @@ void HackerContext::DrawVRMenu()
 		row(-0.76f,ys[4],0.76f,0.045f); checkAt("AMMO COUNTER",-0.66f,ys[4],ms.ammoCounterEnabled,true);
 		row(-0.76f,ys[5],0.76f,0.038f); resetAt("RESET UI",ys[5]);
 	} else if(tab==4) {
+#if defined(METRO_IK_ARMS)
+		const float ys[7]={0.49f,0.32f,0.17f,-0.01f,-0.20f,-0.39f,-0.53f};
+#else
 		const float ys[6]={0.49f,0.32f,0.17f,-0.01f,-0.20f,-0.43f};
+#endif
 		row(-0.76f,ys[0],0.76f,0.060f); checkAt("EQUIPMENT PLACEMENT",-0.66f,ys[0],VRPose::IsEquipmentCalibrationActive()&&!VRPose::IsEquipmentGrabCalibrationActive(),true);
 		text("EITHER GRIP GRAB / PLACE   MOVE AND ROTATE CONTROLLER",-0.61f,ys[0]-0.035f,0.0035f,0.70f,0.65f,0.52f);
 		text(VRPose::EquipmentCalibrationStatus(),-0.61f,ys[0]-0.075f,0.0038f,0.70f,0.65f,0.52f);
@@ -5763,7 +5767,13 @@ void HackerContext::DrawVRMenu()
 		row(-0.76f,ys[3],0.76f,0.038f); buttonAt("RESET GRAB SIZES",-0.25f,ys[3],0.50f,false,true);
 		row(-0.76f,ys[4],0.76f,0.060f); sliderAt("HEAD TURN FREEDOM (DEGREES)",-0.66f,ys[4],1.22f,ms.equipmentTurnDegrees,25,80,true);
 		text("HIGHER = TURN YOUR HEAD FARTHER BEFORE EQUIPMENT FOLLOWS",-0.66f,ys[4]-0.065f,0.0035f,0.70f,0.65f,0.52f);
+#if defined(METRO_IK_ARMS)
+		row(-0.76f,ys[5],0.76f,0.045f); checkAt("IK ARMS (EXPERIMENTAL)",-0.66f,ys[5],ms.ikArms,true);
+        text("NORMAL SUIT / DEFAULT SCALE",-0.61f,ys[5]-0.045f,0.0035f,0.70f,0.65f,0.52f);
+        row(-0.76f,ys[6],0.76f,0.038f); buttonAt("RESET BODY SETTINGS",-0.31f,ys[6],0.62f,false,true);
+#else
 		row(-0.76f,ys[5],0.76f,0.038f); buttonAt("RESET BODY TURNING",-0.28f,ys[5],0.56f,false,true);
+#endif
 	} else {
         bool rightGripHand=false,leftGripHand=false;
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
@@ -8387,6 +8397,12 @@ static std::unordered_map<ID3D11Buffer *, BonePaletteCPUSnapshot>
 // vr_unmap_legacy.txt): the first request for a new buffer misses once and
 // takes the reader's existing readback fallback, every later frame is served.
 static std::unordered_set<ID3D11Buffer *> sBonePaletteSnapshotWanted;
+#if defined(METRO_IK_ARMS)
+// IK requests are independent of other readers. Turning IK off must not revoke
+// an equipment reader's request or leave IK-only palette copies running.
+static std::unordered_set<ID3D11Buffer *> sArmPaletteSnapshotWanted;
+static bool sArmPaletteCaptureEnabled=false;
+#endif
 static std::unordered_set<ID3D11Buffer *> sBonePaletteUploadWanted;
 
 static bool IsBonePaletteBuffer(ID3D11Buffer *buffer, UINT *bytes = NULL)
@@ -12567,7 +12583,11 @@ STDMETHODIMP_(void) HackerContext::Unmap(THIS_
 		const bool palette = scanBytes >= 3856 && scanBytes <= 4096;
 		LONGLONG secStart = TicksNow();
 		// Snapshot only the palettes a reader has asked for.
-		if (palette && sBonePaletteSnapshotWanted.count(scanBuf)) {
+		if (palette && (sBonePaletteSnapshotWanted.count(scanBuf)
+#if defined(METRO_IK_ARMS)
+            || (sArmPaletteCaptureEnabled && sArmPaletteSnapshotWanted.count(scanBuf))
+#endif
+            )) {
 			BonePaletteCPUSnapshot &snapshot = sBonePaletteCPUSnapshots[scanBuf];
 			snapshot.data.resize(scanBytes);
 			memcpy(snapshot.data.data(), sScanMapped[i].data, scanBytes);
@@ -12777,6 +12797,9 @@ static unsigned sRightWatchDisplayFrame = 0xFFFFFFFF;
 // The physical watch consumes this completed result rather than reconstructing
 // the controller pose along a second path. This is the same parent-inheritance
 // rule that made the journal objective text rotate exactly with its page.
+static unsigned sArmSleeveStagedFrame=~0u;
+static float sArmRightSubmittedParent[16]={};
+static unsigned sArmRightSubmittedParentFrame=~0u;
 static float sHealingRightInstance[16]={};
 static unsigned sHealingRightInstanceFrame=~0u;
 #if defined(METRO_SHARED_BODY_GRAB)
@@ -15025,6 +15048,9 @@ void ResetVRDeviceState(bool deviceReplaced)
 		sPaletteGeneration++;
 		sBonePaletteCPUSnapshots.clear();
 		sBonePaletteSnapshotWanted.clear();
+#if defined(METRO_IK_ARMS)
+        sArmPaletteSnapshotWanted.clear();sArmPaletteCaptureEnabled=false;
+#endif
 		sBonePaletteUploadWanted.clear();
 
 		for (TrackedVRSlot &tracked : sTrackedVRSlots) {
@@ -16969,6 +16995,17 @@ static bool MatchesCapturedHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 	return match;
 }
 
+#if defined(METRO_IK_ARMS)
+#include "NativeArmDiagnostics.h"
+#include "NativeArmMesh.inl"
+#include "NativeArmRequest.inl"
+#include "NativeArmCore.h"
+#include "NativeArmTwist.h"
+#include "NativeArmSolve.inl"
+#include "NativeArmReplay.inl"
+#include "NativeArmReference.inl"
+#endif
+
 // Returns true if it substituted, in which case the caller restores the
 // original binding afterwards so nothing else inherits our buffer.
 bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classifying,
@@ -17855,6 +17892,9 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                 }
 #endif
                 if(rightHandOnly){memcpy(sHealingRightInstance,modernInst,sizeof(modernInst));sHealingRightInstanceFrame=G->frame_no;}
+                #if defined(METRO_IK_ARMS)
+                if(!leftHand&&indexCount==12132){memcpy(sArmRightSubmittedParent,modernInst,sizeof(modernInst));sArmRightSubmittedParentFrame=G->frame_no;}
+#endif
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
                 if(rightHandOnly&&sharedRightPalmValid&&sSharedBodyRightSubmittedHand.frame!=G->frame_no
@@ -17908,6 +17948,20 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 			mOrigContext1->Dispatch(1, 1, 1);
 			mOrigContext1->CSSetUnorderedAccessViews(0, 1, &nullUAV, &initial);
 			mOrigContext1->CSSetShader(NULL, NULL, 0);
+#if defined(METRO_IK_ARMS)
+            // c60: current CPU shadow + exact dispatch parameters matched all
+            // 64 GPU parents (max 2.98e-8). Mirror only; GPU rendering unchanged.
+            if(!leftHand && !rightHandOnly && indexCount==12132
+                && IsViewmodelPass() && ArmProbe::requested && ArmGeometry06::Enabled()){
+                const auto* bytes=ViewDynamicShadowRange(sPendingWeaponVB,sPendingWeaponOffset,64);
+                if(bytes){
+                    float parent[16];memcpy(parent,bytes,sizeof(parent));
+                    ApplyWeaponParamsCPU(parent,dispatchParams);
+                    memcpy(sArmRightSubmittedParent,parent,sizeof(parent));
+                    sArmRightSubmittedParentFrame=G->frame_no;
+                }
+            }
+#endif
 
 			UINT zero = 0;
 			ID3D11Buffer *bufs[1] = { priv };
@@ -26044,6 +26098,35 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	__in  UINT StartInstanceLocation)
 {
 	VRPERF_HOOK(kHookDraw);
+#if defined(METRO_IK_ARMS)
+    ArmProbe::BeginFrame();
+    bool armNativeHandGeometry=false;
+    if(ArmProbe::requested && IndexCountPerInstance==6576 && InstanceCount==1 && IsViewmodelPass()
+        && ArmGeometry06::Allowed() && VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)) {
+        const auto vi=FastLookupShaderHash(mCurrentVertexShaderHandle),pi=FastLookupShaderHash(mCurrentPixelShaderHandle);
+        const auto hi=FastLookupShaderHash(mCurrentHullShaderHandle),di=FastLookupShaderHash(mCurrentDomainShaderHandle);
+        if(vi!=G->mShaders.end() && pi!=G->mShaders.end() && hi!=G->mShaders.end() && di!=G->mShaders.end()
+            && !mCurrentGeometryShaderHandle && hi->second==0x8BF3CC0AC76E07C4ull && di->second==0x5F26ACBF2EE1482Cull
+            && vi->second==0x79BA9F1ECFAF0CA1ull && pi->second==0xBC31139F95CF5B4Cull
+            && MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,BaseVertexLocation,
+                IndexCountPerInstance,0x284370619E3D2907ull))
+        {
+            ArmProbe::WantPalette();
+            ArmReference21::Note(mOrigContext1,0);
+            ArmDeferred09::Stage(mOrigContext1,StartIndexLocation,BaseVertexLocation);
+        }
+    }
+
+    if(ArmProbe::requested && IndexCountPerInstance==12132 && InstanceCount==1 && IsViewmodelPass()
+        && ArmGeometry06::Allowed() && VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)){
+        const auto vi=FastLookupShaderHash(mCurrentVertexShaderHandle),pi=FastLookupShaderHash(mCurrentPixelShaderHandle);
+        armNativeHandGeometry=vi!=G->mShaders.end()&&pi!=G->mShaders.end()
+          &&vi->second==0x79BA9F1ECFAF0CA1ull&&pi->second==0x32B3ADE9DE302235ull
+          &&MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,BaseVertexLocation,IndexCountPerInstance,0x2C4CE141EDE7FAC7ull);
+        if(armNativeHandGeometry){ArmProbe::WantPalette();ArmReference21::Note(mOrigContext1,1);}
+    }
+
+#endif
 #if defined(METRO_GAS_MASK_CAPTURE)
 	ObserveNativeGasMaskCapture(this,IndexCountPerInstance);
 #endif
@@ -27476,8 +27559,27 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 				RestoreEye0IfNeeded();
 				const bool rigidEye0 = left && BeginLeftHandBonePalette(
 					true, false, false, lateGameVisibleArms);
+                ID3D11Buffer* armEye0Saved=nullptr;ID3D11Buffer* armPaletteBuffer=nullptr;bool armBones=false;
+#if defined(METRO_IK_ARMS)
+                if(IndexCountPerInstance==12132 && !clothingHandFamily && !lateGameVisibleArms
+                    && !chargerRightHand && !journalPresented
+                    && (left?(rigidEye0 && sLeftHandCompletedInstanceFrame==G->frame_no)
+                        :(sArmRightSubmittedParentFrame==G->frame_no))
+                    && armNativeHandGeometry && ArmDeferred09::PrepareHand(mOrigContext1)){
+                    ID3D11Buffer* bound=nullptr;mOrigContext1->VSGetConstantBuffers(8,1,&bound);
+                    float armHandPalette[1024];
+                    armPaletteBuffer=ArmDeferred09::PaletteForHand(mOrigContext1);
+                    if(bound&&armPaletteBuffer&&ArmGeometry06::Hand(left,left?sLeftHandCompletedInstance:sArmRightSubmittedParent,bound,armHandPalette)){
+                        mOrigContext1->UpdateSubresource(armPaletteBuffer,0,nullptr,armHandPalette,0,0);
+                        mOrigContext1->VSSetConstantBuffers(8,1,&armPaletteBuffer);
+                        armEye0Saved=bound;armBones=true;
+                    }else if(bound)bound->Release();
+                }
+#endif
 				mOrigContext1->DrawIndexedInstanced(count, InstanceCount, start,
 					BaseVertexLocation, StartInstanceLocation);
+                if(armEye0Saved){mOrigContext1->VSSetConstantBuffers(8,1,&armEye0Saved);armEye0Saved->Release();}
+
 				if (rigidEye0)
 					EndLeftHandBonePalette();
 				if (BeginTwinPass(true)) {
@@ -27487,6 +27589,8 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 					// same invariant used by the proven gun/right-hand path. Twin setup
 					// restores Metro's tracked b8 binding, so rebind the already-built
 					// preferred palette without recomputing the rigid instance.
+                    ID3D11Buffer* armEye1Saved=nullptr;
+
 					ID3D11Buffer *eye1SavedBones = NULL;
 					ID3D11RasterizerState *eye1SavedRaster = NULL;
 					if (rightBonesEye0) {
@@ -27500,8 +27604,11 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 						if (mHandsNoScissorRasterState)
 							mOrigContext1->RSSetState(mHandsNoScissorRasterState);
 					}
+                    if(armBones){mOrigContext1->VSGetConstantBuffers(8,1,&armEye1Saved);mOrigContext1->VSSetConstantBuffers(8,1,&armPaletteBuffer);}
 					mOrigContext1->DrawIndexedInstanced(count, InstanceCount, start,
 						BaseVertexLocation, StartInstanceLocation);
+                    if(armEye1Saved){mOrigContext1->VSSetConstantBuffers(8,1,&armEye1Saved);armEye1Saved->Release();}
+
 					if (rigidEye0 || rightBonesEye0) {
 						mOrigContext1->VSSetConstantBuffers(8, 1, &eye1SavedBones);
 						mOrigContext1->RSSetState(eye1SavedRaster);
@@ -27523,6 +27630,9 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 				drawRange(1443, StartIndexLocation, false);
 				drawRange(6066, StartIndexLocation + 1443, true);
 				drawRange(4623, StartIndexLocation + 7509, false);
+#if defined(METRO_IK_ARMS)
+                ArmDeferred09::Flush(mOrigContext1);
+#endif
 			} else {
 				// Live connectivity and bone analysis identifies mirrored hands,
 				// cuffs and three sleeve-only runs. Keep the cuff details with each

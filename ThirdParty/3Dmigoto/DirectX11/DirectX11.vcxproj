@@ -104,6 +104,17 @@
     <ClInclude Include="StereoCensus.h" />
     <ClInclude Include="StereoTwin.h" />
     <ClInclude Include="VRMenu.h" />
+    <ClInclude Include="NativeArmBendPolicy.inl" />
+    <ClInclude Include="NativeArmClavicle.inl" />
+    <ClInclude Include="NativeArmCore.h" />
+    <ClInclude Include="NativeArmDiagnostics.h" />
+    <ClInclude Include="NativeArmMesh.inl" />
+    <ClInclude Include="NativeArmReference.inl" />
+    <ClInclude Include="NativeArmReplay.inl" />
+    <ClInclude Include="NativeArmRequest.inl" />
+    <ClInclude Include="NativeArmSolve.inl" />
+    <ClInclude Include="HandArmEligibility.h" />
+    <ClInclude Include="NativeArmTwist.h" />
     <ClInclude Include="VRPerf.h" />
     <ClInclude Include="VRCompatibility.h" />
     <ClInclude Include="VRPose.h" />
@@ -580,6 +591,8 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <MetroGasMaskVisual Condition="'$(MetroGasMaskVisual)'==''">true</MetroGasMaskVisual>
     <MetroTestHarness Condition="'$(MetroTestHarness)'==''">false</MetroTestHarness>
     <MetroArticulatedHands Condition="'$(MetroArticulatedHands)'==''">false</MetroArticulatedHands>
+    <MetroIKArms Condition="'$(MetroIKArms)'==''">false</MetroIKArms>
+    <MetroIKDiagnostics Condition="'$(MetroIKDiagnostics)'==''">false</MetroIKDiagnostics>
     <MetroControllerGripPoses Condition="'$(MetroControllerGripPoses)'==''">false</MetroControllerGripPoses>
     <MetroControllerGripHands Condition="'$(MetroControllerGripHands)'==''">false</MetroControllerGripHands>
     <MetroWeaponHolster Condition="'$(MetroWeaponHolster)'==''">false</MetroWeaponHolster>
@@ -596,6 +609,15 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
       <PreprocessorDefinitions>METRO_VISUAL_EQUIPMENT=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroIKArms)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_IK_ARMS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroIKArms)'=='true' and '$(MetroIKDiagnostics)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_IK_DIAGNOSTICS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <Target Name="ValidateMetroIKDependencies" BeforeTargets="PrepareForBuild" Condition="'$(MetroIKArms)'=='true'">
+    <Error Condition="'$(MetroArticulatedHands)'!='true' or '$(MetroVisualEquipment)'!='true'" Text="MetroIKArms requires MetroArticulatedHands and MetroVisualEquipment." />
+  </Target>
   <ItemDefinitionGroup Condition="'$(MetroGasMaskVisual)'=='true'">
     <ClCompile><PreprocessorDefinitions>METRO_GAS_MASK_VISUAL=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemDefinitionGroup>
