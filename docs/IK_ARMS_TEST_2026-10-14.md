@@ -1,31 +1,40 @@
-# First IK arm headset test
+# IK shoulder and sleeve-watch headset check
 
-The normal-suit IK trial is installed and enabled for Dustin. This is awaiting
-headset validation, not a completed release. The accepted hand alignment and
-finger controls remain authoritative; the arms follow the submitted wrists.
+The C83 refinement is installed with IK enabled. Shoulders start 3 cm below the
+previous fit. **VR menu > Body > Shoulder Height (cm)** adjusts this in 1 cm
+steps and saves it; negative values lower the shoulders. Reset Body restores
+-3 cm and turns experimental IK off.
 
-1. Start normal SteamVR and Metro, then load the existing Dead City Continue.
-2. Keep World Scale at 1.00 and weapon size at its default for this first test.
-   The switch is **VR menu > Body > IK Arms (Experimental)**. It is enabled in
-   the installed test settings; resetting Body settings turns it off.
-3. Move each hand forward, sideways, upward and across your chest. Rotate the
-   wrists, and turn your head while keeping the controllers still. Look for
-   detached cuffs, sudden elbow flips, or shoulders that feel misplaced.
-4. Holster/draw at the right shoulder, and pick up a knife or grenade with
-   either free hand. Check that the sleeves remain attached through the motion.
-5. Report how the shoulder/elbow placement feels and whether frame pacing feels
-   worse than with the IK switch off. Private SteamVR cannot validate these
-   physical-fit and headset-performance questions.
+The normal-suit Spartan watch now follows the forearm sleeve, using the game's
+native attachment measured alongside the arm rig. It does not bend with the
+hand at the wrist. The casing, face, display and small hardware share that
+attachment. Existing hand-relative watch calibration is retained for the
+legacy rendering path; it is not applied to this sleeve attachment.
 
-This trial qualifies the normal suit at default scale in right-handed motion
-controller mode. Other rigs/scales and charger, journal and scripted assemblies
-retain the existing rendering path. Broader rig support and arm-mounted item
-placement remain later work. The local optional rig file is
-`VisualGestures/arm_rig_normal.bin`; launch with the usual Steam game working
-directory. Release asset-path/installer hardening remains to be completed.
+When convenient:
 
-The rollback baseline is preserved privately as `baseline-release32.json`.
-No saves, controller calibration, equipment placement, grab sizes, normal
-SteamVR registry/configuration, or gun alignment were changed by installation.
-The installation changes the DLL/PDB, enables `ik_arms`, and adds the optional
-normal-arm rig asset.
+1. Start normal SteamVR and Metro and load Continue. Keep World Scale at 1.00
+   and weapon size at its default for this trial.
+2. Check shoulder height while reaching forward, up and across your chest.
+   Adjust the new Body slider if needed.
+3. Turn the left forearm toward you to read the watch, then bend and rotate the
+   wrist. Check that the watch remains over the clothes without floating or
+   disappearing into them. Check with the gun drawn and holstered.
+4. Report the fit, watch readability and any noticeable change in frame pacing.
+
+Private SteamVR motion captures were reviewed in both eyes. Runtime matrix
+checks confirmed the forearm attachment and the -3 cm/-2 cm menu adjustments;
+the IK-off control retained the legacy hands/watch. These checks do not replace
+physical headset validation. IK remains experimental and is not release-complete.
+
+This trial qualifies the normal suit/default scale in right-handed motion
+controller mode. Analog/prologue watches and unsupported rigs/scales retain
+the existing path. The optional local rig is `VisualGestures/arm_rig_normal.bin`;
+launch with the usual Steam game working directory. Release asset-path and
+installer hardening remain future work.
+
+The immediate rollback is C79, preserved with 50 protected paths in the private
+`metro-ik-refinement-20261014/baseline.json`. The C83 installation changes only
+DLL/PDB and adds `ik_shoulder_height_cm=-3.00` to the preserved menu settings.
+Saves, controller calibration, equipment placement, grab sizes, gun alignment,
+the rig asset and normal SteamVR configuration are preserved.

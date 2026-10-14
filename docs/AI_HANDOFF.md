@@ -1,3 +1,70 @@
+## Current checkpoint 2026-10-14 - C83 lower shoulders and native sleeve watch installed
+
+This supersedes historical C79 active-state/permission notes below. Dustin
+authorized autonomous computer/game/private SteamVR work and clarified that
+the watch belongs over the clothes and must follow the forearm, not wrist bend.
+C83-01 is installed with IK enabled and shoulder height -3 cm. Body menu now
+provides a saved Shoulder Height (cm) control, range -15..15, step 1 cm.
+Headset fit/readability acceptance is pending; IK is not release-complete.
+Owned Metro/private SteamVR are closed. Do not disturb a later user test session.
+Keep gun-alignment-after-ik quiet until IK is completed AND accepted.
+
+Installed DLL 9B68DE725326CFB4FA082F07756D2F97C07F801CC72E00B7D1BA4E70EF93C7CC
+PDB 6A410BC079FEA05B20B04D5AB4DFAC9F7226DE477EB4D44448A02C527B47A368
+ARM1 asset unchanged: 279FE7166463798FEBDCA9A379F5C473833CF389BE8A35A0732F1114822659CC
+Private evidence: C:/Users/Dustin/.codex/tmp/metro-ik-refinement-20261014
+Immediate C79 rollback: baseline.json (50 paths), not older baseline-release32.
+c83-final-restored.json verifies 50 restored paths before final installation.
+installed-c83.json verifies 47 unchanged paths; only DLL/PDB/menu differ.
+Menu retains the exact baseline bytes with one new shoulder-height key added.
+Saves/calibration/layout/grab sizes/normal SteamVR/gun alignment are preserved.
+See docs/IK_ARMS_TEST_2026-10-14.md for the short remaining headset check.
+
+NativeArmWatch pairs the unmodified Spartan casing and native arm reference in
+the same frame/context/stereo generation. It caches inverse(native mid-forearm)
+* native casing, then composes that attachment with the current solved forearm.
+No baked game-derived matrix, guessed clearance or controller-specific offset.
+The existing casing/display/child-piece matrix sharing is retained. Analog,
+prologue, IK-off and unsupported paths retain the old watch behavior. Legacy
+hand-relative calibration is not applied to the IK sleeve mount; its file is
+preserved for fallback. Context/generation invalidation clears the cache.
+No new GPU readback, device queries, physics queries, cameras, render surfaces,
+heap allocation, formatted logging or diagnostics in the per-frame addition.
+
+C80's first hand-relative transfer/clearance experiment visibly floated off the
+sleeve. It was rejected and baseline restored immediately, before new tracing.
+C81's probe used stale draw ranges and did not capture the mesh; that result is
+invalid and is not evidence of an asset/bone mismatch. C82 actual-draw tracing
+matched the native timer_detector VB/IB exactly; casing bone slot 1 is identity,
+and its instance matrix supplies the native attachment. Eight-pose measured
+watch-face/sleeve clearance remained positive (minimum approximately 1.24 mm).
+These private probes/assets are not included in C83/public source.
+
+C83 shipping build (MetroIKDiagnostics=false) passed 5964 /W4 /WX attachment
+math/invalid-input checks. Both-eye armed eight-stage yaw/pitch/roll/neutral
+captures and the holstered neutral pair were reviewed. A loose observer first
+reported one composition outlier (max 2.18e-5); its sampling guards did not cover
+the complete matrices/metaframes. No runtime code or threshold changed.
+A stricter read-only observer rechecked those fields: 871 consistent states,
+858 valid current-frame watch states, max composition error 7.77e-8 with the
+original 5e-6 threshold. The sampling-race interpretation is an inference;
+these CPU reads are not atomic GPU draw proof. Both-eye pixels also passed.
+Holstered check: 119 mask-3 states, 117 valid watch comparisons, max error
+4.46e-8, holster-owned/free-hand flags both 1. Shoulder delta was -0.03 m.
+Menu -3 -> -2 saved and produced 115 valid states at -0.02 m, then restored -3.
+IK-off control retained the legacy bare hands/watch. All eight Body rows fit.
+
+All candidate input hashes matched before the sole subsequent source metadata
+change: restoring DirectX11.vcxproj's original UTF-8 BOM, XML otherwise byte
+identical (c83-project-bom-only.json). No runtime source changes after tests.
+Closed captures/build objects are losslessly gzip archived with decoded SHA
+verification; original removals are limited to this owned private work folder.
+Private source snapshots, rollback, binary candidates and receipts are retained.
+Normal suit/default scale/right-handed qualification only; real-headset frame
+pacing, other rigs/scales and AMD hardware are not proven by these checks.
+Asset working-directory/installer hardening remains future release work.
+No gun transform changes, new interaction mechanics, push or publication.
+
 ## Current checkpoint 2026-10-14 - first normal-suit IK headset trial installed
 
 Dustin authorized autonomous IK work and private SteamVR/computer use. This

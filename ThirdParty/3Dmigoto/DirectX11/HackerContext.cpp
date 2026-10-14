@@ -5751,7 +5751,7 @@ void HackerContext::DrawVRMenu()
 		row(-0.76f,ys[5],0.76f,0.038f); resetAt("RESET UI",ys[5]);
 	} else if(tab==4) {
 #if defined(METRO_IK_ARMS)
-		const float ys[7]={0.49f,0.32f,0.17f,-0.01f,-0.20f,-0.39f,-0.53f};
+		const float ys[8]={0.50f,0.34f,0.20f,0.04f,-0.12f,-0.28f,-0.42f,-0.56f};
 #else
 		const float ys[6]={0.49f,0.32f,0.17f,-0.01f,-0.20f,-0.43f};
 #endif
@@ -5770,7 +5770,8 @@ void HackerContext::DrawVRMenu()
 #if defined(METRO_IK_ARMS)
 		row(-0.76f,ys[5],0.76f,0.045f); checkAt("IK ARMS (EXPERIMENTAL)",-0.66f,ys[5],ms.ikArms,true);
         text("NORMAL SUIT / DEFAULT SCALE",-0.61f,ys[5]-0.045f,0.0035f,0.70f,0.65f,0.52f);
-        row(-0.76f,ys[6],0.76f,0.038f); buttonAt("RESET BODY SETTINGS",-0.31f,ys[6],0.62f,false,true);
+        row(-0.76f,ys[6],0.76f,0.050f); sliderAt("SHOULDER HEIGHT (CM)",-0.66f,ys[6],1.22f,ms.ikShoulderHeightCm,-15,15,true);
+        row(-0.76f,ys[7],0.76f,0.038f); buttonAt("RESET BODY SETTINGS",-0.31f,ys[7],0.62f,false,true);
 #else
 		row(-0.76f,ys[5],0.76f,0.038f); buttonAt("RESET BODY TURNING",-0.28f,ys[5],0.56f,false,true);
 #endif
@@ -17004,6 +17005,7 @@ static bool MatchesCapturedHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 #include "NativeArmSolve.inl"
 #include "NativeArmReplay.inl"
 #include "NativeArmReference.inl"
+#include "NativeArmWatch.inl"
 #endif
 
 // Returns true if it substituted, in which case the caller restores the
@@ -24404,6 +24406,15 @@ bool HackerContext::SubstituteLeftHandCompletedInstance(UINT indexCount,
 		VRPose::Multiply4x4(sLeftWatchCompletedInstance,
 			calibratedWatchLocal, finalWatch);
 	}
+#if defined(METRO_IK_ARMS)
+    // The measured normal-suit IK cuff and Spartan casing only. Preserve
+    // analog/prologue/fallback attachment behavior until separately qualified.
+    // All Spartan children and the custom display consume this casing matrix.
+    if(!prologueParent&&!survivalAnalog&&primaryAnchor) {
+        ArmGeometry06::NoteNativeWatch(mOrigContext1,nativeWatch);
+        ArmGeometry06::MountWatchOnForearm(finalWatch);
+    }
+#endif
 	if (survivalAnalog) {
 		if (primaryAnchor) {
 			memcpy(sFinalSurvivalWatchInstance, finalWatch,

@@ -114,7 +114,9 @@
     <ClInclude Include="NativeArmRequest.inl" />
     <ClInclude Include="NativeArmSolve.inl" />
     <ClInclude Include="HandArmEligibility.h" />
+    <ClInclude Include="HandArmAttachment.h" />
     <ClInclude Include="NativeArmTwist.h" />
+    <ClInclude Include="NativeArmWatch.inl" />
     <ClInclude Include="VRPerf.h" />
     <ClInclude Include="VRCompatibility.h" />
     <ClInclude Include="VRPose.h" />
