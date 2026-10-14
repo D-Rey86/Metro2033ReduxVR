@@ -52,6 +52,7 @@ static int FindRightCalibrationPickup(const EquipmentSnapshot& snapshot,bool siz
     }
     return hit;
 }
+#include "ArmShoulderCalibration.inl"
 static bool sEquipmentCalibrationOwnsInput=false;
 static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,float height,float depth){
     const bool grips[2]={grip,rightGrip};
@@ -69,7 +70,7 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
     if(!initialized){
         AcquireSRWLockExclusive(&sEquipmentLayoutLock);sEquipmentLayout=saved;ReleaseSRWLockExclusive(&sEquipmentLayoutLock);
         AcquireSRWLockExclusive(&sEquipmentGrabLock);sEquipmentGrabSettings=grabSaved;ReleaseSRWLockExclusive(&sEquipmentGrabLock);
-        initialized=true;
+        LoadArmShoulderFit();initialized=true;
     }
     const LONG command=InterlockedExchange(&sEquipmentCalibrationCommand,0);
     bool active=IsEquipmentCalibrationActive();
@@ -78,19 +79,21 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
     const bool valid=IsGameplayModeActive()&&!IsPauseMenuExpected()&&!VRMenu::IsOpen()
         &&!VRMenu::GetSettings().gamepadMode&&GetEquipmentSnapshot(snapshot);
     if(command){
+        CancelArmShoulderDrag();
         drag.Cancel(grips);releaseGuard=true;
         grabPreview=grabSaved;InterlockedExchange(&sEquipmentGrabSelected,-1);
         for(auto& r:repeat)r=EquipmentGrab::Repeat{};
-        if(command==2){EquipmentLayout::Layout defaults;
+        if(command==6){ResetArmShoulderCalibration();active=false;}
+        else if(command==2){EquipmentLayout::Layout defaults;
             if(SaveEquipmentLayout(defaults)){saved=defaults;InterlockedExchange(&sEquipmentCalibrationStatus,4);}
             else InterlockedExchange(&sEquipmentCalibrationStatus,2);
         }else if(command==4){EquipmentGrab::Settings defaults;
             if(SaveEquipmentGrabSettings(defaults)){grabSaved=grabPreview=defaults;InterlockedExchange(&sEquipmentCalibrationStatus,9);}
             else InterlockedExchange(&sEquipmentCalibrationStatus,8);
-        }else if(active&&((command==3)==IsEquipmentGrabCalibrationActive())){active=false;}
+        }else if(active&&InterlockedCompareExchange(&sEquipmentCalibrationKind,0,0)==(command==5?2:command==3?1:0)){active=false;}
         else if(IsChargerVisualActive()||IsLighterBodyRecentlyActive()||IsJournalPresented()
             ||IsJournalLighterRecentlyActive())InterlockedExchange(&sEquipmentCalibrationStatus,3);
-        else{active=true;InterlockedExchange(&sEquipmentCalibrationKind,command==3?1:0);InterlockedExchange(&sEquipmentCalibrationStatus,0);}
+        else{active=true;InterlockedExchange(&sEquipmentCalibrationKind,command==5?2:command==3?1:0);InterlockedExchange(&sEquipmentCalibrationStatus,command==5?10:0);}
         InterlockedExchange(&sEquipmentCalibrationActive,active?1:0);
     }
     if(!grip&&!rightGrip)releaseGuard=false;
@@ -100,6 +103,10 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
     const bool poseReset=recenter!=snapshot.recenter||device!=sChargerInputLeftIndex||rightDevice!=sHealingInputRightIndex;
     if(poseReset)drag.Cancel(grips);
     recenter=snapshot.recenter;device=sChargerInputLeftIndex;rightDevice=sHealingInputRightIndex;
+    if(IsArmShoulderCalibrationActive()) {
+        UpdateArmShoulderCalibration(grips,snapshot,valid&&!releaseGuard&&!poseReset);
+        return;
+    }
     const bool sizing=IsEquipmentGrabCalibrationActive();
     int selected=int(InterlockedCompareExchange(&sEquipmentGrabSelected,0,0));
     if(!sizing||!valid||(!snapshot.leftValid&&!snapshot.rightValid)

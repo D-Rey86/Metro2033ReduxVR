@@ -1,3 +1,56 @@
+## Current checkpoint 2026-10-14 - C84 temporary shoulder calibration installed
+
+Supersedes C83 installed-state notes below. Dustin says the shoulders still feel
+too high and forward and requested temporary calibration. He explicitly chose
+direct human testing instead of private SteamVR: prepare the trial and let him
+use it. Do not run private tests or close/reset his active session in response
+to results. Normal SteamVR PIDs 39464/17472/39988 were left open throughout.
+
+Installed c84-shoulder-fit-02, branch codex/ik-arms (local, no push/publication):
+DLL 3AA3B243B14CC0E70E9E2A3C551C58FBE47B8AAC97889F7E9915A2AC30BA3CFC
+PDB B37247B24DBE585B1C3BE550922937FBAD8B7C51E8DD8488F643146CBA15739A
+Private root C:/Users/Dustin/.codex/tmp/metro-ik-shoulder-calibration-20261014
+baseline.json protects 52 paths and preserves immediate C83 rollback, including
+fit-file and temporary-file absences. installed-trial.json verifies only DLL/PDB
+changed; 50 other protected paths retain their pre-install state. Do not restore
+baseline runtime/settings files over later user changes. No game was launched.
+
+VR menu > Body > Shoulder Calibration enables equipment calibration kind 2.
+Close menu, release both grips, then hold either grip anywhere and move that
+controller up/down or forward/back; both shoulders preview the same translation.
+Release commits an atomic sidecar file vr_ik_shoulder_fit.txt. Disable the mode
+in Body afterward to resume normal grabs/holstering. Mode is off at startup;
+saved personal fit loads once on the input path. Existing height slider is an
+additional trim. Reset Body Settings clears the fit and turns IK off. Native
+shoulder spacing is unchanged; this is a height/depth fit, not body tracking.
+
+HandArmFit uses frozen acquisition torso axes and tracking-space displacement.
+Head motion cannot manufacture a drag offset. One controller owns the drag;
+simultaneous grips cannot steal it. A menu, pose/device/recenter/epoch loss or
+scripted assembly cancels unsaved preview and requires both grips released.
+Existing equipment-calibration ownership blocks holster/equipment/two-hand
+grip actions. The equipment/grab calibration mode transitions remain separate.
+Atomic fit save failure restores the saved preview; invalid fit file uses zero
+personal offset. Sidecar offsets are finite and bounded to +/-0.5 m each.
+
+Arm body inference adds the cached height/depth offset once before composing
+shoulders and clavicles. No submitted hand/gun transforms, watch attachment,
+equipment layouts, controller profiles, rendering resources or device queries
+were changed. Added frame-path work is bounded math and a two-float lock copy;
+file I/O occurs only once at load or explicit release/reset, with no diagnostics.
+
+Validation: shipping Release x64 build with IK diagnostics disabled, matching
+input and installed binary hashes; 309 /W4 /WX /O2 policy/file checks cover both
+hands, yawed torso charts, head-motion invariance, arbitration, tracking/epoch/
+menu invalidation, bounds/NaN, strict file parse and precision round-trip.
+No live-game, visual/menu or headset correctness is claimed. Source layout
+audit moved all nine Body rows above the existing footer; candidate01 compiled
+but its bottom reset row overlapped the footer in source coordinates, so it was
+never installed. Candidate02 corrects only those row coordinates. User runtime
+testing is the next dependency. Do not claim IK complete/accepted yet; keep the
+gun-alignment reminder quiet until that condition is met. Guide:
+docs/IK_ARMS_TEST_2026-10-14.md.
+
 ## Current checkpoint 2026-10-14 - C83 lower shoulders and native sleeve watch installed
 
 This supersedes historical C79 active-state/permission notes below. Dustin

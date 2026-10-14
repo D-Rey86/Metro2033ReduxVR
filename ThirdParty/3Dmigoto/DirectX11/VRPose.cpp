@@ -25,6 +25,7 @@
 #include "NativeChargerInput.h"
 #include "EquipmentBodyFrame.h"
 #include "HandArmBodyFrame.h"
+#include "HandArmFit.h"
 #if defined(METRO_WEAPON_HOLSTER)
 #include "WeaponHolster.h"
 #endif
@@ -10474,6 +10475,10 @@ static int ThrowableReservedItem();
 #endif
 #if !defined(METRO_TEST_HARNESS) && !defined(METRO_VISUAL_EQUIPMENT)
 	bool IsEquipmentCalibrationActive(){return false;}
+    bool IsArmShoulderCalibrationActive(){return false;}
+    void ToggleArmShoulderCalibration(){}
+    void ResetArmShoulderFit(){}
+    bool GetArmShoulderFitOffset(float out[2]){if(!out)return false;out[0]=out[1]=0;return true;}
     bool IsEquipmentGrabCalibrationActive(){return false;}
     void ToggleEquipmentGrabCalibration(){}
     void ResetEquipmentGrabSizes(){}

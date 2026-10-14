@@ -115,6 +115,8 @@
     <ClInclude Include="NativeArmSolve.inl" />
     <ClInclude Include="HandArmEligibility.h" />
     <ClInclude Include="HandArmAttachment.h" />
+    <ClInclude Include="HandArmFit.h" />
+    <ClInclude Include="ArmShoulderCalibration.inl" />
     <ClInclude Include="NativeArmTwist.h" />
     <ClInclude Include="NativeArmWatch.inl" />
     <ClInclude Include="VRPerf.h" />

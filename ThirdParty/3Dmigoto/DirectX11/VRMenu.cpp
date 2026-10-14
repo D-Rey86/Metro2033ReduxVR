@@ -58,7 +58,7 @@ namespace {
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[kTabCount] = { 8, 6, 6, 16, 8 };
+		static const int rows[kTabCount] = { 8, 6, 6, 16, 9 };
 #else
 		static const int rows[kTabCount] = { 8, 6, 6, 16, 6 };
 #endif
@@ -172,7 +172,8 @@ namespace {
 #if defined(METRO_IK_ARMS)
 			else if (sSelectedRow == 5) s.ikArms = !s.ikArms;
 			else if (sSelectedRow == 6) s.ikShoulderHeightCm = max(-15.f, min(15.f, s.ikShoulderHeightCm + direction));
-			else if (sSelectedRow == 7) ResetCurrentCategory();
+			else if (sSelectedRow == 7) VRPose::ToggleArmShoulderCalibration();
+			else if (sSelectedRow == 8) ResetCurrentCategory();
 #else
 			else if (sSelectedRow == 5) ResetCurrentCategory();
 #endif
@@ -636,6 +637,9 @@ void ResetCurrentCategory()
 		sSettings.equipmentTurnDegrees = defaults.equipmentTurnDegrees;
 		sSettings.ikArms = defaults.ikArms;
 		sSettings.ikShoulderHeightCm = defaults.ikShoulderHeightCm;
+#if defined(METRO_IK_ARMS)
+        VRPose::ResetArmShoulderFit();
+#endif
 		break;
 	}
 	Save();

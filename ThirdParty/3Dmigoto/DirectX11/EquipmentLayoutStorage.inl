@@ -18,9 +18,10 @@ void ToggleEquipmentCalibration(){InterlockedExchange(&sEquipmentCalibrationComm
 void ResetEquipmentLayout(){InterlockedExchange(&sEquipmentCalibrationCommand,2);}
 const char* EquipmentCalibrationStatus(){
     static const char* messages[]={"EITHER GRIP: PICK UP / PLACE", "PLACEMENT SAVED", "SAVE FAILED - PLACEMENT RESTORED",
-        "STOW LIGHTER / CHARGER AND CLOSE JOURNAL", "DEFAULT BODY LAYOUT RESTORED", "INVALID LAYOUT FILE - USING DEFAULTS", "INVALID GRAB FILE - USING DEFAULTS", "GRAB SIZES SAVED", "SAVE FAILED - GRAB SIZES RESTORED", "DEFAULT GRAB SIZES RESTORED"};
+        "STOW LIGHTER / CHARGER AND CLOSE JOURNAL", "DEFAULT BODY LAYOUT RESTORED", "INVALID LAYOUT FILE - USING DEFAULTS", "INVALID GRAB FILE - USING DEFAULTS", "GRAB SIZES SAVED", "SAVE FAILED - GRAB SIZES RESTORED", "DEFAULT GRAB SIZES RESTORED",
+        "CLOSE MENU / HOLD EITHER GRIP TO MOVE SHOULDERS", "SHOULDER FIT SAVED", "SAVE FAILED - SHOULDER FIT RESTORED", "SHOULDER DRAG CANCELLED - FIT RESTORED", "INVALID SHOULDER FIT - USING DEFAULT", "DEFAULT SHOULDER FIT RESTORED"};
     const LONG i=InterlockedCompareExchange(&sEquipmentCalibrationStatus,0,0);
-    return messages[i>=0&&i<10?i:0];
+    return messages[i>=0&&i<16?i:0];
 }
 static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point original,float out[12]){
     AcquireSRWLockShared(&sEquipmentLayoutLock);
