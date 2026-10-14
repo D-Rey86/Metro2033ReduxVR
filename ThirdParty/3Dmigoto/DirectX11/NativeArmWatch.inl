@@ -40,6 +40,14 @@ static bool MountWatchOnForearm(float instance[16]){
     HandFingerPose::Affine mounted;
     if(!HandArmAttachment::Mount(ArmGeometryCore06::A(targets[1]),watchFromForearm,0,mounted))return false;
     mounted=ArmGeometryCore06::FitAttachment(0,1,ArmGeometryCore06::A(targets[1]),mounted);
+    if(ArmGeometryCore06::family==HandArmFamily::Kind::Late){
+        // Clipped Ranger sleeve / 6108-index Spartan casing triangle pairs
+        // require 10.700874 mm of separation along the native face normal.
+        // Add one native packed-position unit to avoid coplanar contact across
+        // reference acquisitions; keep the casing and all children rigid.
+        const float clearance=0.010700874f+12.f/32768.f;
+        for(unsigned row=0;row<3;++row)mounted.m[row*4+3]+=mounted.m[row*4+1]*clearance;
+    }
     memcpy(instance,mounted.m,sizeof(mounted.m));return true;
 }
 }

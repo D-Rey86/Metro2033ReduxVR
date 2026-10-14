@@ -1,3 +1,86 @@
+# C92 checkpoint: prologue shoulder fit and Ranger watch clearance (2026-10-14)
+
+C92 supersedes the C88 installation below. Dustin requested both prologue
+shoulders farther back and authorized autonomous game/private-SteamVR work.
+Installed on `codex/ik-arms`; headset fit/feel and final IK acceptance remain
+pending. Keep the gun-alignment reminder quiet until IK is accepted. No gun
+changes were made.
+
+## Final scope and evidence
+
+- `NativeArmSolve.inl`: Opening family adds -0.03 m body depth to both anchors.
+  Height, width, shared saved fit and all other outfits retain their values.
+  This is the requested outfit fit adjustment, not a change to hand targets,
+  controller transforms or native arm lengths. C91 prologue runtime used the
+  identical Solve source now built into C92: 155 consistent family3/mask3
+  samples, equal shoulder height/depth, maximum requested-depth error 1.37e-8 m.
+  Both-eye paired extension review retained both arms and attached shoulders.
+- `NativeArmWatch.inl`: only Late/Ranger Spartan watch receives 11.067085 mm
+  along its rotating native face normal after the existing forearm mount and
+  stretch fit. All casing/display pieces share the existing rigid matrix.
+  Other outfits, analog/prologue watches, IK-off and fallback routes are
+  unchanged. No searches, resources, physics queries, allocations or temporary
+  runtime diagnostics were added; the hot-path addition is a family check and
+  three multiply-adds.
+- Clearance was measured against the exact 1904-vertex / 6108-index digital
+  `timer_detector.model` casing, SHA256
+  `7878a88553ae076ca59553c4877abf3e9db98a036faf33cec5d9b25f563a5e09`.
+  CPU reconstruction uses actual emitted IK matrices, packed mesh weights,
+  inverse binds and stretch axes. Clipping projected casing/sleeve triangle
+  pairs required at most 10.700874 mm over 135 current-frame C87 rotation
+  samples. One packed coordinate quantum (12/32768 m) supplies contact margin.
+  Synthetic lower-segment stretch 2/3 checks required less clearance; these
+  analytic checks are not headset qualification.
+- Final C92 D6 gameplay rotation and extension captures were reviewed. Exact
+  emitted geometry contact results and frame/family/mask guards are summarized
+  in `c92-qualified.json`; the tested casing remains outside the sleeve.
+  The first extension attempt followed filter suffocation and is explicitly
+  excluded; the checkpoint was reloaded for the successful live extension.
+  Prior all-outfit/IK-off/math/performance results below belong to C88/C87,
+  not a new complete C92 whole-game or AMD qualification.
+- Prologue static-pose investigation found a pre-existing legacy hand-mount
+  route versus the normalized normal/late route; equal-controller wrist
+  targets differ by several cm despite equal native segment lengths. The
+  private solver can fully extend prologue arms. A physical bend root cause
+  was not proven; Dustin chose the shoulder fit trim. Do not silently change
+  accepted hand/gun alignment based on this observation.
+
+## Installation and preservation
+
+Evidence root: `C:/Users/Dustin/.codex/tmp/metro-ik-outfit-fit-20261014/`.
+Fresh immediate baseline is **C88**, including the user's latest saves;
+`baseline.json` protects 52 paths. `candidates/c88-baseline/` retains exact
+DLL/PDB uncompressed. Do not overwrite a later user session from any backup
+without preserving its newer state.
+
+- C92 DLL SHA256: `11D03C67DDDD7B48BF36A5A52605AC422C0CAC5C85466633A443CB385E014948`.
+- C92 PDB SHA256: `528176692657C445AB7FB9F6647B30E0ED1B72A41A9D679B9AA33D8B681CA011`.
+- Release x64, shared/physical/IK enabled, diagnostics disabled. All 88 sealed
+  source/build inputs matched before final installation. Build passed with
+  existing third-party missing-PDB warnings.
+- `c92-final-clean-restored.json` verifies all 52 baseline paths before final
+  install; `installed-final.json` verifies DLL/PDB only changed and 50 other
+  saves/settings/fit/hand/gun/equipment/rig/global-runtime paths are unchanged.
+  The restoration script's legacy `candidate: c84-02` text is stale: its actual
+  manifest and restored binary hashes are this fresh C88 baseline.
+- Owned Metro PID22612 exited through native Quit. A final mirror capture
+  raced process shutdown; PID absence is independently verified in
+  `c92-native-quit-verified.json`. Only private runtime PIDs38968/39956/44052
+  were stopped after exact executable/start-time checks. Game/private runtime
+  are closed; no normal runtime was initially running or started at finish.
+- C89's early watch plane estimate was withdrawn and C88 restored. C90 link
+  failed from disk exhaustion and was never deployed. C91 qualified only the
+  prologue trim. Early analog-casing/bounding-plane estimates do not support
+  the final digital watch clearance. Closed intermediate objects, symbols and
+  captures were losslessly archived with decoded SHA verification; full BMP
+  pixels/header reconstruction is retained where converted to PNG. Current
+  candidate and immediate rollback binaries remain available uncompressed.
+- Headset guide: `docs/IK_ARMS_TEST_2026-10-14.md`. Local commit only; no push
+  or publication. The next meaningful user action is checking prologue full
+  extension and Ranger watch readability on the normal headset/runtime.
+
+---
+
 # C88 checkpoint: native outfits and continuous IK (2026-10-14)
 
 This supersedes the C84 checkpoint below. Dustin explicitly authorized autonomous

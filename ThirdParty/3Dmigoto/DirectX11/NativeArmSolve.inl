@@ -29,8 +29,11 @@ static bool Body(const float identity[12]){
     if(!inferredFit){bodyReady=false;return false;}
     const float half=.1849787357f; // audited normal bind shoulder separation / 2
     float fit[2]={};VRPose::GetArmShoulderFitOffset(fit);
+    // User-requested prologue fit: both anchors sit 3 cm farther back.
+    // Preserve the shared saved fit, height, hand targets and other outfits.
+    const float outfitDepth=ArmGeometryCore06::family==HandArmFamily::Kind::Opening?-.03f:0.f;
     for(unsigned side=0;side<2;++side){
-        float p[3]={side?half:-half,inferredCentre[1]+VRMenu::GetSettings().ikShoulderHeightCm*.01f+fit[0],inferredCentre[2]+fit[1]};
+        float p[3]={side?half:-half,inferredCentre[1]+VRMenu::GetSettings().ikShoulderHeightCm*.01f+fit[0],inferredCentre[2]+fit[1]+outfitDepth};
         memcpy(shouldersBody[side],p,sizeof(p));
         for(unsigned axis=0;axis<3;++axis)shouldersView[side][axis]=view[axis*4]*p[0]+view[axis*4+1]*p[1]+view[axis*4+2]*p[2]+view[axis*4+3];
     }
