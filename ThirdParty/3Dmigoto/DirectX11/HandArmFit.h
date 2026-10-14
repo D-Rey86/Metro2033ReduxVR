@@ -7,6 +7,9 @@
 // The native shoulder spacing and controller/hand transforms are untouched.
 namespace HandArmFit {
 struct Offset { float height=0, depth=0; };
+// Dustin's accepted paired fit, 2026-10-14. Shared by both shoulder anchors;
+// the existing -3 cm height trim is applied separately by the body adapter.
+inline Offset Default() { return {-.111468792f,-.200684905f}; }
 inline bool Valid(Offset v) {
     return std::isfinite(v.height)&&std::isfinite(v.depth)
         &&std::abs(v.height)<=.5f&&std::abs(v.depth)<=.5f;

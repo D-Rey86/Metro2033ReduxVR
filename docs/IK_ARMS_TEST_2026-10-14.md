@@ -1,77 +1,60 @@
-# IK shoulder and sleeve-watch headset check
+# Native outfit IK headset check (C88)
 
-## Temporary shoulder fitting trial (C84)
+C88 is installed. IK uses the game's own normal, post-Armory, Ranger and prologue
+clothing and gloves. It retains the accepted hand placement and does not change
+gun alignment. The private game and private SteamVR are closed.
 
-Dustin requested a personal calibration after the C83 shoulders still felt too
-high and forward, and chose to test it himself rather than run private SteamVR.
-C84-02 is installed; normal SteamVR was left open. The production build and
-309 shoulder-fit policy/file checks passed. This mode has not yet been checked
-in the game or headset.
+Your saved shoulder calibration already contained one shared height/depth pair:
+`-0.111468792 -0.200684905` metres. Both sides use those values; they are now
+embedded in the DLL as the default. Native shoulder spacing remains intact.
+The preserved Shoulder Height slider adds its existing -3 cm trim. A valid
+`vr_ik_shoulder_fit.txt` still overrides the embedded fit.
 
-1. Leave **IK Arms (Experimental)** enabled. In **VR menu > Body**, enable
-   **Shoulder Calibration**, then close the menu.
-2. Release both grips first. Hold either grip anywhere and move that controller
-   down/up or backward/forward. Both shoulder anchors move by that displacement;
-   you do not need to reach a shoulder grab point. Controller rotation and
-   sideways movement do not change this fit.
-3. Release the grip to save. Repeat as needed, then return to the Body tab and
-   turn **Shoulder Calibration** off to restore normal grip actions.
-
-While fitting, the existing calibration owner consumes grip input, including
-equipment grabs, two-handed gun support and holstering. One controller owns a
-drag until release; another held grip cannot take over. Opening a menu, losing
-tracking, changing controller identity or recentering cancels an unfinished
-drag. Release both grips before trying again. Completed placements persist in
-`vr_ik_shoulder_fit.txt`, separately from hand/gun/equipment calibration.
-
-The existing Shoulder Height slider remains a trim added to this personal fit.
-**Reset Body Settings** also clears the personal shoulder fit and turns IK off;
-enable IK again afterward if using that reset. Calibration mode starts off on
-each game launch; the saved fit is loaded once on the input path. It applies
-only through the already-qualified IK path. Native shoulder spacing is retained.
-
-Immediate rollback is the exact C83 DLL/PDB in the private
-`metro-ik-shoulder-calibration-20261014/baseline.json` (52 protected paths).
-Installation changed only DLL/PDB; 50 other protected paths were unchanged.
-Do not restore over a later user testing session or erase its saved fit.
-
-## Previous C83 refinements
-
-The C83 refinement is installed with IK enabled. Shoulders start 3 cm below the
-previous fit. **VR menu > Body > Shoulder Height (cm)** adjusts this in 1 cm
-steps and saves it; negative values lower the shoulders. Reset Body restores
--3 cm and turns experimental IK off.
-
-The normal-suit Spartan watch now follows the forearm sleeve, using the game's
-native attachment measured alongside the arm rig. It does not bend with the
-hand at the wrist. The casing, face, display and small hardware share that
-attachment. Existing hand-relative watch calibration is retained for the
-legacy rendering path; it is not applied to this sleeve attachment.
+The reach solver keeps the shoulder on its measured clavicle range, then
+extends the arm segments when that range cannot reach the controller. It keeps
+the hand target fixed. Rotation through the previously undefined twist pose
+retains a continuous twist instead of rejecting the arm. Artificial reaches
+beyond native arm length can visibly lengthen the sleeve; headset comfort and
+appearance still need your assessment.
 
 When convenient:
 
-1. Start normal SteamVR and Metro and load Continue. Keep World Scale at 1.00
-   and weapon size at its default for this trial.
-2. Check shoulder height while reaching forward, up and across your chest.
-   Adjust the new Body slider if needed.
-3. Turn the left forearm toward you to read the watch, then bend and rotate the
-   wrist. Check that the watch remains over the clothes without floating or
-   disappearing into them. Check with the gun drawn and holstered.
-4. Report the fit, watch readability and any noticeable change in frame pacing.
+1. Start normal SteamVR and Metro, load Continue, and leave **VR menu > Body >
+   IK Arms (Experimental)** enabled. Use default weapon size and World Scale 1.
+2. Check the shoulder fit with the gun drawn and holstered. Reach forward, up
+   and across your chest, then straighten each arm and slowly rotate each hand.
+   Check for disappearing arms, detached shoulders or objectionable stretching.
+3. If convenient, load checkpoints with the other outfits. Front Line uses the
+   post-Armory suit, Driving to Sparta uses the Ranger suit, and the prologue
+   uses its heavy outfit. Each should show its own clothes and gloves.
+4. Check watch readability while rotating the forearm and bending the wrist.
+   The Spartan watch follows the sleeve in normal/post-Armory/Ranger paths.
+   Prologue and analog watches retain their existing attachment path.
+5. Report any disappearance, wrong outfit, fit issue or noticeable frame pacing
+   change, with the chapter and whether the weapon was drawn or holstered.
 
-Private SteamVR motion captures were reviewed in both eyes. Runtime matrix
-checks confirmed the forearm attachment and the -3 cm/-2 cm menu adjustments;
-the IK-off control retained the legacy hands/watch. These checks do not replace
-physical headset validation. IK remains experimental and is not release-complete.
+Shoulder Calibration moves both shoulders together. Enable it in Body, close
+the menu, release both grips, hold either grip and translate the controller
+up/down or forward/backward. Release to save, then disable calibration to resume
+normal grip actions. Opening menus, tracking loss or recentering cancels an
+unfinished drag. Reset Body restores the embedded shoulder fit and -3 cm trim,
+and turns experimental IK off; enable IK again afterward if wanted.
 
-This trial qualifies the normal suit/default scale in right-handed motion
-controller mode. Analog/prologue watches and unsupported rigs/scales retain
-the existing path. The optional local rig is `VisualGestures/arm_rig_normal.bin`;
-launch with the usual Steam game working directory. Release asset-path and
-installer hardening remain future work.
+Both-eye private captures and measured runtime checks passed for all four
+outfits, including extension and rotations. The no-sidecar test confirmed the
+embedded fit and equal resting shoulder height/depth. IK-off retained the
+legacy hands/watch. A sampled C84/C87 comparison showed no clear GPU slowdown;
+this is not physical headset, whole-game or AMD performance qualification.
 
-The immediate rollback is C79, preserved with 50 protected paths in the private
-`metro-ik-refinement-20261014/baseline.json`. The C83 installation changes only
-DLL/PDB and adds `ik_shoulder_height_cm=-3.00` to the preserved menu settings.
-Saves, controller calibration, equipment placement, grab sizes, gun alignment,
-the rig asset and normal SteamVR configuration are preserved.
+IK remains experimental in right-handed motion-controller mode at default
+scales. Unsupported rigs/states and authored ownership keep existing fallback
+behavior. The optional local `VisualGestures/arm_rig_normal.bin` is still needed;
+launch with the normal Steam game working directory. Installer/asset-path
+hardening remains future work.
+
+All saves, settings, controller calibration, equipment placement, grab sizes,
+the shoulder fit file, rig asset and normal SteamVR configuration were restored
+and verified. Installation changed only DLL/PDB: 50 other protected paths match
+the pre-test baseline. Exact C84 rollback and C88 evidence are retained in
+`C:/Users/Dustin/.codex/tmp/metro-ik-full-rigs-20261014/`. Do not restore those
+files over a later user session without preserving its newer state.

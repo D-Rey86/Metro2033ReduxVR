@@ -40,7 +40,8 @@ static bool Allowed(){
     const unsigned steps=unsigned(sizeof(kWeaponScaleSteps)/sizeof(kWeaponScaleSteps[0]));
     return ArmProbe::requested && VRPose::IsGameplayModeActive() && !VRPose::IsNativeMainMenuCached() && !VRMenu::IsOpen()
 
-        && !VRPose::NativeScriptedHandAssemblyActive() && !VRPose::NativeScriptedViewmodelActive()
+        && !VRPose::NativeScriptedHandAssemblyActive()
+        && (!VRPose::NativeScriptedViewmodelActive()||ArmGeometryCore06::family==HandArmFamily::Kind::Late)
         && !VRPose::IsChargerVisualActive() && !VRPose::IsJournalPresented()
         && !VRMenu::GetSettings().gamepadMode && !VRMenu::GetSettings().leftHandedMode
         && kWeaponScaleSteps[unsigned(VRPose::GetWeaponScaleStep())%steps]==1.f
@@ -74,7 +75,7 @@ static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[
     if(!(readyMask&bit)){
         ARM_DIAGNOSTIC(++attempts[side]);const unsigned generation=VRPose::GetControllerRecenterGeneration();
         if(previousFrame[side]+1u!=G->frame_no||previousGeneration[side]!=generation||previousEpoch[side]!=bodyEpoch)twistValid[side]=false;
-        float posedPalm[12],wrist[12],staged[4][12];const unsigned palmRow=left?51:105;
+        float posedPalm[12],wrist[12],staged[4][12];const unsigned palmRow=HandArmFamily::Get(ArmGeometryCore06::family).palms[side];
         const auto palm=ArmGeometryCore06::A(out+(palmRow+1)*4),p=ArmGeometryCore06::A(parent);
         if(!HandFingerPose::Rigid(p)||!HandFingerPose::Rigid(palm)){twistValid[side]=false;return false;}
         NativeVisualReplay::MountMultiply(palm.m,ArmGeometryCore06::Bindings()->palmBind[side].m,posedPalm);
@@ -85,7 +86,9 @@ static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[
         twistAngles[side]=next;ARM_DIAGNOSTIC(twistHeld[side]=held;clavicleAdjusted[side]=adjusted);twistValid[side]=true;
         previousFrame[side]=G->frame_no;previousGeneration[side]=generation;previousEpoch[side]=bodyEpoch;readyMask|=bit;ARM_DIAGNOSTIC(++solves[side]);
     }
-    if(!ArmGeometryCore06::Skin(targets,parent,false,left,bit,out))return false;
+    if(ArmGeometryCore06::family==HandArmFamily::Kind::Normal){
+        if(!ArmGeometryCore06::Skin(targets,parent,false,left,bit,out))return false;
+    }else if(!ArmGeometryCore06::SkinCombined(targets,parent,side,out))return false;
     ARM_DIAGNOSTIC(++handApplies[side]);return true;
 }
 static bool Sleeve(float out[1024],float parent[12],unsigned* sides){

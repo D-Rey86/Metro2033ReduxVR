@@ -5769,7 +5769,7 @@ void HackerContext::DrawVRMenu()
 		text("HIGHER = TURN YOUR HEAD FARTHER BEFORE EQUIPMENT FOLLOWS",-0.66f,ys[4]-0.065f,0.0035f,0.70f,0.65f,0.52f);
 #if defined(METRO_IK_ARMS)
 		row(-0.76f,ys[5],0.76f,0.045f); checkAt("IK ARMS (EXPERIMENTAL)",-0.66f,ys[5],ms.ikArms,true);
-        text("NORMAL SUIT / DEFAULT SCALE",-0.61f,ys[5]-0.045f,0.0035f,0.70f,0.65f,0.52f);
+        text("NATIVE OUTFITS / DEFAULT SCALE",-0.61f,ys[5]-0.045f,0.0035f,0.70f,0.65f,0.52f);
         row(-0.76f,ys[6],0.76f,0.050f); sliderAt("SHOULDER HEIGHT (CM)",-0.66f,ys[6],1.22f,ms.ikShoulderHeightCm,-15,15,true);
         row(-0.76f,ys[7],0.76f,0.045f); checkAt("SHOULDER CALIBRATION",-0.66f,ys[7],VRPose::IsArmShoulderCalibrationActive(),true);
         text("CLOSE MENU / EITHER GRIP DRAG / RELEASE SAVES",-0.61f,ys[7]-0.040f,0.0035f,0.70f,0.65f,0.52f);
@@ -17008,6 +17008,7 @@ static bool MatchesCapturedHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 #include "NativeArmReplay.inl"
 #include "NativeArmReference.inl"
 #include "NativeArmWatch.inl"
+#include "NativeArmCombined.inl"
 #endif
 
 // Returns true if it substituted, in which case the caller restores the
@@ -17897,7 +17898,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 #endif
                 if(rightHandOnly){memcpy(sHealingRightInstance,modernInst,sizeof(modernInst));sHealingRightInstanceFrame=G->frame_no;}
                 #if defined(METRO_IK_ARMS)
-                if(!leftHand&&indexCount==12132){memcpy(sArmRightSubmittedParent,modernInst,sizeof(modernInst));sArmRightSubmittedParentFrame=G->frame_no;}
+                if(!leftHand&&(indexCount==12132||indexCount==21762||indexCount==17784||(indexCount==7161&&ArmCombined::openingRight))){memcpy(sArmRightSubmittedParent,modernInst,sizeof(modernInst));sArmRightSubmittedParentFrame=G->frame_no;}
 #endif
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
@@ -17955,7 +17956,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 #if defined(METRO_IK_ARMS)
             // c60: current CPU shadow + exact dispatch parameters matched all
             // 64 GPU parents (max 2.98e-8). Mirror only; GPU rendering unchanged.
-            if(!leftHand && !rightHandOnly && indexCount==12132
+            if(!leftHand && !rightHandOnly && (indexCount==12132||indexCount==21762||indexCount==17784||(indexCount==7161&&ArmCombined::openingRight))
                 && IsViewmodelPass() && ArmProbe::requested && ArmGeometry06::Enabled()){
                 const auto* bytes=ViewDynamicShadowRange(sPendingWeaponVB,sPendingWeaponOffset,64);
                 if(bytes){
@@ -26136,7 +26137,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
         armNativeHandGeometry=vi!=G->mShaders.end()&&pi!=G->mShaders.end()
           &&vi->second==0x79BA9F1ECFAF0CA1ull&&pi->second==0x32B3ADE9DE302235ull
           &&MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,BaseVertexLocation,IndexCountPerInstance,0x2C4CE141EDE7FAC7ull);
-        if(armNativeHandGeometry){ArmProbe::WantPalette();ArmReference21::Note(mOrigContext1,1);}
+        if(armNativeHandGeometry)ArmProbe::WantPalette();
     }
 
 #endif
@@ -26812,6 +26813,9 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		}
 		if (postClothingHandsActive)
 			return;
+#if defined(METRO_IK_ARMS)
+        if(armNativeHandGeometry)ArmReference21::Note(mOrigContext1,1);
+#endif
 		sNormalCombinedHandsFrame = G->frame_no;
 	}
 
@@ -26851,8 +26855,19 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		// [17088,20742). Re-enter the established opening-sequence path for each
 		// hand range so stereo duplication, overrides, and instance handling stay
 		// intact. Normal towns are filtered above and use their own 12,132 hand.
+#if defined(METRO_IK_ARMS)
+        bool openingIK=false;
+        if(ArmProbe::requested&&MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,BaseVertexLocation,
+            IndexCountPerInstance,HandArmFamily::Get(HandArmFamily::Kind::Opening).geometry)){
+            ArmProbe::WantPalette();openingIK=ArmReference21::NoteCombined(mOrigContext1,HandArmFamily::Kind::Opening);
+        }
+        ArmCombined::openingRight=openingIK;ArmCombined::openingStart=StartIndexLocation;ArmCombined::openingBase=BaseVertexLocation;
+#endif
 		this->DrawIndexedInstanced(7161, InstanceCount,
 			StartIndexLocation + 3453, BaseVertexLocation, StartInstanceLocation);
+#if defined(METRO_IK_ARMS)
+        ArmCombined::openingRight=false;
+#endif
 
 		// Both left-hand runs belong to one connected hand island. Transform them
 		// together with one private left-controller instance so they cannot acquire
@@ -26868,10 +26883,20 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		if (attachedLeft) {
 			RestoreEye0IfNeeded();
 			wristLockedLeft = BeginLeftHandBonePalette(true, true);
+#if defined(METRO_IK_ARMS)
+            ID3D11Buffer *openingSaved=nullptr,*openingPalette=nullptr;
+            const bool openingBones=openingIK&&wristLockedLeft&&sLeftHandCompletedInstanceFrame==G->frame_no
+                &&ArmCombined::Apply(mOrigContext1,true,sLeftHandCompletedInstance,openingSaved,openingPalette);
+            const bool openingSleeve=openingBones&&ArmCombined::ClaimSleeves(0);
+#endif
 			mOrigContext1->DrawIndexedInstanced(6474, InstanceCount,
 				StartIndexLocation + 10614, BaseVertexLocation, StartInstanceLocation);
 			mOrigContext1->DrawIndexedInstanced(510, InstanceCount,
 				StartIndexLocation + 20742, BaseVertexLocation, StartInstanceLocation);
+#if defined(METRO_IK_ARMS)
+            if(openingSleeve)ArmCombined::DrawSleeves(mOrigContext1,StartIndexLocation,BaseVertexLocation,0,StartInstanceLocation);
+            if(openingSaved){mOrigContext1->VSSetConstantBuffers(8,1,&openingSaved);openingSaved->Release();}
+#endif
 			if (wristLockedLeft)
 				EndLeftHandBonePalette();
 			if (BeginTwinPass(true)) {
@@ -26884,10 +26909,18 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 					if (mHandsNoScissorRasterState)
 						mOrigContext1->RSSetState(mHandsNoScissorRasterState);
 				}
+#if defined(METRO_IK_ARMS)
+                ID3D11Buffer* openingEye1Saved=nullptr;
+                if(openingBones){mOrigContext1->VSGetConstantBuffers(8,1,&openingEye1Saved);mOrigContext1->VSSetConstantBuffers(8,1,&openingPalette);}
+#endif
 				mOrigContext1->DrawIndexedInstanced(6474, InstanceCount,
 					StartIndexLocation + 10614, BaseVertexLocation, StartInstanceLocation);
 				mOrigContext1->DrawIndexedInstanced(510, InstanceCount,
 					StartIndexLocation + 20742, BaseVertexLocation, StartInstanceLocation);
+#if defined(METRO_IK_ARMS)
+                if(openingSleeve)ArmCombined::DrawSleeves(mOrigContext1,StartIndexLocation,BaseVertexLocation,0,StartInstanceLocation);
+                if(openingEye1Saved){mOrigContext1->VSSetConstantBuffers(8,1,&openingEye1Saved);openingEye1Saved->Release();}
+#endif
 				if (wristLockedLeft) {
 					mOrigContext1->VSSetConstantBuffers(8, 1, &eye1SavedBones);
 					mOrigContext1->RSSetState(eye1SavedRaster);
@@ -27503,6 +27536,15 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		}
 		if (kSplitCombinedHands
 			&& (IndexCountPerInstance == 12132 || clothingHandFamily)) {
+#if defined(METRO_IK_ARMS)
+            if(clothingHandFamily&&ArmProbe::requested){
+                const auto kind=lateGameVisibleArms?HandArmFamily::Kind::Late:HandArmFamily::Kind::Armory;
+                if(MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,BaseVertexLocation,
+                    IndexCountPerInstance,HandArmFamily::Get(kind).geometry)){
+                    ArmProbe::WantPalette();armNativeHandGeometry=ArmReference21::NoteCombined(mOrigContext1,kind);
+                }
+            }
+#endif
 			sPendingDrawStartIndex = StartIndexLocation;
 			sPendingDrawBaseVertex = BaseVertexLocation;
 			// Metro keeps submitting the combined hand mesh after holstering, but
@@ -27572,7 +27614,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 				RestoreEye0IfNeeded();
 				const bool rigidEye0 = left && BeginLeftHandBonePalette(
 					true, false, false, lateGameVisibleArms);
-                ID3D11Buffer* armEye0Saved=nullptr;ID3D11Buffer* armPaletteBuffer=nullptr;bool armBones=false;
+                ID3D11Buffer* armEye0Saved=nullptr;ID3D11Buffer* armPaletteBuffer=nullptr;bool armBones=false,armSleeves=false;
 #if defined(METRO_IK_ARMS)
                 if(IndexCountPerInstance==12132 && !clothingHandFamily && !lateGameVisibleArms
                     && !chargerRightHand && !journalPresented
@@ -27588,9 +27630,18 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
                         armEye0Saved=bound;armBones=true;
                     }else if(bound)bound->Release();
                 }
+                if(clothingHandFamily&&armNativeHandGeometry&&!chargerRightHand&&!journalPresented
+                    &&(left?(rigidEye0&&sLeftHandCompletedInstanceFrame==G->frame_no)
+                        :sArmRightSubmittedParentFrame==G->frame_no)){
+                    armBones=ArmCombined::Apply(mOrigContext1,left,left?sLeftHandCompletedInstance:sArmRightSubmittedParent,armEye0Saved,armPaletteBuffer);
+                    if(armBones)armSleeves=ArmCombined::ClaimSleeves(left?0u:1u);
+                }
 #endif
 				mOrigContext1->DrawIndexedInstanced(count, InstanceCount, start,
 					BaseVertexLocation, StartInstanceLocation);
+#if defined(METRO_IK_ARMS)
+                if(armSleeves)ArmCombined::DrawSleeves(mOrigContext1,StartIndexLocation,BaseVertexLocation,left?0u:1u,StartInstanceLocation);
+#endif
                 if(armEye0Saved){mOrigContext1->VSSetConstantBuffers(8,1,&armEye0Saved);armEye0Saved->Release();}
 
 				if (rigidEye0)
@@ -27620,6 +27671,9 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
                     if(armBones){mOrigContext1->VSGetConstantBuffers(8,1,&armEye1Saved);mOrigContext1->VSSetConstantBuffers(8,1,&armPaletteBuffer);}
 					mOrigContext1->DrawIndexedInstanced(count, InstanceCount, start,
 						BaseVertexLocation, StartInstanceLocation);
+#if defined(METRO_IK_ARMS)
+                    if(armSleeves)ArmCombined::DrawSleeves(mOrigContext1,StartIndexLocation,BaseVertexLocation,left?0u:1u,StartInstanceLocation);
+#endif
                     if(armEye1Saved){mOrigContext1->VSSetConstantBuffers(8,1,&armEye1Saved);armEye1Saved->Release();}
 
 					if (rigidEye0 || rightBonesEye0) {
@@ -27713,7 +27767,19 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 				const bool frozenEye0 = BeginADSFrozenHandPalette(IndexCountPerInstance,
 					StartIndexLocation, BaseVertexLocation);
 				const bool pumpEye0=BeginPneumaticPumpPalette(IndexCountPerInstance);
+#if defined(METRO_IK_ARMS)
+                ID3D11Buffer *openingSaved=nullptr,*openingPalette=nullptr;
+                const bool openingBones=ArmCombined::openingRight&&IndexCountPerInstance==7161
+                    &&StartIndexLocation==ArmCombined::openingStart+3453&&BaseVertexLocation==ArmCombined::openingBase
+                    &&sArmRightSubmittedParentFrame==G->frame_no
+                    &&ArmCombined::Apply(mOrigContext1,false,sArmRightSubmittedParent,openingSaved,openingPalette);
+                const bool openingSleeve=openingBones&&ArmCombined::ClaimSleeves(1);
+#endif
 				drawViewmodelMesh(0);
+#if defined(METRO_IK_ARMS)
+                if(openingSleeve)ArmCombined::DrawSleeves(mOrigContext1,ArmCombined::openingStart,BaseVertexLocation,1,StartInstanceLocation);
+                if(openingSaved){mOrigContext1->VSSetConstantBuffers(8,1,&openingSaved);openingSaved->Release();}
+#endif
 				if(pumpEye0)EndLeftHandBonePalette();
 				if (frozenEye0)
 					EndADSFrozenHandPalette();
@@ -27772,7 +27838,15 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 					const bool frozenEye1 = BeginADSFrozenHandPalette(IndexCountPerInstance,
 						StartIndexLocation, BaseVertexLocation);
 					const bool pumpEye1=BeginPneumaticPumpPalette(IndexCountPerInstance);
+#if defined(METRO_IK_ARMS)
+                    ID3D11Buffer* openingEye1Saved=nullptr;
+                    if(openingBones){mOrigContext1->VSGetConstantBuffers(8,1,&openingEye1Saved);mOrigContext1->VSSetConstantBuffers(8,1,&openingPalette);}
+#endif
 					drawViewmodelMesh(1);
+#if defined(METRO_IK_ARMS)
+                    if(openingSleeve)ArmCombined::DrawSleeves(mOrigContext1,ArmCombined::openingStart,BaseVertexLocation,1,StartInstanceLocation);
+                    if(openingEye1Saved){mOrigContext1->VSSetConstantBuffers(8,1,&openingEye1Saved);openingEye1Saved->Release();}
+#endif
 					if(pumpEye1)EndLeftHandBonePalette();
 					if (frozenEye1)
 						EndADSFrozenHandPalette();

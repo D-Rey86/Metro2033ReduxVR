@@ -70,7 +70,7 @@ static HRESULT CompactSleeve14(ID3D11DeviceContext1* context,UINT start,INT base
 // Capture immutable mesh/material/shaders independently of native draw order.
 static bool Stage(ID3D11DeviceContext1* context,UINT start,INT base){
  ARM_DIAGNOSTIC(++stageCalls;lastGate=0);
- if(!Mode()||!ArmGeometry06::Allowed()||!context)return false;ARM_DIAGNOSTIC(lastGate|=1);
+ if(!Mode()||ArmGeometryCore06::family!=HandArmFamily::Kind::Normal||!ArmGeometry06::Allowed()||!context)return false;ARM_DIAGNOSTIC(lastGate|=1);
  const auto raw=sBonePaletteCPUSnapshots.find(sBoundVSCB[8]);const auto gen=StereoTwin::gViewGeneration;
  if(raw==sBonePaletteCPUSnapshots.end()||raw->second.frame!=G->frame_no||raw->second.data.size()!=3856||!gen)return false;ARM_DIAGNOSTIC(lastGate|=2);
  if(!owner){ComPtr<ID3D11Device> d;context->GetDevice(d.GetAddressOf());if(FAILED(d.As(&device)))return false;owner=context;}
@@ -134,7 +134,7 @@ static ID3D11Buffer* PaletteForHand(ID3D11DeviceContext1* context){
 }
 static bool Flush(ID3D11DeviceContext1* context){
  ARM_DIAGNOSTIC(++flushes;lastSides=0);
- if(!Mode()||nativeQualifiedFrame20!=G->frame_no||stagedFrame!=G->frame_no||flushedFrame==G->frame_no||generation!=StereoTwin::gViewGeneration||!pass||context!=owner.Get())return false;
+ if(!Mode()||ArmGeometryCore06::family!=HandArmFamily::Kind::Normal||nativeQualifiedFrame20!=G->frame_no||stagedFrame!=G->frame_no||flushedFrame==G->frame_no||generation!=StereoTwin::gViewGeneration||!pass||context!=owner.Get())return false;
  if(sBoundRTVCount!=3||sBoundDSV!=depths[0].Get())return false;for(unsigned i=0;i<3;++i)if(sBoundRTVs[i]!=outputs[0][i].Get())return false;
  NativeVisualReplay::EyeBindings eyes[2];if(!Eyes18(eyes))return false;flushedFrame=G->frame_no;
  if(Mode()!=2)return true;const unsigned sides=ArmGeometry06::frame==G->frame_no?ArmGeometry06::readyMask:0;if(!sides)return false;

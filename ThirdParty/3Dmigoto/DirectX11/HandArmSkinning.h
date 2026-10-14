@@ -1,5 +1,6 @@
 #pragma once
 #include "ControllerGripPose.h"
+#include "HandArmRetarget.h"
 
 // Flat skin-palette boundary. Targets and inverse binds are supplied from the
 // same measured rig and model chart. This does not choose shoulder anchors,
@@ -32,6 +33,20 @@ inline bool Apply(const Channel* channels, unsigned count, float* palette, unsig
     }
     for (unsigned i = 0; i < count; ++i)
         std::memcpy(palette + (channels[i].baseRow + 1) * 4, staged[i], sizeof(staged[i]));
+    return true;
+}
+inline bool ApplyAffine(const Channel* channels,unsigned count,float* palette,unsigned floats){
+    if(!channels||!palette||!count||count>MaxChannels)return false;
+    float staged[MaxChannels][12];
+    for(unsigned i=0;i<count;++i){const auto& c=channels[i];HandFingerPose::Affine target;
+        std::memcpy(target.m,c.targetGlobal,48);
+        if(c.baseRow%3||floats<16||c.baseRow>(floats-16)/4
+            ||!ControllerGripPose::Rigid(c.inverseBind)||!HandArmRetarget::PositiveAffine(target))return false;
+        for(unsigned j=0;j<i;++j)if(channels[j].baseRow==c.baseRow)return false;
+        NativeVisualReplay::MountMultiply(c.targetGlobal,c.inverseBind,staged[i]);
+        std::memcpy(target.m,staged[i],48);if(!HandArmRetarget::PositiveAffine(target))return false;
+    }
+    for(unsigned i=0;i<count;++i)std::memcpy(palette+(channels[i].baseRow+1)*4,staged[i],48);
     return true;
 }
 }

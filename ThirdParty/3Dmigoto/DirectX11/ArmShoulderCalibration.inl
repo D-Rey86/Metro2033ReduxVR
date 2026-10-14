@@ -1,12 +1,12 @@
 // The existing equipment input owner also owns this temporary fitting mode.
 // Load/save on the input path only. Rendering copies two cached floats once.
 static SRWLOCK sArmShoulderFitLock=SRWLOCK_INIT;
-static HandArmFit::Offset sArmShoulderSaved,sArmShoulderPreview;
+static HandArmFit::Offset sArmShoulderSaved=HandArmFit::Default(),sArmShoulderPreview=HandArmFit::Default();
 static bool sArmShoulderLoaded=false;
 static HandArmFit::Drag sArmShoulderDrag;
 static void LoadArmShoulderFit() {
     if(sArmShoulderLoaded)return;
-    HandArmFit::Offset fit;FILE* f=nullptr;
+    auto fit=HandArmFit::Default();FILE* f=nullptr;
     if(!fopen_s(&f,"vr_ik_shoulder_fit.txt","r")&&f) {
         if(!HandArmFit::Load(f,fit))InterlockedExchange(&sEquipmentCalibrationStatus,14);
         fclose(f);
@@ -41,8 +41,8 @@ static bool SaveArmShoulderFit(HandArmFit::Offset fit) {
 }
 static void ResetArmShoulderCalibration() {
     CancelArmShoulderDrag();
-    if(SaveArmShoulderFit({})) {
-        sArmShoulderSaved={};CancelArmShoulderDrag();InterlockedExchange(&sEquipmentCalibrationStatus,15);
+    if(SaveArmShoulderFit(HandArmFit::Default())) {
+        sArmShoulderSaved=HandArmFit::Default();CancelArmShoulderDrag();InterlockedExchange(&sEquipmentCalibrationStatus,15);
     }else InterlockedExchange(&sEquipmentCalibrationStatus,12);
 }
 static void UpdateArmShoulderCalibration(const bool grips[2],const EquipmentSnapshot& snapshot,bool usable) {

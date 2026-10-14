@@ -5,6 +5,7 @@ namespace ArmGeometry06 {
 static HandFingerPose::Affine watchNativeSample={},watchFromForearm={};
 static unsigned watchNativeFrame=~0u;
 static unsigned long long watchGeneration=0;
+static unsigned long long watchReferenceSerial=0;
 static ID3D11DeviceContext1* watchOwner=nullptr;
 static bool watchReferenceReady=false;
 static void ResolveWatchReference(){
@@ -20,8 +21,8 @@ static void ResolveWatchReference(){
 static void NoteNativeWatch(ID3D11DeviceContext1* context,const float native[16]){
     if(!context||!native||!Allowed()||!StereoTwin::gViewGeneration)return;
     const auto gen=StereoTwin::gViewGeneration;
-    if(watchOwner!=context||watchGeneration!=gen){
-        watchOwner=context;watchGeneration=gen;watchNativeFrame=~0u;watchReferenceReady=false;
+    if(watchOwner!=context||watchGeneration!=gen||watchReferenceSerial!=ArmReference21::serial){
+        watchOwner=context;watchGeneration=gen;watchReferenceSerial=ArmReference21::serial;watchNativeFrame=~0u;watchReferenceReady=false;
     }
     // If the casing preceded the arm-reference draw, resolve that earlier
     // same-frame sample before replacing it with this frame's casing.
@@ -33,10 +34,12 @@ static void NoteNativeWatch(ID3D11DeviceContext1* context,const float native[16]
 }
 static bool MountWatchOnForearm(float instance[16]){
     if(!instance||!watchReferenceReady||!Allowed()||frame!=G->frame_no||!(readyMask&1u)
+        ||watchReferenceSerial!=ArmReference21::serial
         ||watchGeneration!=StereoTwin::gViewGeneration||watchGeneration!=ArmReference21::generation
         ||watchOwner!=ArmReference21::owner||!ArmReference21::ready)return false;
     HandFingerPose::Affine mounted;
     if(!HandArmAttachment::Mount(ArmGeometryCore06::A(targets[1]),watchFromForearm,0,mounted))return false;
+    mounted=ArmGeometryCore06::FitAttachment(0,1,ArmGeometryCore06::A(targets[1]),mounted);
     memcpy(instance,mounted.m,sizeof(mounted.m));return true;
 }
 }

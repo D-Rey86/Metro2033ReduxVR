@@ -25,6 +25,29 @@ int main(int argc,char** argv){
         Require(Prepare(rig,samples[0],samples[1],reference));
         for(unsigned i=0;i<8;++i)Close(reference.joints[i],expected[i]);
         for(unsigned side=0;side<2;++side){Close(reference.palms[side],expected[8+side]);Close(reference.palmFromLower[side],expected[10+side]);}
+        // The shared skeleton is carried by different compact palettes in the
+        // three combined outfits. Recover the same measured reference without
+        // substituting normal clothing or touching the input palette.
+        for(unsigned family=1;family<=3;++family){
+            const auto kind=HandArmFamily::Kind(family);const auto& layout=HandArmFamily::Get(kind);
+            float combined[964]={};
+            for(unsigned side=0;side<2;++side){
+                for(unsigned joint=0;joint<4;++joint)
+                    std::memcpy(combined+(layout.twists[side][joint]+1)*4,
+                        palettes[0]+(side*12+joint*3+1)*4,48);
+                std::memcpy(combined+(layout.palms[side]+1)*4,
+                    palettes[1]+((side?105:51)+1)*4,48);
+            }
+            float unchanged[964];std::memcpy(unchanged,combined,sizeof(combined));
+            auto sample=samples[0];sample.palette=combined;Reference mapped;
+            Require(Prepare(rig,sample,sample,mapped,kind));
+            Require(!std::memcmp(combined,unchanged,sizeof(combined)));
+            for(unsigned i=0;i<8;++i)Close(mapped.joints[i],reference.joints[i]);
+            for(unsigned side=0;side<2;++side){Close(mapped.palms[side],reference.palms[side]);Close(mapped.palmFromLower[side],reference.palmFromLower[side]);}
+            combined[(layout.twists[0][0]+1)*4]=std::numeric_limits<float>::quiet_NaN();
+            const auto original=mapped;Require(!Prepare(rig,sample,sample,mapped,kind));
+            Require(!std::memcmp(&original,&mapped,sizeof(mapped)));
+        }
         auto reject=[&](Sample sleeve,Sample hands){Reference unchanged=reference;
             Require(!Prepare(rig,sleeve,hands,unchanged));Require(!std::memcmp(&unchanged,&reference,sizeof(reference)));};
         auto bad=samples[1];++bad.frame;reject(samples[0],bad);

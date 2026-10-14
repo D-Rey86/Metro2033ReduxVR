@@ -1,3 +1,125 @@
+# C88 checkpoint: native outfits and continuous IK (2026-10-14)
+
+This supersedes the C84 checkpoint below. Dustin explicitly authorized autonomous
+computer/game/private-SteamVR use while away, and requires each area to retain
+its own outfit. C88 is installed on branch `codex/ik-arms`, awaiting physical
+headset validation and acceptance. Do not start gun alignment or notify the
+gun-alignment reminder until IK is accepted.
+
+## Installed state and preservation
+
+- Release x64 C88 DLL SHA256: `74D9262F9E622D974F9FA5EA1A9A340E595C0BB2A791388468DD09259BB3EF88`.
+- PDB: `4850AC681AB4448AE975D3B3C71AB2191600E64ACEEF764357FD085A67578F16`.
+- Shared/physical/IK build flags true; temporary diagnostics false. 88 build
+  input hashes matched before installation. C88 differs from qualified C87
+  solely by Body menu help text: NATIVE OUTFITS / DEFAULT SCALE.
+- Exact original C84-02 DLL/PDB and all 52 protected paths are preserved under
+  `C:/Users/Dustin/.codex/tmp/metro-ik-full-rigs-20261014/` (called evidence root
+  below). `c88-final-check-restored.json` verifies restoration; `installed-final.json`
+  verifies only DLL/PDB differ and 50 other paths match. Saves, fit, menu, hand,
+  gun, equipment, grab settings, rig and global SteamVR/OpenVR configs preserved.
+- Owned Metro PID45004 quit through native menu. Only owned private SteamVR
+  PIDs7220/18916/7824 were stopped after exact path/start-time checks; receipt
+  `c88-owned-runtime-closed.json`. No normal runtime was initially running; no
+  normal runtime started at finish. User apps were left alone.
+- Shared fit already saved as `-0.111468792 -0.200684905` metres. Embedded in
+  HandArmFit::Default; reset/missing/invalid sidecar uses it. Existing -3 cm menu
+  trim remains additional. Sidecar SHA256 unchanged:
+  `E296C6BDB1703B9DDF669D697E0A8170D99C5FE63FF1113FAD082820AC02A1DE`.
+
+## Diagnosed causes and final implementation
+
+Old fixed-length reach rejection and undefined 180-degree perpendicular twist
+could reject an entire arm. Follow first retains existing anatomical Solve;
+when insufficient, it keeps the root on the measured clavicle sphere and scales
+arm segments longitudinally to the unchanged wrist target. Positive-affine
+skinning is atomic; scale-one retains the rigid path. ContinuousTwist unwraps
+valid angles and holds previous/neutral twist at the undefined swing. StablePole
+uses a least-parallel body axis only when the existing pole degenerates.
+
+C85 unbounded root-follow failed visual review: shoulder moved 0.648828448 m,
+leaving a detached sleeve. It was immediately restored before the C86 anchored
+extension implementation. Failed source/build/captures remain in evidence root.
+Do not revive that root-shift policy. Extreme simulated reaches can stretch
+fabric substantially; headset anatomy/feel is still unqualified.
+
+HandArmFamily descriptors admit only measured exact meshes. All four outfits
+share the same measured 56-bone skeleton (SHA256
+`e9ec16a851e659e7f3b7428e816b2fc379be8aaf589b00f2c84aecb0c35c2d0d`),
+so the existing optional ARM1 binds are reusable. Clothing geometry/materials
+always come from the current native outfit, never copied from the normal suit.
+
+| Outfit | Native index count / FNV64 | Palm palette rows |
+| --- | --- | --- |
+| normal basic_suit | 12132 / 2C4CE141EDE7FAC7 | 51 / 105 |
+| post-Armory stealth_suit | 21762 / C6FF578B96246D37 | 51 / 111 |
+| Ranger ranger_suit | 17784 / 17EBD84F84E8390F | 57 / 126 |
+| prologue hud_hand_heavy | 21252 / 25D0965A8E14E2FA | 54 / 117 |
+
+The heavy_suit asset sharing the prologue count is a different mesh; do not
+admit by count alone. Normal paired sleeves retain their existing replay.
+Combined outfits replay only measured omitted sleeve ranges within the current
+native hand draw scope, with original VB/IB/material/shaders/stereo resources
+and a cached 3856-byte bone CB. Per-side/per-frame claims prevent duplicates.
+Palm/finger rows, including prologue boundary weights, remain untouched.
+Measured upper/forearm/clavicle channels are mapped per outfit. Family/context/
+stereo-generation changes invalidate reference/fit/twist/watch caches; normal
+hidden candidates do not replace the visible full outfit. Native scripted hand
+assembly guards and charger/journal/gamepad/unsupported fallbacks remain.
+
+Spartan watch mounting follows forearm extension as a rigid attachment for
+normal/post-Armory/Ranger. Prologue/analog watch routes remain legacy. Hand/gun/
+item/controller-parent transforms are not recalibrated here. Default world and
+weapon scales and right-handed motion-controller mode remain the qualification
+scope. The local optional ARM1 asset is unchanged; missing asset retains old
+hands. Release installer/asset-path hardening is still future work.
+
+## Evidence and limits
+
+Evidence root contains family-audit.json, sleeve-range-audit.json,
+runtime-qualification.json, default-fit-qualification.json,
+performance-qualification.json, c88-source-delta.json, source snapshots and
+exact builds/PDBs. Owned BMP captures were losslessly gzip-compressed with
+decoded SHA verification and contained paths to avoid filling either drive.
+Review sheets label any brightness multiplier; original pixels are preserved.
+
+- Pure tests: 112821 visible reach/twist/default; 93829 native-reference;
+  309 fit; 14032 IK; 38250 original reach; 70046 retarget; 130 skinning;
+  5344 body; 5964 attachments; 71 eligibility; 27501 rig-data checks passed.
+- Actual measured fixture tests: 3017 core stretch/twist/skin; 58103 mapped
+  outfit acquire/solve/palette-preservation checks passed.
+- Both-eye private reach/rotation reviews: normal C86 544/661 states;
+  post-Armory Front Line C87 685/679; Ranger Driving to Sparta 680/685;
+  prologue C87 687/683. Each qualifying stream retained family and readyMask3.
+  Initial Ranger reach during authored climb/fade was excluded from visual
+  qualification; repeat began after normal control returned. Alley was also
+  post-Armory, not Ranger. Authored fades/climbs are not rendering failures.
+- Embedded fit tested with sidecar absent: 292 states, max error 7.51e-9 m,
+  resting shoulder height/depth difference exactly zero. No file recreated;
+  original fit restored. Dynamic clavicle movement can differ by hand pose.
+- Measured clavicle radius error <=5.05e-8 m; Spartan forearm-watch composition
+  error <=9.53e-8 across eligible stretch/rotation streams.
+- Holstered both-eye normal check and IK-off legacy control passed. C88 final
+  gameplay both eyes and Body help text visually checked. All-body-equipment
+  consumption was not rerun; untouched palm/finger/item paths and atomic
+  unselected-row checks support preservation, not full gameplay qualification.
+- Exact C84/C87 Dead City compact-pose sampled timing: 1074/1077 records,
+  scene GPU mean 11.2313/11.0867 ms and p95 13.8197/13.4358 ms; interval p99
+  15.8870/16.1771 ms. No clear GPU slowdown, no universal improvement claim.
+  Two C84 runs excluded (loading/unsettled scene). Null-profile dropped-frame
+  counters do not qualify real headset pacing. No AMD/headset allocation
+  profiling claim. Added warm-frame math uses fixed stack and caches, with no
+  searches, heap allocations, extra cameras, physics queries or release logs.
+- Chapter checks used separate launches. Same-process transitions invalidate
+  caches in source but were not separately runtime-qualified. Whole game and
+  hardware performance remain unqualified; do not call IK accepted yet.
+
+Next human dependency is headset appearance/feel validation using
+`docs/IK_ARMS_TEST_2026-10-14.md`. Preserve any newer testing session before
+rollback. No publication authorized or performed.
+
+---
+
 ## Current checkpoint 2026-10-14 - C84 temporary shoulder calibration installed
 
 Supersedes C83 installed-state notes below. Dustin says the shoulders still feel

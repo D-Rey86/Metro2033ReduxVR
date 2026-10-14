@@ -2,6 +2,7 @@
 #include "HandArmRigData.h"
 #include "HandArmRetarget.h"
 #include "NativeVisualMount.h"
+#include "HandArmFamily.h"
 
 // A qualified caller supplies unmodified, same-frame native compact palettes.
 // This recovers a reference chain from a live pose rather than compiled capture
@@ -27,27 +28,29 @@ inline bool Agree(const Affine& a,const Affine& b){
     return true;
 }
 inline bool Prepare(const HandArmRigData::Rig& rig,const Sample& sleeve,
-    const Sample& hands,Reference& out){
+    const Sample& hands,Reference& out,HandArmFamily::Kind family=HandArmFamily::Kind::Normal){
     if(!HandArmRigData::Valid(rig)||!sleeve.palette||!hands.palette
         ||sleeve.floats!=964||hands.floats!=964||sleeve.frame!=hands.frame
         ||!sleeve.generation||sleeve.generation!=hands.generation
         ||!HandFingerPose::Rigid(sleeve.parent)||!HandFingerPose::Rigid(hands.parent)
         ||std::memcmp(sleeve.parent.m,hands.parent.m,48))return false;
     Reference next={};
+    const auto& layout=HandArmFamily::Get(family);
     for(unsigned i=0;i<8;++i){
-        const auto skin=Frame(sleeve.palette+(1+3*i)*4);
+        const unsigned row=family==HandArmFamily::Kind::Normal?3*i:layout.twists[i/4][i%4];
+        const auto skin=Frame(sleeve.palette+(1+row)*4);
         if(!HandFingerPose::Rigid(skin))return false;
         next.joints[i]=HandFingerPose::Multiply(sleeve.parent,HandFingerPose::Multiply(skin,rig.jointBind[i]));
         if(!HandFingerPose::Rigid(next.joints[i]))return false;
     }
     for(unsigned side=0;side<2;++side){
         for(unsigned i=0;i<2;++i){
-            const auto skin=Frame(hands.palette+(1+(side?99:45)+i*3)*4);
+            const auto skin=Frame(hands.palette+(1+layout.twists[side][i])*4);
             if(!HandFingerPose::Rigid(skin))return false;
             const auto joint=HandFingerPose::Multiply(hands.parent,HandFingerPose::Multiply(skin,rig.jointBind[side*4+i]));
             if(!Agree(joint,next.joints[side*4+i]))return false;
         }
-        const auto skin=Frame(hands.palette+(1+(side?105:51))*4);
+        const auto skin=Frame(hands.palette+(1+layout.palms[side])*4);
         if(!HandFingerPose::Rigid(skin))return false;
         next.palms[side]=HandFingerPose::Multiply(hands.parent,HandFingerPose::Multiply(skin,rig.palmBind[side]));
         const auto lower=HandFingerPose::Multiply(next.joints[side*4],rig.hingeFromTwist[side*2]);
