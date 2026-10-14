@@ -84,4 +84,3 @@ static bool MatchesIKHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 	cache[key] = match;
 	return match;
 }
-
