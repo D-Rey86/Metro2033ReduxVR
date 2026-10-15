@@ -1,3 +1,19 @@
+# C103 update: gun frame corrected; IK wrist report awaiting reproduction
+
+C98's gun mounting used weapon-dependent native palm rotations and Dustin
+rejected its inconsistent aim. C103 uses named controller aim axes at the
+measured grasp point, with one aim-local calibration for the arsenal. See the
+C103 section of `docs/AI_HANDOFF.md` for exact artifact hashes, preservation,
+private runtime results and limitations; older C98 claims below are superseded.
+
+The accepted C92 IK source/shoulders/outfit fits/watch policy are unchanged.
+Tracked private wrist rotations did not reproduce Dustin's right-arm-only
+loss. Controlled tracking loss hides the whole hand plus arm. The exact-build
+read-only hardware capture is prepared; a real reproduction is still needed.
+Do not mark this symptom fixed or change solver limits speculatively.
+
+---
+
 # IK accepted; gun alignment proceeds separately (2026-10-15)
 
 Dustin accepted the C92 IK fit: "The IK feels good now." The pending acceptance

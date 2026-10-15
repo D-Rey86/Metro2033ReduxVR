@@ -1,3 +1,103 @@
+# C103 checkpoint: common gun aim frame; right-arm reproduction pending (2026-10-15)
+
+This supersedes the C98 gun-alignment claims below. Dustin rejected C98 because
+switched guns did not point straight and reported the right arm disappearing
+at extreme wrist rotations. Do not call C98 accepted or universally correct.
+Current branch remains `codex/shared-gun-alignment`; accepted IK baseline is
+`50db42c83365a8298e00f62e21be13d6911d0ebc` (C92).
+
+## Measured cause and resulting contract
+
+- Rested native gun instance parents share view axes, but posed palms have
+  different rotations between guns. C98 mapped those different palm rotations
+  onto one controller palm, thereby rotating each gun differently. Its numerical
+  tests checked that mapping, which was the wrong invariant for gun alignment.
+- C103 reads the cached named Aim/tip orientation and puts its origin at the
+  calibrated HandModel palm. Missing HandModel uses the named OpenXR grip, then
+  handgrip origin; hand calibration is never reinterpreted in those other spaces.
+  Native palm translation locates the authored grip point. Native palm rotation
+  no longer defines the gun's aiming zero. There are no controller-name angle
+  guesses, captured startup angles or new per-gun placement tables.
+- Existing support steering still rotates around the primary grasp point.
+  Support acquisition now also uses the named grasp fallback when a controller
+  has no HandModel component. Existing contact dimensions/latch/release remain.
+- ALL GUNS OFFSET/APPLY ALL GUNS now stores one aim-local correction about that
+  grasp point in `vr_weapon_aim_v1.txt`, strict `METRO_WEAPONAIM 1` format.
+  C98's palm-local file is incompatible and is left untouched, not migrated.
+  Legacy per-gun and accepted hand/body/watch/shoulder files remain unchanged.
+  Left-handed mode still retains the existing legacy base placement; its shared
+  trim now uses the weapon hand's named aim frame. No new native left-handed
+  mount or claim of full left-handed arsenal qualification is made here.
+
+## Artifact and qualification
+
+Evidence root: `C:/Users/Dustin/.codex/tmp/metro-gun-switch-roll-20261015/`.
+Installed candidate: `candidates/c103-shared-grasp-support-05/`.
+DLL SHA256: `C4EE364B346630127658E90E22A1984F6715DA5FD88206719DD5417F820C64FF`.
+PDB SHA256: `E4C8DED2A56206B5120A3AC2070CDE5BF5D15CB1947C45E8AF07776BC69DBBD8`.
+Release x64; shared/physical/IK/controller-grip/controller-hand features enabled;
+throw trial, harness and diagnostics disabled. All 93 sealed build inputs match.
+
+- Mount tests pass 9,953,190 checks over 96 runtime aim fixtures and 202,176
+  barrel/support/scale cases. They compare the actual barrel axes and test
+  independence from arbitrary native palm rotations, support and first-eye
+  correction. Embedded legacy checks pass 11 profiles/82 meshes/hand/watch/journal.
+- Private runtime testing covered SMG, revolver, Shambler, and D6/Helsing; Normal,
+  Opening, Armory and Late outfits across this candidate series. C103 final DLL
+  specifically passed Opening and Normal plus both metadata routes (Touch-like
+  palm metadata and legacy Vive-like handgrip+tip without HandModel).
+- Final Touch-profile C103 read-only samples: SMG 164, revolver 270, settled
+  Shambler 105, roll sweep 334. Actual submitted gun parent, not only computed
+  affine, agrees with the target after first-eye correction. Maximum settled
+  rendered-angle discrepancy is below 0.000015 degrees; both IK masks remain 3.
+- Shambler equip capture deliberately includes its native roughly 5-degree
+  transient tilt at seconds 2-6. The strict constant-barrel check flags those
+  animation rows. They are not counted as settled alignment passes; subsequent
+  idle capture passes independently. Native equip animation was not flattened.
+- C103 legacy profile: idle 66, support/fire/release 203, near-face wrist poses
+  470, Opening 265 qualified snapshots. Actual rendered direction is checked.
+  Two-hand acquisition, steering and release were observed; firing produced
+  the native muzzle flash. Early Frontline authored-animation-only C101 capture
+  is excluded; C102 after the opening completed has 96 qualified Armory samples.
+- These are private runtime and numeric results, not a guarantee of every
+  physical controller driver, all weapon variants, visual comfort or AMD/NVIDIA
+  performance. No new GPU readback/camera/physics query, object scan or per-frame
+  logging was introduced in production. No new hardware performance claim.
+
+## Right arm: unresolved human reproduction
+
+No IK solver, twist policy, fit, shoulder or watch source changed in this work.
+Private armed/holstered wrist sweeps, full roll, combined axes, near-face poses,
+and final C103 roll samples did not reproduce a tracked arm-only disappearance.
+An offline probe using the actual solver/twist and captured reference passed
+52,920 poses per side; that alone does not prove runtime visual correctness.
+Forced right tracking loss hides the entire right hand AND arm, then restores
+both when valid; it is not evidence for the reported arm-only failure.
+Do not weaken tracking/ownership gates or invent a twist adjustment from this.
+
+`capture_hardware.ps1 -Seconds 60` in the evidence root is ready, exact-C103
+hash guarded, read-only, and smoke-tested against the final private process.
+It records raw controller validity, named attachment frames, native gun parent,
+IK ready/target/twist and outfit state without launching/controlling the game.
+Next requires Dustin physically reproducing the disappearance in normal VR.
+An async question asking armed/holstered state and chapter is still pending.
+Do not promise the arm issue fixed or universal physical correctness beforehand.
+
+## Preservation
+
+Fresh `baseline.json` protects 61 entries, including current user saves; do not
+restore the older shared-guns task's entire baseline over newer user data.
+`final-install-restoration.json` verifies 59 protected nonbinary entries and
+C103 installed binaries; all private Metro/SteamVR processes are closed.
+The temporary shared trim was archived, so the user starts at the new identity
+weapon correction. C92 accepted-IK rollback remains in the previous evidence
+root (`29-d3d11.dll`, `30-d3d11.pdb`); fresh C98 backup is in this task root.
+Closed large logs/captures/intermediates are compressed with SHA256/round-trip
+receipts. Only regenerable retired link caches were discarded with a manifest.
+No GitHub publication was performed. Gun reminder remains paused.
+
+---
+
 # C98 checkpoint: one gun calibration after accepted IK (2026-10-15)
 
 Dustin accepted C92 IK ("The IK feels good now") and authorized autonomous gun

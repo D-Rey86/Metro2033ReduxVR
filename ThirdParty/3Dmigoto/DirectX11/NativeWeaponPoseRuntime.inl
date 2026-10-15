@@ -19,6 +19,20 @@ static bool SharedWeaponAdjustmentAllowed() {
 static bool NativeWeaponPalmAllowed() {
     return SharedWeaponAdjustmentAllowed()&&!VRMenu::GetSettings().leftHandedMode;
 }
+static bool ReadWeaponGraspPose(bool left,float out[12]) {
+    // Hand calibration is defined only in HandModel space. If the driver has
+    // no palm, use its actual named grasp origin without reinterpreting that
+    // calibration in another space. All alternatives reuse the pose cache.
+    return GetControllerHandModelPoseHeadRelative(left,out)
+        ||GetControllerAttachmentPoseHeadRelative(left,ControllerGripPose::Space::OpenXRGrip,out)
+        ||GetControllerAttachmentPoseHeadRelative(left,ControllerGripPose::Space::HandGrip,out);
+}
+static bool ReadWeaponBarrelPose(float out[12],bool left=false) {
+    float grip[12],aim[12];
+    if(!GetControllerAttachmentPoseHeadRelative(left,ControllerGripPose::Space::Aim,aim)
+        ||!ReadWeaponGraspPose(left,grip))return false;
+    return ControllerWeaponMount::AtGripPoint(aim,grip,out);
+}
 void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation) {
     if(!generation||!nativeViewPalm||!NativeWeaponPalmAllowed()
         ||!ControllerGripPose::Orthogonal(nativeViewPalm,true))return;
@@ -44,8 +58,8 @@ bool GetControllerWeaponAffine(float out[12],float meshScale) {
         sNativeWeaponAffineFrame=G->frame_no;sNativeWeaponAffineRevision=revision;
         sNativeWeaponAffineSourceFrame=sourceFrame;sNativeWeaponAffineGeneration=generation;
         sNativeWeaponAffineValid=false;
-        float palm[12],adjusted[12],support[9];
-        if(GetControllerHandModelPoseHeadRelative(false,palm)&&offset.Apply(palm,adjusted)){
+        float barrel[12],adjusted[12],support[9];
+        if(ReadWeaponBarrelPose(barrel)&&offset.Apply(barrel,adjusted)){
             // Preserve the existing geometry-gated two-hand constraint, remove
             // only its legacy one-hand base. Both matrices share the head chart.
             const float identity[9]={1,0,0,0,1,0,0,0,1};memcpy(support,identity,sizeof(support));
@@ -53,7 +67,7 @@ bool GetControllerWeaponAffine(float out[12],float meshScale) {
                 support[r*3+c]=sCachedRot[r*3]*sCachedOneHandRot[c*3]
                     +sCachedRot[r*3+1]*sCachedOneHandRot[c*3+1]
                     +sCachedRot[r*3+2]*sCachedOneHandRot[c*3+2];
-            sNativeWeaponAffineValid=ControllerWeaponMount::FromNativePalm(adjusted,source,support,
+            sNativeWeaponAffineValid=ControllerWeaponMount::FromBarrelPose(adjusted,source,support,
                 GetTrackingWorldScale(),1.f,sNativeWeaponAffine);
         }
     }
@@ -71,7 +85,7 @@ bool GetControllerWeaponAffine(float out[12],float meshScale) {
 }
 static bool TryNativeWeaponSupportContact(bool& inside) {
     float palm[12],affine[12],source[12];
-    if(!GetControllerHandModelPoseHeadRelative(true,palm)||!GetControllerWeaponAffine(affine,1.f))return false;
+    if(!ReadWeaponGraspPose(true,palm)||!GetControllerWeaponAffine(affine,1.f))return false;
     AcquireSRWLockShared(&sNativeWeaponAffineLock);
     AcquireSRWLockShared(&sNativeWeaponPalmLock);
     const bool current=sNativeWeaponAffineValid&&sNativeWeaponAffineFrame==G->frame_no
@@ -90,16 +104,10 @@ bool GetSharedWeaponLegacyCorrection(float out[12]) {
     const auto offset=SharedWeaponOffset();bool edited=false;
     for(unsigned i=0;i<3;++i)edited=edited||offset.position[i]!=0||offset.rotation[i]!=0;
     if(!edited||!out)return false;
-    float palm[12];
-    if(!GetControllerHandModelPoseHeadRelative(VRMenu::GetSettings().leftHandedMode,palm)){
-        float r[9],p[3];
-        if(!GetControllerRotationRelativeToHead(r)||!GetControllerRelativeToHead(p))return false;
-        const float units=GetTrackingWorldScale();if(!std::isfinite(units)||units<=0)return false;
-        for(unsigned row=0;row<3;++row){
-            const float sign=row==2?-1.f:1.f;
-            for(unsigned c=0;c<3;++c)palm[row*4+c]=sign*r[row*3+c]*(c==2?-1.f:1.f);
-            palm[row*4+3]=sign*p[row]/units;
-        }
-    }
-    return ControllerWeaponMount::LocalCorrection(palm,offset,GetTrackingWorldScale(),out);
+    float barrel[12];
+    // The common file is aim-local on every route, including legacy base
+    // placement and the left-handed compatibility path. Missing aim metadata
+    // must not reinterpret it in palm axes or guessed raw-controller axes.
+    return ReadWeaponBarrelPose(barrel,VRMenu::GetSettings().leftHandedMode)
+        &&ControllerWeaponMount::LocalCorrection(barrel,offset,GetTrackingWorldScale(),out);
 }

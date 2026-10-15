@@ -3,7 +3,7 @@ static SRWLOCK sSharedWeaponCalibrationSaveLock=SRWLOCK_INIT;
 static SharedWeaponCalibration::State sSharedWeaponCalibration;
 static volatile LONG sSharedWeaponCalibrationLoaded=0;
 static unsigned sSharedWeaponCalibrationRevision=0;
-static const char* const kSharedWeaponCalibrationFile="vr_weapon_palm_v1.txt";
+static const char* const kSharedWeaponCalibrationFile="vr_weapon_aim_v1.txt";
 static void LoadSharedWeaponCalibration() {
     if(InterlockedCompareExchange(&sSharedWeaponCalibrationLoaded,0,0))return;
     AcquireSRWLockExclusive(&sSharedWeaponCalibrationLock);
@@ -37,10 +37,10 @@ static bool SaveSharedWeaponCalibration() {
     LoadSharedWeaponCalibration();AcquireSRWLockExclusive(&sSharedWeaponCalibrationSaveLock);
     AcquireSRWLockShared(&sSharedWeaponCalibrationLock);auto next=sSharedWeaponCalibration;
     ReleaseSRWLockShared(&sSharedWeaponCalibrationLock);
-    FILE* file=nullptr;bool result=!fopen_s(&file,"vr_weapon_palm_v1.txt.tmp","w")&&file;
+    FILE* file=nullptr;bool result=!fopen_s(&file,"vr_weapon_aim_v1.txt.tmp","w")&&file;
     if(result){
         result=next.Save(file);if(fclose(file)!=0)result=false;
-        if(result)result=MoveFileExA("vr_weapon_palm_v1.txt.tmp",kSharedWeaponCalibrationFile,
+        if(result)result=MoveFileExA("vr_weapon_aim_v1.txt.tmp",kSharedWeaponCalibrationFile,
             MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
     }
     if(result){AcquireSRWLockExclusive(&sSharedWeaponCalibrationLock);

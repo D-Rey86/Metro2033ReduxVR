@@ -22,8 +22,14 @@ int main(int argc,char** argv){
     unsigned poses=0,cases=0;
     for(unsigned i=0;i<count;++i){
         unsigned kind;float component[12];require(std::fread(&kind,4,1,f)==1&&std::fread(component,48,1,f)==1);
-        if(kind!=unsigned(ControllerGripPose::Space::HandModel))continue;
+        if(kind!=unsigned(ControllerGripPose::Space::Aim))continue;
         ++poses;
+        // A controller whose driver lacks HandModel still supplies a named
+        // grip. Neither that grip's axes nor a translated ray origin may turn
+        // the gun or move its attachment away from the chosen grasp point.
+        float grip[12],combined[12];turn(1,.73f,grip);grip[3]=.17f;grip[7]=-.28f;grip[11]=-.39f;
+        require(AtGripPoint(component,grip,combined));
+        for(unsigned r=0;r<3;++r){close(combined[r*4+3],grip[r*4+3]);for(unsigned c=0;c<3;++c)close(combined[r*4+c],component[r*4+c]);}
         for(unsigned gun=0;gun<3;++gun)for(unsigned axis=0;axis<3;++axis)for(int step=-6;step<=6;++step){
             float raw[12],secondary[12],palm[12];turn(axis,step*.43f,raw);turn((axis+1)%3,.37f,secondary);
             raw[3]=.21f;raw[7]=-.19f;raw[11]=-.47f;
@@ -34,7 +40,7 @@ int main(int argc,char** argv){
             for(float units:{.7f,1.f,1.6f})for(float scale:{.8f,1.f,1.3f})for(unsigned supported=0;supported<2;++supported){
                 float support[12];turn((axis+2)%3,supported?.47f:0.f,support);
                 const float q[9]={support[0],support[1],support[2],support[4],support[5],support[6],support[8],support[9],support[10]};
-                float result[12],placed[12];require(FromNativePalm(adjusted,native[gun],q,units,scale,result));
+                float result[12],placed[12];require(FromBarrelPose(adjusted,native[gun],q,units,scale,result));
                 MountMultiply(result,native[gun],placed);
                 const float contacts[6][3]={{.02f,-.03f,.20f},{0,0,-.10f},{.15f,0,.20f},
                     {0,.15f,.20f},{0,0,.50f},{0,0,.04f}};
@@ -51,10 +57,19 @@ int main(int argc,char** argv){
                     close(placed[r*4+3],(r==2?-units:units)*adjusted[r*4+3]);
                     for(unsigned c=0;c<3;++c){
                         float expected=0;
-                        for(unsigned k=0;k<3;++k)expected+=q[r*3+k]*(k==2?-1.f:1.f)*adjusted[k*4+c]*units*scale;
-                        close(placed[r*4+c],expected);
+                        for(unsigned k=0;k<3;++k)expected+=q[r*3+k]*(k==2?-1.f:1.f)*adjusted[k*4+c]*(c==2?-1.f:1.f)*units*scale;
+                        close(result[r*4+c],expected);
                     }
                 }
+                // Regression: changing the gun's native wrist rotation must
+                // not turn its barrel. The former palm-to-palm map fails this
+                // on the three actual game fixtures above.
+                float other[12];require(FromBarrelPose(adjusted,native[(gun+1)%3],q,units,scale,other));
+                for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)close(result[r*4+c],other[r*4+c]);
+                float animated[12];std::memcpy(animated,native[gun],48);
+                for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)animated[r*4+c]=noncommuting[r*4+c];
+                require(FromBarrelPose(adjusted,animated,q,units,scale,other));
+                for(unsigned k=0;k<12;++k)close(result[k],other[k]);
                 if(units==1.f&&scale==1.f&&!supported){
                     const float eye[3]={-.032f,.001f,-.002f};
                     const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
@@ -84,12 +99,12 @@ int main(int argc,char** argv){
     SharedWeaponCalibration::State state;require(state.preview.Adjust(false,2,.037f)&&state.preview.Adjust(true,2,.29f));
     f=temporary();require(state.Save(f));rewind(f);SharedWeaponCalibration::State read;require(read.Load(f));fclose(f);
     close(read.preview.position[2],.037f);close(read.preview.rotation[2],.29f);
-    const char* invalid[]={"v4 6273 0 0 0 0 0 0 0 0", "METRO_HANDPALM 2\n0 0 0 0 0 0", "METRO_WEAPONPALM 2\n0 0 0 0 0 0",
-        "METRO_WEAPONPALM 1\n0 0 0 0 0", "METRO_WEAPONPALM 1\n0 0 0 0 0 0\njunk", "METRO_WEAPONPALM 1\n0 nan 0 0 0 0",
-        "METRO_WEAPONPALM 1\n.76 0 0 0 0 0", "METRO_WEAPONPALM 1\n0 0 0 0 0 3.2"};
+    const char* invalid[]={"v4 6273 0 0 0 0 0 0 0 0", "METRO_HANDPALM 2\n0 0 0 0 0 0", "METRO_WEAPONPALM 1\n0 0 0 0 0 0", "METRO_WEAPONAIM 2\n0 0 0 0 0 0",
+        "METRO_WEAPONAIM 1\n0 0 0 0 0", "METRO_WEAPONAIM 1\n0 0 0 0 0 0\njunk", "METRO_WEAPONAIM 1\n0 nan 0 0 0 0",
+        "METRO_WEAPONAIM 1\n.76 0 0 0 0 0", "METRO_WEAPONAIM 1\n0 0 0 0 0 3.2"};
     for(const auto* bad:invalid){f=temporary();fputs(bad,f);rewind(f);require(!read.Load(f));fclose(f);close(read.preview.position[2],.037f);}
     float bad[12]={},out[12];for(float& v:out)v=9.f;
-    require(!FromNativePalm(bad,native[0],nullptr,1.f,1.f,out));for(float v:out)require(v==9.f);
-    require(!FromNativePalm(native[0],native[0],nullptr,1.f,1.f,nullptr));
-    std::printf("PASS: %u runtime palm fixtures, %u anatomical weapon/support/scale cases, %u checks\n",poses,cases,checks);
+    require(!FromBarrelPose(bad,native[0],nullptr,1.f,1.f,out));for(float v:out)require(v==9.f);
+    require(!FromBarrelPose(native[0],native[0],nullptr,1.f,1.f,nullptr));
+    std::printf("PASS: %u runtime aim fixtures, %u weapon-independent barrel/support/scale cases, %u checks\n",poses,cases,checks);
 }

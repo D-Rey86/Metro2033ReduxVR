@@ -3,6 +3,16 @@
 #include "SharedWeaponCalibration.h"
 
 namespace ControllerWeaponMount {
+// These are deliberately different attachment contracts. Keep the complete
+// named aim orientation and move its origin to the supplied anatomical/grasp
+// point. A missing palm component may use an advertised grip point, never the
+// tip's remote ray origin or a captured controller angle.
+inline bool AtGripPoint(const float headAim[12],const float headGrip[12],float out[12]) {
+    if(!out||!ControllerGripPose::Rigid(headAim)||!ControllerGripPose::Rigid(headGrip))return false;
+    float result[12];std::memcpy(result,headAim,48);
+    for(unsigned r=0;r<3;++r)result[r*4+3]=headGrip[r*4+3];
+    std::memcpy(out,result,48);return true;
+}
 // Existing support-grab dimensions, measured forward from the actual mounted
 // palm along the native viewmodel barrel. Coordinates are in game head space.
 inline bool SupportContains(const float affine[12],const float nativePalm[12],
@@ -30,14 +40,23 @@ inline bool InFirstEyeChart(const float headAffine[12],const float firstEye[3],f
     for(unsigned r=0;r<3;++r)out[r*4+3]-=firstEye[r];
     return true;
 }
-// Native view-from-palm contains the current native parent and posed palm skin.
-// Mapping that anatomical chart to the same runtime palm used by empty hands
-// preserves each gun's own grip without per-gun controller guesses.
-inline bool FromNativePalm(const float headPalm[12],const float nativePalm[12],
+// Metro authors the rested weapon barrel along native view +Z. The native
+// palm supplies the grip POINT only: its rotation differs between weapons
+// and animations and must never define an aiming zero. headBarrel uses the
+// runtime's named aim axes (-Z forward), with its origin at the accepted
+// primary palm. Both facts are independent of startup and equip orientation.
+inline bool FromBarrelPose(const float headBarrel[12],const float nativePalm[12],
     const float supportHead[9],float units,float scale,float out[12]) {
-    if(!out)return false;
+    if(!out||!ControllerGripPose::Rigid(headBarrel)
+        ||!NativeVisualReplay::MountFinite(nativePalm,12)
+        ||!std::isfinite(units)||units<=0||!std::isfinite(scale)||scale<=0)return false;
     float result[12];
-    if(!ControllerHandMount::HeadParent(headPalm,nativePalm,units,scale,result))return false;
+    for(unsigned r=0;r<3;++r){
+        const float chart=(r==2?-units:units);
+        for(unsigned c=0;c<3;++c)result[r*4+c]=chart*headBarrel[r*4+c]*(c==2?-scale:scale);
+        result[r*4+3]=chart*headBarrel[r*4+3]
+            -result[r*4]*nativePalm[3]-result[r*4+1]*nativePalm[7]-result[r*4+2]*nativePalm[11];
+    }
     if(supportHead) {
         float support[12]={supportHead[0],supportHead[1],supportHead[2],0,
             supportHead[3],supportHead[4],supportHead[5],0,
@@ -46,14 +65,14 @@ inline bool FromNativePalm(const float headPalm[12],const float nativePalm[12],
         float rotated[12];NativeVisualReplay::MountMultiply(support,result,rotated);
         // The established two-hand constraint rotates about the primary palm.
         // Its location remains exact, including any shared local calibration.
-        for(unsigned r=0;r<3;++r)rotated[r*4+3]=(r==2?-units:units)*headPalm[r*4+3]
+        for(unsigned r=0;r<3;++r)rotated[r*4+3]=(r==2?-units:units)*headBarrel[r*4+3]
             -rotated[r*4]*nativePalm[3]-rotated[r*4+1]*nativePalm[7]-rotated[r*4+2]*nativePalm[11];
         std::memcpy(result,rotated,sizeof(result));
     }
     if(!NativeVisualReplay::MountFinite(result,12))return false;
     std::memcpy(out,result,sizeof(result));return true;
 }
-// Shared local trim on a legacy pose: conjugate it through the current palm,
+// Shared local trim on a legacy pose: conjugate it through the same aim frame,
 // then change charts once. Identity corrections leave the legacy path alone.
 inline bool LocalCorrection(const float headPalm[12],const SharedWeaponCalibration::Offset& offset,
     float units,float out[12]) {
