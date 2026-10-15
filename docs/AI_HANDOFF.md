@@ -1,3 +1,34 @@
+# Full controller-origin wrist rotations checked (2026-10-15)
+
+Dustin asked for a complete wrist rotation before requiring a human capture.
+Private SteamVR testing now covers raw-controller-origin rotation, with the
+right tracked origin fixed and left controller still. Both armed and holstered
+Normal/Dead City paths used the unchanged installed C103 DLL. For each state,
+roll, pitch and yaw run 0 -> +360 -> -360 -> 0 in 10-degree steps (435 poses).
+The helper wraps Euler representation to the private driver's legal +/-pi;
+observed SDK matrices, not only requested angles, verify the full rotations.
+All 870 observed SDK poses are valid/connected; max matrix error 1.23e-7 and
+fixed tracked-origin error 2e-8 m. This does not substitute for every human pose.
+
+Armed capture has 2,271 stable samples; holstered has 2,311. Both have arm mask 3,
+right submitted parent, sleeve staging and sleeve flush current throughout.
+Four selected extreme-angle images per state were visually reviewed and retain
+the right sleeve. Seven positive-angle images per state were saved; there is
+no continuous video or negative-angle image evidence. The reported defect is
+still NOT reproduced or fixed. No new production code, DLL or angle clamp was
+introduced. Do not attribute Dustin's valid-tracking report to tracking loss.
+
+Evidence: `C:/Users/Dustin/.codex/tmp/metro-gun-switch-roll-20261015/wrist-origin-20261015/`.
+See `full-origin-results.json`, helper source/logs and `full-rotations-restored.json`.
+Parent-directory `c103-origin-*` logs/captures are compressed with SHA/round-trip
+receipts. The initial helper attempt stopped after +180 when its unwrapped
+Euler request was rejected by the private protocol; it is excluded from full
+rotation results. A missing local SDK DLL was corrected before successful runs.
+All 61 protected baseline entries are restored; owned private game/runtime are
+closed. C103 remains installed. Actual failing pose/outfit is still needed.
+
+---
+
 # Right-arm clarification from Dustin (2026-10-15)
 
 Dustin confirms the right arm disappears when he rotates his right wrist too
