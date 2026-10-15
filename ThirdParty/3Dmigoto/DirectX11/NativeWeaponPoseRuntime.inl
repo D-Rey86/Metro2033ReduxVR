@@ -1,0 +1,105 @@
+// Source data is copied from an admitted, unmodified native hand draw. Neither
+// startup controller orientation nor a frame-end GPU map defines this mount.
+static SRWLOCK sNativeWeaponPalmLock=SRWLOCK_INIT;
+static SRWLOCK sNativeWeaponAffineLock=SRWLOCK_INIT;
+static float sNativeWeaponPalm[12];
+static unsigned sNativeWeaponPalmFrame=~0u;
+static unsigned long long sNativeWeaponPalmGeneration=0;
+static unsigned sNativeWeaponAffineFrame=~0u,sNativeWeaponAffineRevision=~0u;
+static unsigned sNativeWeaponAffineSourceFrame=~0u;
+static unsigned long long sNativeWeaponAffineGeneration=0;
+static float sNativeWeaponAffine[12];
+static bool sNativeWeaponAffineValid=false;
+
+static bool SharedWeaponAdjustmentAllowed() {
+    return G->vrCachedViewValid&&!VRMenu::GetSettings().gamepadMode
+        &&!IsChargerVisualActive()&&!IsJournalPresented()&&!IsNativePrimaryEmptyForFreeHand()
+        &&!ScriptedHandPerformanceActive();
+}
+static bool NativeWeaponPalmAllowed() {
+    return SharedWeaponAdjustmentAllowed()&&!VRMenu::GetSettings().leftHandedMode;
+}
+void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation) {
+    if(!generation||!nativeViewPalm||!NativeWeaponPalmAllowed()
+        ||!ControllerGripPose::Orthogonal(nativeViewPalm,true))return;
+    AcquireSRWLockExclusive(&sNativeWeaponPalmLock);
+    memcpy(sNativeWeaponPalm,nativeViewPalm,sizeof(sNativeWeaponPalm));
+    sNativeWeaponPalmFrame=G->frame_no;sNativeWeaponPalmGeneration=generation;
+    ReleaseSRWLockExclusive(&sNativeWeaponPalmLock);
+}
+bool GetControllerWeaponAffine(float out[12],float meshScale) {
+    if(!out||!std::isfinite(meshScale)||meshScale<=0||!NativeWeaponPalmAllowed())return false;
+    float source[12];unsigned sourceFrame;unsigned long long generation;
+    AcquireSRWLockShared(&sNativeWeaponPalmLock);
+    sourceFrame=sNativeWeaponPalmFrame;generation=sNativeWeaponPalmGeneration;memcpy(source,sNativeWeaponPalm,sizeof(source));
+    ReleaseSRWLockShared(&sNativeWeaponPalmLock);
+    // Shots can be produced before the next native hand draw. The immediately
+    // preceding reference is usable for that phase only; absent draws expire.
+    if(sourceFrame==~0u||sourceFrame>G->frame_no||G->frame_no-sourceFrame>1)return false;
+    unsigned revision=0;const auto offset=SharedWeaponOffset(&revision);
+    EnsureWeaponDeltasForFrame();
+    AcquireSRWLockExclusive(&sNativeWeaponAffineLock);
+    if(sNativeWeaponAffineFrame!=G->frame_no||sNativeWeaponAffineRevision!=revision
+        ||sNativeWeaponAffineSourceFrame!=sourceFrame||sNativeWeaponAffineGeneration!=generation){
+        sNativeWeaponAffineFrame=G->frame_no;sNativeWeaponAffineRevision=revision;
+        sNativeWeaponAffineSourceFrame=sourceFrame;sNativeWeaponAffineGeneration=generation;
+        sNativeWeaponAffineValid=false;
+        float palm[12],adjusted[12],support[9];
+        if(GetControllerHandModelPoseHeadRelative(false,palm)&&offset.Apply(palm,adjusted)){
+            // Preserve the existing geometry-gated two-hand constraint, remove
+            // only its legacy one-hand base. Both matrices share the head chart.
+            const float identity[9]={1,0,0,0,1,0,0,0,1};memcpy(support,identity,sizeof(support));
+            if(sCachedRotValid)for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)
+                support[r*3+c]=sCachedRot[r*3]*sCachedOneHandRot[c*3]
+                    +sCachedRot[r*3+1]*sCachedOneHandRot[c*3+1]
+                    +sCachedRot[r*3+2]*sCachedOneHandRot[c*3+2];
+            sNativeWeaponAffineValid=ControllerWeaponMount::FromNativePalm(adjusted,source,support,
+                GetTrackingWorldScale(),1.f,sNativeWeaponAffine);
+        }
+    }
+    const bool valid=sNativeWeaponAffineValid;
+    if(valid)memcpy(out,sNativeWeaponAffine,sizeof(sNativeWeaponAffine));
+    ReleaseSRWLockExclusive(&sNativeWeaponAffineLock);
+    if(!valid)return false;
+    // Scale around the anatomical palm, retaining its exact position.
+    if(meshScale!=1.f)for(unsigned r=0;r<3;++r){
+        const float anchor=out[r*4]*source[3]+out[r*4+1]*source[7]+out[r*4+2]*source[11]+out[r*4+3];
+        for(unsigned c=0;c<3;++c)out[r*4+c]*=meshScale;
+        out[r*4+3]=anchor-out[r*4]*source[3]-out[r*4+1]*source[7]-out[r*4+2]*source[11];
+    }
+    return true;
+}
+static bool TryNativeWeaponSupportContact(bool& inside) {
+    float palm[12],affine[12],source[12];
+    if(!GetControllerHandModelPoseHeadRelative(true,palm)||!GetControllerWeaponAffine(affine,1.f))return false;
+    AcquireSRWLockShared(&sNativeWeaponAffineLock);
+    AcquireSRWLockShared(&sNativeWeaponPalmLock);
+    const bool current=sNativeWeaponAffineValid&&sNativeWeaponAffineFrame==G->frame_no
+        &&sNativeWeaponAffineSourceFrame==sNativeWeaponPalmFrame
+        &&sNativeWeaponAffineGeneration==sNativeWeaponPalmGeneration;
+    memcpy(source,sNativeWeaponPalm,sizeof(source));
+    ReleaseSRWLockShared(&sNativeWeaponPalmLock);
+    ReleaseSRWLockShared(&sNativeWeaponAffineLock);
+    if(!current)return false;
+    const float units=GetTrackingWorldScale();
+    const float point[3]={units*palm[3],units*palm[7],-units*palm[11]};
+    return ControllerWeaponMount::SupportContains(affine,source,point,units,inside);
+}
+bool GetSharedWeaponLegacyCorrection(float out[12]) {
+    if(!out||!SharedWeaponAdjustmentAllowed())return false;
+    const auto offset=SharedWeaponOffset();bool edited=false;
+    for(unsigned i=0;i<3;++i)edited=edited||offset.position[i]!=0||offset.rotation[i]!=0;
+    if(!edited||!out)return false;
+    float palm[12];
+    if(!GetControllerHandModelPoseHeadRelative(VRMenu::GetSettings().leftHandedMode,palm)){
+        float r[9],p[3];
+        if(!GetControllerRotationRelativeToHead(r)||!GetControllerRelativeToHead(p))return false;
+        const float units=GetTrackingWorldScale();if(!std::isfinite(units)||units<=0)return false;
+        for(unsigned row=0;row<3;++row){
+            const float sign=row==2?-1.f:1.f;
+            for(unsigned c=0;c<3;++c)palm[row*4+c]=sign*r[row*3+c]*(c==2?-1.f:1.f);
+            palm[row*4+3]=sign*p[row]/units;
+        }
+    }
+    return ControllerWeaponMount::LocalCorrection(palm,offset,GetTrackingWorldScale(),out);
+}

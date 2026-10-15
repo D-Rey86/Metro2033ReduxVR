@@ -1,3 +1,90 @@
+# C98 checkpoint: one gun calibration after accepted IK (2026-10-15)
+
+Dustin accepted C92 IK ("The IK feels good now") and authorized autonomous gun
+alignment and computer/private-SteamVR tests. Current branch:
+`codex/shared-gun-alignment`, based on `50db42c83365a8298e00f62e21be13d6911d0ebc`.
+C98 is installed; physical gun grip/aim feel still needs Dustin's headset check.
+The `gun-alignment-after-ik` reminder is PAUSED; gun work has already started.
+The historical pending-IK/gun-work instructions below are superseded.
+
+## Behavior and scope
+
+- Armed Advanced menu now has **ALL GUNS OFFSET / APPLY ALL GUNS**. One palm-local
+  position/rotation preview and committed value is stored atomically in
+  `vr_weapon_palm_v1.txt` (`METRO_WEAPONPALM 1`). Defaults are identity. Existing
+  per-gun/head/hand formats are never reinterpreted. Holstered **RIGHT HAND
+  OFFSET** and the accepted hand/shoulder/watch files remain independent.
+- Exact native hand draws supply the authored weapon grip before private bones
+  or IK are applied. Its posed palm is mapped to the accepted runtime
+  `openxr_handmodel` chart plus the one gun adjustment. No startup orientation,
+  controller-name offsets or new per-gun placement profiles define this path.
+  Normal, Armory, Opening and Late outfits supply their own native palm rows.
+- The existing gun affine/first-eye correction/effects path and canonical
+  reticle/projectile direction consume the same mount. First-eye offset is
+  subtracted exactly as in the accepted hand path. The support-grab box now
+  follows this gun pose; its dimensions and latched steering/release remain.
+- Gamepad, equipment and authored hand ownership retain their paths. Missing
+  palm metadata and left-handed mode retain legacy base placement with the
+  common trim; left-handed trim uses the weapon hand. No new left-handed native
+  mount, projectile-origin rewrite or complete arsenal/controller qualification
+  is claimed. Full details and headset steps are in
+  `docs/CONTROLLER_GRIP_ATTACHMENTS_2026-10-12.md`.
+
+## Exact artifact and evidence
+
+Evidence: `C:/Users/Dustin/.codex/tmp/metro-shared-guns-20261015/`.
+
+- C98 DLL SHA256: `7C9D206647A4801153CCCD3D775E30F51A1DF0A77C22084CB6155EC1967909E9`.
+- PDB: `EBE15E77DBA28A3EDB4985929F2FF1CB2075B16C703D52DF912D540FD855D410`.
+- Release x64; shared/physical/IK and controller grip/hand features enabled;
+  diagnostics, native throw trial and harness disabled. All 93 sealed build
+  inputs matched before installation. Full feature-off build also passed.
+- `c98-qualified.json`: 876 consistent controller/native-palm/dispatch samples
+  across final-artifact SMG, revolver, Shambler, all four outfit families,
+  shared trim after restart, support steering, firing and IK-off. Internal
+  numerical agreement is below 1.4e-7 m; this is arithmetic consistency, not
+  physical tracking accuracy. Both-eye captures and final gun contact sheet
+  were inspected. First Frontline/Opening captures during authored animations
+  are excluded, not counted as passes.
+- Shared X +4 mm / yaw +0.4 degrees stayed identical across three different
+  native grips and a restart. Reset Advanced cleared preview without saving.
+  C95 holster/draw retained separate hand settings; that menu code is unchanged. Native muzzle flash was
+  captured while firing; old RedirectShot counters are inactive in the current
+  constructor route and were not used to qualify shooting accuracy.
+- `Tools/test_controller_weapon_mount.cpp` passes 4,418,307 checks over 168,480
+  anatomy/support/scale cases with 80 runtime palm fixtures. Small numeric
+  fixtures are checked in. Existing embedded fallback profile/mesh checks pass.
+- No new cameras, draw surfaces, GPU readbacks, physics queries or per-frame
+  allocations/logging were added. Native palm capture and affine construction
+  are cached. No formal C92/C98 performance comparison or new AMD/headset
+  acceptance is claimed.
+- C94 was withdrawn for missing first-eye subtraction; C92 was restored before
+  repair. C97 failed compilation on Windows' `near` macro and was not deployed.
+  Earlier C93/C95 measurements support the diagnosis, not final-artifact claims.
+
+## Preservation / next action
+
+Fresh immediate baseline is C92 and Dustin's current state, protected in
+`baseline.json` (55 paths). `c98-final-clean-restored.json` verifies all 55 before
+install; `installed-final.json` verifies DLL/PDB only changed, with 53 other
+save/settings/runtime paths unchanged, including absence of the new test trim.
+Exact C92 rollback binaries and C98 outputs remain uncompressed. Closed test
+objects/captures/retired symbols were losslessly archived with decoded hashes;
+no user saves, source or release rollback was removed.
+
+Owned games exited through native Quit. Only private runtime PIDs with matching
+executable and start-time receipts were stopped. Game/private runtime are
+closed; no normal runtime was initially active or started at finish. One exit
+capture was truncated after native Quit; process absence was independently
+verified. Test code/SDK helpers are external to the release DLL.
+
+Next: Dustin tests normal controllers, holds several guns naturally, and if
+needed adjusts **ALL GUNS OFFSET**, then **APPLY ALL GUNS** once. Do not alter
+accepted IK/hand fit or create fresh per-gun controller guesses. Local commit
+only; no push/publication authorized.
+
+---
+
 # C92 checkpoint: prologue shoulder fit and Ranger watch clearance (2026-10-14)
 
 C92 supersedes the C88 installation below. Dustin requested both prologue

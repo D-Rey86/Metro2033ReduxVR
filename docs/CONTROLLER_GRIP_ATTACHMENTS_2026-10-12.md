@@ -1,3 +1,123 @@
+# Shared gun calibration integrated (2026-10-15)
+
+C98 is installed on `codex/shared-gun-alignment`, after Dustin accepted C92 IK.
+The archived native gun investigation is now integrated into the armed rendering
+path. The older "not integrated" statements below are historical. Hand alignment
+remains accepted; physical gun fit/aim is awaiting the normal headset test.
+
+## Using the calibration
+
+With a gun drawn, open the VR menu (hold both stick clicks for one second),
+select **Advanced**, and adjust **ALL GUNS OFFSET** using the existing stick
+controls. **APPLY ALL GUNS** saves the six values for every gun. Switching guns
+never selects a separate calibration. Values preview immediately; Apply commits
+them. **RESET ADVANCED** clears previews; Apply is still needed to save offsets.
+When holstered, this column returns to the separate **RIGHT HAND OFFSET**.
+The left hand controls remain independent.
+
+The new file is `vr_weapon_palm_v1.txt`, with `METRO_WEAPONPALM 1` followed by XYZ
+metres and pitch/yaw/roll radians. Identity defaults are embedded. The parser
+rejects malformed, non-finite, out-of-range, future-version and old-chart data
+before accepting any value. Apply writes a temporary file, closes it, then
+atomically replaces the committed file; unsuccessful writes do not commit the
+cached saved state. Existing `vr_weapon_calibrations.txt` remains unchanged for
+legacy placement, mesh membership and compatibility. Its personal offsets are
+not used to define the admitted native palm mount.
+
+## Why one calibration works
+
+The old weapon path combined raw-device/startup orientation, a fixed aim tilt
+and large individual gun offsets. Simply sharing those offsets would not share
+the anatomical grip: captured native SMG, revolver and Shambler palms differ.
+
+For each admitted native hand draw, the existing CPU palette and instance
+shadow provide its unmodified posed palm. Normal/Armory/Late/Opening use right
+palm rows 105/111/126/117 respectively. Geometry routing admits the appropriate
+outfit before private hand palettes or IK are applied. The gun parent maps this
+native view-from-palm into the same `openxr_handmodel` chart accepted for hands:
+
+`headPalm = inverse(trackingHead) * trackingHandModel * handLocal * gunLocal`
+
+The native palm inverse gives the weapon affine. The model/tracking reflection
+is applied once, then tracking world scale, scaling about the palm, and the
+existing support rotation. The shared first-eye offset is subtracted before
+view correction is cancelled, exactly as in the accepted hand mount. All gun
+pieces use that parent. The existing effects consumers receive its final
+WeaponParams; canonical reticle and redirected projectile direction use the
+same linear transform. Existing projectile-origin and spread behavior remains.
+
+Support acquisition uses the mounted palm and actual barrel axes instead of the
+old fixed controller tilt. It retains the prior 8-42 cm forward / 10 cm side/up
+half-width box. Once acquired, the established support-vector constraint stays
+latched until release. The shared correction does not move free hands, held
+equipment, authored performances or gamepad viewmodels. If named palm data is
+absent, the legacy base remains and receives the shared local correction through
+the available weapon-hand frame. Left-handed mode retains its existing base
+and uses the left weapon hand for that correction. These compatibility paths
+are not a new universal native left-handed mount qualification.
+
+## Qualification and limits
+
+The exact final DLL is
+`7C9D206647A4801153CCCD3D775E30F51A1DF0A77C22084CB6155EC1967909E9`.
+Evidence root: `C:/Users/Dustin/.codex/tmp/metro-shared-guns-20261015/`.
+`c98-qualified.json` and `c98-final-cross-gun-calibration.json` record:
+
+- Final-artifact SMG, revolver and Shambler each reach the common palm with the
+  same saved X +4 mm / yaw +0.4-degree adjustment, including after restarting.
+- Normal, Armory/Frontline, Opening/Prologue and Late/D6 outfit paths pass. The
+  D6 checkpoint includes the Helsing; Frontline includes the native rifle.
+  Authored ladders/get-up phases remain native and are excluded from gun-pose
+  measurements until control returns.
+- 876 consistent frame/controller/native-palm/dispatch samples pass. Numerical
+  agreement below 1.4e-7 m proves composition, not real controller fit.
+- Three-axis controller rotation was checked in C95; the same mounting math is
+  retained in C98. C98 support acquisition/steering/release, native muzzle flash,
+  IK-off, preview reset and full feature-off compilation were checked. The
+  independent holstered hand menu was checked in C95 and its code is unchanged. Physical iron-sight accuracy remains for the user.
+
+The implementation uses runtime metadata, not a Samsung or other device-name
+whitelist. Testing 80 runtime palm transforms is not evidence that every public
+PCVR driver publishes the same semantic chart. Missing metadata keeps the
+compatibility path. No new NVIDIA/AMD-specific rendering resource or API was
+added; actual AMD hardware and a complete playthrough of every gun/attachment
+were not available. No formal performance acceptance is claimed. The hot path
+adds cached CPU matrix work and reuses existing palette/shadow/dispatch data;
+there are no new GPU readbacks, cameras, physics queries or per-frame allocations.
+
+The immediate C92 rollback, latest saves and settings were preserved. All 55
+baseline paths were restored before installation; only DLL/PDB differ at finish.
+The private test adjustment was removed, so the first normal session starts at
+neutral shared gun calibration. Game and owned private SteamVR are closed.
+
+## Reproducing the numeric test
+
+From the repository root in a Visual Studio x64 tools shell:
+
+```
+cl /nologo /std:c++17 /EHsc /O2 /W4 /WX /Fe:weapon-mount-test.exe Tools/test_controller_weapon_mount.cpp
+weapon-mount-test.exe
+```
+
+The two small fixtures in `Tools/fixtures/` contain numeric transforms only:
+`weapon_native_palms_20261015.bin` has a little-endian uint32 count (3), followed
+by three row-major float32 3x4 native palms from the stable C93 SMG/revolver/
+Shambler captures. SHA256:
+`2289B067145833FB9AEF4FEE308E8171BE4002FA60EC28B4ACD94DA36CE22A85`.
+`runtime_attachment_components_20261012.bin` has count 336, then records of uint32
+Space and twelve float32 component values. The test selects its 80 HandModel
+records; the other named spaces remain distinct. SHA256:
+`B1FC2323962DE8E200202923F6E8B5E2493025B2220A48ACA83BB7D1C676712F`.
+No mesh, texture, save, serial number or user binding data is included.
+
+The test also accepts two alternate fixture paths. It covers noncommuting
+rotations, shared local trim, support steering/contact rejection, world/mesh
+scales, first-eye composition and strict save parsing: 168,480 cases and
+4,418,307 checks. This and the runtime captures support the implementation;
+Dustin's physical controller feedback remains the next acceptance step.
+
+---
+
 # Controller grip attachment investigation
 
 Status (2026-10-13): c47 was rejected by Dustin's physical test: holding the

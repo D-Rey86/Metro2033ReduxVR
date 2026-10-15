@@ -5,6 +5,7 @@
 #endif
 #include "VRPose.h"
 #include "ControllerMenuAxes.h"
+#include "SharedWeaponCalibration.h"
 #if defined(METRO_PHYSICAL_THROWABLES)
 #include "PhysicalThrowables.h"
 #include "PhysicalThrowableSpace.h"
@@ -209,6 +210,7 @@ namespace {
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
 #include "ControllerGripCalibrationRuntime.inl"
 #endif
+#include "SharedWeaponCalibrationRuntime.inl"
 #if defined(METRO_ARTICULATED_HANDS)
     // Filled by the existing controller-state polls; no additional enumeration.
     static vr::TrackedDeviceIndex_t sFingerControllerIndices[2] = {
@@ -5824,6 +5826,32 @@ namespace VRPose {
 		out[2] = sWeaponAdjust[2];
 	}
 
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+	bool GetCurrentWeaponMenuAdjust(float position[3],float rotationDegrees[3]) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return ReadGripCalibration(false,position,rotationDegrees);
+#endif
+        return ReadSharedWeaponCalibration(position,rotationDegrees);
+    }
+    bool AdjustCurrentWeaponMenuPosition(int axis,float deltaMetres) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return AdjustGripCalibration(false,false,axis,deltaMetres);
+#endif
+        return AdjustSharedWeaponCalibration(false,axis,deltaMetres);
+    }
+    bool AdjustCurrentWeaponMenuRotation(int axis,float deltaDegrees) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return AdjustGripCalibration(false,true,axis,deltaDegrees);
+#endif
+        return AdjustSharedWeaponCalibration(true,axis,deltaDegrees);
+    }
+    bool SaveCurrentWeaponMenuAdjust() {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return SaveGripCalibration(false);
+#endif
+        return SaveSharedWeaponCalibration();
+    }
+#else
 	bool GetCurrentWeaponMenuAdjust(float position[3], float rotationDegrees[3])
 	{
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
@@ -5904,6 +5932,8 @@ namespace VRPose {
 		}
 		return saved;
 	}
+
+#endif
 
 	bool GetCurrentLeftHandMenuAdjust(float position[3], float rotationDegrees[3])
 	{
@@ -11200,6 +11230,7 @@ static int ThrowableReservedItem();
 #endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
         LoadGripCalibration();
+        LoadSharedWeaponCalibration();
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
         PublishFingerInput(haveLeft,haveRight,left,right);
@@ -13070,6 +13101,9 @@ static int ThrowableReservedItem();
 	static const float kTwoHandEngageSideHalfMeters = 0.10f;
 	static const float kTwoHandEngageUpHalfMeters = 0.10f;
 
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    static bool TryNativeWeaponSupportContact(bool& inside);
+#endif
 	static bool IsLeftHandNearWeapon()
 	{
 #if defined(METRO_WEAPON_HOLSTER)
@@ -13077,6 +13111,10 @@ static int ThrowableReservedItem();
 #endif
 		if (VRMenu::GetSettings().gamepadMode)
 			return false;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        bool nativeNear=false;
+        if(TryNativeWeaponSupportContact(nativeNear))return nativeNear;
+#endif
 		if (!sVRSystem || !sLastPolledPoseValid)
 			return false;
 
@@ -23062,6 +23100,7 @@ static int ThrowableReservedItem();
 	// silently coming back as identity while translation kept working.
 	static unsigned sWeaponDeltaFrame = 0xFFFFFFFF;
 	static float sCachedRot[9] = { 1,0,0, 0,1,0, 0,0,1 };
+	static float sCachedOneHandRot[9] = { 1,0,0, 0,1,0, 0,0,1 };
 	static float sCachedTrans[3] = { 0, 0, 0 };
 	static bool sCachedRotValid = false;
 	static bool sCachedTransValid = false;
@@ -23097,7 +23136,32 @@ static int ThrowableReservedItem();
 		}
 	}
 
-	bool GetWeaponRotationDelta(float out[9])
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+#include "NativeWeaponPoseRuntime.inl"
+#endif
+
+    bool GetLegacyWeaponRotationDelta(float out[9]);
+    bool GetWeaponRotationDelta(float out[9]) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        float affine[12];
+        if(GetControllerWeaponAffine(affine,1.f)){
+            const float units=GetTrackingWorldScale();
+            for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)out[r*3+c]=affine[r*4+c]/units;
+            return true;
+        }
+#endif
+        if(!GetLegacyWeaponRotationDelta(out))return false;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        float correction[12];
+        if(GetSharedWeaponLegacyCorrection(correction)){
+            const float r[9]={correction[0],correction[1],correction[2],correction[4],correction[5],correction[6],correction[8],correction[9],correction[10]};
+            float adjusted[9];Multiply3x3(r,out,adjusted);memcpy(out,adjusted,sizeof(adjusted));
+        }
+#endif
+        return true;
+    }
+
+	bool GetLegacyWeaponRotationDelta(float out[9])
 	{
 		EnsureWeaponDeltasForFrame();
 		if (!sCachedRotValid)
@@ -23447,6 +23511,7 @@ static int ThrowableReservedItem();
 		float poseDelta[9], oneHandDelta[9];
 		Multiply3x3(relGame, anchorT, poseDelta);
 		Multiply3x3(poseDelta, sWeaponAnchorOutputRot, oneHandDelta);
+        memcpy(sCachedOneHandRot,oneHandDelta,sizeof(sCachedOneHandRot));
 
 		// Optional two-handed constraint. The right controller remains the rear
 		// pivot and roll source. At grab time, capture the direction from the

@@ -5783,17 +5783,23 @@ void HackerContext::DrawVRMenu()
         rightGripHand=VRPose::IsControllerGripHandApplied(false);
         leftGripHand=VRPose::IsControllerGripHandApplied(true);
 #endif
-		text(rightGripHand?"RIGHT HAND OFFSET":"WEAPON OFFSET",-0.72f,0.54f,0.0058f,0.88f,0.88f,0.88f);
-		text(rightGripHand?"HOLSTERED HAND ADJUSTMENT":"OFFSETS ARE SAVED PER GUN",-0.72f,0.49f,0.0042f,0.70f,0.52f,0.52f);
-		text("LEFT HAND OFFSET",0.08f,0.54f,0.0058f,0.88f,0.88f,0.88f);
+        const bool sharedGunCalibration=
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+            true;
+#else
+            false;
+#endif
+		text(rightGripHand?"RIGHT HAND OFFSET":(sharedGunCalibration?"ALL GUNS OFFSET":"WEAPON OFFSET"),-0.72f,0.56f,0.0058f,0.88f,0.88f,0.88f);
+		text(rightGripHand?"HOLSTERED HAND ADJUSTMENT":(sharedGunCalibration?"ONE CALIBRATION FOR ALL GUNS":"OFFSETS ARE SAVED PER GUN"),-0.72f,0.515f,0.0042f,0.70f,0.52f,0.52f);
+		text("LEFT HAND OFFSET",0.08f,0.56f,0.0058f,0.88f,0.88f,0.88f);
 		const char *axis[6]={"POSITION X","POSITION Y","POSITION Z","ROTATION PITCH","ROTATION YAW","ROTATION ROLL"};
 		const float ys[6]={0.43f,0.30f,0.17f,0.04f,-0.09f,-0.22f};
 		float weaponPosition[3]={},weaponRotation[3]={};
 		float leftPosition[3]={},leftRotation[3]={};
 		const bool weaponReady=VRPose::GetCurrentWeaponMenuAdjust(weaponPosition,weaponRotation);
 		VRPose::GetCurrentLeftHandMenuAdjust(leftPosition,leftRotation);
-		for(int i=0;i<6;++i){ row(-0.78f,ys[i],-0.02f,0.052f); const float v=i<3?weaponPosition[i]:weaponRotation[i-3]; const float limit=i<3?(rightGripHand?.75f:1.f):180.f; sliderAt(axis[i],-0.72f,ys[i],0.62f,v,-limit,limit,weaponReady); }
-		row(-0.78f,-0.33f,-0.02f,0.040f); buttonAt(rightGripHand?"APPLY RIGHT HAND":"APPLY WEAPON",-0.58f,-0.33f,rightGripHand?.46f:.38f,false,weaponReady);
+		for(int i=0;i<6;++i){ row(-0.78f,ys[i],-0.02f,0.052f); const float v=i<3?weaponPosition[i]:weaponRotation[i-3]; const float limit=i<3?((rightGripHand||sharedGunCalibration)?.75f:1.f):180.f; sliderAt(axis[i],-0.72f,ys[i],0.62f,v,-limit,limit,weaponReady); }
+		row(-0.78f,-0.33f,-0.02f,0.040f); buttonAt(rightGripHand?"APPLY RIGHT HAND":(sharedGunCalibration?"APPLY ALL GUNS":"APPLY WEAPON"),-0.58f,-0.33f,(rightGripHand||sharedGunCalibration)?.46f:.38f,false,weaponReady);
 		for(int i=0;i<6;++i){ row(0.02f,ys[i],0.78f,0.052f); const float v=i<3?leftPosition[i]:leftRotation[i-3]; const float limit=i<3?.75f:(leftGripHand?180.f:85.f); sliderAt(axis[i],0.08f,ys[i],0.62f,v,-limit,limit,true); }
 		row(0.02f,-0.33f,0.78f,0.040f); buttonAt("APPLY LEFT HAND",0.17f,-0.33f,0.46f,false,true);
 		row(-0.76f,-0.455f,0.00f,0.040f); buttonAt("RESET ADVANCED",-0.62f,-0.455f,0.48f,false,true);
@@ -17009,6 +17015,9 @@ static bool MatchesCapturedHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 #include "NativeArmReference.inl"
 #include "NativeArmWatch.inl"
 #include "NativeArmCombined.inl"
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+#include "NativeWeaponPalmRender.inl"
+#endif
 #endif
 
 // Returns true if it substituted, in which case the caller restores the
@@ -17195,7 +17204,11 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 				else if (rightHandOnly)
 					VRPose::GetRightHandRotationDelta(D);
 				else
-					VRPose::GetWeaponRotationDelta(D);
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+                    VRPose::GetLegacyWeaponRotationDelta(D);
+#else
+                    VRPose::GetWeaponRotationDelta(D);
+#endif
 			}
 			// The sight-zeroing offset is NOT applied here.
 			//
@@ -17639,6 +17652,25 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 			// check that the constant buffer is arriving at all: if the weapon
 			// does not rotate 45 degrees, the CB is not reaching the shader.
 			p.translate[3] = kWeaponFixedRotationTest ? 1.0f : 0.0f;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+            if(!leftHand&&!rightHandOnly){
+                float affine[12],correction[12];
+                bool mounted=VRPose::GetControllerWeaponAffine(affine,weaponScale);
+                if(mounted)mounted=ControllerWeaponMount::InFirstEyeChart(affine,G->vrEyeOffsetView[0],affine);
+                if(!mounted&&VRPose::GetSharedWeaponLegacyCorrection(correction)){
+                    float legacy[12];BuildWeaponAffineFromParams(legacy,p);
+                    NativeVisualReplay::MountMultiply(correction,legacy,affine);mounted=true;
+                }
+                if(mounted){
+                    float* rows[3]={p.d0,p.d1,p.d2};
+                    for(unsigned r=0;r<3;++r){
+                        for(unsigned c=0;c<3;++c)rows[r][c]=affine[r*4+c];
+                        p.rotPivot[r]=0;p.translate[r]=affine[r*4+3];
+                    }
+                    p.rotPivot[3]=1.f;
+                }
+            }
+#endif
 			// The combined-hands configuration leaves the watch on the right
 			// controller, so record the exact final transform that is about to
 			// be dispatched for its casing.  The UI timer consumes this rather
@@ -26815,6 +26847,11 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 			return;
 #if defined(METRO_IK_ARMS)
         if(armNativeHandGeometry)ArmReference21::Note(mOrigContext1,1);
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(IsViewmodelPass()&&MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,BaseVertexLocation,
+            IndexCountPerInstance,HandArmFamily::Get(HandArmFamily::Kind::Normal).geometry))
+            NativeWeaponPalmRender::Note(mOrigContext1,HandArmFamily::Kind::Normal);
+#endif
 #endif
 		sNormalCombinedHandsFrame = G->frame_no;
 	}
@@ -26856,6 +26893,11 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		// hand range so stereo duplication, overrides, and instance handling stay
 		// intact. Normal towns are filtered above and use their own 12,132 hand.
 #if defined(METRO_IK_ARMS)
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,BaseVertexLocation,
+            IndexCountPerInstance,HandArmFamily::Get(HandArmFamily::Kind::Opening).geometry))
+            NativeWeaponPalmRender::Note(mOrigContext1,HandArmFamily::Kind::Opening);
+#endif
         bool openingIK=false;
         if(ArmProbe::requested&&MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,BaseVertexLocation,
             IndexCountPerInstance,HandArmFamily::Get(HandArmFamily::Kind::Opening).geometry)){
@@ -27537,6 +27579,10 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		if (kSplitCombinedHands
 			&& (IndexCountPerInstance == 12132 || clothingHandFamily)) {
 #if defined(METRO_IK_ARMS)
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+            if(clothingHandFamily)NativeWeaponPalmRender::Note(mOrigContext1,
+                lateGameVisibleArms?HandArmFamily::Kind::Late:HandArmFamily::Kind::Armory);
+#endif
             if(clothingHandFamily&&ArmProbe::requested){
                 const auto kind=lateGameVisibleArms?HandArmFamily::Kind::Late:HandArmFamily::Kind::Armory;
                 if(MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,BaseVertexLocation,

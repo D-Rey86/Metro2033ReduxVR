@@ -1,3 +1,17 @@
+# IK accepted; gun alignment proceeds separately (2026-10-15)
+
+Dustin accepted the C92 IK fit: "The IK feels good now." The pending acceptance
+statements below are historical. Work continues on `codex/shared-gun-alignment`
+from accepted IK commit `50db42c83365a8298e00f62e21be13d6911d0ebc`.
+
+C98 adds shared gun placement/calibration using the accepted runtime palm. It
+retains the C92 solver, outfit fits, shoulders, watch clearance, hand files and
+settings. The gun-alignment reminder is paused. See the latest
+`docs/AI_HANDOFF.md` and `docs/CONTROLLER_GRIP_ATTACHMENTS_2026-10-12.md` for the
+installed gun build, private qualification and pending physical gun check.
+
+---
+
 # C92 checkpoint: prologue shoulder fit and Ranger watch clearance (2026-10-14)
 
 C92 supersedes the C88 installation below. Dustin requested both prologue

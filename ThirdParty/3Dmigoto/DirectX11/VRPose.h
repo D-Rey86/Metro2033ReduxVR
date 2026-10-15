@@ -5,6 +5,7 @@
 #endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
 #include "ControllerGripCalibration.h"
+#include "ControllerWeaponMount.h"
 #endif
 #if defined(METRO_PHYSICAL_THROWABLES)
 namespace PhysicalThrowables { struct HandFrame; }
@@ -425,6 +426,12 @@ namespace VRPose {
     bool IsControllerGripHandApplied(bool left);
 #endif
 	bool GetWeaponRotationDelta(float out[9]);
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation);
+    bool GetControllerWeaponAffine(float out[12],float meshScale);
+    bool GetSharedWeaponLegacyCorrection(float out[12]);
+    bool GetLegacyWeaponRotationDelta(float out[9]);
+#endif
 
 	// How far the controller has moved from its rest position, in game view
 	// space - the translation half of 6DOF, and the same near-direct mapping
