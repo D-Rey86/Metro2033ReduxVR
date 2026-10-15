@@ -1,3 +1,68 @@
+# Coupled wrist/reach/head tests completed; right sleeve fault still unresolved
+
+Dustin clarified that the failure accompanies wrist-to-forearm separation,
+not an isolated wrist roll, and that the left arm does not fail. Do not ask
+him to repeat a rotation-only test or attribute the report to tracking loss.
+
+Autonomous private tests now exercise coupled controller translation and wrist
+flexion, with the raw controller movement mirrored on the left. A new isolated
+tracker supplies head movement through Valve's documented TrackingOverrides
+mechanism (https://github.com/ValveSoftware/openvr/wiki/TrackingOverrides).
+The SDK verified HMD pitch -0.7 radians (row1 0,0.764842212,0.64421767), and
+verified automatic return to identity after its one-second input lease expires.
+This supersedes the previous failed chaperone attempt: actual looking down,
+leaning and yawing WERE exercised in these runs, without mod-side pose injection.
+Normal SteamVR paths/settings were not changed. Private profile is in C: temp.
+
+Private diagnostic C105 added only rejection-stage/input measurements and solve/
+twist stages, gated by METRO_IK_DIAGNOSTICS. It retained the existing IK math.
+It is NOT the installed release or a fix. Candidate is preserved at
+C:/Users/Dustin/.codex/tmp/metro-gun-switch-roll-20261015/candidates/c105-wrist-gates-private-01/.
+DLL SHA256 8A9818C2BCF1863D5228128ACD2C5E4A22E30FF24700B57D99071B50DB3E895C.
+
+Evidence root: C:/Users/Dustin/.codex/tmp/metro-wrist-attachment-20261015/.
+- Dead City: 12 coupled reach/flexion paths, 1,212 requested steps, 2,424 SDK
+  controller records. 1,258 active stable observations, all arm mask 3.
+- Dead City plus real simulated HMD motion: same controller paths, 3,636 SDK
+  head/controller records. 1,172 active stable observations, all arm mask 3.
+- Actual preserved user autosave is Lost Tunnels, not Dead City. A fresh launch
+  of it exercised three repeated smaller wrist bends/reaches while looking down:
+  303 steps, 909 SDK records, 63 in-motion lossless PNGs. 1,231 active stable
+  observations, all mask 3. All three exposure-enhanced contact sheets reviewed.
+  Some extreme poses leave the camera view; they are not disappearance evidence.
+- All SDK records report valid poses. The first two runs each have 12 selected
+  mid-motion images reviewed; this is not continuous visibility proof. The third
+  records every fifth input step, not every rendered frame.
+- No solve/twist/skin rejection was observed. Recorded BeginFrame and missing
+  current-palette rejections are acquisition/menu events; retained counters alone
+  must not be confused with the current pose's failure. No case reproduced the
+  user's right-only visible-hand/missing-sleeve transition.
+- Forearm twist accumulated multiple turns on BOTH sides of the broad cyclic
+  paths. This is not established as the reported cause; no clamp was deployed.
+- An offline post-twist attachment-landmark probe on the acquired Normal rig
+  stayed within 6.7e-8 m for both sides over two turns. This is one kinematic
+  landmark, NOT a proof that all skinned cuff vertices remain visually attached.
+
+See movement-results.json, compressed traces, *-observed.csv, SDK images,
+private-measurement.patch and symbols-c105.txt. The standalone private helpers
+and head driver are retained outside the repository. Source modifications for
+measurement were restored byte-for-byte; no production arm changes remain.
+
+C104 is restored and verified installed (F5052DC1F4A67268A4D0A1EFA13ED0B6ABCF19474609E830F33EF510AC6E9737).
+All 61 fresh protected baseline entries match, including saves, settings,
+normal runtime files and the accepted -5.40 gun pitch. Only this task's owned
+private game/runtime were closed. Restoration receipt records process absence.
+
+The remaining discriminating step requires Dustin to reproduce the actual fault
+in normal gameplay while the existing C104 read-only observer captures 60 seconds.
+T/capture_hardware.ps1 means the metro-gun-switch-roll-20261015 temp root.
+It uses symbols-c104-detailed.txt and the installed C104 hash, never launches,
+controls, or writes the game. Read readiness/draw state at the visible dropout
+before choosing a functional change. Do not reinstall C105 over an active user
+session, loosen sanity gates, or claim these synthetic passes fixed his video.
+
+---
+
 # C104: accepted shared gun pitch; video-confirmed arm dropout pending diagnosis
 
 Dustin accepted improved gun alignment and requested -5.40 degrees pitch as the
