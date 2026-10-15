@@ -1,3 +1,16 @@
+# Right-arm clarification from Dustin (2026-10-15)
+
+Dustin confirms the right arm disappears when he rotates his right wrist too
+far, while controller tracking remains valid. Treat this as the reported
+rotation-dependent arm defect. The earlier forced tracking-loss experiment
+is not an explanation for it. Saved private roll images retain the right
+sleeve and do not reproduce his failing pose. Code review includes the IK
+solve, twist, skin and sleeve-submission gates; no cause is proven and no
+additional DLL or speculative fix was installed. Normal-VR capture of the
+failing pose is still required. Exact-C103 read-only capture remains ready.
+
+---
+
 # C103 checkpoint: common gun aim frame; right-arm reproduction pending (2026-10-15)
 
 This supersedes the C98 gun-alignment claims below. Dustin rejected C98 because
