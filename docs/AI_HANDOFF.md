@@ -1,3 +1,73 @@
+# C104: accepted shared gun pitch; video-confirmed arm dropout pending diagnosis
+
+Dustin accepted improved gun alignment and requested -5.40 degrees pitch as the
+embedded default. C104 installs that common aim-local pitch for a missing or
+invalid override file. Valid `METRO_WEAPONAIM 1` values remain absolute and
+replace the default, including explicit zero. The user's existing saved
+`0 0 0 -0.0942477509 0 0` file is preserved byte-for-byte. No per-gun changes.
+State constructs preview and committed from the same rebuilt default matrix.
+
+C104 is installed on `codex/shared-gun-alignment`.
+DLL SHA256: `F5052DC1F4A67268A4D0A1EFA13ED0B6ABCF19474609E830F33EF510AC6E9737`.
+PDB SHA256: `25D34CDD3A5A140F9F10EA041260585D98E946B822146B8EBB8E367D649FBC61`.
+Artifact: `C:/Users/Dustin/.codex/tmp/metro-gun-switch-roll-20261015/candidates/c104-default-pitch-01/`.
+Release flags match C103; all 93 sealed build inputs match. Mount/default/
+absolute-file-override tests pass 9,953,208 checks. Embedded legacy profiles,
+82 meshes, left hand, watch and journal checks pass. Runtime visual behavior
+with a missing calibration file has not yet been separately qualified; tests
+prove the default state and saved override semantics. No IK source changed.
+
+## Video establishes the symptom, not its internal cause
+
+Source: `C:/Users/Dustin/Videos/2026-10-15 12-38-47.mp4` (27.082 seconds, 60 fps).
+The right sleeve abruptly vanishes around 8.7 and 17.6 seconds while the right
+hand and weapon remain rendered. Dustin confirms ALL outfits are affected.
+Do not attribute this report to tracking loss or restrict investigation to a
+single outfit. A first visual guess of late-game Ranger was not established;
+the private D6 checkpoint has gloves whereas this video shows bare hands, so
+it is NOT an exact visual scene/outfit match. Looking down/reaching plus wrist
+motion are useful discriminators that the earlier level-head/rotation-only
+private tests did not cover. Exposure-enhanced copies are inspection aids;
+the supplied video remains unchanged.
+
+Evidence root: `C:/Users/Dustin/.codex/tmp/metro-wrist-video-20261015/`.
+- Original C103 DLL with the user's actual -5.40 file was tested in private D6.
+  Abrupt reach-grid test: 1,255 stable states, family2/readyMask3/drawMask3.
+  It induced up to -1,110 degrees of unwrapped twist, but its discontinuous
+  input path does not establish a real failure mechanism. No fix from this.
+- Smoothly interpolated reach/orientation test: 1,289 states, family2/mask3/
+  drawMask3, right twist -133.64 to 241.08 degrees. Eight selected neutral-wrist
+  images across reach positions did not reproduce a sleeve dropout. Do not
+  call internal masks proof of visual correctness at all intervening poses.
+- Offline actual-rig solve/twist/skin probes covered 500,000 poses per captured
+  reference, Normal and D6. Only near-zero shoulder-coincident targets failed
+  (less than 10 micrometres), not a match for the reported extended arm. These
+  used no previous twist and do not prove temporal continuity or GPU visibility.
+- Private standing-basis/head-pitch experiment was rejected by the chaperone
+  API (no calibrated null universe). No live basis change was accepted. Head
+  angle is still an UNTESTED runtime discriminator, not a passed check.
+
+A normal-VR read-only capture of the actual failing pose is now required to
+separate solve/skin rejection from a submitted-but-invisible sleeve. The async
+request asks Dustin to load gameplay and reply Ready for 60 seconds. It is not
+a tracking-loss test. Do not ask for more permission or change his active
+session. The full (not compact private-only) observer now records arm sleeve
+staging, combined draw mask, targets/twist, parent, raw and named input poses.
+`capture_hardware.ps1` in the previous evidence root has the exact C104 hash and
+new `symbols-c104-detailed.txt`; 47 required symbols were validated. It never
+launches or controls the game. Run it when Dustin says Ready, then inspect the
+frames corresponding to sleeve dropout. No speculative IK clamp or gate
+relaxation has been deployed.
+
+All 61 fresh baseline entries were restored before C104 installation; 59
+nonbinary entries then verified unchanged, including the new saved gun pitch.
+Only the owned private game/runtime were closed. Normal SteamVR had already
+closed independently before private startup; no normal session was terminated.
+The original C103 binaries remain preserved. See installation-and-arm-evidence
+and restoration receipts in the current evidence root. No GitHub publication.
+
+---
+
 # Full controller-origin wrist rotations checked (2026-10-15)
 
 Dustin asked for a complete wrist rotation before requiring a human capture.

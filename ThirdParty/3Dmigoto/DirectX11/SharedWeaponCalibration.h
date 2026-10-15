@@ -6,6 +6,13 @@
 // must never be silently reinterpreted as this aiming-frame calibration.
 namespace SharedWeaponCalibration {
 using Offset=ControllerGripCalibration::Offset;
+inline Offset Defaults() {
+    Offset value;
+    // Accepted common gun fit, in the named aim frame. Saved values replace
+    // this complete correction rather than adding a second pitch adjustment.
+    value.rotation[0]=-5.40f*(ControllerGripCalibration::Pi/180.f);
+    value.Rebuild();return value;
+}
 inline bool Read(FILE* file,Offset& out) {
     if(!file)return false;
     unsigned version=0;Offset next;
@@ -27,6 +34,7 @@ inline bool Write(FILE* file,const Offset& value) {
 }
 struct State {
     Offset preview,committed;
+    State():preview(Defaults()),committed(preview){}
     bool Load(FILE* file) {
         Offset next;if(!Read(file,next))return false;
         preview=committed=next;return true;

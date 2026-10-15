@@ -96,9 +96,17 @@ int main(int argc,char** argv){
         }
     }
     fclose(f);require(poses>0);
-    SharedWeaponCalibration::State state;require(state.preview.Adjust(false,2,.037f)&&state.preview.Adjust(true,2,.29f));
+    SharedWeaponCalibration::State state;
+    close(state.preview.rotation[0],-5.40f*(ControllerGripCalibration::Pi/180.f));
+    for(unsigned k=0;k<12;++k)close(state.preview.local[k],state.committed.local[k]);
+    require(state.preview.Adjust(false,2,.037f)&&state.preview.Adjust(true,2,.29f));
     f=temporary();require(state.Save(f));rewind(f);SharedWeaponCalibration::State read;require(read.Load(f));fclose(f);
     close(read.preview.position[2],.037f);close(read.preview.rotation[2],.29f);
+    close(read.preview.rotation[0],state.preview.rotation[0]);
+    // An existing absolute saved correction must not receive the default again.
+    f=temporary();fputs("METRO_WEAPONAIM 1\n0 0 0 0 0 0\n",f);rewind(f);
+    SharedWeaponCalibration::State savedIdentity;require(savedIdentity.Load(f));fclose(f);
+    close(savedIdentity.preview.rotation[0],0.f);close(savedIdentity.committed.rotation[0],0.f);
     const char* invalid[]={"v4 6273 0 0 0 0 0 0 0 0", "METRO_HANDPALM 2\n0 0 0 0 0 0", "METRO_WEAPONPALM 1\n0 0 0 0 0 0", "METRO_WEAPONAIM 2\n0 0 0 0 0 0",
         "METRO_WEAPONAIM 1\n0 0 0 0 0", "METRO_WEAPONAIM 1\n0 0 0 0 0 0\njunk", "METRO_WEAPONAIM 1\n0 nan 0 0 0 0",
         "METRO_WEAPONAIM 1\n.76 0 0 0 0 0", "METRO_WEAPONAIM 1\n0 0 0 0 0 3.2"};

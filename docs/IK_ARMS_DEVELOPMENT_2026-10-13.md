@@ -1,3 +1,14 @@
+# C104 update (2026-10-15)
+
+Dustin's -5.40 degree common gun pitch is now embedded for users without an
+override. Existing absolute saved corrections remain unchanged. The supplied
+27-second video confirms a right sleeve dropout while the hand/weapon remain.
+Dustin says all outfits are affected; no IK fix is claimed. New private reach
+checks did not reproduce it; normal-VR capture is pending. See the current
+`docs/AI_HANDOFF.md` for artifact hashes, precise evidence limits and capture.
+
+---
+
 # C103 update: gun frame corrected; IK wrist report awaiting reproduction
 
 C98's gun mounting used weapon-dependent native palm rotations and Dustin
