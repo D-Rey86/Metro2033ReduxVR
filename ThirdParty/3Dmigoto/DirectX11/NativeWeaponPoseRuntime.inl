@@ -60,15 +60,12 @@ bool GetControllerWeaponAffine(float out[12],float meshScale) {
         sNativeWeaponAffineValid=false;
         float barrel[12],adjusted[12],support[9];
         if(ReadWeaponBarrelPose(barrel)&&offset.Apply(barrel,adjusted)){
-            // Preserve the existing geometry-gated two-hand constraint, remove
-            // only its legacy one-hand base. Both matrices share the head chart.
-            const float identity[9]={1,0,0,0,1,0,0,0,1};memcpy(support,identity,sizeof(support));
-            if(sCachedRotValid)for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)
-                support[r*3+c]=sCachedRot[r*3]*sCachedOneHandRot[c*3]
-                    +sCachedRot[r*3+1]*sCachedOneHandRot[c*3+1]
-                    +sCachedRot[r*3+2]*sCachedOneHandRot[c*3+2];
-            sNativeWeaponAffineValid=ControllerWeaponMount::FromBarrelPose(adjusted,source,support,
-                GetTrackingWorldScale(),1.f,sNativeWeaponAffine);
+            // Keep the geometry-gated support constraint, cancelling the full
+            // legacy base rather than assuming its rounded matrix is unitary.
+            if(ControllerWeaponMount::SupportRotationDelta(sTwoHandActive&&sCachedRotValid,
+                sCachedRot,sCachedOneHandRot,support))
+                sNativeWeaponAffineValid=ControllerWeaponMount::FromBarrelPose(adjusted,source,support,
+                    GetTrackingWorldScale(),1.f,sNativeWeaponAffine);
         }
     }
     const bool valid=sNativeWeaponAffineValid;

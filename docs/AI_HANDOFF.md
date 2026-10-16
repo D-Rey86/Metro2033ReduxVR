@@ -1,3 +1,46 @@
+# C106 installed: actual right-sleeve dropout diagnosed; headset retest pending
+
+The normal-runtime C104 hardware recording reproduced Dustin's right-only sleeve
+failure with both controllers tracked: 268 left-only arm snapshots and 203 with
+both arms ready. All 471 qualified samples had inactive support and identical
+cached one-hand/supported rotations. The shared gun path nevertheless multiplied
+R by transpose(R). The legacy anchor's small numerical scale/shear meant this
+was not identity and contaminated the right hand parent. The strict arm checks
+rejected 263 parents and five later twist residuals. Left and tracking were valid.
+This supersedes the unresolved synthetic investigation below.
+
+ControllerWeaponMount::SupportRotationDelta now returns exact identity without
+support. With support it cancels the complete base using its inverse and extracts
+a normalized rotation, retaining the existing support latch and strict IK gates.
+No controller-specific offsets, diagnostic release paths, or GPU changes added.
+The accepted shared -5.40 degree pitch and user calibration remain unchanged.
+
+Verification: compiled replay reproduces all 268 old failures and passes all 471
+corrected records. Orientation and parent values are measured; missing acquisition
+translations prevent claiming a bit-exact GPU positional fixture. New support math
+suite: 495,621 checks. Existing gun math: 9,953,208 checks. Embedded calibration
+profiles: 11 profiles / 82 meshes pass. Static replay is not headset acceptance.
+
+C106 Release x64 installed after Dustin confirmed Metro closed. SteamVR remained
+running. 93 sealed source inputs match and 59 current nonbinary user files stayed
+unchanged. DLL SHA256:
+6234C7D29A9F2B2432DDACEE312489CECBE6503062957F3CDCB3971B0B633624
+PDB SHA256:
+BD7CC8155A2001FC3B424811FDA36CA2025D60B80B5C322A5AFA6D8F732734A2
+
+Evidence and read-only C106 retest wrapper:
+C:/Users/Dustin/.codex/tmp/metro-real-wrist-rejection-20261015/
+The wrapper is capture_hardware.ps1 (60 seconds default); it checks the actual
+loaded DLL hash and exact executable and never starts or controls the game.
+Original trace: ../metro-gun-switch-roll-20261015/hardware-arms-20261015-223641.jsonl.
+Candidate: ../metro-gun-switch-roll-20261015/candidates/c106-rigid-support-cancellation-01/.
+Rollback binaries: ../metro-gun-switch-roll-20261015/candidates/c104-default-pitch-01/.
+Do not restore old saves/settings. Preserve the active session during retesting.
+Next: Dustin loads normal gameplay and reproduces the separation movement with
+C106. Capture on Ready, evaluate right/left readiness and visual outcome. Verify
+two-hand support during runtime retest; its math passes but visual validation is
+still pending. No additional speculative arm adjustments are justified.
+
 # Coupled wrist/reach/head tests completed; right sleeve fault still unresolved
 
 Dustin clarified that the failure accompanies wrist-to-forearm separation,

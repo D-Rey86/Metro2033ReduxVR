@@ -1,3 +1,15 @@
+# C106 right sleeve correction pending headset acceptance
+
+Actual C104 hardware poses reproduced 268 right-only dropouts with valid tracking.
+Root cause was the shared gun support correction computing R * transpose(R) even
+with support inactive. Small legacy anchor scale/shear crossed strict arm parent
+and twist gates. C106 uses exact inactive identity and a full inverse plus normalized
+rotation for active support. No IK gate or outfit-specific offset was relaxed.
+All 471 measured records pass corrected compiled replay; the old path reproduces
+263 parent and five twist failures. New support math and existing gun/calibration
+suites pass. C106 is installed; headset and two-hand visual acceptance remain pending.
+See the top of docs/AI_HANDOFF.md for hashes, evidence, retest and rollback details.
+
 # C104 update (2026-10-15)
 
 Dustin's -5.40 degree common gun pitch is now embedded for users without an

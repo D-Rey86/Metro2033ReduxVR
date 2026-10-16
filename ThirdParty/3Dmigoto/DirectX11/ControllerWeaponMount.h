@@ -1,8 +1,33 @@
 #pragma once
 #include "ControllerHandMount.h"
 #include "SharedWeaponCalibration.h"
+#include "HandFingerPose.h"
 
 namespace ControllerWeaponMount {
+// Remove the legacy one-hand base from the supported pose in their existing
+// game chart. The legacy anchor can contain small numerical scale/shear: its
+// transpose is not its inverse. Multiplying it by its transpose even with no
+// support engaged leaked that distortion into the gun/right-hand parent and
+// crossed the arm solver's rigid-transform gate. Inactive support is exactly
+// identity. Active support contributes rotation only, never anchor distortion.
+inline bool SupportRotationDelta(bool active,const float supported[9],
+    const float oneHand[9],float out[9]) {
+    if(!out)return false;
+    if(!active){const float identity[9]={1,0,0,0,1,0,0,0,1};std::memcpy(out,identity,sizeof(identity));return true;}
+    if(!supported||!oneHand)return false;
+    HandFingerPose::Affine a={},b={};
+    for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){a.m[r*4+c]=supported[r*3+c];b.m[r*4+c]=oneHand[r*3+c];}
+    float inverse[12];
+    if(!ControllerGripPose::Rigid(a.m)||!ControllerGripPose::Rigid(b.m)
+        ||!NativeVisualReplay::MountInverse(b.m,inverse))return false;
+    HandFingerPose::Affine delta={};NativeVisualReplay::MountMultiply(a.m,inverse,delta.m);
+    if(!ControllerGripPose::Rigid(delta.m))return false;
+    auto rotation=HandFingerPose::Rotation(delta);if(!HandFingerPose::Normalize(rotation))return false;
+    const float zero[3]={};const auto rigid=HandFingerPose::Transform(rotation,zero);
+    if(!HandFingerPose::Rigid(rigid))return false;
+    float result[9];for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)result[r*3+c]=rigid.m[r*4+c];
+    std::memcpy(out,result,sizeof(result));return true;
+}
 // These are deliberately different attachment contracts. Keep the complete
 // named aim orientation and move its origin to the supplied anatomical/grasp
 // point. A missing palm component may use an advertised grip point, never the
