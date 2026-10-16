@@ -1,3 +1,9 @@
+# C106 right arm disappearance verified resolved (2026-10-15)
+
+Dustin confirmed in his headset that the right arm no longer disappears with the
+reported movement. C106 is accepted for this fix. No further capture is needed.
+This supersedes the pending headset acceptance below; preserve his active session.
+
 # C106 right sleeve correction pending headset acceptance
 
 Actual C104 hardware poses reproduced 268 right-only dropouts with valid tracking.

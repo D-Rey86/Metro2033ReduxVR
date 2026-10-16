@@ -1,3 +1,15 @@
+# C106 accepted: right arm disappearance resolved (2026-10-15)
+
+Dustin tested the installed C106 and confirmed: "That fixed it, the right arm
+isn't disappearing anymore." The reported right wrist/forearm separation dropout
+is now verified resolved by the user's headset test. This supersedes the pending
+retest and capture instructions below. No additional recording is required.
+Preserve the active game and SteamVR session; no restart or settings changes.
+Source fix: 1284dbe on codex/shared-gun-alignment. Installed binary hashes and
+captured-pose evidence remain documented below. This confirmation concerns the
+reported arm disappearance; it does not claim a new exhaustive two-hand visual
+or all-controller hardware test.
+
 # C106 installed: actual right-sleeve dropout diagnosed; headset retest pending
 
 The normal-runtime C104 hardware recording reproduced Dustin's right-only sleeve
