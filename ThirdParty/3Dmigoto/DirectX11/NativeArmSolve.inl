@@ -44,7 +44,7 @@ static bool Body(const float identity[12]){
 }
 static bool Allowed(){
     const unsigned steps=unsigned(sizeof(kWeaponScaleSteps)/sizeof(kWeaponScaleSteps[0]));
-    return ArmProbe::requested && VRPose::IsGameplayModeActive() && !VRPose::IsNativeMainMenuCached() && !VRMenu::IsOpen()
+    return ArmProbe::requested && VRPose::IsGameplayModeActive() && !VRPose::IsNativeMainMenuCached()
 
         && !VRPose::NativeScriptedHandAssemblyActive()
         && (!VRPose::NativeScriptedViewmodelActive()||ArmGeometryCore06::family==HandArmFamily::Kind::Late)

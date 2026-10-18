@@ -22946,6 +22946,8 @@ static bool ApplyFreeHandFingerPose(bool left,float*palette,size_t count,bool ex
     if(!G||!VRPose::GetFreeHandFingerCurls(left,curls))return false;
     static HandArticulation::Runtime leftRig,rightRig,lateLeftRig,lateRightRig;
     HandArticulation::Runtime &rig=lateVisible?(left?lateLeftRig:lateRightRig):(left?leftRig:rightRig);
+    HandArticulation::Runtime* selected=&rig;
+    bool preserveClosed=exactClosed;
     const wchar_t*path=lateVisible
         ?(left?L"VisualGestures/native-hands/late-visible-left.rig":L"VisualGestures/native-hands/late-visible-right.rig")
         :(left?L"VisualGestures/native-hands/normal-left.rig":L"VisualGestures/native-hands/normal-right.rig");
@@ -22971,11 +22973,15 @@ static bool ApplyFreeHandFingerPose(bool left,float*palette,size_t count,bool ex
         if(item>=4||!(mask&(1u<<item)))return false;
         const float pressure=curls[2];curls[0]=1;
         for(unsigned i=1;i<5;++i)curls[i]=pressure;
-        return holding[BodyThrowableHeldGeometry::GripProfile(item)].Apply(G->frame_no,curls,palette,count,false);
+        selected=&holding[BodyThrowableHeldGeometry::GripProfile(item)];
+        preserveClosed=false;
     }
 #endif
-    if(!rig.Initialize(path,palm,first))return false;
-    const bool applied=rig.Apply(G->frame_no,curls,palette,count,exactClosed);
+    if(selected==&rig&&!rig.Initialize(path,palm,first))return false;
+    // Every successfully remapped late pose uses the same parent/contact
+    // chart. A held-item return here used to omit the marker and revoke its
+    // own physical hand reference on the frame following acquisition.
+    const bool applied=selected->Apply(G->frame_no,curls,palette,count,preserveClosed);
     if(applied&&!left&&lateVisible)sLateVisibleFreeRightFrame=G->frame_no;
     return applied;
 }

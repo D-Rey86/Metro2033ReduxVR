@@ -1,3 +1,89 @@
+# C111 installed: knife pickup, holstered calibration and menu arms (2026-10-18)
+
+Dustin's 2026-10-17 23-56-29 recording showed four failures: knife acquisition,
+missing IK sleeves in the VR menu, distorted holstered right hand during Equipment
+Placement, and distorted right arm in native pause. Reproduced in his current
+Dungeon checkpoint, native Late family 2. Continued codex/left-arm-knife-holder
+from C108/e206ceb25b77b3d08e64bd0033a4ec386a8ef80a. No push/publication.
+
+C111 Release x64 is installed in H:/Games/Steam/steamapps/common/Metro 2033 Redux.
+DLL SHA256: 5F446592DBE2E7091BE2F7150C5990226001CD6EF5471B9B71214939E96E9031
+PDB SHA256: 452DB67D9E971711609DC2100F393372C60865C487398883B8AC5F25AB0E87CF
+IK remains enabled. Private Metro and SteamVR were closed. All 40 protected
+non-binary paths match the NEW pre-test baseline, including the current Dungeon
+autosave, personal calibration and normal OpenVR/SteamVR configuration. Private
+arm fits were archived, so the user's original absent-file/default state remains.
+Headset retest is pending; no further recording is required for that retest.
+
+Evidence/rollback root, ignored and on D:
+D:/Projects/Metro2033ReduxVR-Public/Builds/arm-knife-regressions-20261018/
+runtime-baseline.json + runtime-baseline/ are the NEW October 18 baseline.
+restore.ps1/restored.json protect the user files; do not rerun over a newer user
+session. restore-baseline-build.ps1 restores the pre-task C108 DLL/PDB only, with
+the game closed. candidates/c111-menu-knives-release-01 has the build, sealed
+97 runtime source/rig hashes and logs. runtime-results.json summarizes checks.
+
+Measured causes and fixes:
+- NativeArmRequest and NativeArmSolve explicitly disabled IK for VRMenu::IsOpen.
+  UpdateEquipmentBodyFrame also invalidated its body snapshot and epoch there.
+  All three now continue current-frame visual publication in that menu. Existing
+  gameplay/main-menu/authored/tracking/scale gates remain; no old-frame rendering
+  fallback or relaxed rigidity check was introduced. Equipment actions still
+  have their existing menu/calibration exclusions.
+- GetFreeHandFingerCurls excluded VR menu, pause and equipment calibration. The
+  late right-hand route depends on its successful anatomical palette remap, so
+  that exclusion reverted the visible hand/parent and stopped publishing current
+  contact bounds. Visual finger posing now continues in those modes, while
+  charger/journal/authored ownership and input freshness retain their gates.
+- A separate early return in ApplyFreeHandFingerPose applied the held throwable
+  palette before setting sLateVisibleFreeRightFrame. Actual right knife pickup
+  lasted one frame, then lost its physical reference and cancelled. C110's
+  compile-time diagnostic cancellation record proved enabled=1, grip=1 but
+  right hand valid/free=0. Free and holding rigs now use one common successful
+  application/marker path. The marker still requires a valid remap and asset.
+- The optional cancellation trace is behind METRO_IK_DIAGNOSTICS. That flag,
+  native trial and harness are OFF in C111; the trace symbol is absent. No new
+  release logging, device search, physics query, surface or GPU readback.
+
+Runtime evidence (private simulated controllers, actual game/rendering):
+- C108 baseline-placement-step00.png reproduces the holstered Late arm distortion.
+  C109-holstered-placement and C109-open-menu show the corrected pose and sleeves;
+  c109-pause02 also verifies native pause with actual pause state=1.
+- C110 proves holstered right-grip arm placement acquisition, movement/rotation,
+  and save (owner 1, statuses 17 then 18). An initial malformed numeric fixture
+  was rejected and is NOT evidence of an interaction failure.
+- FINAL C111 in Dungeon: c111-throw.jsonl has 320 held right-knife samples; all
+  have both IK arms ready and a valid right reference. Move/hold/release consumed
+  exactly one native knife: stock [5,5,5,5] -> [4,5,5,5], native consume ack=1.
+  c111-throw-step02.png visibly shows the knife held in the right hand.
+- FINAL C111 holstered placement: c111-placement.jsonl has 615 coherent samples,
+  all with current right remap; owner 1 in 322 samples, followed by saved status
+  18. c111-placed-fit.txt archives the actual saved arm-relative position/rotation.
+- FINAL C111 Late VR menu and pause: readyMask=3, same-frame right remap, menu
+  open=1 / native pause=1 respectively; c111-menu and c111-pause-view pixels agree.
+- FINAL C111 normal outfit, Dead City: normal-menu and normal-pause have family=0,
+  readyMask=3 and stagedFrame=flushedFrame=solve frame. Captures visibly retain
+  both sleeves and the gun in the separate normal deferred rendering path.
+- Startup data behind a loading screen and shoulder requests before gameplay
+  entry were not counted as visible gameplay proof. Steam -applaunch 286690 was
+  needed this session: direct EXE launches exited 53. Private vrserver log confirms
+  the Steam game connected to the private MetroSim profile. No normal bindings
+  or controller-specific offsets were changed.
+
+Static verification: full Release build, ten existing focused C++ suites, native
+articulation runtime endpoint/isolation tests, 6,426 controller-hand mount cases,
+three late-palette remap tests, binary audit (36 development names absent),
+git diff --check and unchanged 97-file source/rig seal passed. Existing linker
+missing-PDB warnings only. Static checks are not runtime/headset proof.
+
+Not claimed: physical-controller/headset acceptance, exhaustive whole-game or
+Armory/Opening visual retests, GPU frame-time qualification. Accepted hand/gun
+mount transforms, -5.40 shared gun pitch, shoulder defaults, watch, throws and
+grenade/body layout are unchanged. Retest the reported four behaviors normally;
+Equipment Placement must be OFF for ordinary knife acquisition/throwing.
+
+---
+
 # C108 installed: left IK arm knife holder and arm-relative calibration (2026-10-17)
 
 Task: move the existing knife/holder to the left arm and let Dustin reposition it

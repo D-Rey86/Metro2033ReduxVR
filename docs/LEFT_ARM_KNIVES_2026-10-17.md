@@ -44,3 +44,10 @@ once from the audited native bind rig and measured sleeve/holder bounds.
 Verification and exact installed hashes are recorded in the current
 `docs/AI_HANDOFF.md`. Synthetic runtime checks establish attachment and input
 behavior; physical headset comfort and preferred placement remain Dustin's check.
+
+The October 18 C111 update fixes late-outfit right-hand knife retention and
+holstered Equipment Placement. Free and held poses now retain the same current
+anatomical attachment publication. IK sleeves and the free-hand pose also remain
+active in the VR and native pause menus; those menus still block equipment actions.
+Private in-game checks verified right-hand pickup, sustained holding, native throw
+consumption, arm-relative placement/save, and normal/Late outfit menu rendering.

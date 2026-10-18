@@ -4413,7 +4413,7 @@ namespace VRPose {
 		const auto& hmd = sFrameRenderPoses[vr::k_unTrackedDeviceIndex_Hmd];
 		const float* h = &hmd.mDeviceToAbsoluteTracking.m[0][0];
 		if (!sFrameRenderPosesValid || !hmd.bPoseIsValid || !hmd.bDeviceIsConnected
-			|| !IsGameplayModeActive() || VRMenu::IsOpen() || VRMenu::GetSettings().gamepadMode
+			|| !IsGameplayModeActive() || VRMenu::GetSettings().gamepadMode
 			) {
 			ResetEquipmentBodyFrame(); return;
 		}
@@ -11175,8 +11175,10 @@ static int ThrowableReservedItem();
         sFingerInputTick=clockValid?clock.QuadPart:0;ReleaseSRWLockExclusive(&sFingerInputLock);
     }
     bool GetFreeHandFingerCurls(bool left,float out[5]){
-        if(!out||!IsGameplayModeActive()||VRMenu::IsOpen()||VRMenu::GetSettings().gamepadMode
-            ||IsPauseMenuExpected()||IsEquipmentCalibrationActive()||IsJournalPresented()
+        // Menus/calibration own actions, not the free hand's visual pose. Late
+        // outfits also need this remap for their palm parent and contact chart.
+        if(!out||!IsGameplayModeActive()||VRMenu::GetSettings().gamepadMode
+            ||IsJournalPresented()
             ||ScriptedHandPerformanceActive())return false;
         // The retained charger owns its calibrated holding/pumping poses even
         // after grip release. Reuse the existing exact native body heartbeat.

@@ -12,6 +12,9 @@ static volatile LONG sThrowableHeldHand=-1;
 static volatile LONG sThrowableProfilesReady[2]={};
 static volatile LONG sThrowableNativePending=0;
 static PhysicalThrowables::Interaction sHeadAimedThrowInteraction;
+#if defined(METRO_IK_DIAGNOSTICS)
+static volatile unsigned sThrowableCancelTrace[14]={};
+#endif
 static bool HeadAimedNativeReleaseEnabled(){return true;}
 static bool ThrowableOwnsHand(unsigned hand){return InterlockedCompareExchange(&sThrowableHeldHand,0,0)==LONG(hand);}
 void SetThrowableHandProfilesReady(bool left,unsigned mask){InterlockedExchange(&sThrowableProfilesReady[left?0:1],LONG(mask&15));}
@@ -174,6 +177,15 @@ static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,
             ||(sHeadAimedThrowInteraction.Owner()==int(h)&&!hand.grip)))hand.contact=FindThrowablePickup(snapshot,h,stock);
     }
     const auto event=sHeadAimedThrowInteraction.Update(c);
+#if defined(METRO_IK_DIAGNOSTICS)
+    if(event.action==Action::Cancel){
+        const unsigned trace[14]={snapshot.frame,unsigned(event.action),unsigned(c.enabled),
+            unsigned(c.hands[0].valid),unsigned(c.hands[0].free),unsigned(c.hands[0].grip),
+            unsigned(c.hands[1].valid),unsigned(c.hands[1].free),unsigned(c.hands[1].grip),
+            unsigned(c.epoch),unsigned(c.epoch>>32),sGasMaskVisualFrame,unsigned(sGasMaskVisualKnown),event.hand};
+        for(unsigned i=0;i<14;++i)sThrowableCancelTrace[i]=trace[i];
+    }
+#endif
     if(event.action==Action::Release){
         Release release;
         if(sHeadAimedThrowInteraction.GetRelease(release)){

@@ -4,7 +4,7 @@ static bool requested=false;static unsigned requestFrame=~0u;
 static void BeginFrame(){
  if(requestFrame!=G->frame_no){
   requestFrame=G->frame_no;requested=VRMenu::GetSettings().ikArms;
-  sArmPaletteCaptureEnabled=requested&&!VRMenu::IsOpen()
+  sArmPaletteCaptureEnabled=requested
    &&VRPose::IsGameplayModeActive()&&!VRPose::IsNativeMainMenuCached();
  }
 }
