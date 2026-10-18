@@ -6,6 +6,7 @@
     static bool attemptedThrowables=false;
     static Boundary throwableGate;
     static unsigned throwableFrame=~0u;
+    static unsigned throwableArmRevision=~0u;
     static bool throwablePoseValid=false;
     static VRPose::ThrowableHolder holders[4];
     static float throwableParent[8][12];
@@ -42,11 +43,14 @@
         VRPose::SetThrowableVisualReady(SUCCEEDED(result));
         LogInfo("Body throwable visuals: asset initialization %08X\n",unsigned(result));
     }
-    if(throwableFrame!=frame){
+    const unsigned armRevision=VRPose::LeftArmEquipmentRevision();
+    if(throwableFrame!=frame||throwableArmRevision!=armRevision){
         throwableFrame=frame;
+        throwableArmRevision=armRevision;
         throwablePoseValid=throwable[4]&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid
             &&VRPose::GetThrowableHolders(holders);
         for(unsigned i=0;i<4&&throwablePoseValid;++i){
+            if(!holders[i].valid)continue;
             float mesh[12];BodyThrowableGeometry::MeshToMount(i,mesh);
             throwablePoseValid=ComposeHeadCenteredMount(holders[i].mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],mesh,throwableParent[i]);
             if(!i){BodyThrowableGeometry::MeshToMount(4,mesh);
@@ -83,7 +87,7 @@
                     eye.liveTextures[3]=textures[0].Get(baseDevice.Get(),frame,phase,current);
                 }
                 for(unsigned i=0;i<4&&passed;++i){
-                    if(!i){memcpy(instance,throwableParent[4],12*sizeof(float));
+                    if(!i&&holders[i].valid){memcpy(instance,throwableParent[4],12*sizeof(float));
                         passed=throwable[4]->ForReplay(0)->ReplayStereo(context,eyes);}
                     if(passed&&holders[i].item){memcpy(instance,throwableParent[i],12*sizeof(float));
                         if(i){grenadeCounts[i-1].Update(context,holders[i].count,holders[i].counter);

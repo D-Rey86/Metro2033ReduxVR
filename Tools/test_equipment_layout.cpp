@@ -158,7 +158,7 @@ int main(int argc,char** argv){
     fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 2\n",file);
     for(unsigned i=0;i<Count-1;++i){fprintf(file,"%u",i);for(float v:defaults.mounts[i])fprintf(file," %.9g",v);fputs("\n",file);}fclose(file);
     loaded=LoadEquipmentLayout();same(defaults.mounts[0],loaded.mounts[0],Count*12);
-    static_assert(sizeof(EquipmentGrab::Settings)==5*3*sizeof(float),"Existing grab layout must remain five items");
+    static_assert(sizeof(EquipmentGrab::Settings)==EquipmentLayout::Count*3*sizeof(float),"Every equipment item needs three grab-size axes");
     EquipmentGrab::Settings sizes;sizes.scale[2][0]=1.75f;sizes.scale[3][2]=.5f;
     assert(SaveEquipmentGrabSettings(sizes));auto loadedSizes=LoadEquipmentGrabSettings();
     assert(!memcmp(&sizes,&loadedSizes,sizeof(sizes)));

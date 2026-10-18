@@ -6,6 +6,9 @@ static volatile LONG sEquipmentCalibrationActive=0,sEquipmentCalibrationCommand=
 static volatile LONG sEquipmentCalibrationKind=0,sEquipmentGrabSelected=-1;
 static EquipmentGrab::Settings sEquipmentGrabSettings;
 static SRWLOCK sEquipmentGrabLock=SRWLOCK_INIT;
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "ArmEquipmentStorage.inl"
+#endif
 bool IsEquipmentGrabCalibrationActive(){return IsEquipmentCalibrationActive()&&InterlockedCompareExchange(&sEquipmentCalibrationKind,0,0)==1;}
 void ToggleEquipmentGrabCalibration(){InterlockedExchange(&sEquipmentCalibrationCommand,3);}
 void ResetEquipmentGrabSizes(){InterlockedExchange(&sEquipmentCalibrationCommand,4);}
@@ -19,11 +22,15 @@ void ResetEquipmentLayout(){InterlockedExchange(&sEquipmentCalibrationCommand,2)
 const char* EquipmentCalibrationStatus(){
     static const char* messages[]={"EITHER GRIP: PICK UP / PLACE", "PLACEMENT SAVED", "SAVE FAILED - PLACEMENT RESTORED",
         "STOW LIGHTER / CHARGER AND CLOSE JOURNAL", "DEFAULT BODY LAYOUT RESTORED", "INVALID LAYOUT FILE - USING DEFAULTS", "INVALID GRAB FILE - USING DEFAULTS", "GRAB SIZES SAVED", "SAVE FAILED - GRAB SIZES RESTORED", "DEFAULT GRAB SIZES RESTORED",
-        "CLOSE MENU / HOLD EITHER GRIP TO MOVE SHOULDERS", "SHOULDER FIT SAVED", "SAVE FAILED - SHOULDER FIT RESTORED", "SHOULDER DRAG CANCELLED - FIT RESTORED", "INVALID SHOULDER FIT - USING DEFAULT", "DEFAULT SHOULDER FIT RESTORED"};
+        "CLOSE MENU / HOLD EITHER GRIP TO MOVE SHOULDERS", "SHOULDER FIT SAVED", "SAVE FAILED - SHOULDER FIT RESTORED", "SHOULDER DRAG CANCELLED - FIT RESTORED", "INVALID SHOULDER FIT - USING DEFAULT", "DEFAULT SHOULDER FIT RESTORED",
+        "INVALID ARM KNIFE FIT - USING DEFAULT", "KNIFE: MOVE / ROTATE; GRIP TO ATTACH", "ARM KNIFE PLACEMENT SAVED", "ARM KNIFE SAVE FAILED - RESTORED", "ARM KNIFE PLACEMENT CANCELLED"};
     const LONG i=InterlockedCompareExchange(&sEquipmentCalibrationStatus,0,0);
-    return messages[i>=0&&i<16?i:0];
+    return messages[i>=0&&i<21?i:0];
 }
 static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point original,float out[12]){
+#if defined(METRO_SHARED_BODY_GRAB)
+    if(id==EquipmentLayout::Knife&&ArmKnifeAttachmentEnabled())return ArmKnifeMount(body,out);
+#endif
     AcquireSRWLockShared(&sEquipmentLayoutLock);
     const bool ok=EquipmentLayout::Pose(sEquipmentLayout,id,body,original,out);
     ReleaseSRWLockShared(&sEquipmentLayoutLock);return ok;

@@ -12,6 +12,9 @@ static void Select(ID3D11DeviceContext1* context,HandArmFamily::Kind family){
     const auto gen=StereoTwin::gViewGeneration;
     if(owner==context&&generation==gen&&ArmGeometryCore06::family==family)return;
     owner=context;generation=gen;++serial;ready=false;pairs=0;
+#if defined(METRO_SHARED_BODY_GRAB)
+    VRPose::ResetLeftArmEquipmentFrame();
+#endif
     ArmGeometryCore06::family=family;ArmGeometryCore06::ResetReference();
     ArmGeometry06::inferredFit=false;ArmGeometry06::bodyReady=false;
     ArmGeometry06::frame=~0u;ArmGeometry06::readyMask=0;sArmSleeveStagedFrame=~0u;

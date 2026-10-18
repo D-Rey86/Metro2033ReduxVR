@@ -30,10 +30,10 @@ def approved_rows(name, header, count, width):
 
 layout = (SOURCE / "EquipmentLayout.h").read_text()
 table = layout.split("static const float defaults[Count][12]={", 1)[1].split("};", 1)[0]
-exact(floats(table), approved_rows("approved_vr_equipment_layout.txt", "METRO_BODY_LAYOUT 1", 5, 12))
+exact(floats(table), approved_rows("approved_vr_equipment_layout_2026-10-09.txt", "METRO_BODY_LAYOUT 2", 9, 12))
 grab = (SOURCE / "EquipmentGrabGeometry.h").read_text()
 table = grab.split("Settings() : scale", 1)[1].split("{}", 1)[0]
-exact(floats(table), approved_rows("approved_vr_equipment_grab_sizes.txt", "METRO_GRAB_SIZES 1", 5, 3))
+exact(floats(table), approved_rows("approved_vr_equipment_grab_sizes.txt", "METRO_GRAB_SIZES 1", 5, 3) + [1.0] * 12)
 pose = (SOURCE / "VRPose.cpp").read_text()
 position = pose.split("sVariantChargerRightPosition[2][3] = {", 1)[1].split("};", 1)[0]
 rotation = pose.split("sVariantChargerRightRotation[2][3] = {", 1)[1].split("};", 1)[0]
@@ -43,4 +43,4 @@ for name in ("kChargerCalibrationEnabled", "kChargerRightHandCalibrationEnabled"
              "kWeaponCalibrationEnabled", "kPrologueLighterCalibrationEnabled",
              "kNonWeaponCalibrationEnabled"):
     assert f"static const bool {name} = false;" in pose, name
-print("PASS: 60 body placement, 15 grab size and 6 late charger-hand floats match accepted files exactly; temporary setup chords locked")
+print("PASS: 108 body placement, 27 grab size and 6 late charger-hand floats match accepted defaults exactly; temporary setup chords locked")

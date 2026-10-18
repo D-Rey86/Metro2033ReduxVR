@@ -1,3 +1,102 @@
+# C108 installed: left IK arm knife holder and arm-relative calibration (2026-10-17)
+
+Task: move the existing knife/holder to the left arm and let Dustin reposition it
+along/around that arm in the VR menu. Local branch: codex/left-arm-knife-holder,
+based on accepted C106 HEAD e526a5aeaf9833fe524884cf537bf0b445ad89c6.
+User authorized game and private SteamVR. No publication or push performed.
+
+C108 Release x64 is installed in H:/Games/Steam/steamapps/common/Metro 2033 Redux.
+DLL SHA256: 7F74D1D147E24A0E762824D3FF0870744F92E74D94E26ED2E94B54D7B5F36C17
+PDB SHA256: 9F4E70E34120C920F48C2F3E04619DB8A238C1DC1DCDF18631EC604ABAF227A0
+IK Arms is still enabled; the new attachment follows that setting automatically.
+Private Metro and SteamVR were closed. All 40 protected non-binary paths match
+the fresh pre-test baseline, including current saves, settings and normal OpenVR
+configuration. Only DLL/PDB differ. Private arm calibration files were archived
+and removed, so Dustin gets the embedded forearm default on his next launch.
+
+Working evidence/rollback root (ignored, on the new drive):
+D:/Projects/Metro2033ReduxVR-Public/Builds/left-arm-knives-20261017/
+Accepted C106 DLL/PDB: baseline/. Fresh current saves/settings: runtime-baseline/
+and runtime-baseline.json. Do not restore those over a later user session.
+Final source/binary seal: candidates/c108-left-arm-knives-release-01/.
+restored.json confirms the 40 exact restoration checks. No physical hardware
+capture or user action is needed to finish installation; headset comfort and
+preferred holder placement remain Dustin's check.
+
+Use VR menu > Body > Equipment Placement, close the menu, release both grips,
+touch the holder and press either grip once, release, move/rotate the controller,
+then press the same grip again to attach/save. The nearest left forearm or upper
+arm segment is chosen automatically. The right hand is easiest for the left arm.
+Disable calibration afterward. Holster the gun for normal right-hand pickup.
+See docs/LEFT_ARM_KNIVES_2026-10-17.md for persistence and reset behavior.
+
+Implementation:
+- NativeArmEquipment.inl publishes the actual completed, current-frame left
+  targets[3] upper-arm and targets[1] foretwist1 transforms after successful native
+  hand skinning. It reuses the exact sleeve StretchAtPivot operation.
+- ArmEquipmentMount.h keeps item orientation rigid and transforms attachment
+  position through the deformed bone. It inverses that exact chart when placing.
+  Six-degree-of-freedom dragging captures the picking controller offset once;
+  moving/stretching the arm underneath it does not move it off that controller.
+- ArmEquipmentSpace.h preserves the tracking-from-native-model reflection and
+  the first-eye offset exactly. Never normalize that reflected frame as a grip.
+- ArmEquipmentStorage.inl keeps render/input snapshots behind a small SRW lock.
+  Rendered item/box/count placement requires current-frame bones. Input accepts
+  the last completed frame with the existing age <= 1 contract. Reference,
+  context/generation, body epoch and recenter changes invalidate it.
+- Arm placement is a separate validated version-1 vr_knife_arm_mount.txt file;
+  explicit input placement saves atomically with a .bak. No render file access.
+  The body-local knife row remains intact for IK-off use. Grenades/other gear,
+  held throwable paths, throws, accepted hands/guns/IK fits/watch are unchanged.
+- Missing knife poses are per-slot invalidity, not a reason to suppress all
+  grenades/held objects. Cached holder data also keys on arm publication revision.
+- No new camera/surface, physics query, GPU readback, device search or per-frame
+  log. The existing native equipment replay and contextual counter are reused.
+  The bind-derived default uses measured native sleeve and holder support bounds
+  with 2 mm clearance; calibration allows further adjustment for preferred fit.
+
+Verification (static checks are not headset acceptance):
+- Release full integration compiled with articulated/shared/holster/physical/IK
+  and grip-pose paths enabled; native trial, IK diagnostics and harness disabled.
+  Sources were sealed before/after build. Only existing NktHookLib missing-PDB
+  linker warnings. C107 first integrated candidate; C108 adds only menu guidance.
+- New compiled math test: 73,091 checks, including full rotations, both segments,
+  stretch up to 1.35, chart round trips, either grip, moving arm during a drag,
+  owner non-steal, invalid data and six independent interruption causes.
+- Ten focused C++ suites pass: arm mount, throwable display, shared body input,
+  shared body grab, equipment layout, grab sizes, arm retarget, physical throwable
+  state, throwable space, native visual boundary. Native rig Python tests (5)
+  and embedded accepted-default checks pass. Two preexisting tests still assumed
+  five equipment rows; updated them to the already accepted nine-item fixture
+  and actual Count, preserving legacy five-row load coverage.
+- C107 actual Lost Tunnels gameplay: right grip moved the arm holder to the
+  upper arm and saved it; right-hand pickup after holstering held actual knife
+  item 0 in 291 captured samples. All 753 fresh arm snapshots exactly matched
+  the renderer's two solved bones. C108 reload retained that saved upper fit.
+- C108 prologue after its authored intro: 620/620 fresh snapshots exactly match
+  both actual bones. Visible upper-arm fit and Reset Placement restoring the
+  forearm mount verified. Early intro/behind-loading captures are not treated as
+  visible gameplay proof; strict freshness hides stale attachments.
+- C108 Ranger: after the car/intro, three visible movement poses show the knife
+  and holder on its own sleeve (late-view03-*.png); late-now03.json is fresh,
+  family 2. Earlier behind-loading telemetry is retained separately. Calibration
+  contact was unavailable during native authored hand ownership; not a passed
+  calibration test or grounds to invent a replacement hand contact.
+- C108 normal Dead City gameplay: 614/614 fresh snapshots exactly match actual
+  bones. final-boxes01-*.png shows the knife grab outline moving with the holder.
+  final-level-cancel-result.json proves an acquired owner 1 drag became owner -1,
+  status 20 on menu open, with saved file unchanged. Use level-head fixtures when
+  targeting a measured static world point: simulated head poses expire after
+  1 second, and a stale target is not evidence of an attachment failure.
+- Not claimed: physical-controller/headset comfort, whole-game visual coverage,
+  Armory-specific visual acceptance, or AMD/NVIDIA frame-time qualification.
+
+The C106 right-arm disappearance fix, shared gun alignment and -5.40 degree pitch
+remain accepted baseline behavior. Do not reopen those investigations for this
+feature without new evidence. No game-derived geometry/traces added to Git.
+
+---
+
 # C106 accepted: right arm disappearance resolved (2026-10-15)
 
 Dustin tested the installed C106 and confirmed: "That fixed it, the right arm

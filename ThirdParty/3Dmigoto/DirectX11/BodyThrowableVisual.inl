@@ -52,11 +52,13 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
     if(sGasMaskVisualFrame!=snapshot.frame||!sGasMaskVisualKnown)return false;
     static ThrowableHolder cached[4];static unsigned cachedFrame=~0u,cachedRecenter=~0u;
     static unsigned long long cachedEpoch=0;
+    static unsigned cachedArmRevision=~0u;
     static void* cachedPlayer=nullptr;
     void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
+    const unsigned armRevision=LeftArmEquipmentRevision();
     // Opaque meshes and transparent-stage labels consume one presentation
     // snapshot. Do not repeat the native reads, hand contacts or body transforms.
-    if(cachedFrame==snapshot.frame&&cachedRecenter==snapshot.recenter&&cachedEpoch==snapshot.body.epoch&&cachedPlayer==player){
+    if(cachedFrame==snapshot.frame&&cachedRecenter==snapshot.recenter&&cachedEpoch==snapshot.body.epoch&&cachedPlayer==player&&cachedArmRevision==armRevision){
         memcpy(out,cached,sizeof(cached));return true;
     }
     auto stock=ThrowableStockForFrame(snapshot.frame,player);
@@ -79,8 +81,10 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
     if(snapshot.body.epoch!=epoch||snapshot.frame-lastFrame>1)nearMask=0;
     epoch=snapshot.body.epoch;lastFrame=snapshot.frame;
     for(unsigned i=0;i<4;++i){float item[12];
-        if(!EquipmentMount(EquipmentLayout::Knife+i,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::Knife+i),item)
-            ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out[i].mount))return false;
+        const bool mounted=!i&&ArmKnifeAttachmentEnabled()?ArmKnifeMount(snapshot.body,item,true)
+            :EquipmentMount(EquipmentLayout::Knife+i,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::Knife+i),item);
+        out[i].valid=mounted&&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,out[i].mount);
+        if(!out[i].valid){nearMask&=~(1u<<i);if(!i)continue;return false;}
         const EquipmentBody::Point p={item[3],item[7],item[11]};
         float relative[12];
         const bool leftClose=leftValid&&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,
@@ -90,9 +94,9 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
         if(close)nearMask|=1u<<i;else nearMask&=~(1u<<i);
     }
     const auto view=BodyThrowableDisplay::Evaluate(stock,nearMask,true,IsEquipmentCalibrationActive()&&!IsEquipmentGrabCalibrationActive());
-    for(unsigned i=0;i<4;++i){out[i].count=stock.counts[i];out[i].item=(view.items&(1u<<i))!=0;out[i].counter=(view.counters&(1u<<i))!=0;}
+    for(unsigned i=0;i<4;++i){out[i].count=stock.counts[i];out[i].item=out[i].valid&&(view.items&(1u<<i))!=0;out[i].counter=out[i].valid&&(view.counters&(1u<<i))!=0;}
     memcpy(cached,out,sizeof(cached));cachedFrame=snapshot.frame;cachedRecenter=snapshot.recenter;cachedEpoch=snapshot.body.epoch;
-    cachedPlayer=player;
+    cachedPlayer=player;cachedArmRevision=armRevision;
     return true;
 }
 

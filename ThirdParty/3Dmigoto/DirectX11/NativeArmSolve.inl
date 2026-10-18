@@ -1,6 +1,9 @@
 // Experimental independent arms. Actual submitted hand/gun parents remain authoritative.
 #include "HandArmEligibility.h"
 namespace ArmGeometry06 {
+#if defined(METRO_SHARED_BODY_GRAB)
+static void PublishArmEquipment();
+#endif
 
 #include "NativeArmClavicle.inl"
 static unsigned bodyGeneration=~0u,frame=~0u,readyMask=0,trackedHands=0;
@@ -92,7 +95,11 @@ static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[
     if(ArmGeometryCore06::family==HandArmFamily::Kind::Normal){
         if(!ArmGeometryCore06::Skin(targets,parent,false,left,bit,out))return false;
     }else if(!ArmGeometryCore06::SkinCombined(targets,parent,side,out))return false;
-    ARM_DIAGNOSTIC(++handApplies[side]);return true;
+    ARM_DIAGNOSTIC(++handApplies[side]);
+#if defined(METRO_SHARED_BODY_GRAB)
+    if(left)PublishArmEquipment();
+#endif
+    return true;
 }
 static bool Sleeve(float out[1024],float parent[12],unsigned* sides){
     if(!sides||!BeginFrame()||!readyMask)return false;

@@ -1,5 +1,9 @@
 #pragma once
 #include <cstdint>
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "ArmEquipmentMount.h"
+#include "ArmEquipmentSpace.h"
+#endif
 #if defined(METRO_CONTROLLER_GRIP_POSES)
 #include "ControllerGripPose.h"
 #endif
@@ -41,9 +45,12 @@ namespace VRPose {
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
     bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds=nullptr,const float* modelGrip=nullptr);
-    struct ThrowableHolder { float mount[12]; std::uint32_t count; bool item,counter; };
+    struct ThrowableHolder { float mount[12]; std::uint32_t count; bool item,counter,valid; };
     void SetThrowableVisualReady(bool ready);
     bool GetThrowableHolders(ThrowableHolder out[4]);
+    bool PublishLeftArmEquipmentFrame(const ArmEquipment::Frame& frame,const ArmEquipment::Placement& defaultPlacement);
+    void ResetLeftArmEquipmentFrame();
+    unsigned LeftArmEquipmentRevision();
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
     bool GetFreeHandFingerCurls(bool left,float out[5]);
