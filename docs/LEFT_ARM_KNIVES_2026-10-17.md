@@ -38,8 +38,8 @@ invalidate the sample. Missing knife poses do not suppress grenades or a held it
 
 No controller-model offsets, extra camera, render surface, physics query, GPU
 readback or per-frame diagnostic logging are added. Existing equipment assets,
-stereo rendering and input poses are reused. Default placement is constructed
-once from the audited native bind rig and measured sleeve/holder bounds.
+stereo rendering and input poses are reused. The embedded default is Dustin's
+saved forearm placement approved on October 19, including its full local rotation.
 
 Verification and exact installed hashes are recorded in the current
 `docs/AI_HANDOFF.md`. Synthetic runtime checks establish attachment and input
@@ -51,3 +51,19 @@ anatomical attachment publication. IK sleeves and the free-hand pose also remain
 active in the VR and native pause menus; those menus still block equipment actions.
 Private in-game checks verified right-hand pickup, sustained holding, native throw
 consumption, arm-relative placement/save, and normal/Late outfit menu rendering.
+
+The October 19 C112 update separates equipment from sleeve pronation. It captures
+the completed position-driven IK targets before wrist twist is applied, then uses
+those targets and the existing stretch operation for the holder, pickup volume,
+count and placement calibration. Moving the arm still transports the holder;
+rolling the wrist no longer spins it around the arm. The sleeve and watch retain
+their original twist animation. Saved placements keep their local coordinates;
+their attachment frame now excludes wrist roll, so they no longer describe a
+fixed point on the twisting cloth. Clearance remains part of placement calibration.
+
+Private Dungeon checks held the actual anatomical wrist fixed through a full
+controller roll: the holder's tracking-space position varied by less than
+0.000001 metres and its basis by less than 0.000001 per component, while the sleeve
+twist changed. Right-hand pickup/hold/throw, placement/save, reset to the embedded
+default, VR-menu arms and native-pause arms passed. These are synthetic runtime
+checks; headset feel and preferred cloth clearance still need Dustin's review.

@@ -1,3 +1,64 @@
+# C112 installed: approved knife default and stable arm mount (2026-10-19)
+
+Dustin approved the currently saved arm knife placement as the embedded default
+and requested that controller/wrist rotation stop rolling the holder around the
+arm. Continued codex/left-arm-knife-holder from 4b041a1a47c26387480d636b685da9e913d93311.
+No publication or push. No changes to guns, watch or IK skinning.
+
+Installed Release x64: Builds/arm-knife-default-20261019/candidates/c112-stable-arm-default-01.
+DLL SHA256: 32B77CDAE141E3A738D9425A5DC10A3A47070585570B7CC1015157D1A39E2BCB
+PDB SHA256: FCE5B99D45E57C6BDD3646B383548BA67E2961DF18C8D787A9B188115A2AF972
+IK and the existing shared/physical throwable features remain enabled; native
+throw trial, IK diagnostics and test harness remain OFF.
+
+Root cause (SOURCE): NativeArmEquipment used targets[1], the middle forearm
+deformer AFTER ArmForearmTwist06 distributed wrist pronation. Its orientation
+and off-axis attachment position therefore rolled with the hand. NativeArmSolve
+now captures the two LEFT equipment targets immediately after SolveSide and
+before ApplySide. Publication remains gated by current-frame readyMask and
+successful hand skinning. It still uses the same elbow/wrist endpoints, stretch,
+epoch, reference, outfit and recenter identity. All render/count/grab/calibration
+consumers continue to share this one mount. Sleeve/watch keep twisted targets.
+This is an arm frame without wrist roll, not a fixed point on twisting cloth.
+Existing v1 local coordinates are retained, with no guessed controller trim or
+latched initial-controller pose. Cloth clearance remains user-calibratable.
+
+ArmEquipmentDefault.h embeds the user's exact 12 saved float32 coefficients on
+Forearm (segment 1), approved fixture Tools/fixtures/approved_vr_knife_arm_mount_2026-10-19.txt.
+Missing files and Reset Placement use this default. The user's actual file is
+preserved byte-for-byte; no private placement is left installed.
+
+Verification (STATIC/CPU): ten focused C++ suites passed. The new shipping-solver
+and pronation test passed 23,524 checks, including full wrist rolls at three arm
+positions and bit-exact default comparison with the freshly backed-up user file.
+All 98 sealed build source paths matched at completion. Existing external
+NktHookLib debug-PDB link warnings only; Release x64 built successfully.
+
+Verification (LIVE private Metro Dungeon/Late outfit, null HMD and MetroSim):
+- Full wrist roll, controller translation adjusted from the measured anatomical
+  wrist offset to keep the wrist stationary: 846 coherent samples; zero wrong
+  equipment frames. Holder tracking position span <=5.97e-8 m; basis maximum
+  component change 3.28e-7. Sleeve vs mount twist varied 6.58..173.42 degrees.
+- Right-hand knife pickup/hold/throw: 361 held samples, both arms ready in all;
+  native knife stock 5 -> 4, exactly one consumption.
+- Holstered right-hand Equipment Placement: 244 owned samples with both arms
+  ready; status 17 acquisition -> 18 saved. Reset Placement wrote the exact
+  approved default. VR menu and native pause both had readyMask=3.
+- Reviewed rendered wrist-roll, held knife and menu views. No headset comfort,
+  cloth clearance or physical-controller validation claim is made.
+
+Private Metro and SteamVR closed. All 42 protected non-binary paths match the
+FRESH Oct 19 baseline (saves, calibration, normal OpenVR/SteamVR settings, etc.).
+Candidate DLL/PDB remain installed. Receipts and read-only traces are in the
+ignored Builds/arm-knife-default-20261019 directory; runtime-check.py records
+fixed-wrist invariance and source/binary hashes remain there. The previous
+working DLL/PDB and fresh current settings are in runtime-baseline/.
+
+Next: Dustin's headset review of the stabilized mount and cloth clearance.
+No further computer intervention is required before he launches normally.
+
+---
+
 # C111 installed: knife pickup, holstered calibration and menu arms (2026-10-18)
 
 Dustin's 2026-10-17 23-56-29 recording showed four failures: knife acquisition,

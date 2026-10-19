@@ -11,6 +11,12 @@ static unsigned bodyGeneration=~0u,frame=~0u,readyMask=0,trackedHands=0;
 static unsigned attempts[2]={},solves[2]={},handApplies[2]={};
 #endif
 static float targets[8][12]={};
+#if defined(METRO_SHARED_BODY_GRAB)
+// Same-frame position-driven IK targets, captured before sleeve pronation.
+// Equipment follows the arm and its stretch without rolling around it when
+// the wrist rotates. Skinning and the watch still use the original targets.
+static float equipmentTargets[2][12]={};
+#endif
 #if defined(METRO_IK_DIAGNOSTICS)
 static float wrists[2][12]={},submittedParents[2][12]={},palmSkins[2][12]={};
 #endif
@@ -86,8 +92,11 @@ static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[
         if(!HandFingerPose::Rigid(p)||!HandFingerPose::Rigid(palm)){twistValid[side]=false;return false;}
         NativeVisualReplay::MountMultiply(palm.m,ArmGeometryCore06::Bindings()->palmBind[side].m,posedPalm);
         NativeVisualReplay::MountMultiply(parent,posedPalm,wrist);bool adjusted=false,held=false;double next;
-        if(!ArmGeometryCore06::SolveSide(side,wrist,shouldersView[side],bodyView,claviclesView[side],staged,&adjusted)
-            ||!ArmForearmTwist06::ApplySide(side,staged,wrist,twistValid[side]?twistAngles+side:nullptr,&next,&held)){twistValid[side]=false;return false;}
+        if(!ArmGeometryCore06::SolveSide(side,wrist,shouldersView[side],bodyView,claviclesView[side],staged,&adjusted)){twistValid[side]=false;return false;}
+#if defined(METRO_SHARED_BODY_GRAB)
+        if(left){memcpy(equipmentTargets[ArmEquipment::Upper],staged[3],48);memcpy(equipmentTargets[ArmEquipment::Forearm],staged[1],48);}
+#endif
+        if(!ArmForearmTwist06::ApplySide(side,staged,wrist,twistValid[side]?twistAngles+side:nullptr,&next,&held)){twistValid[side]=false;return false;}
         memcpy(targets+side*4,staged,sizeof(staged));ARM_DIAGNOSTIC(memcpy(wrists[side],wrist,48);memcpy(submittedParents[side],parent,48);memcpy(palmSkins[side],palm.m,48));
         twistAngles[side]=next;ARM_DIAGNOSTIC(twistHeld[side]=held;clavicleAdjusted[side]=adjusted);twistValid[side]=true;
         previousFrame[side]=G->frame_no;previousGeneration[side]=generation;previousEpoch[side]=bodyEpoch;readyMask|=bit;ARM_DIAGNOSTIC(++solves[side]);
