@@ -1,3 +1,25 @@
+## Trench knife found under macheta — supersedes knife-only inventory (2026-10-20)
+
+Dustin selected a downloaded Sketchfab OBJ under Downloads/knife-metro-2033-redux.
+Its object/texture names wpn_sekach and macheta led to the actual Redux models:
+content/meshes/dynamic/hud/weapon/macheta/macheta.model (1857 vertices in two
+parts, 1812 triangles) and dynamic/wpn/wpn_macheta.model (1865 vertices, 1812
+triangles). Both visibly have the requested wooden grip and knuckle guard.
+The earlier filename inventory missed these because it searched knife/knive,
+not macheta. Do not claim that the pictured design is absent from Redux.
+
+Private Blender review: Builds/trench-knife-inspection-20261020/Downloaded_Knife_Review.blend
+and preview.png. 01=download, 02=native first-person, 03=native world, 04=Miller
+attachment. Original textured geometry, equal-size display only; all three
+albedos packed and reopen verified. Download OBJ: 1075 vertices / 1812 triangles,
+missing MTL; supplied albedo assigned explicitly. Bump is not recreated.
+The design matches visually; no exact vertex/topology-equivalence claim.
+Download archive includes no license file; no public redistribution approved.
+Native sources/extraction receipts/audits are local. No game changes yet;
+existing instruction is to inspect/approve Blender results before integration.
+Next integrate the selected trench knife with measured handle/grip, correct
+blade sweep/contact bounds and unchanged accepted melee/stealth behavior.
+
 ## Knife Blender comparison ready — 2026-10-20
 
 User requested the same numbered Blender selection as the gas masks. Prepared

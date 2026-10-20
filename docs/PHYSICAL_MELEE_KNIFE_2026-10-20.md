@@ -126,3 +126,17 @@ first-person throwing knife. Includes static/dynamic utensils and a bonus axe
 from the knife-prop folder. No pictured knuckle-guard trench knife was identified
 in the standalone filename search; embedded player meshes are outside this
 inventory. No game model was changed. Await selection before integration.
+
+## Correction: actual trench knife found under macheta
+
+Dustin supplied a downloaded `macheta.obj` / `wpn_sekach` model. Searching those
+names found Redux `dynamic/hud/weapon/macheta/macheta.model` and
+`dynamic/wpn/wpn_macheta.model`, both with 1,812 triangles and the requested
+knuckle-guard design. The prior standalone knife-name inventory missed them.
+A four-choice textured review is saved under
+`Builds/trench-knife-inspection-20261020/Downloaded_Knife_Review.blend`: download
+01, native first-person 02, native world 03, Miller attachment 04. Three packed
+albedos and four collections verified by reopening. No source/model/game
+replacement made yet. Download license document absent; private inspection
+is not evidence of public redistribution rights. Native game extraction is
+available for the selected design.
