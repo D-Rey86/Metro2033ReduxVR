@@ -55,3 +55,27 @@ package's sim-controller and runtime directories. Pose protocol selftest passed;
 private power.turnOffControllersTimeout=0 and pauseCompositorOnStandby=false.
 No normal SteamVR settings were edited. Runtime eye captures use the MT-built
 sim-controller/metro_sim_client.exe. Research helpers/captures are private Builds.
+
+## October 19, 2026 — holstered body visibility
+
+C113 distinguishes a completed empty primary slot from an unreadable native item.
+Previously, holstering produced kind/state FFFF/FF and the lighter lookup rejected
+that as unknown, hiding the closed body model. Both completed and pending records
+must now be explicitly FFFF/FF to report a known stowed lighter. Other invalid or
+transition states retain their previous rejection. Equipped and journal item
+lookups still use the same native cache, type checks and auxiliary animation data.
+
+Visibility is separate from action availability. An empty slot does not supply a
+native item for opening the lighter, so it cannot acquire a body lighter press or
+dispatch a native lighter action. Existing native-use restrictions remain intact;
+this fix does not implement lighter use with an empty primary slot. Native recent
+lighter draws still suppress the body copy. No render resources or transforms
+changed, and no searches, allocations, logging or readbacks were added.
+
+Private Lost Tunnels runtime comparison reproduced known=1/out=0 with the gun
+drawn and known=0/out=0 after holstering in C112. C113 retained known=1/out=0 after
+holstering and displayed the closed body model. Drawing, native left-hand lighter
+pickup/flame, torso stow and a second holster passed. CPU checks cover all four
+empty-record sentinels and mismatched states, plus the existing ownership/menu/
+journal interaction table. Exact installed hashes and restoration receipt are in
+the current AI handoff. Physical headset confirmation remains Dustin's check.

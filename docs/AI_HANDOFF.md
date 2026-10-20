@@ -1,3 +1,54 @@
+# C113 installed: body lighter remains visible when holstered (2026-10-19)
+
+Dustin accepted C112's stable arm knives, then reported that holstering the gun
+hides the body lighter. Continued codex/left-arm-knife-holder from 82f11f2.
+No push/publication. The accepted knife default/stabilization, IK, watch, gun
+alignment and other equipment render paths are unchanged.
+
+Installed Release x64 candidate:
+Builds/lighter-holster-20261019/candidates/c113-lighter-holster-02
+DLL SHA256: 9A952F1CAA66744844E494585B65A7A4F6BF0F66E8C8D875D9B5FAD812129327
+PDB SHA256: 784F94FC7BFD89515B3D7B0E4F62A612704DB33F9F5B36FC20FA955A0FAFDBD6
+Same enabled feature flags as C112; native trial/diagnostics/harness OFF.
+
+Root cause (SOURCE + LIVE): ReadLighterOut rejected kind>3. Holstering correctly
+sets completed and pending primary kind/state to FFFF/FF, so the lighter became
+unknown and GetLighterVisualTransform hid the closed copy. Confirmed on the exact
+C112 baseline: armed kind/state 1/1, known=1/out=0; holstered both FFFF/FF,
+known=0/out=0. This was an existing visibility omission, not a knife regression.
+
+LighterVisual::EmptyPrimaryStowed now recognises only the fully completed AND
+pending FFFF/FF records. ReadLighterOut returns known stowed for that case, while
+separately returning itemAvailable=false. Both input admission and queued action
+dispatch still require a native item. This preserves the existing inability to
+open a lighter with an empty primary slot; the user requested visibility, not a
+new holstered-lighter interaction. Invalid and transition records still fail.
+Equipped and journal lookups, native action restrictions and recent-native-draw
+suppression are unchanged. No renderer, transform, resource, search, allocation,
+per-frame diagnostic or GPU readback changes.
+
+Verification:
+- CPU: 256 existing lighter ownership/menu/journal checks plus 29 empty-slot /
+  transition checks; existing 80 shared input and 22 visual-boundary checks pass.
+- Release x64 builds; all sealed runtime source hashes match installed candidate.
+- LIVE private null-HMD/MetroSim, fresh current Lost Tunnels checkpoint, normal
+  outfit: C113 known=1/out=0 before AND after holstering. Reviewed matched body
+  views: the closed lighter is now present when holstered.
+- Drawing -> native left-body lighter acquisition -> open lighter/flame -> torso
+  stow -> second holster all pass. 220 coherent open-state samples in the bounded
+  grab trace. No visual/headset-feel claim beyond private compositor images.
+
+Private Metro and SteamVR closed. Fresh pre-test saves, user calibrations and
+normal OpenVR/SteamVR settings restored and hash-verified; candidate remains
+installed. Builds/lighter-holster-20261019/runtime-baseline preserves the previous
+working DLL/PDB and current user state. See restored.json/final-verification.json
+for protected path count, runtime-results.json for native state observations and
+LIGHTER_VISUAL_EQUIPMENT_2026-09-29.md for the maintained feature notes.
+
+Next: Dustin can launch normally to confirm body visibility in his headset.
+
+---
+
 # C112 installed: approved knife default and stable arm mount (2026-10-19)
 
 Dustin approved the currently saved arm knife placement as the embedded default
