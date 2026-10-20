@@ -3,6 +3,7 @@
 #include "ChargerHandleGrab.h"
 #include "HealingGeometry.h"
 #include "BodyThrowableGrab.h"
+#include "MeleeKnifeGeometry.h"
 namespace EquipmentGrab {
 constexpr unsigned Count=EquipmentLayout::Count;
 constexpr unsigned HandBoxItem=Count;
@@ -15,7 +16,7 @@ struct Settings {
         {.699999869f,1.f,.649999917f},
         {1.f,1.f,1.f},
         {.849999964f,.899999917f,.649999857f},
-        {1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f}} {}
+        {1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f}} {}
 };
 inline bool Valid(const Settings& s){
     for(const auto& item:s.scale)for(float v:item)if(!std::isfinite(v)||v<.25f||v>4.f)return false;
@@ -31,7 +32,7 @@ inline Box Base(unsigned id,float worldScale){
         {.0062255859375f*HealingVisual::Scale,.0399169921875f*HealingVisual::Scale,.00531005859375f*HealingVisual::Scale}};
     if(id==Lighter)return {{-(44.5f*3/8192+.025f),-(233.f*3/8192+.025f),-(60.f*3/8192+.025f)},
         {44.5f*3/8192+.025f,233.f*3/8192+.025f,60.f*3/8192+.075f}};
-    if(id>=Knife&&id<Count){const float* b=BodyThrowableHeldGeometry::PickupBounds(id-Knife);
+    if(id>=Knife&&id<Count){const float* b=id==EquipmentLayout::MeleeKnife?MeleeKnifeGeometry::PickupBounds():BodyThrowableHeldGeometry::PickupBounds(id-Knife);
         return {{b[0],b[1],b[2]},{b[3],b[4],b[5]}};}
     return {};
 }
@@ -58,7 +59,8 @@ inline bool Hit(unsigned id,const float relative[12],EquipmentBody::Point handHa
     }
     if(id==EquipmentLayout::Charger)return ChargerHandleGrab::CanGrab(mapped,handHalf);
     if(id==EquipmentLayout::Syringes)return HealingVisual::PickupOverlap(mapped,handHalf);
-    if(id>=EquipmentLayout::Knife)return BodyThrowableGrab::Hit(id-EquipmentLayout::Knife,mapped,handHalf);
+    if(id>=EquipmentLayout::Knife)return BodyThrowableGrab::HitBounds(id==EquipmentLayout::MeleeKnife?
+        MeleeKnifeGeometry::PickupBounds():BodyThrowableHeldGeometry::PickupBounds(id-EquipmentLayout::Knife),mapped,handHalf);
     for(unsigned a=0;a<3;++a)if(mapped[a*4+3]<base.low[a]||mapped[a*4+3]>base.high[a])return false;
     return true;
 }

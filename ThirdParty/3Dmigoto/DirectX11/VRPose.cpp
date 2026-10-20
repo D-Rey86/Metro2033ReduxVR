@@ -10500,7 +10500,10 @@ static int ThrowableReservedItem();
 #error Physical throwables require the verified weapon/equipment adapter
 #endif
 #include "PhysicalThrowableNative.inl"
+static bool MeleeOwnsHand(unsigned hand);
+static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #include "HeadAimedThrowableInput.inl"
+#include "MeleeKnifeInput.inl"
 #endif
 #endif
 #include "EquipmentCalibrationInput.inl"
@@ -11025,6 +11028,9 @@ static int ThrowableReservedItem();
 				if (manualCrouchDown || physicalCrouchPulse)
 					out |= XINPUT_GAMEPAD_B;              // Crouch Toggle
 				if (rightStickClick
+#if defined(METRO_PHYSICAL_THROWABLES)
+                    &&!MeleeOwnsHand(0)&&!MeleeOwnsHand(1)
+#endif
 #if defined(METRO_WEAPON_HOLSTER)
                     && !WeaponHolsterSuppressFire()
 #endif
@@ -11434,11 +11440,18 @@ static int ThrowableReservedItem();
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
 #if defined(METRO_PHYSICAL_THROWABLES)
+        const bool meleeGrips[2]={leftGrip,weaponGrip},meleeInputs[2]={haveLeft,haveRight};
+        const bool meleeBusy[2]={calibrationOwnsInput||sharedOtherBlocksLeft||pumpGripConsumed||lighterGripConsumed||chargerGripConsumed
+            ||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed||InterlockedCompareExchange(&sTwoHandGripAcquireAuthorized,0,0)!=0
+            ||InterlockedCompareExchange(&sThrowableHeldHand,0,0)==0,
+            calibrationOwnsInput||sharedRightRoute||InterlockedCompareExchange(&sThrowableHeldHand,0,0)==1};
+        UpdateMeleeBodyInput(meleeGrips,meleeBusy,meleeInputs);
         UpdateThrowableBodyInput(leftGrip,weaponGrip,
             calibrationOwnsInput||sharedOtherBlocksLeft||pumpGripConsumed||lighterGripConsumed||chargerGripConsumed
                 ||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed
+                ||MeleeOwnsHand(0)
                 ||InterlockedCompareExchange(&sTwoHandGripAcquireAuthorized,0,0)!=0,
-            calibrationOwnsInput||sharedRightRoute,haveLeft,haveRight,
+            calibrationOwnsInput||sharedRightRoute||MeleeOwnsHand(1),haveLeft,haveRight,
             haveLeft&&left.rAxis[1].x>.5f,haveRight&&right.rAxis[1].x>.5f);
 #endif
         InterlockedExchange(&sSharedBodyLeftBusy,!sharedRightRoute
@@ -18408,6 +18421,9 @@ static int ThrowableReservedItem();
 		unsigned __int64 arg6, unsigned __int64 arg7, unsigned __int64 arg8,
 		unsigned __int64 arg9, unsigned __int64 arg10);
 	static tProjectileCreate trampoline_ProjectileCreate = NULL;
+#if defined(METRO_PHYSICAL_THROWABLES)
+#include "MeleeKnifeNative.inl"
+#endif
 	typedef void *(*tHelsingArrowFactory)(void *factoryContext);
 	static tHelsingArrowFactory trampoline_HelsingArrowFactory = NULL;
 	static bool BuildVRWorldProjectileOrigin(const float *nativeOrigin, float out[4]);

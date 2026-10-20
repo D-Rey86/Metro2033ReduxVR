@@ -6,13 +6,14 @@
 // Body-local rigid placements. Controller dragging preserves the pickup offset;
 // saving uses the CURRENT torso frame, so head motion cannot corrupt placement.
 namespace EquipmentLayout {
-enum Item { Charger, Mask, Filter, Syringes, Lighter, Knife, Grenade, StickyGrenade, Incendiary, Count };
+enum Item { Charger, Mask, Filter, Syringes, Lighter, Knife, Grenade, StickyGrenade, Incendiary, MeleeKnife, Count };
 constexpr unsigned LegacyCount=5;
+constexpr unsigned ThrowableLayoutCount=9;
 enum Target : unsigned { Body,LeftArm,RightArm,TargetCount };
 inline EquipmentBody::Point Anchor(unsigned i) {
     static const EquipmentBody::Point p[Count]={{.05f,-.50f,.08f},{-.35f,-.70f,0},
         {-.15f,-.25f,.10f},{.12f,-.25f,.10f},{0,-.25f,.10f},
-        {-.22f,-.54f,.13f},{.13f,-.54f,.13f},{.235f,-.54f,.13f},{.34f,-.54f,.13f}};
+        {-.22f,-.54f,.13f},{.13f,-.54f,.13f},{.235f,-.54f,.13f},{.34f,-.54f,.13f},{.28f,-.70f,.04f}};
     return p[i];
 }
 struct Layout {
@@ -33,7 +34,8 @@ struct Layout {
             {-0.994665802f, 0.0341635831f, -0.0972716361f, -0.00787910074f, 0.0030131042f, 0.952722669f, 0.303822279f, -0.33354187f, 0.103052795f, 0.301913261f, -0.947744429f, 0.0382731147f},
             {0.80919987f, -0.0473700091f, 0.58562094f, 0.0891078562f, 0.111298829f, 0.991055846f, -0.073623836f, -0.517622948f, -0.576895237f, 0.124755941f, 0.807234406f, -0.0218412932f},
             {0.76555413f, 0.0102203395f, 0.643290699f, 0.156519219f, 0.0949541032f, 0.987129092f, -0.128682762f, -0.530346274f, -0.636326313f, 0.159596965f, 0.754730225f, -0.0608616471f},
-            {0.461380452f, -0.0202969611f, 0.886971414f, 0.198976323f, 0.193989038f, 0.977855325f, -0.078529954f, -0.519004405f, -0.865736306f, 0.208294436f, 0.455100536f, -0.120942354f}
+            {0.461380452f, -0.0202969611f, 0.886971414f, 0.198976323f, 0.193989038f, 0.977855325f, -0.078529954f, -0.519004405f, -0.865736306f, 0.208294436f, 0.455100536f, -0.120942354f},
+            {1,0,0,.28f,0,1,0,-.70f,0,0,1,.04f}
         };
         std::memcpy(mounts,defaults,sizeof(mounts));
         for(unsigned i=0;i<Count;++i){targets[i]=Body;arms[i]=ArmEquipment::Placement{};}

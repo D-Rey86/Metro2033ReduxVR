@@ -9,11 +9,12 @@ inline bool Valid(const Layout& layout){
 }
 inline bool Read(FILE* file,Layout& out,unsigned* fileVersion=nullptr){
     if(!file)return false;Layout candidate;unsigned version=0;
-    if(fscanf_s(file,"METRO_BODY_LAYOUT %u",&version)!=1||version<1||version>3)return false;
-    for(unsigned i=0;i<(version==1?LegacyCount:Count);++i){unsigned id=~0u;
+    if(fscanf_s(file,"METRO_BODY_LAYOUT %u",&version)!=1||version<1||version>4)return false;
+    const unsigned count=version==1?LegacyCount:version<4?ThrowableLayoutCount:Count;
+    for(unsigned i=0;i<count;++i){unsigned id=~0u;
         if(fscanf_s(file," %u",&id)!=1||id!=i)return false;
         for(unsigned j=0;j<12;++j)if(fscanf_s(file," %f",&candidate.mounts[i][j])!=1)return false;
-        if(version==3){
+        if(version>=3){
             if(fscanf_s(file," %u %u",candidate.targets+i,&candidate.arms[i].segment)!=2)return false;
             for(unsigned j=0;j<12;++j)if(fscanf_s(file," %f",candidate.arms[i].local.m+j)!=1)return false;
         }
@@ -22,7 +23,7 @@ inline bool Read(FILE* file,Layout& out,unsigned* fileVersion=nullptr){
     if(c!=EOF||!Valid(candidate))return false;out=candidate;if(fileVersion)*fileVersion=version;return true;
 }
 inline bool Write(FILE* file,const Layout& layout){
-    if(!file||!Valid(layout)||fprintf(file,"METRO_BODY_LAYOUT 3\n")<=0)return false;
+    if(!file||!Valid(layout)||fprintf(file,"METRO_BODY_LAYOUT 4\n")<=0)return false;
     for(unsigned i=0;i<Count;++i){
         if(fprintf(file,"%u",i)<=0)return false;
         for(float v:layout.mounts[i])if(fprintf(file," %.9g",v)<=0)return false;

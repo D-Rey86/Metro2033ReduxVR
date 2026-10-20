@@ -18,6 +18,7 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_melee_knife.cpp'; Extra = @() },
     @{ Source = 'test_arm_equipment_mount.cpp'; Extra = @() },
     @{ Source = 'test_equipment_attachment.cpp'; Extra = @() },
     @{ Source = 'test_physical_throwable_space.cpp'; Extra = @() },

@@ -88,3 +88,10 @@ VisualGestures/native-lighter/body/indices.bin
 VisualGestures/native-lighter/body/vertex-shader.bin
 VisualGestures/native-lighter/body/vertices.bin
 VisualGestures/native-lighter/bump.dds
+VisualGestures/native-melee-knife/albedo.dds
+VisualGestures/native-melee-knife/body/cb5.bin
+VisualGestures/native-melee-knife/body/cb8.bin
+VisualGestures/native-melee-knife/body/indices.bin
+VisualGestures/native-melee-knife/body/vertex-shader.bin
+VisualGestures/native-melee-knife/body/vertices.bin
+VisualGestures/native-melee-knife/bump.dds

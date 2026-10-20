@@ -16,7 +16,7 @@ static PhysicalThrowables::Interaction sHeadAimedThrowInteraction;
 static volatile unsigned sThrowableCancelTrace[14]={};
 #endif
 static bool HeadAimedNativeReleaseEnabled(){return true;}
-static bool ThrowableOwnsHand(unsigned hand){return InterlockedCompareExchange(&sThrowableHeldHand,0,0)==LONG(hand);}
+static bool ThrowableOwnsHand(unsigned hand){return InterlockedCompareExchange(&sThrowableHeldHand,0,0)==LONG(hand)||MeleeOwnsHand(hand);}
 void SetThrowableHandProfilesReady(bool left,unsigned mask){InterlockedExchange(&sThrowableProfilesReady[left?0:1],LONG(mask&15));}
 static ThrowableHoldingState ReadThrowableHolding(){
     AcquireSRWLockShared(&sThrowableHoldingLock);const auto state=sThrowableHolding;
@@ -30,6 +30,7 @@ static int ThrowableReservedItem(){
     const auto state=ReadThrowableHolding();return state.hand>=0?state.item:-1;
 }
 bool GetThrowableHoldingProfile(bool left,unsigned* item){
+    if(item&&GetMeleeHoldingProfile(left)){*item=0;return true;}
     if(!item||InterlockedCompareExchange(&sThrowableNativePending,0,0))return false;const auto state=ReadThrowableHolding();
     if(state.hand!=(left?0:1)||state.item<0||G->frame_no-state.frame>1)return false;
     *item=unsigned(state.item);return true;
@@ -110,7 +111,11 @@ static int AvailableBodyThrowablePickup(const EquipmentSnapshot& snapshot,unsign
     PhysicalThrowables::HandFrame frame;
     if(!GetPhysicalThrowableHand(hand!=0,&frame)||!frame.referenceValid)return -1;
     const auto stock=ThrowableStockForFrame(snapshot.frame,player);
-    return FindThrowablePickup(snapshot,hand,stock,distance);
+    float throwableDistance=1e9f,meleeDistance=1e9f;
+    const int throwable=FindThrowablePickup(snapshot,hand,stock,&throwableDistance);
+    const int melee=AvailableMeleePickup(snapshot,hand,&meleeDistance);
+    if(melee>=0&&(throwable<0||meleeDistance<throwableDistance)){if(distance)*distance=meleeDistance;return 4;}
+    if(distance)*distance=throwableDistance;return throwable;
 }
 static bool ThrowableWinsSyringeContact(const EquipmentSnapshot& snapshot,unsigned hand,int syringe){
     if(syringe<0)return false;

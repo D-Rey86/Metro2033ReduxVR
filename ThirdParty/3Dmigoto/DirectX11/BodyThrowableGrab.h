@@ -15,8 +15,7 @@ inline float CentreDistanceSquared(unsigned item,const float relative[12]){
 }
 // Actual native knife handle / grenade body AABB versus the existing measured
 // hand contact OBB. This is independent of the broad label-proximity sphere.
-inline bool Hit(unsigned item,const float relative[12],EquipmentBody::Point handHalf){
-    const float* bounds=BodyThrowableHeldGeometry::PickupBounds(item);
+inline bool HitBounds(const float* bounds,const float relative[12],EquipmentBody::Point handHalf){
     if(!bounds||!NativeVisualReplay::MountFinite(relative,12)||!EquipmentBody::Finite(handHalf)
         ||handHalf.x<=0||handHalf.y<=0||handHalf.z<=0)return false;
     float inverse[12];if(!NativeVisualReplay::MountInverse(relative,inverse))return false;
@@ -38,5 +37,8 @@ inline bool Hit(unsigned item,const float relative[12],EquipmentBody::Point hand
     for(unsigned a=0;a<3;++a){cross(edges[(a+1)%3],edges[(a+2)%3],axis);if(!overlaps(axis))return false;}
     for(const auto& a:axes)for(const auto& b:edges){cross(a,b,axis);if(!overlaps(axis))return false;}
     return true;
+}
+inline bool Hit(unsigned item,const float relative[12],EquipmentBody::Point handHalf){
+    return HitBounds(BodyThrowableHeldGeometry::PickupBounds(item),relative,handHalf);
 }
 }

@@ -24,7 +24,7 @@ int main(int argc,char** argv){
     // Independent recorded calibration is the authority for embedded defaults.
     assert(argc==3);FILE* recorded=nullptr;assert(!fopen_s(&recorded,argv[1],"r")&&recorded);
     unsigned version=0;assert(fscanf_s(recorded,"METRO_BODY_LAYOUT %u",&version)==1&&version==2);
-    for(unsigned i=0;i<Count;++i){unsigned id=~0u;float expected[12];
+    for(unsigned i=0;i<ThrowableLayoutCount;++i){unsigned id=~0u;float expected[12];
         assert(fscanf_s(recorded," %u",&id)==1&&id==i);
         for(unsigned j=0;j<12;++j)assert(fscanf_s(recorded," %f",&expected[j])==1);
         assert(!memcmp(saved.mounts[i],expected,sizeof(expected))&&ValidMount(saved.mounts[i]));
@@ -171,11 +171,11 @@ int main(int argc,char** argv){
     auto invalid=preview;invalid.mounts[Knife][0]=2;
     assert(!SaveEquipmentLayout(invalid));loaded=LoadEquipmentLayout();same(preview.mounts[0],loaded.mounts[0],Count*12);
     FILE* header=nullptr;assert(!fopen_s(&header,"vr_equipment_layout.txt","r"));
-    assert(fscanf_s(header,"METRO_BODY_LAYOUT %u",&version)==1&&version==3);fclose(header);
+    assert(fscanf_s(header,"METRO_BODY_LAYOUT %u",&version)==1&&version==4);fclose(header);
     FILE* file=nullptr;fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 1\n0 nan",file);fclose(file);
     loaded=LoadEquipmentLayout();Layout defaults;same(defaults.mounts[0],loaded.mounts[0],Count*12);
     fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 2\n",file);
-    for(unsigned i=0;i<Count-1;++i){fprintf(file,"%u",i);for(float v:defaults.mounts[i])fprintf(file," %.9g",v);fputs("\n",file);}fclose(file);
+    for(unsigned i=0;i<ThrowableLayoutCount-1;++i){fprintf(file,"%u",i);for(float v:defaults.mounts[i])fprintf(file," %.9g",v);fputs("\n",file);}fclose(file);
     loaded=LoadEquipmentLayout();same(defaults.mounts[0],loaded.mounts[0],Count*12);
     static_assert(sizeof(EquipmentGrab::Settings)==EquipmentLayout::Count*3*sizeof(float),"Every equipment item needs three grab-size axes");
     EquipmentGrab::Settings sizes;sizes.scale[2][0]=1.75f;sizes.scale[3][2]=.5f;

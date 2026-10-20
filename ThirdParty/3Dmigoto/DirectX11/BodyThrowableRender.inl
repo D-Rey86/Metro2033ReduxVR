@@ -1,7 +1,7 @@
 // Rigid stored items use the existing native opaque equipment pass and camera.
 // Grenades stand alone; counts use their private albedo. Only the knife has a holder.
 {
-    static std::unique_ptr<CachedHealing> throwable[5];
+    static std::unique_ptr<CachedHealing> throwable[6];
     static GrenadeCountTexture grenadeCounts[3];
     static bool attemptedThrowables=false;
     static Boundary throwableGate;
@@ -13,6 +13,8 @@
 #if defined(METRO_PHYSICAL_THROWABLES)
     static bool heldThrowableValid=false,heldThrowablePrepared=false;static unsigned heldThrowableItem=0;
     static float heldThrowableParent[12];
+    static bool meleePoseValid=false;
+    static float meleeParent[12];
 #endif
     if(sceneUpdate.invalidate){throwableGate=Boundary{};throwableFrame=~0u;throwablePoseValid=false;}
     if(ready&&device&&!attemptedThrowables){
@@ -42,6 +44,15 @@
         }
         VRPose::SetThrowableVisualReady(SUCCEEDED(result));
         LogInfo("Body throwable visuals: asset initialization %08X\n",unsigned(result));
+#if defined(METRO_PHYSICAL_THROWABLES)
+        HRESULT meleeResult=E_INVALIDARG;
+        if(BuildVisualChargerPath(L"native-melee-knife",geometry)
+            &&BuildVisualChargerPath(L"cached-native-charger\\shaders",shaders)
+            &&BuildVisualChargerPath(L"cached-native-charger\\pipeline",recipes))
+            meleeResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,66,180,throwable[5]);
+        VRPose::SetMeleeKnifeVisualReady(SUCCEEDED(meleeResult));
+        LogInfo("Melee knife visual: asset initialization %08X\n",unsigned(meleeResult));
+#endif
     }
     const unsigned armRevision=VRPose::LeftArmEquipmentRevision();
     if(throwableFrame!=frame||throwableArmRevision!=armRevision){
@@ -62,6 +73,10 @@
         heldThrowablePrepared=false;
         heldThrowableValid=throwablePoseValid&&VRPose::GetThrowableHeldPose(heldThrowableParent,&heldThrowableItem,&heldThrowablePrepared)
             &&heldThrowableItem<ARRAYSIZE(holders);
+        float storedMelee[12];bool holdingMelee=false;
+        meleePoseValid=throwable[5]&&throwablePoseValid&&VRPose::GetMeleeKnifePoses(storedMelee,meleeParent,&holdingMelee);
+        if(meleePoseValid&&!holdingMelee){float mesh[12];MeleeKnifeGeometry::MeshToMount(mesh);
+            meleePoseValid=ComposeHeadCenteredMount(storedMelee,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],mesh,meleeParent);}
 #endif
     }
     const bool allowed=throwablePoseValid&&generation==current;
@@ -102,6 +117,11 @@
                     for(auto& eye:eyes)eye.liveTextures[0]=heldThrowableItem?grenadeCounts[heldThrowableItem-1].View():nullptr;
                     passed=throwable[heldThrowableItem]->ForReplay(0)->ReplayStereo(context,eyes);
 
+                }
+                if(passed&&meleePoseValid){
+                    memcpy(instance,meleeParent,12*sizeof(float));
+                    for(auto& eye:eyes)eye.liveTextures[0]=nullptr;
+                    passed=throwable[5]->ForReplay(0)->ReplayStereo(context,eyes);
                 }
 #endif
             }

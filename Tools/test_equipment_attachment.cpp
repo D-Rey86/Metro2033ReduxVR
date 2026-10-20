@@ -77,7 +77,7 @@ int main(){
     auto c=MakeContext();Check(Ready(c,LeftArm,true));--c.arms[0].pose.frame;Check(!Ready(c,LeftArm,true)&&Ready(c,LeftArm,false));--c.arms[0].pose.frame;Check(!Ready(c,LeftArm,false));
     // Version 3 persists both parent identity and precise poses for every item.
     Layout fileLayout;for(unsigned i=0;i<Count;++i){fileLayout.targets[i]=i%3;fileLayout.arms[i].segment=i%2;fileLayout.arms[i].local=Rotate(i*.11f,i*.01f,i*.02f);}
-    FILE* f=nullptr;Check(!tmpfile_s(&f));Check(Write(f,fileLayout));rewind(f);Layout restored;unsigned version=0;Check(Read(f,restored,&version)&&version==3);fclose(f);
+    FILE* f=nullptr;Check(!tmpfile_s(&f));Check(Write(f,fileLayout));rewind(f);Layout restored;unsigned version=0;Check(Read(f,restored,&version)&&version==4);fclose(f);
     for(unsigned i=0;i<Count;++i){Check(restored.targets[i]==fileLayout.targets[i]);Check(restored.arms[i].segment==fileLayout.arms[i].segment);Near(restored.mounts[i],fileLayout.mounts[i]);Near(restored.arms[i].local.m,fileLayout.arms[i].local.m);}
     for(unsigned reason=0;reason<4;++reason){auto bad=fileLayout;
         if(reason==0)bad.targets[0]=3;if(reason==1)bad.arms[0].segment=2;if(reason==2)bad.arms[0].local.m[0]=2;if(reason==3)bad.mounts[0][3]=std::numeric_limits<float>::quiet_NaN();

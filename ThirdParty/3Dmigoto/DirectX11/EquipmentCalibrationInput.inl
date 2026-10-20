@@ -28,8 +28,11 @@ static int FindRightCalibrationPickup(const EquipmentSnapshot& snapshot,bool siz
         InterlockedCompareExchange(&sHealingVisualReady,0,0)!=0,
         InterlockedCompareExchange(&sLighterVisualReady,0,0)!=0};
 #if METRO_SHARED_BODY_GRAB
-    for(unsigned i=EquipmentLayout::Knife;i<EquipmentLayout::Count;++i)
+    for(unsigned i=EquipmentLayout::Knife;i<EquipmentLayout::ThrowableLayoutCount;++i)
         ready[i]=InterlockedCompareExchange(&sThrowableVisualReady,0,0)!=0;
+#if defined(METRO_PHYSICAL_THROWABLES)
+    ready[EquipmentLayout::MeleeKnife]=InterlockedCompareExchange(&sMeleeVisualReady,0,0)!=0;
+#endif
 #endif
     int hit=-1;float nearest=1e9f;
     for(unsigned i=0;i<EquipmentLayout::Count;++i)if(ready[i]){
@@ -175,7 +178,10 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
             &&contact.valid&&snapshot.frame-contact.frame<=1&&contact.epoch==snapshot.body.epoch
             &&contact.recenter==snapshot.recenter&&contact.device==sChargerInputLeftIndex
             &&std::isfinite(scale)&&scale>0;
-        for(unsigned i=EquipmentLayout::Knife;i<EquipmentLayout::Count;++i)touches[i]=throwableContact;
+        for(unsigned i=EquipmentLayout::Knife;i<EquipmentLayout::ThrowableLayoutCount;++i)touches[i]=throwableContact;
+#if defined(METRO_PHYSICAL_THROWABLES)
+        touches[EquipmentLayout::MeleeKnife]=throwableContact&&InterlockedCompareExchange(&sMeleeVisualReady,0,0)!=0;
+#endif
 #endif
         float controller[12];
         if(NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller))

@@ -42,6 +42,9 @@ namespace VRPose {
     void SetThrowableHandProfilesReady(bool left,unsigned readyMask);
     bool GetThrowableHoldingProfile(bool left,unsigned* item);
     bool GetThrowableHeldPose(float submitted[12],unsigned* item,bool* prepared=nullptr);
+    bool GetMeleeHoldingProfile(bool left);
+    void SetMeleeKnifeVisualReady(bool ready);
+    bool GetMeleeKnifePoses(float stored[12],float held[12],bool* holding);
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
     bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds=nullptr,const float* modelGrip=nullptr);

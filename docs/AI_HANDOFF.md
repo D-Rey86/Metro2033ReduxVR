@@ -1,3 +1,35 @@
+# C121 physical melee knife prototype installed (2026-10-20)
+
+Continues accepted C119 on `codex/physical-melee-knife`. Regular melee knife
+at the right thigh, either free hand holds grip to draw, release to stow.
+Existing Body placement can move it to the body/either arm. Physical strikes
+submit the real native ordinary knife collision/damage path without starting
+the swipe animation. One impact per stroke; slow briefly between strikes.
+
+**Enemy damage and animation-free rear stealth kills are not proven.** No new
+unaware/rear takedown classification is implemented. Dustin will test enemies
+later tonight; ordinary damage/reactions and grip feel are the next dependency.
+Do not describe floor tests as an enemy or stealth test.
+
+Details, usage, measured native coordinate staging, one unexplained first
+startup exit, limits and recovery:
+[PHYSICAL_MELEE_KNIFE_2026-10-20.md](PHYSICAL_MELEE_KNIFE_2026-10-20.md).
+All 55 C++ suites passed. Private runtime verified either-hand body pickup,
+placement onto left forearm and reload, pickup from that arm, and two floor
+swings producing exactly two native impacts without a player swipe animation.
+No controller/vendor transforms or accepted IK/gun alignment were changed.
+
+Final candidate: Builds/physical-melee-20261020/candidates/c121-melee-world-identity-03.
+DLL SHA256: 0108F1D6A4A986F087E4EE3CBFCCA7410A2C531AA6F58766A3FED91BE687AA62.
+Fresh C119 backup and protected save/settings manifest: same task folder
+runtime-baseline.json. restore.ps1 preserves candidate DLL/PDB while restoring
+all original user state; restored.json is the completion receipt. Temporary
+private v4 arm layout is archived, not a new default. Original v3 user layout
+retains its nine exact placements and initializes only the new regular knife.
+Game-derived payload stays local. No publication/push.
+
+---
+
 # C119 installed: equipment on body or either arm (2026-10-20)
 
 Dustin accepted C117 holstered lighter use, then authorized movable equipment
