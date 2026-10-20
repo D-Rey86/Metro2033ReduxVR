@@ -2,6 +2,8 @@
 #include <cassert>
 #include <cstdio>
 int main(){
+ for(unsigned state=0;state<256;++state)
+  assert(LighterVisual::AuxiliaryPresented(state)==(state>=1&&state<=7));
  // Real native holster sentinel, normal equipped/journal kinds, and every
  // one-field mismatch/transition. Unknown states must not become visible.
  assert(LighterVisual::EmptyPrimaryStowed(0xffff,0xff,0xffff,0xff));
@@ -28,5 +30,5 @@ int main(){
   assert(!s.Update(true,false,out,journal,touch,body)&&!s.owns);
   assert(!s.Update(true,true,out,false,true,true)); // no acquisition after resume until release
  }
- puts("PASS: 256 lighter grip/ownership/menu/journal checks and 29 empty-primary/transition checks");
+ puts("PASS: 256 auxiliary states, 256 lighter grip/ownership/menu/journal checks and 29 empty-primary/transition checks");
 }

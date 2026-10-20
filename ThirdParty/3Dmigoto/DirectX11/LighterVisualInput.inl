@@ -1,5 +1,6 @@
 #include "LighterGeometry.h"
 #include "LighterBodyInput.h"
+#include "NativeEmptyLighter.inl"
 static volatile LONG sLighterVisualReady=0;
 static SRWLOCK sLighterVisualLock=SRWLOCK_INIT;
 static bool sLighterVisualKnown=false,sLighterVisualOut=false;
@@ -22,16 +23,30 @@ static bool ReadLighterOut(void* player,bool* out,bool* itemAvailable=nullptr) {
         if(!slot||slot>3)return false;
         const BYTE* state=equipment+(slot-1)*0x1E0+0x100;
         const unsigned kind=*(const unsigned short*)state;
+        static const unsigned types[4]={1,2,16,6};
+        const BYTE* primary=kind<=3?*(const BYTE**)(equipment+0x38+8*types[kind]):nullptr;
+        const bool nativeOwner=primary&&primary[0xAA]==types[kind]&&primary[0x504]==0x13
+            &&(primary[0x2D8]==5||primary[0x2D8]==0x25||primary[0x2D8]==0x26);
+        if(nativeOwner)InterlockedCompareExchangePointer(&sStandaloneLighterEquipment,nullptr,(PVOID)equipment);
+        // The engine may keep our independent lighter out while drawing a gun.
+        // Keep its stow route until native animation/teardown returns it hidden.
+        if(OwnsStandaloneLighter(equipment)){
+            BYTE* lighter=NativeLighterItem(player,equipment);
+            if(lighter&&LighterVisual::AuxiliaryPresented(lighter[0x228])){
+                *out=true;if(itemAvailable)*itemAvailable=true;return true;
+            }
+            InterlockedCompareExchangePointer(&sStandaloneLighterEquipment,nullptr,(PVOID)equipment);
+        }
         if(LighterVisual::EmptyPrimaryStowed(kind,state[2],
             *(const unsigned short*)(equipment+0x6B0),equipment[0x6B2])){
-            // Holstering has no selected native item to query. Its completed
-            // empty state still has a closed lighter on the body; native action
-            // dispatch remains responsible for whether it can be taken out.
-            *out=false;return true;
+            // Resolve the separate native lighter without selecting a weapon.
+            BYTE* lighter=EmptyPrimaryLighterItem(player,equipment);
+            *out=lighter&&LighterVisual::AuxiliaryPresented(lighter[0x228]);
+            if(itemAvailable)*itemAvailable=lighter!=nullptr;
+            return true;
         }
         if(kind>3)return false;
-        static const unsigned types[4]={1,2,16,6};
-        const BYTE* item=*(const BYTE**)(equipment+0x38+8*types[kind]);
+        const BYTE* item=primary;
         if(!item||item[0xAA]!=types[kind])return false;
         const unsigned animation=item[0x2D8];
         *out=item[0x504]==0x13&&(animation==5||animation==0x25||animation==0x26);
@@ -49,6 +64,10 @@ static void DispatchPendingLighterAction(){
     const BYTE* base=sHealingNativeBase;
     __try {
         BYTE* equipment=*(BYTE**)((BYTE*)player+0xB70);
+        if(OwnsStandaloneLighter(equipment)||EmptyPrimaryLighterItem(player,equipment)){
+            if(DispatchStandaloneLighter(player,equipment,!out))NotifyLighterButton(G->frame_no);
+            return;
+        }
         const BYTE* target=(*(const BYTE***)equipment)[0x48/8];
         static const BYTE expected[]={0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57,0x48,0x83,0xEC,0x40};
         if(target!=base+0x4F8D30||memcmp(target,expected,sizeof(expected)))return;
