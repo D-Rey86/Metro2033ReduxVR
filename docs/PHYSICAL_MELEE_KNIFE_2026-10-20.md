@@ -140,3 +140,33 @@ albedos and four collections verified by reopening. No source/model/game
 replacement made yet. Download license document absent; private inspection
 is not evidence of public redistribution rights. Native game extraction is
 available for the selected design.
+
+## C122 selected first-person visual installed
+
+Dustin approved first-person choice 02. The installed melee visual now uses
+`dynamic/hud/weapon/macheta/macheta.model`, source SHA256
+`C166751726F88905D7DD7A8E622C58BD783F84A84FD7CC99B1674F41754B7390`.
+Both opaque parts remain, combined into one existing equipment draw: 1857
+vertices / 5436 indices, original wpn34_4knifes atlas and bump. No downloaded
+model was included. Full native coordinates and both material surfaces retained;
+the established equipment shader adapter is used, not native shader parity.
+
+The wooden-grip part bounds are (58,-26,-42)..(355,25,53), in packed units.
+Its exact centre is registered to the previously accepted closed-hand palm
+centre. Its stored mount handle centre is unchanged, so saved body/arm placements
+do not move the grip. Grab bounds use this actual wooden grip rather than the
+blade or guard. Blade travel endpoints are native (-1,-.5,-20) and (-821,0,55),
+scaled by 3/8192; existing motion/damage/stealth logic is unchanged.
+
+All 55 C++ suites pass, including 1619 melee checks and new independent
+palm/mount-centre and wood-bounds contracts. Hardware and WARP resource/state
+checks pass (257 each); release binary/source audits pass. Offline full-close
+left hand has 109 triangle intersection pairs with the thicker handle/guard;
+render inspection shows the guard on the finger side, but finger fit is not
+perfect. Existing profiles were preserved. User was informed before deployment.
+No game/runtime launch was done; new visual and reach need headset review.
+
+Candidate, exact installed hashes, fresh paired C121 backup plus its old assets,
+source seal, grip measurements/previews and installation receipt are under
+`Builds/first-person-melee-20261020`. Never mix old/new DLL and geometry packages.
+User layout/settings remained hash-identical.

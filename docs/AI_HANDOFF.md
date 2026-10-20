@@ -1,3 +1,32 @@
+## C122 installed: selected first-person trench knife (2026-10-20)
+
+Dustin approved choice 02, first-person macheta. Installed candidate
+Builds/first-person-melee-20261020/candidates/c122-first-person-trench-knife-01.
+DLL 8C70349160D17DAACFD381BA59009346A9F0EF00B417BF54221026841FD3E571;
+PDB 55F7F1E40394AF6C0A1EE23F67C9938BD4CF457F00114C728F3138288083836C.
+Both native opaque LOD0 parts retained: 1857 vertices, 5436 indices, one existing
+equipment draw; original shared knife atlas and bump. Exact wooden-grip part
+centre (206.5,-.5,5.5) registered to the accepted palm centre. Stored handle
+centre remains (0,299.5,4.5)*3/8192, preserving saved body/arm placement. Pickup
+bounds now surround the actual wooden grip; sweep uses the actual longer blade.
+Native melee, stealth path, motion thresholds, holding state and finger profiles
+are byte-unchanged. New native frame orientation accounts for blade direction -X.
+
+All55 C++ suites pass (melee1619 checks); D3D hardware and WARP asset load/state
+checks257 each; release binary36-name audit passes. Offline closed-hand renders
+inspected. The thicker handle/guard has intersections with the existing held
+finger mesh (109 triangle pairs in full-close LEFT static check); no zero-clipping
+claim. Guard is on finger side; the alternative 180-degree orientation was
+measured and rejected. Finger-pose refinement and actual headset appearance
+remain to test; no game or SteamVR launched during this change. User was told
+about the finger intersections before installation.
+
+Fresh paired C121 binary, all old melee assets and user configuration preserved
+in Builds/first-person-melee-20261020/baseline.json + baseline/. Installation
+receipt installed.json verifies every copied file and unchanged settings/layout.
+Do not roll back DLL without matching its asset geometry; counts changed.
+Native game-derived outputs remain private. Do not use the downloaded OBJ.
+
 ## Trench knife found under macheta — supersedes knife-only inventory (2026-10-20)
 
 Dustin selected a downloaded Sketchfab OBJ under Downloads/knife-metro-2033-redux.

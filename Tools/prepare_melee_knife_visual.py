@@ -15,30 +15,41 @@ from audit_native_gas_mask_asset import audit
 def prepare(model, holder, output):
     assert not output.exists(), 'Preserve previous asset package'
     report, streams = audit(model)
-    assert report['sha256'].upper() == 'C3E64C3FF9825E81BA30D2785BF43B3B27930D773FAAB435B7316B4676A391D7'
-    part, = report['parts']
-    assert (part['vertex_count'], part['index_count'], part['bone_ids'], part['weight_sums']) == (66, 180, [0], [255])
-    assert part['texture'].replace('\\', '/') == 'wpn/wpn_atach'
-    raw = streams[part['key']]
-    vertices = bytearray(raw['vertices.bin'])
-    points = [struct.unpack_from('<3h', vertices, i) for i in range(0, len(vertices), 32)]
-    handle = [p for p in points if p[2] <= -116]
+    assert report['sha256'].upper() == 'C166751726F88905D7DD7A8E622C58BD783F84A84FD7CC99B1674F41754B7390'
+    parts = report['parts']
+    assert [(p['vertex_count'], p['index_count']) for p in parts] == [(1793, 5232), (64, 204)]
+    assert all(p['bone_ids'] == [0] and p['weight_sums'] == [255]
+               and p['texture'].replace('\\', '/') == 'wpn34/wpn34_4knifes' for p in parts)
+    # Two opaque parts share the same original texture atlas and rigid bone.
+    # Retain all triangles, including the wooden grip, in the existing one draw.
+    vertices, indices = bytearray(), []
+    for part in parts:
+        raw = streams[part['key']]
+        offset = len(vertices)//32
+        indices.extend(i+offset for i in struct.unpack('<%dH' % part['index_count'], raw['indices-u16.bin']))
+        vertices.extend(raw['vertices.bin'])
+    handle_raw = streams[parts[1]['key']]['vertices.bin']
+    handle = [struct.unpack_from('<3h', handle_raw, i) for i in range(0, len(handle_raw), 32)]
     centre = [(min(p[a] for p in handle)+max(p[a] for p in handle))/2 for a in range(3)]
-    assert centre == [-.5, 4., -300.], centre
-    for i in range(66):
+    assert centre == [206.5, -.5, 5.5], centre
+    assert [min(p[a] for p in handle) for a in range(3)] == [58, -26, -42]
+    assert [max(p[a] for p in handle) for a in range(3)] == [355, 25, 53]
+    assert len(vertices) == 1857*32 and len(indices) == 5436
+    for i in range(1857):
         vertices[i*32+20:i*32+24] = bytes(4)
     body = output/'body'
     body.mkdir(parents=True)
     (body/'vertices.bin').write_bytes(vertices)
-    (body/'indices.bin').write_bytes(struct.pack('<180I', *struct.unpack('<180H', raw['indices-u16.bin'])))
+    (body/'indices.bin').write_bytes(struct.pack('<5436I', *indices))
     for name in ('vertex-shader.bin', 'cb5.bin', 'cb8.bin'):
         shutil.copy2(holder/'body'/name, body/name)
     for name in ('albedo.dds', 'bump.dds'):
         shutil.copy2(holder/name, output/name)
-    receipt = dict(source=str(model), source_sha256=report['sha256'], texture=part['texture'],
+    receipt = dict(source=str(model), source_sha256=report['sha256'], texture=parts[0]['texture'],
+                   vertices=1857, indices=5436, parts=[p['key'] for p in parts],
                    handle_centre_packed=centre, packed_unit=3/8192,
-                   grip_policy='Same authored blade axes and exact handle-centre registration to the accepted closed knife grip.',
-                   limitation='Rigid world knife_lowsg, not an extracted high-detail HUD knife. Headset appearance pending.',
+                   grip_policy='Rigid authored-axis registration and exact wooden-grip centre matched to the accepted closed knife grip; saved stored handle centre preserved.',
+                   limitation='Original opaque geometry and textures through the existing equipment material adapter. Headset appearance pending.',
                    files={str(p.relative_to(output)): hashlib.sha256(p.read_bytes()).hexdigest() for p in output.rglob('*') if p.is_file()})
     (output/'manifest.json').write_text(json.dumps(receipt, indent=2)+'\n')
     return receipt

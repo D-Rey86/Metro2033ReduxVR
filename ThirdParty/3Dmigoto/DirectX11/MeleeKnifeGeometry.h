@@ -3,24 +3,29 @@
 #include "NativeVisualMount.h"
 namespace MeleeKnifeGeometry {
 constexpr float Unit=3.f/8192.f;
-// Native wpn_knife.model, rigid knife_lowsg (66 vertices / 180 indices).
-// Keep the authored blade axes. Align the measured handle AABB centre to the
-// existing closed knife grip; neither a controller offset nor an outfit pose.
+constexpr unsigned VertexCount=1857,IndexCount=5436;
+// Selected first-person macheta.model, both opaque LOD0 parts. Authored blade
+// direction is -X, thickness Y. Part 1 is the wooden grip: its exact centre is
+// (206.5,-.5,5.5). Register that centre to the accepted closed knife grip.
 inline void ReferenceFromItem(unsigned hand,float out[12]){
-    const float offset[12]={1,0,0,0,0,1,0,-13.5f*Unit,0,0,1,126.5f*Unit};
+    const float offset[12]={0,1,0,0,0,0,-1,-4.f*Unit,-1,0,0,33.f*Unit};
     NativeVisualReplay::MountMultiply(BodyThrowableHeldGeometry::ReferenceFromItem(hand,0),offset,out);
 }
 inline void MeshToMount(float out[12]){
-    const float m[12]={1,0,0,.5f*Unit,0,0,-1,-.5f*Unit,0,1,0,.5f*Unit};
+    // Preserve the existing stored handle centre (0,299.5,4.5)*Unit, so a
+    // saved body/arm mount does not move its handle when the model changes.
+    const float m[12]={0,1,0,.5f*Unit,1,0,0,93.f*Unit,0,0,-1,10.f*Unit};
     std::memcpy(out,m,sizeof(m));
 }
 inline const float* PickupBounds(){
-    // Handle vertices through packed Z=-116, transformed by MeshToMount.
-    static const float b[6]={-9.5f*Unit,115.5f*Unit,-60.5f*Unit,
-        9.5f*Unit,483.5f*Unit,69.5f*Unit};return b;
+    // Exact wooden-grip bounds, transformed by MeshToMount. Neither the blade
+    // nor the large knuckle guard can steal a neighbouring item's pickup.
+    static const float b[6]={-25.5f*Unit,151.f*Unit,-43.f*Unit,
+        25.5f*Unit,448.f*Unit,52.f*Unit};return b;
 }
 inline void BladePoints(float base[3],float tip[3]){
-    base[0]=-.5f*Unit;base[1]=-.5f*Unit;base[2]=-58.f*Unit;
-    tip[0]=-Unit;tip[1]=32.f*Unit;tip[2]=483.f*Unit;
+    // Last blade-only cross-section before X=0, and the actual blade tip.
+    base[0]=-Unit;base[1]=-.5f*Unit;base[2]=-20.f*Unit;
+    tip[0]=-821.f*Unit;tip[1]=0;tip[2]=55.f*Unit;
 }
 }

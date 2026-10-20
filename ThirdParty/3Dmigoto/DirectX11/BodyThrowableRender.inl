@@ -49,7 +49,8 @@
         if(BuildVisualChargerPath(L"native-melee-knife",geometry)
             &&BuildVisualChargerPath(L"cached-native-charger\\shaders",shaders)
             &&BuildVisualChargerPath(L"cached-native-charger\\pipeline",recipes))
-            meleeResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,66,180,throwable[5]);
+            meleeResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,
+                MeleeKnifeGeometry::VertexCount,MeleeKnifeGeometry::IndexCount,throwable[5]);
         VRPose::SetMeleeKnifeVisualReady(SUCCEEDED(meleeResult));
         LogInfo("Melee knife visual: asset initialization %08X\n",unsigned(meleeResult));
 #endif
