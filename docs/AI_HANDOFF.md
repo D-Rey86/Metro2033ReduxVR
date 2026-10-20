@@ -1,3 +1,23 @@
+## Knife Blender comparison ready — 2026-10-20
+
+User requested the same numbered Blender selection as the gas masks. Prepared
+Builds/knife-asset-inventory-20261020/Knife_Comparison.blend, comparison_preview.png
+and README.md. 16 numbered collections: 15 knife/holder entries plus one axe.
+All five original albedo textures packed; reopen verified. 01=current world
+melee visual, 02=wpn_knive_01 combat knife, 05=first-person throwing knife.
+No standalone entry matches the supplied knuckle-guard trench knife. Full
+filename-based inventory does not rule out geometry embedded in other models.
+Display rotations/scales are inspection-only; no game changes or model swap.
+Reusable builder: Tools/preview_knife_models_blender.py. Await user selection.
+
+## Latest user result — 2026-10-20
+
+Dustin confirms physical melee and stealth takedowns work well. Preserve the
+installed C121 behavior. Current question is whether the pictured knuckle-guard
+trench knife exists as an alternative visual. No model swap is authorized or
+installed in this follow-up; existing visual is the low-detail world knife.
+The earlier pending-validation text below predates this user result.
+
 # C121 physical melee knife prototype installed (2026-10-20)
 
 Continues accepted C119 on `codex/physical-melee-knife`. Regular melee knife

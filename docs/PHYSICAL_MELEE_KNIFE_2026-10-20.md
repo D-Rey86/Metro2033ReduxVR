@@ -5,6 +5,20 @@ This is an ordinary physical knife prototype. Enemy damage, enemy reactions
 and silent rear takedowns are **not verified**. There is no new unaware/rear
 instant-kill classification or animation-free stealth finisher yet.
 
+## User validation update
+
+On 2026-10-20 Dustin reported that physical melee works well and that stealth
+takedowns also work. This is real-user validation beyond the earlier private
+floor tests. The existing native path supplied that behavior; no custom rear
+instant-kill classifier was added. The initial unverified status below records
+the implementation-time evidence, not a rejection of this later result.
+
+Dustin supplied an image of Artyom's knuckle-guard trench knife and asked about
+model alternatives. Current visual uses the 66-vertex `wpn_knife.model` world
+mesh. Local assets also include `att_knife.model` (throwing knife) and an NPC
+attachment; neither has been established as the pictured first-person trench
+knife. Do not claim a matching detailed replacement has been identified yet.
+
 ## Use
 
 - The regular melee knife starts at the right thigh, separate from the
@@ -101,3 +115,14 @@ keeping the C121 paired DLL/PDB and generated melee assets installed. Private
 arm placement is archived separately; it is not a new default. New explicit
 placement saves write v4 (ten slots); v1/v2/v3 remain readable. Grab-size v3
 adds the slot while preserving v1/v2 values.
+
+## Numbered Blender model comparison
+
+On request, prepared `Builds/knife-asset-inventory-20261020/Knife_Comparison.blend`
+with 16 numbered collections and five packed albedo textures; reopened and
+preview verified. The private README lists all archive paths. 01 is the current
+world visual, 02 is the conventional `wpn_knive_01` equipment knife, 05 is the
+first-person throwing knife. Includes static/dynamic utensils and a bonus axe
+from the knife-prop folder. No pictured knuckle-guard trench knife was identified
+in the standalone filename search; embedded player meshes are outside this
+inventory. No game model was changed. Await selection before integration.
