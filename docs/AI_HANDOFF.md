@@ -1,3 +1,37 @@
+# C119 installed: equipment on body or either arm (2026-10-20)
+
+Dustin accepted C117 holstered lighter use, then authorized movable equipment
+between the body and either arm. Continued from be2565d on
+`codex/equipment-arm-targets`. Usage, persistence, measured render-lifetime root
+cause, installed hashes and validation limits:
+[EQUIPMENT_MOUNTS_2026-10-20.md](EQUIPMENT_MOUNTS_2026-10-20.md).
+
+Body tab: PLACE ON = Keep Current Mount / Body / Left Arm / Right Arm. Enable
+Equipment Placement, close menu, either grip picks up, move/rotate, fresh press
+of that same grip saves. Arm destinations choose the closest upper/forearm
+segment of the selected side. Existing layouts and accepted knife placement are
+preserved; unified v3 storage is written only on explicit save/reset. Models,
+contacts, counts and outlines share the mount. IK-off retains body fallback.
+
+All 54 C++ programs pass; attachment suite 83,915 checks; expanded layout suite
+124,764 comparisons. Private Release runtime verified body/arm and arm/arm
+transfers with both controllers, native lighter grab/stow from right arm while
+holstered, right-hand knife pickup from left arm, menu cancellation and identical
+layout reload across a full Metro restart. C119 fixes a measured shared-cache
+invalidation when opening the VR menu while holstered. Headset feel, garment
+clearance and all-outfit/hardware coverage remain unverified.
+
+Installed: Builds/equipment-arm-targets-20261020/candidates/c119-equipment-scene-lifetime-01.
+DLL SHA256: 7BD761185A87555D88A0E23B67C61EC14B3769CBB978403F125178A951106DA9.
+IK/shared grabs/physical throwables enabled; diagnostics/native trial/harness OFF.
+Runtime source seal matches installed build. Private Metro/SteamVR closed;
+42 original settings/save paths restored and hash-verified from this task's fresh
+baseline. Original user placements restored; Equipment Placement initially OFF.
+No push/publication. Ready for Dustin to use the placement menu normally.
+
+---
+
+
 # C113 installed: body lighter remains visible when holstered (2026-10-19)
 
 Dustin accepted C112's stable arm knives, then reported that holstering the gun

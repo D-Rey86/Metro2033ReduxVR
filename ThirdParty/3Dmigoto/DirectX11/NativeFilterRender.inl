@@ -4,7 +4,7 @@
     static std::unique_ptr<CachedFilter> filter;
     static bool attemptedFilter=false;
     static Boundary filterGate;
-    static unsigned filterFrame=~0u;
+    static unsigned filterFrame=~0u,filterMountRevision=~0u;
     static bool filterPoseValid=false,filterForeground=false;
     static bool filterGrabbed=false;
 #if defined(METRO_SHARED_BODY_GRAB)
@@ -25,7 +25,9 @@
         VRPose::SetFilterVisualReady(SUCCEEDED(result));
         LogInfo("Filter visual: asset initialization %08X\n",unsigned(result));
     }
-    if(filterFrame!=frame){
+    const unsigned filterRevision=VRPose::EquipmentMountRevision();
+    if(filterFrame!=frame||filterMountRevision!=filterRevision){
+        filterMountRevision=filterRevision;
         filterFrame=frame;filterForeground=false;
         float mount[12];
 #if defined(METRO_SHARED_BODY_GRAB)

@@ -48,7 +48,9 @@ namespace VRPose {
     struct ThrowableHolder { float mount[12]; std::uint32_t count; bool item,counter,valid; };
     void SetThrowableVisualReady(bool ready);
     bool GetThrowableHolders(ThrowableHolder out[4]);
-    bool PublishLeftArmEquipmentFrame(const ArmEquipment::Frame& frame,const ArmEquipment::Placement& defaultPlacement);
+    bool PublishArmEquipmentFrame(unsigned side,const ArmEquipment::Frame& frame);
+    unsigned EquipmentPlacementDestination();
+    void CycleEquipmentPlacementDestination(int direction);
     void ResetLeftArmEquipmentFrame();
     unsigned LeftArmEquipmentRevision();
 #endif
@@ -56,6 +58,7 @@ namespace VRPose {
     bool GetFreeHandFingerCurls(bool left,float out[5]);
     bool IsNativePrimaryEmptyForFreeHand();
 #endif
+    unsigned EquipmentMountRevision();
     bool IsEquipmentCalibrationActive();
     bool IsEquipmentGrabCalibrationActive();
     void ToggleEquipmentGrabCalibration();

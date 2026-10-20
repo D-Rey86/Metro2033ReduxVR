@@ -1,5 +1,10 @@
 # Left arm knife holder
 
+As of C119, all equipment can move between the body and either arm. See
+[Equipment mounts](EQUIPMENT_MOUNTS_2026-10-20.md) for the **PLACE ON** selector
+and unified version-3 storage. The left-arm knife placement below remains the
+default; the separate arm file is now a legacy import.
+
 The knife and its existing holder attach to the solved left IK arm. The nearby
 count, pickup volume and grab calibration follow the same mount. The object stays
 rigid when the sleeve stretches, and wrist bending does not detach it from the

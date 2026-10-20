@@ -27,6 +27,8 @@
 #include "EquipmentBodyFrame.h"
 #include "HandArmBodyFrame.h"
 #include "HandArmFit.h"
+#include "EquipmentLayoutFile.h"
+#include "EquipmentAttachment.h"
 #if defined(METRO_WEAPON_HOLSTER)
 #include "WeaponHolster.h"
 #endif

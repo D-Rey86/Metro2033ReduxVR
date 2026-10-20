@@ -4,7 +4,7 @@
     static std::unique_ptr<CachedLighter> lighter;
     static bool attemptedLighter=false;
     static Boundary lighterGate;
-    static unsigned lighterFrame=~0u;
+    static unsigned lighterFrame=~0u,lighterMountRevision=~0u;
     static bool lighterPoseValid=false,lighterForeground=false;
     static float lighterParent[12]={},lighterMin=0,lighterMax=1;
     if(sceneUpdate.invalidate){lighterGate=Boundary{};lighterFrame=~0u;lighterPoseValid=false;}
@@ -20,7 +20,9 @@
         VRPose::SetLighterVisualReady(SUCCEEDED(result));
         LogInfo("Lighter visual: asset initialization %08X\n",unsigned(result));
     }
-    if(lighterFrame!=frame){
+    const unsigned lighterRevision=VRPose::EquipmentMountRevision();
+    if(lighterFrame!=frame||lighterMountRevision!=lighterRevision){
+        lighterMountRevision=lighterRevision;
         lighterFrame=frame;lighterForeground=false;
         float mount[12];
         lighterPoseValid=lighter&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid

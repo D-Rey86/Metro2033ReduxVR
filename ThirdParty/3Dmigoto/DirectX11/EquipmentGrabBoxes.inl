@@ -12,12 +12,7 @@ unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity){
         const unsigned slots=id==EquipmentLayout::Syringes?5:1;
         for(unsigned slot=0;slot<slots;++slot){float item[12];auto& b=boxes[count];
             const auto anchor=id==EquipmentLayout::Syringes?HealingVisual::Anchor(slot):EquipmentLayout::Anchor(id);
-            bool mounted=false;
-#if defined(METRO_SHARED_BODY_GRAB)
-            if(id==EquipmentLayout::Knife&&ArmKnifeAttachmentEnabled())mounted=ArmKnifeMount(snapshot.body,item,true);
-            else
-#endif
-            mounted=EquipmentMount(id,snapshot.body,anchor,item);
+            const bool mounted=EquipmentMount(id,snapshot.body,anchor,item,true);
             if(!mounted
                 ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,b.mount))continue;
             memcpy(b.low,bounds.low,sizeof(b.low));memcpy(b.high,bounds.high,sizeof(b.high));

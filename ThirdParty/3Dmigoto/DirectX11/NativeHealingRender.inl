@@ -4,7 +4,7 @@
     static std::unique_ptr<CachedHealing> healing;
     static bool attemptedHealing=false;
     static Boundary healingGate;
-    static unsigned healingFrame=~0u;
+    static unsigned healingFrame=~0u,healingMountRevision=~0u;
     static bool healingPoseValid=false,healingForeground=false;
     static int healingGrabbed=-1;
     static bool healingRightHand=false;
@@ -23,7 +23,9 @@
         VRPose::SetHealingVisualReady(SUCCEEDED(result));
         LogInfo("Healing visual: asset initialization %08X\n",unsigned(result));
     }
-    if(healingFrame!=frame){
+    const unsigned healingRevision=VRPose::EquipmentMountRevision();
+    if(healingFrame!=frame||healingMountRevision!=healingRevision){
+        healingMountRevision=healingRevision;
         healingFrame=frame;healingForeground=false;
         float mount[5][12];healingVisible=0;bool rightHand=false;
         healingPoseValid=healing&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid

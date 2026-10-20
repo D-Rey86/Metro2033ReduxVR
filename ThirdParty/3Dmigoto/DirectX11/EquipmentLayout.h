@@ -1,12 +1,14 @@
 #pragma once
 #include "EquipmentBodyFrame.h"
 #include "NativeVisualMount.h"
+#include "ArmEquipmentDefault.h"
 
 // Body-local rigid placements. Controller dragging preserves the pickup offset;
 // saving uses the CURRENT torso frame, so head motion cannot corrupt placement.
 namespace EquipmentLayout {
 enum Item { Charger, Mask, Filter, Syringes, Lighter, Knife, Grenade, StickyGrenade, Incendiary, Count };
 constexpr unsigned LegacyCount=5;
+enum Target : unsigned { Body,LeftArm,RightArm,TargetCount };
 inline EquipmentBody::Point Anchor(unsigned i) {
     static const EquipmentBody::Point p[Count]={{.05f,-.50f,.08f},{-.35f,-.70f,0},
         {-.15f,-.25f,.10f},{.12f,-.25f,.10f},{0,-.25f,.10f},
@@ -15,6 +17,8 @@ inline EquipmentBody::Point Anchor(unsigned i) {
 }
 struct Layout {
     float mounts[Count][12];
+    unsigned targets[Count]={};
+    ArmEquipment::Placement arms[Count];
     Layout(){Reset();}
     void Reset(){
         // Exact nine-item layout approved by Dustin on 2026-10-09. Anchor()
@@ -32,6 +36,8 @@ struct Layout {
             {0.461380452f, -0.0202969611f, 0.886971414f, 0.198976323f, 0.193989038f, 0.977855325f, -0.078529954f, -0.519004405f, -0.865736306f, 0.208294436f, 0.455100536f, -0.120942354f}
         };
         std::memcpy(mounts,defaults,sizeof(mounts));
+        for(unsigned i=0;i<Count;++i){targets[i]=Body;arms[i]=ArmEquipment::Placement{};}
+        targets[Knife]=LeftArm;arms[Knife]=ArmEquipment::DefaultKnifePlacement();
     }
 };
 inline bool ValidMount(const float m[12]) {

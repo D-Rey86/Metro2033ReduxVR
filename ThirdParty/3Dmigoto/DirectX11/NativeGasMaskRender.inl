@@ -4,7 +4,7 @@
     static std::unique_ptr<CachedGasMask> mask;
     static bool attemptedMask=false;
     static Boundary maskGate;
-    static unsigned maskFrame=~0u;
+    static unsigned maskFrame=~0u,maskMountRevision=~0u;
     static bool maskPoseValid=false,maskForeground=false;
     static bool maskGrabbed=false;
     static bool maskCracked=false;
@@ -26,7 +26,9 @@
         VRPose::SetGasMaskVisualReady(SUCCEEDED(result));
         LogInfo("Gas mask visual: asset initialization %08X\n",unsigned(result));
     }
-    if(maskFrame!=frame){
+    const unsigned maskRevision=VRPose::EquipmentMountRevision();
+    if(maskFrame!=frame||maskMountRevision!=maskRevision){
+        maskMountRevision=maskRevision;
         maskFrame=frame;maskForeground=false;
         float mount[12];
 #if defined(METRO_SHARED_BODY_GRAB)

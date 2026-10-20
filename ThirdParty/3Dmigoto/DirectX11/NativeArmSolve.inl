@@ -2,7 +2,7 @@
 #include "HandArmEligibility.h"
 namespace ArmGeometry06 {
 #if defined(METRO_SHARED_BODY_GRAB)
-static void PublishArmEquipment();
+static void PublishArmEquipment(unsigned side);
 #endif
 
 #include "NativeArmClavicle.inl"
@@ -15,7 +15,7 @@ static float targets[8][12]={};
 // Same-frame position-driven IK targets, captured before sleeve pronation.
 // Equipment follows the arm and its stretch without rolling around it when
 // the wrist rotates. Skinning and the watch still use the original targets.
-static float equipmentTargets[2][12]={};
+static float equipmentTargets[2][2][12]={};
 #endif
 #if defined(METRO_IK_DIAGNOSTICS)
 static float wrists[2][12]={},submittedParents[2][12]={},palmSkins[2][12]={};
@@ -94,7 +94,7 @@ static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[
         NativeVisualReplay::MountMultiply(parent,posedPalm,wrist);bool adjusted=false,held=false;double next;
         if(!ArmGeometryCore06::SolveSide(side,wrist,shouldersView[side],bodyView,claviclesView[side],staged,&adjusted)){twistValid[side]=false;return false;}
 #if defined(METRO_SHARED_BODY_GRAB)
-        if(left){memcpy(equipmentTargets[ArmEquipment::Upper],staged[3],48);memcpy(equipmentTargets[ArmEquipment::Forearm],staged[1],48);}
+        memcpy(equipmentTargets[side][ArmEquipment::Upper],staged[3],48);memcpy(equipmentTargets[side][ArmEquipment::Forearm],staged[1],48);
 #endif
         if(!ArmForearmTwist06::ApplySide(side,staged,wrist,twistValid[side]?twistAngles+side:nullptr,&next,&held)){twistValid[side]=false;return false;}
         memcpy(targets+side*4,staged,sizeof(staged));ARM_DIAGNOSTIC(memcpy(wrists[side],wrist,48);memcpy(submittedParents[side],parent,48);memcpy(palmSkins[side],palm.m,48));
@@ -106,7 +106,7 @@ static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[
     }else if(!ArmGeometryCore06::SkinCombined(targets,parent,side,out))return false;
     ARM_DIAGNOSTIC(++handApplies[side]);
 #if defined(METRO_SHARED_BODY_GRAB)
-    if(left)PublishArmEquipment();
+    PublishArmEquipment(side);
 #endif
     return true;
 }

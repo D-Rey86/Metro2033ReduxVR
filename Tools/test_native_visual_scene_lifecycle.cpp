@@ -17,7 +17,10 @@ int main(){
     Check(!s.Complete(first,false)); // duplicate completion cannot revoke readiness
     for(unsigned f=3;f<1003;++f){u=s.Observe(f,50,true);Check(!u.invalidate&&!u.collect&&u.replay);}
     // Native draw/grab visibility does not end a scene epoch; caller gates replay.
-    // Menu/gameplay loss DOES invalidate, even if render targets stay identical.
+    // A VR overlay gates visibility, while the native world remains alive.
+    for(unsigned f=1003;f<1013;++f){const bool vrMenu=true,worldKnown=true;
+        u=s.Observe(f,50,worldKnown);Check(!u.invalidate&&u.replay);Check(!(worldKnown&&!vrMenu));}
+    // Native world/gameplay loss DOES invalidate, even if targets stay identical.
     u=s.Observe(1003,50,false);Check(u.invalidate&&!u.collect&&!u.replay);
     Check(!s.Complete(first,true));
     u=s.Observe(1003,50,true);Check(u.invalidate&&!u.collect&&!u.replay);

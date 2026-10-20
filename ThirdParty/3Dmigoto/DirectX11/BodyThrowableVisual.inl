@@ -81,10 +81,10 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
     if(snapshot.body.epoch!=epoch||snapshot.frame-lastFrame>1)nearMask=0;
     epoch=snapshot.body.epoch;lastFrame=snapshot.frame;
     for(unsigned i=0;i<4;++i){float item[12];
-        const bool mounted=!i&&ArmKnifeAttachmentEnabled()?ArmKnifeMount(snapshot.body,item,true)
-            :EquipmentMount(EquipmentLayout::Knife+i,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::Knife+i),item);
+        out[i]={};
+        const bool mounted=EquipmentMount(EquipmentLayout::Knife+i,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::Knife+i),item,true);
         out[i].valid=mounted&&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,out[i].mount);
-        if(!out[i].valid){nearMask&=~(1u<<i);if(!i)continue;return false;}
+        if(!out[i].valid){nearMask&=~(1u<<i);continue;}
         const EquipmentBody::Point p={item[3],item[7],item[11]};
         float relative[12];
         const bool leftClose=leftValid&&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,

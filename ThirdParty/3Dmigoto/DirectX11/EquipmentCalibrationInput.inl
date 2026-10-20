@@ -57,7 +57,9 @@ static bool sEquipmentCalibrationOwnsInput=false;
 static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,float height,float depth){
     const bool grips[2]={grip,rightGrip};
     static EquipmentLayout::Layout saved=LoadEquipmentLayout();
+    #if !defined(METRO_SHARED_BODY_GRAB)
     static EquipmentLayout::TwoHandDrag drag;
+#endif
     static EquipmentGrab::Settings grabSaved=LoadEquipmentGrabSettings(),grabPreview=grabSaved;
     static EquipmentGrab::Repeat repeat[3];
     static bool previousGrips[2]={};static int sizingHand=-1;
@@ -68,16 +70,17 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
     static bool releaseGuard=false;
     static bool initialized=false;
     if(!initialized){
-        AcquireSRWLockExclusive(&sEquipmentLayoutLock);sEquipmentLayout=saved;ReleaseSRWLockExclusive(&sEquipmentLayoutLock);
+        AcquireSRWLockExclusive(&sEquipmentLayoutLock);sEquipmentLayout=saved;
+#if defined(METRO_SHARED_BODY_GRAB)
+        sEquipmentSavedLayout=saved;
+#endif
+        ReleaseSRWLockExclusive(&sEquipmentLayoutLock);
         AcquireSRWLockExclusive(&sEquipmentGrabLock);sEquipmentGrabSettings=grabSaved;ReleaseSRWLockExclusive(&sEquipmentGrabLock);
         LoadArmShoulderFit();
-#if defined(METRO_SHARED_BODY_GRAB)
-        LoadArmKnifePlacement();
-#endif
         initialized=true;
     }
 #if defined(METRO_SHARED_BODY_GRAB)
-    const int armHaptic=ConsumeArmKnifeCalibration();
+    const int armHaptic=ConsumeEquipmentPlacement();
     if(armHaptic>=0){const unsigned index=armHaptic?sHealingInputRightIndex:sChargerInputLeftIndex;
         if(sVRSystem&&index<vr::k_unMaxTrackedDeviceCount)sVRSystem->TriggerHapticPulse(index,0,1500);}
 #endif
@@ -85,7 +88,7 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
     bool active=IsEquipmentCalibrationActive();
     if(!active&&!command&&!releaseGuard){
 #if defined(METRO_SHARED_BODY_GRAB)
-        const bool none[2]={};StageArmKnifeCalibration(grips,none,none,false);
+        CancelEquipmentPlacement(grips);
 #endif
         sEquipmentCalibrationOwnsInput=false;return;
     }
@@ -94,17 +97,21 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
         &&!VRMenu::GetSettings().gamepadMode&&GetEquipmentSnapshot(snapshot);
     if(command){
 #if defined(METRO_SHARED_BODY_GRAB)
-        const bool none[2]={};StageArmKnifeCalibration(grips,none,none,false);
+        CancelEquipmentPlacement(grips);
 #endif
         CancelArmShoulderDrag();
-        drag.Cancel(grips);releaseGuard=true;
+#if !defined(METRO_SHARED_BODY_GRAB)
+        drag.Cancel(grips);
+#endif
+        releaseGuard=true;
         grabPreview=grabSaved;InterlockedExchange(&sEquipmentGrabSelected,-1);
         for(auto& r:repeat)r=EquipmentGrab::Repeat{};
         if(command==6){ResetArmShoulderCalibration();active=false;}
         else if(command==2){EquipmentLayout::Layout defaults;
             if(SaveEquipmentLayout(defaults)){saved=defaults;InterlockedExchange(&sEquipmentCalibrationStatus,4);
 #if defined(METRO_SHARED_BODY_GRAB)
-                if(ArmKnifeAttachmentEnabled()&&!ResetArmKnifePlacement())InterlockedExchange(&sEquipmentCalibrationStatus,19);
+                AcquireSRWLockExclusive(&sEquipmentLayoutLock);sEquipmentSavedLayout=sEquipmentLayout=defaults;ReleaseSRWLockExclusive(&sEquipmentLayoutLock);
+                InterlockedIncrement(&sArmKnifeRevision);
 #endif
             }
             else InterlockedExchange(&sEquipmentCalibrationStatus,2);
@@ -122,11 +129,17 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
     // Move exactly with the cached controller. A recenter, device change or
     // menu cancels the preview; it never writes an interrupted pose to disk.
     const bool poseReset=recenter!=snapshot.recenter||device!=sChargerInputLeftIndex||rightDevice!=sHealingInputRightIndex;
-    if(poseReset)drag.Cancel(grips);
+    if(poseReset){
+#if defined(METRO_SHARED_BODY_GRAB)
+        CancelEquipmentPlacement(grips);
+#else
+        drag.Cancel(grips);
+#endif
+    }
     recenter=snapshot.recenter;device=sChargerInputLeftIndex;rightDevice=sHealingInputRightIndex;
     if(IsArmShoulderCalibrationActive()) {
 #if defined(METRO_SHARED_BODY_GRAB)
-        const bool none[2]={};StageArmKnifeCalibration(grips,none,none,false);
+        CancelEquipmentPlacement(grips);
 #endif
         UpdateArmShoulderCalibration(grips,snapshot,valid&&!releaseGuard&&!poseReset);
         return;
@@ -142,7 +155,12 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
     }
     grabEpoch=snapshot.body.epoch;
     int hit=-1;float nearest=1e9f;
-    if(active&&valid&&snapshot.leftValid&&!releaseGuard&&(sizing?(pressed[0]&&selected<0):drag.WantsPickup(0,grip))){
+#if defined(METRO_SHARED_BODY_GRAB)
+    const bool wants[2]={EquipmentPlacementWantsPickup(0,grip),EquipmentPlacementWantsPickup(1,rightGrip)};
+#else
+    const bool wants[2]={drag.WantsPickup(0,grip),drag.WantsPickup(1,rightGrip)};
+#endif
+    if(active&&valid&&snapshot.leftValid&&!releaseGuard&&(sizing?(pressed[0]&&selected<0):wants[0])){
         bool touches[EquipmentLayout::Count]={RenderedHandTouchesChargerHandle(),
             InterlockedCompareExchange(&sGasMaskVisualReady,0,0)&&TouchesVisibleGasMask(snapshot),
             InterlockedCompareExchange(&sFilterVisualReady,0,0)&&TouchesVisibleFilter(snapshot),
@@ -199,32 +217,23 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
         }
     }
     AcquireSRWLockExclusive(&sEquipmentGrabLock);sEquipmentGrabSettings=grabPreview;ReleaseSRWLockExclusive(&sEquipmentGrabLock);
-    EquipmentLayout::Layout preview=saved;
     int hits[2]={hit,-1};
-    if(active&&valid&&!sizing&&!releaseGuard&&drag.WantsPickup(1,rightGrip))
-        hits[1]=FindRightCalibrationPickup(snapshot);
-    bool handValid[2]={active&&valid&&!sizing&&!releaseGuard&&snapshot.leftValid,
-        active&&valid&&!sizing&&!releaseGuard&&snapshot.rightValid};
+    if(active&&valid&&!sizing&&!releaseGuard&&wants[1])hits[1]=FindRightCalibrationPickup(snapshot);
 #if defined(METRO_SHARED_BODY_GRAB)
-    const bool tracked[2]={snapshot.leftValid,snapshot.rightValid};bool armHits[2]={};
-    const bool armUsable=ArmKnifeAttachmentEnabled()&&active&&valid&&!sizing&&!releaseGuard
-        &&snapshot.leftValid&&drag.Owner()<0;
-    const int first=handValid[0]&&hits[0]>=0?0:handValid[1]&&hits[1]>=0?1:-1;
-    if(armUsable&&first>=0&&hits[first]==EquipmentLayout::Knife)armHits[first]=true;
-    const bool armOwns=ArmKnifeCalibrationOwner()>=0||armHits[0]||armHits[1];
-    StageArmKnifeCalibration(grips,tracked,armHits,armUsable);
-    if(armOwns){drag.Cancel(grips);handValid[0]=handValid[1]=false;}
-#endif
-    const float* const controllers[2]={snapshot.left,snapshot.right};
+    const bool tracked[2]={snapshot.leftValid,snapshot.rightValid};
+    StageEquipmentPlacement(snapshot,grips,tracked,hits,active&&valid&&!sizing&&!releaseGuard);
+#else
+    bool handValid[2]={active&&valid&&!sizing&&!releaseGuard&&snapshot.leftValid,active&&valid&&!sizing&&!releaseGuard&&snapshot.rightValid};
+    EquipmentLayout::Layout preview=saved;const float* const controllers[2]={snapshot.left,snapshot.right};
     const int placed=drag.Update(grips,handValid,hits,snapshot.body,controllers,saved,preview);
     if(placed>=0){
         if(SaveEquipmentLayout(preview)){saved=preview;InterlockedExchange(&sEquipmentCalibrationStatus,1);}
         else{preview=saved;InterlockedExchange(&sEquipmentCalibrationStatus,2);}
         const unsigned deviceIndex=placed?sHealingInputRightIndex:sChargerInputLeftIndex;
-        if(sVRSystem&&deviceIndex<vr::k_unMaxTrackedDeviceCount)
-            sVRSystem->TriggerHapticPulse(deviceIndex,0,1500);
+        if(sVRSystem&&deviceIndex<vr::k_unMaxTrackedDeviceCount)sVRSystem->TriggerHapticPulse(deviceIndex,0,1500);
     }
     AcquireSRWLockExclusive(&sEquipmentLayoutLock);sEquipmentLayout=preview;ReleaseSRWLockExclusive(&sEquipmentLayoutLock);
+#endif
 }
 
 #include "EquipmentGrabBoxes.inl"

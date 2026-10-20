@@ -46,11 +46,30 @@ int main(int argc,char** argv){
     fputs("METRO_THROWABLE_LAYOUT 1\n0 -.3 -.4 .2\n1 .2 -.3 .1\n2 .3 -.2 .2\n3 .4 -.3 .3\n",migration);fclose(migration);
     legacy=LoadEquipmentLayout();same(oldExpected.mounts[0],legacy.mounts[0],LegacyCount*12);
     assert(legacy.mounts[Knife][3]==-.3f&&legacy.mounts[Incendiary][11]==.3f);
-    assert(SaveEquipmentLayout(saved)); // v2 takes precedence over the legacy override
+    assert(SaveEquipmentLayout(saved)); // Unified layouts take precedence over the legacy override.
     auto unified=LoadEquipmentLayout();same(saved.mounts[0],unified.mounts[0],Count*12);
     assert(DeleteFileA("vr_equipment_layout.txt"));
     legacy=LoadEquipmentLayout();assert(legacy.mounts[Knife][3]==-.3f);
     assert(DeleteFileA("vr_throwable_layout.txt"));
+    // An accepted pre-v3 knife fit survives missing/v2 body files. Once the
+    // unified file is saved, its explicit target and fit win over legacy data.
+    auto knifeFit=ArmEquipment::DefaultKnifePlacement();knifeFit.local.m[3]+=.013f;
+    assert(!fopen_s(&migration,"vr_knife_arm_mount.txt","w"));
+    fprintf(migration,"METRO_ARM_KNIFE 1 %u",knifeFit.segment);
+    for(float v:knifeFit.local.m)fprintf(migration," %.9g",double(v));
+    fputs("\n",migration);fclose(migration);
+    auto armLegacy=LoadEquipmentLayout();assert(armLegacy.targets[Knife]==LeftArm);
+    same(armLegacy.arms[Knife].local.m,knifeFit.local.m);
+    assert(CopyFileA(argv[1],"vr_equipment_layout.txt",FALSE));
+    armLegacy=LoadEquipmentLayout();same(armLegacy.arms[Knife].local.m,knifeFit.local.m);
+    armLegacy.targets[Knife]=RightArm;armLegacy.targets[Filter]=LeftArm;
+    armLegacy.arms[Knife].local.m[3]-=.027f;
+    assert(SaveEquipmentLayout(armLegacy));
+    const auto armUnified=LoadEquipmentLayout();
+    assert(armUnified.targets[Knife]==RightArm&&armUnified.targets[Filter]==LeftArm);
+    same(armUnified.arms[Knife].local.m,armLegacy.arms[Knife].local.m);
+    same(armUnified.mounts[0],saved.mounts[0],Count*12);
+    assert(DeleteFileA("vr_knife_arm_mount.txt")&&DeleteFileA("vr_equipment_layout.txt"));
     preview.mounts[0][3]+=.1f;preview.Reset();same(saved.mounts[0],preview.mounts[0],Count*12);
     for(unsigned k=0;k<100;++k){const auto f=body(k*.071f);
         for(unsigned i=0;i<Count;++i){float original[12],pose[12];
@@ -152,7 +171,7 @@ int main(int argc,char** argv){
     auto invalid=preview;invalid.mounts[Knife][0]=2;
     assert(!SaveEquipmentLayout(invalid));loaded=LoadEquipmentLayout();same(preview.mounts[0],loaded.mounts[0],Count*12);
     FILE* header=nullptr;assert(!fopen_s(&header,"vr_equipment_layout.txt","r"));
-    assert(fscanf_s(header,"METRO_BODY_LAYOUT %u",&version)==1&&version==2);fclose(header);
+    assert(fscanf_s(header,"METRO_BODY_LAYOUT %u",&version)==1&&version==3);fclose(header);
     FILE* file=nullptr;fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 1\n0 nan",file);fclose(file);
     loaded=LoadEquipmentLayout();Layout defaults;same(defaults.mounts[0],loaded.mounts[0],Count*12);
     fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 2\n",file);
