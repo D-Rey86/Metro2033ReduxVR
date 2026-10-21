@@ -124,6 +124,7 @@
     <ClInclude Include="VRPose.h" />
     <ClInclude Include="WeaponHolster.h" />
     <ClInclude Include="WeaponHolsterNative.inl" />
+    <ClInclude Include="NativeWeaponLocomotion.inl" />
     <ClInclude Include="SharedBodyGrab.h" />
     <ClInclude Include="SharedBodyHandContact.inl" />
     <ClInclude Include="SharedBodyGrabInput.inl" />

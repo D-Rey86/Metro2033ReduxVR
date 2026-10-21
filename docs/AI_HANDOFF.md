@@ -1,3 +1,28 @@
+## C126 installed: universal weapon movement animation suppression — 2026-10-21
+
+Dustin accepted C125 and asked to remove walking/running gun bob. One guarded
+native HUD update adapter quiets the named move_speed input in both gun and
+native hand visual graphs through deferred skin evaluation. The native producer
+republishes actual movement next update. No per-weapon offset, controller profile,
+gameplay velocity, calibration, IK, equipment or particle change. Two cached
+asset parameter records; no per-frame scans/allocations/logging/GPU work.
+
+Release/source seal, all56 existing C++ suites and36-marker release audit pass.
+Fresh private installed C126 observations: real movement, incoming speed up to
+6.86375 and visual output0 on Duplet/Bastard/revolver after inventory switches.
+Duplet fire/reload confirmed by ammo21->20, loaded2. Native movement cycle
+removed in sampled steady traces; idle/action/transition motion is retained.
+Other outfits/all attachments were not runtime-retested; headset acceptance
+pending. Do not call static checks or the sampled CPU composition headset proof.
+
+Installed Builds/weapon-locomotion-bob-20261021/candidates/c126-native-visual-movement-01.
+DLL A07D4970C20565C82190ED2E26C694E1066B073A4B2DFF2BE77403A0DB349CD7.
+PDB FAAB58383CA988DD0060431F705D05AE2729A16A4797957E714C94276452961A.
+Fresh C125 backup and41 protected files restored/hash-verified; owned private
+Metro/SteamVR closed, normal registry/settings restored. Candidate left installed
+and enabled. See WEAPON_LOCOMOTION_BOB_2026-10-21.md and task receipts for exact
+native boundary, excluded tests and rollback. No publishing.
+
 ## C125 lighter / grenade particle separation — 2026-10-21
 
 Dustin reported grenade sparks moved to the lighter when it was out. Reproduced

@@ -11210,6 +11210,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         ReleaseSRWLockShared(&sFingerInputLock);return valid;
     }
 #endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    static void InstallNativeWeaponLocomotion();
+#endif
 	void UpdateControllerInput()
 	{
 #if defined(METRO_ARTICULATED_HANDS)
@@ -11241,6 +11244,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
         LoadGripCalibration();
         LoadSharedWeaponCalibration();
+        InstallNativeWeaponLocomotion();
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
         PublishFingerInput(haveLeft,haveRight,left,right);
@@ -23158,6 +23162,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
 #include "NativeWeaponPoseRuntime.inl"
+#include "NativeWeaponLocomotion.inl"
 #endif
 
     bool GetLegacyWeaponRotationDelta(float out[9]);
