@@ -1,3 +1,4 @@
+#include "ThrowableFuseGeometry.h"
 // Metro 2033 Redux Steam x64: measured native visual-only particle ABI.
 // No grenade actor, damage timer, inventory mutation, new camera or render target.
 // Evidence and excluded probes: docs/NATIVE_HELD_FUSE_2026-10-10.md.
@@ -162,8 +163,8 @@ static void Tick(const ThrowableHoldingState& state,void* player,const PhysicalT
     alignas(16) float rows[12];float submitted[12],native[16],physical[3];
     bool valid=hand->ItemFromReference(BodyThrowableHeldGeometry::ReferenceFromItem(unsigned(state.hand),unsigned(state.item)),submitted,native,physical);
     if(valid){
-        static const float tips[3][3]={{10.f/3.f,-50.f/3.f,651},{180.5f,-14,655},{3,-14,656}};
-        const float* tip=tips[state.item-1];constexpr float unit=3.f/8192.f;
+        const float* tip=ThrowableFuseGeometry::PackedTip(unsigned(state.item));
+        constexpr float unit=ThrowableFuseGeometry::Unit;
         for(unsigned r=0;r<3;++r){
             for(unsigned c=0;c<4;++c)rows[r*4+c]=native[c*4+r];
             rows[r*4+3]+=(rows[r*4]*tip[0]+rows[r*4+1]*tip[1]+rows[r*4+2]*tip[2])*unit;

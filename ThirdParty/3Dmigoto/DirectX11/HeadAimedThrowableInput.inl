@@ -47,6 +47,7 @@ bool GetThrowableHeldPose(float submitted[12],unsigned* item,bool* prepared){
     *item=unsigned(state.item);if(prepared)*prepared=state.prepared;return true;
 }
 #include "NativeThrowableFuse.inl"
+#include "LighterFuseIgnition.inl"
 static int FindThrowablePickupUncached(const EquipmentSnapshot& snapshot,unsigned hand,const BodyThrowableDisplay::Stock& stock,float* distance){
     using namespace NativeVisualReplay;
     const float scale=TrackingWorldScale();if(!std::isfinite(scale)||scale<=0)return -1;
@@ -181,6 +182,8 @@ static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,
         if(hand.free&&(sHeadAimedThrowInteraction.WantsPickup(h,hand.grip)
             ||(sHeadAimedThrowInteraction.Owner()==int(h)&&!hand.grip)))hand.contact=FindThrowablePickup(snapshot,h,stock);
     }
+    if(LighterTouchesHeldFuse(c,haveFuseHand?&fuseHand:nullptr,have?snapshot.frame:G->frame_no))
+        c.hands[1].ignition=true;
     const auto event=sHeadAimedThrowInteraction.Update(c);
 #if defined(METRO_IK_DIAGNOSTICS)
     if(event.action==Action::Cancel){

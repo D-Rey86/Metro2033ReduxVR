@@ -60,7 +60,7 @@ public:
 };
 
 struct Hand {
-    bool valid=false,free=false,grip=false,trigger=false;
+    bool valid=false,free=false,grip=false,trigger=false,ignition=false;
     int contact=-1;
     float itemPose[12]={};
     Vector velocity,angular;
@@ -152,7 +152,7 @@ public:
             if(pending_)return event;
             if(!hand.valid||!hand.free){Clear();return {Action::Cancel,h,event.item};}
             if(!hand.trigger)triggerReady_=true;
-            if(item_!=int(Item::Knife)&&!armed_&&triggerReady_&&triggerEdge[h]){
+            if(item_!=int(Item::Knife)&&!armed_&&((triggerReady_&&triggerEdge[h])||(hand.grip&&hand.ignition))){
                 armed_=true;if(hand.grip)return {Action::Arm,h,event.item};
             }
             if(hand.grip)return event;

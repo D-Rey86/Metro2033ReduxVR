@@ -25471,6 +25471,11 @@ bool HackerContext::BeginLeftHandLighterParticlePivotGS(bool rightEye,
 	mOrigContext1->GSSetConstantBuffers(0, 1, &mLighterParticlePivotCB);
 	mOrigContext1->GSSetShader(mLighterParticlePivotGS, NULL, 0);
 
+#if defined(METRO_PHYSICAL_THROWABLES)
+    if(!rightEye&&!secondaryBatch&&pixelShaderHash==0x252FCE3C8790BFBCull)
+        VRPose::PublishLighterIgnitionPoint(preCorrectedDesired,lighterVariant);
+#endif
+
 	static unsigned lastLogFrame = 0xFFFFFFFF;
 	if (!rightEye && (lastLogFrame == 0xFFFFFFFF
 		|| G->frame_no - lastLogFrame >= 120)) {

@@ -1,3 +1,24 @@
+## C123 installed: lighter can ignite held grenades (2026-10-20)
+
+Dustin accepted C122 (first-person trench knife works great), then requested
+lighting grenades with the lighter while retaining right-trigger ignition.
+Branch codex/lighter-grenade-ignition. Added short physical contact (3cm/150ms)
+from the actual sustained lighter core's rendered/calibrated flame base to
+the same distal wick tips used by the native held-fuse visual. Lighter left,
+grenade right; regular/sticky/incendiary. Body-stored items cannot light.
+Both methods use the existing Arm event/haptic/native visual and release path.
+No simulated trigger edges, additional queries/readbacks or native actor/timer
+changes. All56 C++ suites pass (ignition1436 checks), source/release audit pass.
+
+Installed Builds/lighter-grenade-ignition-20261020/candidates/c123-lighter-fuse-ignition-01.
+DLL 3442EC75F1770FDDCCDE6D4425485B77A7349E2FBB978D250961AE87C4DEFAFE;
+PDB FAE58C3DCF0C939BB45109674B35309E8B88DEE7F924688C76A05769108DD7C7.
+Fresh C122 backup and settings manifest in same folder; installed.json confirms
+paired install and eight settings files unchanged. Existing SteamVR preserved,
+Metro not launched. ACTUAL new lighter contact is not runtime/headset verified;
+user testing is the next dependency. Preserve the active session on feedback.
+See LIGHTER_GRENADE_IGNITION_2026-10-20.md for source/coordinates and limits.
+
 ## C122 installed: selected first-person trench knife (2026-10-20)
 
 Dustin approved choice 02, first-person macheta. Installed candidate
