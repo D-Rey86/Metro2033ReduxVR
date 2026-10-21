@@ -40,17 +40,22 @@ def audit(path):
     require(len(top[1]) == 64 and top[1][0] in (22, 23),
             "Only the measured Redux version-22/23 layouts are supported")
     version = top[1][0]
-    require(top[1][1] in (2, 3, 13), "Expected skeleton model")
-    lods = chunks(top[15])
-    require(set(lods) == {0, 1, 2}, "Unexpected LOD container")
+    require(top[1][1] in (2, 3, 4, 13), "Expected skeleton model or direct mesh")
+    if top[1][1] == 4:
+        require(9 in top, "Direct skinned mesh lacks parts")
+        lods = {0: top[9]}
+        groups = [(0, {1: top[1], 9: top[9]})]
+    else:
+        lods = chunks(top[15])
+        require(set(lods) == {0, 1, 2}, "Unexpected LOD container")
+        groups = [(group_id, chunks(group)) for group_id, group in chunks(lods[0]).items()]
     report = {'schema': 1, 'source': str(path.resolve()), 'sha256': digest(raw),
               'evidence': 'STATIC archive bytes; no runtime shader/state proof',
               'coordinate_policy': 'Packed native integers, no Blender transform or rescaling',
               'top_chunks': {str(k): {'bytes': len(v), 'sha256': digest(v)} for k, v in top.items()},
               'lod_payload_bytes': {str(k): len(v) for k, v in lods.items()}, 'parts': []}
     streams = {}
-    for group_id, group in chunks(lods[0]).items():
-        hierarchy = chunks(group)
+    for group_id, hierarchy in groups:
         require(hierarchy[1][1] == 4, "Expected skinned hierarchy")
         for part_id, payload in chunks(hierarchy[9]).items():
             part = chunks(payload)

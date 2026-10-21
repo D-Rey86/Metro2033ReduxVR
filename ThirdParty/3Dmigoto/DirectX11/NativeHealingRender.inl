@@ -4,9 +4,10 @@
     static std::unique_ptr<CachedHealing> healing;
     static bool attemptedHealing=false;
     static Boundary healingGate;
-    static unsigned healingFrame=~0u;
+    static unsigned healingFrame=~0u,healingMountRevision=~0u;
     static bool healingPoseValid=false,healingForeground=false;
     static int healingGrabbed=-1;
+    static bool healingRightHand=false;
     static unsigned healingVisible=0;
     static float healingParent[5][12]={},healingMin=0,healingMax=1;
     if(sceneUpdate.invalidate){healingGate=Boundary{};healingFrame=~0u;healingPoseValid=false;}
@@ -22,11 +23,14 @@
         VRPose::SetHealingVisualReady(SUCCEEDED(result));
         LogInfo("Healing visual: asset initialization %08X\n",unsigned(result));
     }
-    if(healingFrame!=frame){
+    const unsigned healingRevision=VRPose::EquipmentMountRevision();
+    if(healingFrame!=frame||healingMountRevision!=healingRevision){
+        healingMountRevision=healingRevision;
         healingFrame=frame;healingForeground=false;
-        float mount[5][12];healingVisible=0;
+        float mount[5][12];healingVisible=0;bool rightHand=false;
         healingPoseValid=healing&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid
-            &&VRPose::GetHealingVisualTransforms(mount,&healingVisible,&healingGrabbed);
+            &&VRPose::GetHealingVisualTransforms(mount,&healingVisible,&healingGrabbed,&rightHand);
+        healingRightHand=rightHand;
         for(unsigned i=0;i<5;++i)if(healingVisible&(1u<<i)){
             if(!ComposeHeadCenteredMount(mount[i],G->vrViewCorrection3x4,G->vrEyeOffsetView[0],
                 HealingVisual::MeshToMount(),healingParent[i]))healingVisible&=~(1u<<i);
@@ -43,10 +47,18 @@
                 if(phase==1)healingForeground=sEquipmentDepthRange.Get(frame,current,healingMin,healingMax);
                 bool handOK=true;
                 if(healingGrabbed>=0){
+#if defined(METRO_SHARED_BODY_GRAB)
+                    if(healingRightHand){
+                        float grip[12];handOK=sHealingRightSubmittedGrip.Get(frame,grip);
+                        if(handOK)MountMultiply(grip,HealingVisual::MeshToMount(),healingParent[healingGrabbed]);
+                    }else
+#endif
+                    {
                     handOK=sLeftHandCompletedInstanceFrame==frame;
                     if(handOK){
                         float grip[12];MountMultiply(sLeftHandCompletedInstance,HealingVisual::ModelFromGrip(),grip);
                         MountMultiply(grip,HealingVisual::MeshToMount(),healingParent[healingGrabbed]);
+                    }
                     }
                 }
                 EyeBindings eyes[2];float instance[16]={};instance[15]=1;

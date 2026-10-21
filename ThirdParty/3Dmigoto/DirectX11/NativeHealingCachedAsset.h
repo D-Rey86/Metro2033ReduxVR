@@ -37,22 +37,23 @@ class CachedHealing {
         return root&&name&&swprintf_s(out,L"%s\\%s",root,name)>=0;
     }
     HRESULT Part(ID3D11Device1*d,ID3D11DeviceContext1*c,unsigned slot,const wchar_t* geometry,
-        const wchar_t* shaders,const wchar_t* recipes) {
+        const wchar_t* shaders,const wchar_t* recipes,UINT vertexCount=420,UINT indexCount=1248,bool liveAlbedo=false) {
         static const wchar_t* names[]={L"body"};
         static const wchar_t* pixels[]={L"C60F5D5B4F618297"};
-        static const UINT vertices[]={420};
-        auto spec=AcquisitionProbe::Spec(0); spec.indexCount=1248;
+        if(!vertexCount||vertexCount>65535||!indexCount||indexCount>196605||indexCount%3)return E_INVALIDARG;
+        auto spec=AcquisitionProbe::Spec(0); spec.indexCount=indexCount;
+        if(liveAlbedo){spec.materialTextures&=~1u;spec.liveTextures|=1u;}
         wchar_t root[MAX_PATH],path[MAX_PATH],name[96];
         if(!Path(root,geometry,names[slot]))return E_INVALIDARG;
         std::vector<unsigned char>bytes,vsBytes;
         HRESULT hr;ComPtr<ID3D11Buffer>vb,ib;
         if(!Path(path,root,L"vertices.bin"))return E_INVALIDARG;
-        hr=Bytes(path,bytes,vertices[slot]*32);if(FAILED(hr))return hr;
+        hr=Bytes(path,bytes,vertexCount*32);if(FAILED(hr))return hr;
         hr=Buffer(d,bytes,D3D11_BIND_VERTEX_BUFFER,vb);if(FAILED(hr))return hr;
         if(!Path(path,root,L"indices.bin"))return E_INVALIDARG;
         hr=Bytes(path,bytes,spec.indexCount*4);if(FAILED(hr))return hr;
         for(UINT i=0;i<spec.indexCount;++i){UINT index;memcpy(&index,bytes.data()+i*4,4);
-            if(index>=vertices[slot])return E_INVALIDARG;}
+            if(index>=vertexCount)return E_INVALIDARG;}
         hr=Buffer(d,bytes,D3D11_BIND_INDEX_BUFFER,ib);if(FAILED(hr))return hr;
         if(!Path(path,root,L"vertex-shader.bin"))return E_INVALIDARG;
         hr=Bytes(path,vsBytes);if(FAILED(hr))return hr;
@@ -144,6 +145,20 @@ class CachedHealing {
         return parts_[slot].Capture(d,c,spec);
     }
 public:
+    // The same qualified opaque equipment pass for another audited rigid mesh.
+    // Counts are package constants, never trusted from a mutable runtime file.
+    static HRESULT LoadRigid(ID3D11Device1*d,ID3D11DeviceContext1*c,const wchar_t*geometry,
+        const wchar_t*shaders,const wchar_t*recipes,UINT vertices,UINT indices,std::unique_ptr<CachedHealing>&out,bool liveAlbedo=false) {
+        if(!d||!c||!geometry||!shaders||!recipes||c->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return E_INVALIDARG;
+        ComPtr<ID3D11Device>owner,canonical;c->GetDevice(owner.GetAddressOf());
+        if(FAILED(d->QueryInterface(IID_PPV_ARGS(canonical.GetAddressOf())))||owner.Get()!=canonical.Get())return E_INVALIDARG;
+        try {
+            std::unique_ptr<CachedHealing> candidate(new CachedHealing);
+            const HRESULT hr=candidate->Part(d,c,0,geometry,shaders,recipes,vertices,indices,liveAlbedo);
+            if(FAILED(hr))return hr;
+            candidate->ready_=true;out=std::move(candidate);return S_OK;
+        }catch(const std::bad_alloc&){return E_OUTOFMEMORY;}
+    }
     // New candidate per attempt; never publish partially initialized parts.
     static HRESULT Load(ID3D11Device1*d,ID3D11DeviceContext1*c,const wchar_t*geometry,
         const wchar_t*shaders,const wchar_t*recipes,const wchar_t*materials,std::unique_ptr<CachedHealing>&out) {

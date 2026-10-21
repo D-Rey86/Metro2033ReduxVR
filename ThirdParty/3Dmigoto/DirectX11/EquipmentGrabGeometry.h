@@ -2,15 +2,21 @@
 #include "EquipmentLayout.h"
 #include "ChargerHandleGrab.h"
 #include "HealingGeometry.h"
+#include "BodyThrowableGrab.h"
+#include "MeleeKnifeGeometry.h"
 namespace EquipmentGrab {
+constexpr unsigned Count=EquipmentLayout::Count;
+constexpr unsigned HandBoxItem=Count;
+constexpr unsigned MaxBoxes=Count+4+2; // Five syringe slots and both hand contacts.
 struct Settings {
-    float scale[EquipmentLayout::Count][3];
+    float scale[EquipmentGrab::Count][3];
     // Headset-approved grab sizes, 2026-09-30. Custom files still override these.
     Settings() : scale{{1.f,1.f,1.f},
         {.949999988f,1.f,.849999964f},
         {.699999869f,1.f,.649999917f},
         {1.f,1.f,1.f},
-        {.849999964f,.899999917f,.649999857f}} {}
+        {.849999964f,.899999917f,.649999857f},
+        {1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f}} {}
 };
 inline bool Valid(const Settings& s){
     for(const auto& item:s.scale)for(float v:item)if(!std::isfinite(v)||v<.25f||v>4.f)return false;
@@ -26,16 +32,18 @@ inline Box Base(unsigned id,float worldScale){
         {.0062255859375f*HealingVisual::Scale,.0399169921875f*HealingVisual::Scale,.00531005859375f*HealingVisual::Scale}};
     if(id==Lighter)return {{-(44.5f*3/8192+.025f),-(233.f*3/8192+.025f),-(60.f*3/8192+.025f)},
         {44.5f*3/8192+.025f,233.f*3/8192+.025f,60.f*3/8192+.075f}};
+    if(id>=Knife&&id<Count){const float* b=id==EquipmentLayout::MeleeKnife?MeleeKnifeGeometry::PickupBounds():BodyThrowableHeldGeometry::PickupBounds(id-Knife);
+        return {{b[0],b[1],b[2]},{b[3],b[4],b[5]}};}
     return {};
 }
 inline Box Bounds(unsigned id,float worldScale,const Settings& settings){
-    Box b=Base(id,worldScale);if(id>=EquipmentLayout::Count)return b;
+    Box b=Base(id,worldScale);if(id>=EquipmentGrab::Count)return b;
     for(unsigned a=0;a<3;++a){if(settings.scale[id][a]==1.f)continue;const float c=(b.low[a]+b.high[a])*.5f,h=(b.high[a]-b.low[a])*.5f*settings.scale[id][a];b.low[a]=c-h;b.high[a]=c+h;}
     return b;
 }
 inline bool Hit(unsigned id,const float relative[12],EquipmentBody::Point handHalf,float worldScale,const Settings& settings){
-    if(id>=EquipmentLayout::Count||!NativeVisualReplay::MountFinite(relative,12))return false;
-    if(id!=EquipmentLayout::Charger&&id!=EquipmentLayout::Syringes){
+    if(id>=EquipmentGrab::Count||!NativeVisualReplay::MountFinite(relative,12))return false;
+    if(id!=EquipmentLayout::Charger&&id!=EquipmentLayout::Syringes&&id<EquipmentLayout::Knife){
         const Box b=Bounds(id,worldScale,settings);
         for(unsigned a=0;a<3;++a)if(relative[a*4+3]<b.low[a]||relative[a*4+3]>b.high[a])return false;
         return true;
@@ -51,6 +59,8 @@ inline bool Hit(unsigned id,const float relative[12],EquipmentBody::Point handHa
     }
     if(id==EquipmentLayout::Charger)return ChargerHandleGrab::CanGrab(mapped,handHalf);
     if(id==EquipmentLayout::Syringes)return HealingVisual::PickupOverlap(mapped,handHalf);
+    if(id>=EquipmentLayout::Knife)return BodyThrowableGrab::HitBounds(id==EquipmentLayout::MeleeKnife?
+        MeleeKnifeGeometry::PickupBounds():BodyThrowableHeldGeometry::PickupBounds(id-EquipmentLayout::Knife),mapped,handHalf);
     for(unsigned a=0;a<3;++a)if(mapped[a*4+3]<base.low[a]||mapped[a*4+3]>base.high[a])return false;
     return true;
 }

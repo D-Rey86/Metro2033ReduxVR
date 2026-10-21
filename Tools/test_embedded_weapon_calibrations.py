@@ -39,8 +39,8 @@ compaction = SOURCE.index("sSavedWeaponAdjusts.swap(compacted)", external_load)
 assert embedded_load < external_load < compaction
 
 for expected in (
-    "static float sLeftHandAdjust[3] = { 0.004000f, 0.172000f, -0.178000f };",
-    "1.149999f, -0.440000f, 0.650000f",
+    "static float sLeftHandAdjust[3] = { -0.058000f, 0.184000f, -0.178000f };",
+    "1.149999f, -0.440000f, 0.590658f",
     "-0.907504f, 0.204000f, -0.456001f",
     "-0.110000f, -0.020000f, 0.000000f",
     "-0.073615f, 0.141142f, -0.058959f",

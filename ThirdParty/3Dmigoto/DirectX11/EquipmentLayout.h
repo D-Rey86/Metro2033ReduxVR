@@ -1,31 +1,48 @@
 #pragma once
 #include "EquipmentBodyFrame.h"
 #include "NativeVisualMount.h"
+#include "ArmEquipmentDefault.h"
 
 // Body-local rigid placements. Controller dragging preserves the pickup offset;
 // saving uses the CURRENT torso frame, so head motion cannot corrupt placement.
 namespace EquipmentLayout {
-enum Item { Charger, Mask, Filter, Syringes, Lighter, Count };
+enum Item { Charger, Mask, Filter, Syringes, Lighter, Knife, Grenade, StickyGrenade, Incendiary, MeleeKnife, Count };
+constexpr unsigned LegacyCount=5;
+constexpr unsigned ThrowableLayoutCount=9;
+enum Target : unsigned { Body,LeftArm,RightArm,TargetCount };
 inline EquipmentBody::Point Anchor(unsigned i) {
     static const EquipmentBody::Point p[Count]={{.05f,-.50f,.08f},{-.35f,-.70f,0},
-        {-.15f,-.25f,.10f},{.12f,-.25f,.10f},{0,-.25f,.10f}};
+        {-.15f,-.25f,.10f},{.12f,-.25f,.10f},{0,-.25f,.10f},
+        {-.22f,-.54f,.13f},{.13f,-.54f,.13f},{.235f,-.54f,.13f},{.34f,-.54f,.13f},{.28f,-.70f,.04f}};
     return p[i];
 }
 struct Layout {
     float mounts[Count][12];
+    unsigned targets[Count]={};
+    ArmEquipment::Placement arms[Count];
     Layout(){Reset();}
     void Reset(){
-        // Exact body poses used by the accepted build at release closeout. Keep Anchor()
-        // as the original mesh/row reference: it defines child spacing, not
-        // the default placement. External layout files still override these.
+        // Exact saved body/arm layout at the October 21 release closeout.
+        // The version-3 save predates melee; retain its accepted default.
+        // External files remain optional user overrides.
         static const float defaults[Count][12]={
-            {0.991981745f, -0.037052758f, -0.120823987f, -0.0836613774f, 0.0362485498f, 0.999303281f, -0.00884709507f, -0.492694139f, 0.121067613f, 0.00439609122f, 0.992634654f, 0.0650728345f},
+            {0.986802936f, 0.160947084f, 0.0177711472f, -0.0476490892f, -0.157837734f, 0.980585515f, -0.116358593f, -0.492185235f, -0.0361541659f, 0.112018101f, 0.993048251f, 0.0304785594f},
             {0.621905684f, -0.24311009f, -0.744398952f, -0.28681159f, 0.0385706276f, 0.958945453f, -0.280954659f, -0.687569618f, 0.782140791f, 0.146013692f, 0.605751753f, -0.0346556082f},
-            {0.74406606f, 0.379077762f, -0.550148785f, -0.137991473f, -0.427583337f, 0.902911603f, 0.0438507646f, -0.288388491f, 0.513358831f, 0.202606589f, 0.833913743f, 0.0179480836f},
-            {0.768522084f, -0.012371351f, 0.639704466f, 0.0821400881f, 0.0127264857f, 0.999910653f, 0.00404921174f, -0.238862157f, -0.639697969f, 0.00502860127f, 0.76861155f, 0.0310539603f},
-            {0.990808129f, 0.135264933f, 0.00144211948f, 0.00640174747f, -0.135271549f, 0.990694165f, 0.0150506198f, -0.267351389f, 0.000607341528f, -0.01510722f, 0.999885559f, 0.0590238236f}
+            {0.496973991f, 0.284015775f, -0.819969416f, -0.206819087f, -0.481086493f, 0.876590133f, 0.0120487213f, -0.304220796f, 0.72219944f, 0.388488233f, 0.572278738f, -0.0819346756f},
+            {0.723008752f, 0.0815065354f, 0.686015427f, 0.036931783f, 0.0225479603f, 0.989702463f, -0.141350552f, -0.265682936f, -0.690471828f, 0.117664114f, 0.713726461f, -0.00325632095f},
+            {0.215635017f, 0.0479569137f, -0.975293994f, -0.0505995862f, -0.0813944042f, 0.996200919f, 0.0309907198f, -0.32932353f, 0.973075867f, 0.0726991296f, 0.218718648f, 0.00140107051f},
+            {-0.994665802f, 0.0341635831f, -0.0972716361f, -0.00787910074f, 0.0030131042f, 0.952722669f, 0.303822279f, -0.33354187f, 0.103052795f, 0.301913261f, -0.947744429f, 0.0382731147f},
+            {0.80919987f, -0.0473700091f, 0.58562094f, 0.0891078562f, 0.111298829f, 0.991055846f, -0.073623836f, -0.517622948f, -0.576895237f, 0.124755941f, 0.807234406f, -0.0218412932f},
+            {0.76555413f, 0.0102203395f, 0.643290699f, 0.156519219f, 0.0949541032f, 0.987129092f, -0.128682762f, -0.530346274f, -0.636326313f, 0.159596965f, 0.754730225f, -0.0608616471f},
+            {0.461380452f, -0.0202969611f, 0.886971414f, 0.198976323f, 0.193989038f, 0.977855325f, -0.078529954f, -0.519004405f, -0.865736306f, 0.208294436f, 0.455100536f, -0.120942354f},
+            {1,0,0,.28f,0,1,0,-.70f,0,0,1,.04f}
         };
         std::memcpy(mounts,defaults,sizeof(mounts));
+        for(unsigned i=0;i<Count;++i){targets[i]=Body;arms[i]=ArmEquipment::Placement{};}
+        targets[Knife]=LeftArm;arms[Knife]=ArmEquipment::DefaultKnifePlacement();
+        // Preserve the saved lighter mount chart even while its target is Body.
+        arms[Lighter].segment=ArmEquipment::Upper;
+        arms[Lighter].local={{0.740172625f,-0.658522666f,-0.135993764f,0.0483067036f,0.23915793f,0.446837038f,-0.862053633f,-0.274414897f,0.628448486f,0.605545282f,0.488227785f,0.155783907f}};
     }
 };
 inline bool ValidMount(const float m[12]) {
@@ -81,4 +98,29 @@ public:
         return false;
     }
 };
+// One placement owner at a time; a second hand cannot steal or save its drag.
+class TwoHandDrag {
+    Drag hands_[2];
+    int owner_=-1;
+public:
+    int Owner()const{return owner_;}
+    bool WantsPickup(unsigned hand,bool grip)const{return owner_<0&&hands_[hand].WantsPickup(grip);}
+    void Cancel(const bool grips[2]){for(unsigned h=0;h<2;++h)hands_[h].Cancel(grips[h]);owner_=-1;}
+    // Returns the placing hand, or -1. Both hands must re-arm after ownership ends.
+    int Update(const bool grips[2],const bool valid[2],const int hits[2],
+        const EquipmentBody::Frame& body,const float* const controllers[2],const Layout& saved,Layout& preview){
+        if(owner_>=0){const int hand=owner_;
+            hands_[1-hand].Cancel(grips[1-hand]);
+            const bool placed=hands_[hand].Update(grips[hand],valid[hand],-1,body,controllers[hand],saved,preview);
+            if(hands_[hand].Item()<0)Cancel(grips);
+            return placed?hand:-1;
+        }
+        for(unsigned h=0;h<2;++h){
+            hands_[h].Update(grips[h],valid[h],hits[h],body,controllers[h],saved,preview);
+            if(hands_[h].Item()>=0){owner_=int(h);hands_[1-h].Cancel(grips[1-h]);break;}
+        }
+        return -1;
+    }
+};
+
 }

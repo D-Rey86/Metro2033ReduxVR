@@ -1,4 +1,5 @@
 #define NOMINMAX
+#define METRO_SHARED_BODY_GRAB
 #include <Windows.h>
 #include <d3dcompiler.h>
 #include <cstring>
@@ -10,7 +11,8 @@ namespace VRPose {void Multiply4x4Affine3x4(const float* a,const float* b,float*
     for(unsigned r=0;r<4;++r)for(unsigned c=0;c<4;++c)out[r*4+c]=a[r*4]*b[c]+a[r*4+1]*b[4+c]+a[r*4+2]*b[8+c]+(c==3?a[r*4+3]:0);
 }}
 using Microsoft::WRL::ComPtr;
-static void check(bool ok){if(!ok){puts("FAIL");exit(1);}}
+static void verify(bool ok,unsigned line){if(!ok){printf("FAIL line %u\n",line);exit(1);}}
+#define check(ok) verify((ok),__LINE__)
 int main(){for(auto driver:{D3D_DRIVER_TYPE_HARDWARE,D3D_DRIVER_TYPE_WARP}){
     ComPtr<ID3D11Device> d;ComPtr<ID3D11DeviceContext> c;D3D_FEATURE_LEVEL level;
     check(SUCCEEDED(D3D11CreateDevice(nullptr,driver,nullptr,0,nullptr,0,D3D11_SDK_VERSION,d.GetAddressOf(),&level,c.GetAddressOf())));
@@ -32,4 +34,35 @@ int main(){for(auto driver:{D3D_DRIVER_TYPE_HARDWARE,D3D_DRIVER_TYPE_WARP}){
         c->Unmap(readback.Get(),0);check(count>100);centre[e]=float(sum)/count;
     }
     check(centre[1]-centre[0]>10&&centre[1]-centre[0]<15);printf("PASS %s stereo pixels and state restoration\n",driver==D3D_DRIVER_TYPE_HARDWARE?"hardware":"WARP");
+    // Full calibration capacity: nine equipment types, five syringe slots and
+    // two hand contacts. The knife (id5) is an item, not the old hand sentinel.
+    VRPose::EquipmentGrabBox boxes[EquipmentGrab::MaxBoxes];
+    for(unsigned i=0;i<EquipmentGrab::MaxBoxes;++i){boxes[i]=box;boxes[i].item=i<13?i%EquipmentGrab::Count:EquipmentGrab::HandBoxItem;}
+    check(renderer.Draw(c1.Get(),targets,viewport,eyes,boxes,EquipmentGrab::MaxBoxes));
+    check(!renderer.Draw(c1.Get(),targets,viewport,eyes,boxes,EquipmentGrab::MaxBoxes+1));
+    c->IAGetPrimitiveTopology(&topology);check(topology==D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
+    for(unsigned e=0;e<2;++e)c->ClearRenderTargetView(views[e].Get(),clear);
+    VRPose::ThrowableHolder holders[4]={};holders[0].counter=true;holders[0].count=4294967295u;
+    holders[0].mount[3]=-.1f;holders[0].mount[7]=-.1f;holders[0].mount[11]=.5f;
+    // Magnify the metre-sized glyphs for this offscreen pixel test only.
+    for(unsigned e=0;e<2;++e){eyes[e][0]=eyes[e][5]=6.f;eyes[e][3]=e?.25f:0.f;}
+    check(renderer.DrawCounts(c1.Get(),targets,viewport,eyes,holders));
+    c->IAGetPrimitiveTopology(&topology);check(topology==D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
+    restored.Reset();c->OMGetRenderTargets(1,restored.GetAddressOf(),nullptr);check(restored.Get()==targets[0]);
+    for(unsigned e=0;e<2;++e){c->CopyResource(readback.Get(),textures[e].Get());D3D11_MAPPED_SUBRESOURCE m;
+        check(SUCCEEDED(c->Map(readback.Get(),0,D3D11_MAP_READ,0,&m)));unsigned bright=0,sum=0;
+        for(unsigned y=0;y<128;++y)for(unsigned x=0;x<128;++x){const auto pixel=(unsigned char*)m.pData+y*m.RowPitch+x*4;
+            if(pixel[0]>100){++bright;sum+=x;}}
+        c->Unmap(readback.Get(),0);printf("Count eye %u bright pixels %u\n",e,bright);check(bright>30);centre[e]=float(sum)/bright;
+    }
+    printf("Count centres %.6f %.6f difference %.6f\n",centre[0],centre[1],centre[1]-centre[0]);
+    check(std::abs(centre[1]-centre[0]-16.f)<.1f);
+    for(auto& h:holders)h.counter=false;
+    for(unsigned e=0;e<2;++e)c->ClearRenderTargetView(views[e].Get(),clear);
+    check(renderer.DrawCounts(c1.Get(),targets,viewport,eyes,holders));
+    c->CopyResource(readback.Get(),textures[0].Get());D3D11_MAPPED_SUBRESOURCE m;
+    check(SUCCEEDED(c->Map(readback.Get(),0,D3D11_MAP_READ,0,&m)));bool empty=true;
+    for(unsigned y=0;y<128;++y)for(unsigned x=0;x<128*4;++x)empty=empty&&((unsigned char*)m.pData)[y*m.RowPitch+x]==0;
+    c->Unmap(readback.Get(),0);check(empty);
+    printf("PASS %s contextual count stereo pixels, hidden counts and state restoration\n",driver==D3D_DRIVER_TYPE_HARDWARE?"hardware":"WARP");
 }}

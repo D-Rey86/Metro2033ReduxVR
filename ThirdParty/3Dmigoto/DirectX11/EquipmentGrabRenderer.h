@@ -1,6 +1,13 @@
 #pragma once
 #include "NativeVisualReplayState.h"
 #include "VRPose.h"
+#include "EquipmentGrabGeometry.h"
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "BodyThrowableCounter.h"
+#endif
+#if defined(METRO_PHYSICAL_THROWABLES)
+#include "ThrowableFuseCue.h"
+#endif
 // Optional calibration outlines only. Reuses the native stereo color targets;
 // no camera, render texture, readback, scene search or per-frame allocation.
 class EquipmentGrabRenderer {
@@ -13,6 +20,14 @@ class EquipmentGrabRenderer {
     Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster_;
     struct Vertex {float p[4],color[4];};
     bool attempted_=false,ready_=false;
+#if defined(METRO_PHYSICAL_THROWABLES)
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> fusePS_;
+    Microsoft::WRL::ComPtr<ID3D11BlendState> fuseBlend_;
+    bool fuseAttempted_=false,fuseReady_=false;
+#endif
+#if defined(METRO_SHARED_BODY_GRAB)
+    BodyThrowableCounter::Glyph glyphs_[4];
+#endif
 public:
     bool Init(ID3D11Device1* device){
         if(attempted_)return ready_;attempted_=true;
@@ -28,7 +43,12 @@ public:
         const D3D11_INPUT_ELEMENT_DESC elements[]={
             {"POSITION",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},
             {"COLOR",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,16,D3D11_INPUT_PER_VERTEX_DATA,0}};
-        D3D11_BUFFER_DESC buffer={};buffer.ByteWidth=sizeof(Vertex)*10*30;
+        D3D11_BUFFER_DESC buffer={};buffer.ByteWidth=sizeof(Vertex)*
+#if defined(METRO_SHARED_BODY_GRAB)
+            (4*426);
+#else
+            (EquipmentGrab::MaxBoxes*30);
+#endif
         buffer.Usage=D3D11_USAGE_DYNAMIC;buffer.BindFlags=D3D11_BIND_VERTEX_BUFFER;buffer.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
         D3D11_DEPTH_STENCIL_DESC depth={};depth.DepthEnable=FALSE;
         D3D11_RASTERIZER_DESC raster={};raster.FillMode=D3D11_FILL_SOLID;raster.CullMode=D3D11_CULL_NONE;raster.DepthClipEnable=TRUE;
@@ -38,10 +58,113 @@ public:
             &&SUCCEEDED(device->CreateRasterizerState(&raster,raster_.GetAddressOf()));
         return ready_;
     }
+#if defined(METRO_PHYSICAL_THROWABLES)
+    bool InitFuse(ID3D11Device1* device){
+        if(fuseAttempted_)return fuseReady_;fuseAttempted_=true;
+        if(!ready_)return false;
+        // Same vertex shader, layout and dynamic buffer as calibration/counts.
+        // COLOR carries centred sprite UV and brightness for this pixel shader.
+        const char* source="struct O{float4 p:SV_Position;float4 c:COLOR;};"
+            "float4 ps(O v):SV_Target{float r=dot(v.c.xy,v.c.xy);"
+            "float halo=saturate(1-r);halo*=halo;"
+            "float core=saturate(1-r*6);"
+            "if(v.c.w>.5){float end=saturate((1-abs(v.c.x))*5);"
+            "halo=saturate(1-v.c.y*v.c.y);halo=halo*halo*end;"
+            "core=saturate(1-abs(v.c.y)*4)*end;}"
+            "return float4(float3(1,.48,.055)*halo*v.c.z+float3(1,.9,.5)*core*v.c.z,0);}";
+        Microsoft::WRL::ComPtr<ID3DBlob> ps;
+        D3D11_BLEND_DESC blend={};auto& b=blend.RenderTarget[0];
+        b.BlendEnable=TRUE;b.SrcBlend=b.DestBlend=D3D11_BLEND_ONE;b.BlendOp=D3D11_BLEND_OP_ADD;
+        b.SrcBlendAlpha=D3D11_BLEND_ZERO;b.DestBlendAlpha=D3D11_BLEND_ONE;b.BlendOpAlpha=D3D11_BLEND_OP_ADD;
+        b.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_RED|D3D11_COLOR_WRITE_ENABLE_GREEN|D3D11_COLOR_WRITE_ENABLE_BLUE;
+        fuseReady_=SUCCEEDED(D3DCompile(source,strlen(source),"throwable_fuse",nullptr,nullptr,"ps","ps_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,ps.GetAddressOf(),nullptr))
+            &&SUCCEEDED(device->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,fusePS_.GetAddressOf()))
+            &&SUCCEEDED(device->CreateBlendState(&blend,fuseBlend_.GetAddressOf()));
+        return fuseReady_;
+    }
+    bool DrawFuse(ID3D11DeviceContext1* context,ID3D11RenderTargetView* const targets[2],
+        const D3D11_VIEWPORT& viewport,const float itemClip[2][16],const float projection[2][16],
+        unsigned item,bool prepared,double seconds){
+        if(!fuseReady_||!targets[0]||!targets[1])return false;
+        for(unsigned e=0;e<2;++e)if(!std::isfinite(projection[e][0])||!std::isfinite(projection[e][5])
+            ||std::abs(projection[e][0])<1e-6f||std::abs(projection[e][5])<1e-6f)return false;
+        ThrowableFuseCue::Sprite sprites[ThrowableFuseCue::Capacity];
+        const unsigned count=ThrowableFuseCue::Build(item,prepared,seconds,sprites);
+        if(!count)return true;
+        NativeVisualReplay::Scope scope(context,state_);if(!scope.Active())return false;
+        context->VSSetShader(vs_.Get(),nullptr,0);context->PSSetShader(fusePS_.Get(),nullptr,0);
+        context->GSSetShader(nullptr,nullptr,0);context->HSSetShader(nullptr,nullptr,0);context->DSSetShader(nullptr,nullptr,0);
+        context->IASetInputLayout(layout_.Get());const UINT stride=sizeof(Vertex),offset=0;
+        ID3D11Buffer* vb=vertices_.Get();context->IASetVertexBuffers(0,1,&vb,&stride,&offset);
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->OMSetDepthStencilState(depth_.Get(),0);context->OMSetBlendState(fuseBlend_.Get(),nullptr,~0u);
+        context->RSSetState(raster_.Get());context->RSSetViewports(1,&viewport);
+        static const float corners[6][2]={{-1,-1},{-1,1},{1,1},{-1,-1},{1,1},{1,-1}};
+        for(unsigned e=0;e<2;++e){Vertex vertices[ThrowableFuseCue::Capacity*6];unsigned n=0;
+            for(unsigned i=0;i<count;++i){const auto& s=sprites[i];float head[4],tail[4];
+                for(unsigned r=0;r<4;++r){head[r]=itemClip[e][r*4]*s.point[0]+itemClip[e][r*4+1]*s.point[1]
+                    +itemClip[e][r*4+2]*s.point[2]+itemClip[e][r*4+3];
+                    tail[r]=itemClip[e][r*4]*s.tail[0]+itemClip[e][r*4+1]*s.tail[1]
+                        +itemClip[e][r*4+2]*s.tail[2]+itemClip[e][r*4+3];}
+                if(!std::isfinite(head[3])||!std::isfinite(tail[3])||head[3]<=0||tail[3]<=0)continue;
+                // Project both endpoints in the actual eye chart. Expand in
+                // eye-view metres, keeping the two ends' independent depth.
+                const float dx=(head[0]/head[3]-tail[0]/tail[3])/projection[e][0];
+                const float dy=(head[1]/head[3]-tail[1]/tail[3])/projection[e][5];
+                const float length=std::sqrt(dx*dx+dy*dy);
+                const float ux=length>1e-8f?dx/length:1.f,uy=length>1e-8f?dy/length:0.f;
+                for(const auto& corner:corners){auto& v=vertices[n++];
+                    const float* end=corner[0]>0?head:tail;
+                    const float x=s.radius*(ux*corner[0]-uy*corner[1]),y=s.radius*(uy*corner[0]+ux*corner[1]);
+                    for(unsigned r=0;r<4;++r)v.p[r]=end[r]+projection[e][r*4]*x+projection[e][r*4+1]*y;
+                    v.color[0]=corner[0];v.color[1]=corner[1];v.color[2]=s.intensity;v.color[3]=i>=2?1.f:0.f;
+                }
+            }
+            if(!n)continue;
+            D3D11_MAPPED_SUBRESOURCE mapped={};if(FAILED(context->Map(vertices_.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped)))return false;
+            memcpy(mapped.pData,vertices,sizeof(Vertex)*n);context->Unmap(vertices_.Get(),0);
+            context->OMSetRenderTargets(1,&targets[e],nullptr);context->Draw(n,0);
+        }
+        return true;
+    }
+#endif
+#if defined(METRO_SHARED_BODY_GRAB)
+    bool DrawCounts(ID3D11DeviceContext1* context,ID3D11RenderTargetView* const targets[2],
+        const D3D11_VIEWPORT& viewport,const float eyeMatrix[2][16],const VRPose::ThrowableHolder holders[4]){
+        if(!ready_||!holders||!targets[0]||!targets[1])return false;
+        bool any=false;for(unsigned i=0;i<4;++i)if(holders[i].counter){glyphs_[i].Set(holders[i].count);any=true;}
+        if(!any)return true;
+        NativeVisualReplay::Scope scope(context,state_);if(!scope.Active())return false;
+        context->VSSetShader(vs_.Get(),nullptr,0);context->PSSetShader(ps_.Get(),nullptr,0);
+        context->GSSetShader(nullptr,nullptr,0);context->HSSetShader(nullptr,nullptr,0);context->DSSetShader(nullptr,nullptr,0);
+        context->IASetInputLayout(layout_.Get());const UINT stride=sizeof(Vertex),offset=0;
+        ID3D11Buffer* vb=vertices_.Get();context->IASetVertexBuffers(0,1,&vb,&stride,&offset);
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->OMSetDepthStencilState(depth_.Get(),0);context->OMSetBlendState(nullptr,nullptr,~0u);
+        context->RSSetState(raster_.Get());context->RSSetViewports(1,&viewport);
+        for(unsigned e=0;e<2;++e){Vertex vertices[4*426];unsigned n=0;
+            for(unsigned i=0;i<4;++i)if(holders[i].counter){
+                // Head-facing label, fixed to its holder's 3D position. Both
+                // eyes retain independent projection and their relative offset.
+                const auto& h=holders[i];const auto& glyph=glyphs_[i];
+                for(unsigned j=0;j<glyph.Size();++j){const auto p=glyph.Points()[j];
+                    const float point[3]={h.mount[3]+p.x,h.mount[7]+p.y+.09f,h.mount[11]};
+                    auto& v=vertices[n++];for(unsigned r=0;r<4;++r)v.p[r]=eyeMatrix[e][r*4]*point[0]
+                        +eyeMatrix[e][r*4+1]*point[1]+eyeMatrix[e][r*4+2]*point[2]+eyeMatrix[e][r*4+3];
+                    const float color=j<6?.025f:.92f;v.color[0]=v.color[1]=v.color[2]=color;v.color[3]=1;
+                }
+            }
+            D3D11_MAPPED_SUBRESOURCE mapped={};if(FAILED(context->Map(vertices_.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped)))return false;
+            memcpy(mapped.pData,vertices,sizeof(Vertex)*n);context->Unmap(vertices_.Get(),0);
+            context->OMSetRenderTargets(1,&targets[e],nullptr);context->Draw(n,0);
+        }
+        return true;
+    }
+#endif
     bool Draw(ID3D11DeviceContext1* context,ID3D11RenderTargetView* const targets[2],
         const D3D11_VIEWPORT& viewport,const float eyeMatrix[2][16],
         const VRPose::EquipmentGrabBox* boxes,unsigned count){
-        if(!ready_||!count||count>10||!targets[0]||!targets[1])return false;
+        if(!ready_||!count||count>EquipmentGrab::MaxBoxes||!targets[0]||!targets[1])return false;
         NativeVisualReplay::Scope scope(context,state_);if(!scope.Active())return false;
         context->VSSetShader(vs_.Get(),nullptr,0);context->PSSetShader(ps_.Get(),nullptr,0);
         context->GSSetShader(nullptr,nullptr,0);context->HSSetShader(nullptr,nullptr,0);context->DSSetShader(nullptr,nullptr,0);
@@ -50,12 +173,12 @@ public:
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
         context->OMSetDepthStencilState(depth_.Get(),0);context->OMSetBlendState(nullptr,nullptr,~0u);
         context->RSSetState(raster_.Get());context->RSSetViewports(1,&viewport);
-        for(unsigned eye=0;eye<2;++eye){Vertex vertices[10*30];unsigned n=0;
+        for(unsigned eye=0;eye<2;++eye){Vertex vertices[EquipmentGrab::MaxBoxes*30];unsigned n=0;
             for(unsigned i=0;i<count;++i){const auto& b=boxes[i];float mvp[16];
                 VRPose::Multiply4x4Affine3x4(eyeMatrix[eye],b.mount,mvp);
                 auto vertex=[&](const float point[3],unsigned axis){Vertex& v=vertices[n++];
                     for(unsigned r=0;r<4;++r)v.p[r]=mvp[r*4]*point[0]+mvp[r*4+1]*point[1]+mvp[r*4+2]*point[2]+mvp[r*4+3];
-                    const bool hand=b.item==5;
+                    const bool hand=b.item==EquipmentGrab::HandBoxItem;
                     v.color[0]=hand?.9f:b.selected?(axis==0?1.f:.25f):.1f;
                     v.color[1]=hand?.9f:b.selected?(axis==1?1.f:.25f):.85f;
                     v.color[2]=hand?.9f:b.selected?(axis==2?1.f:.25f):.85f;v.color[3]=1;
@@ -65,7 +188,7 @@ public:
                     end[axis]=b.high[axis];vertex(a,axis);vertex(end,axis);
                 }
                 // Palm-centre cross makes the point-based targets unambiguous.
-                if(b.item==5)for(unsigned axis=0;axis<3;++axis){float a[3]={},end[3]={};a[axis]=-.006f;end[axis]=.006f;vertex(a,axis);vertex(end,axis);}
+                if(b.item==EquipmentGrab::HandBoxItem)for(unsigned axis=0;axis<3;++axis){float a[3]={},end[3]={};a[axis]=-.006f;end[axis]=.006f;vertex(a,axis);vertex(end,axis);}
             }
             D3D11_MAPPED_SUBRESOURCE mapped={};if(FAILED(context->Map(vertices_.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped)))return false;
             memcpy(mapped.pData,vertices,sizeof(Vertex)*n);context->Unmap(vertices_.Get(),0);

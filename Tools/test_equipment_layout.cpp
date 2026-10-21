@@ -12,7 +12,13 @@ static float TrackingWorldScale(){return 1;}
 using namespace EquipmentLayout;
 using namespace NativeVisualReplay;
 static unsigned checks=0;
-static void same(const float* a,const float* b,unsigned n=12){for(unsigned i=0;i<n;++i){assert(std::abs(a[i]-b[i])<.00002f);++checks;}}
+static void sameImpl(unsigned line,const float* a,const float* b,unsigned n=12){
+    for(unsigned i=0;i<n;++i){
+        if(std::abs(a[i]-b[i])>=.00002f){std::fprintf(stderr,"Layout mismatch at line %u component %u: %.9g != %.9g\n",line,i,a[i],b[i]);std::abort();}
+        ++checks;
+    }
+}
+#define same(...) sameImpl(__LINE__,__VA_ARGS__)
 static EquipmentBody::Frame body(float angle=0){return {{.3f,1.6f,-.1f},std::cos(angle),std::sin(angle),17,true};}
 static void controller(float a,float b,float m[12]){
     const float x[12]={1,0,0,.25f,0,std::cos(b),-std::sin(b),1.25f,0,std::sin(b),std::cos(b),-.3f};
@@ -22,15 +28,63 @@ static void controller(float a,float b,float m[12]){
 int main(int argc,char** argv){
     Layout saved,preview;
     // Independent recorded calibration is the authority for embedded defaults.
-    assert(argc==2);FILE* recorded=nullptr;assert(!fopen_s(&recorded,argv[1],"r")&&recorded);
-    unsigned version=0;assert(fscanf_s(recorded,"METRO_BODY_LAYOUT %u",&version)==1&&version==1);
-    for(unsigned i=0;i<Count;++i){unsigned id=~0u;float expected[12];
+    assert(argc==4);FILE* recorded=nullptr;assert(!fopen_s(&recorded,argv[1],"r")&&recorded);
+    unsigned version=0;assert(fscanf_s(recorded,"METRO_BODY_LAYOUT %u",&version)==1&&version==3);
+    for(unsigned i=0;i<ThrowableLayoutCount;++i){unsigned id=~0u;float expected[12];
         assert(fscanf_s(recorded," %u",&id)==1&&id==i);
         for(unsigned j=0;j<12;++j)assert(fscanf_s(recorded," %f",&expected[j])==1);
         assert(!memcmp(saved.mounts[i],expected,sizeof(expected))&&ValidMount(saved.mounts[i]));
+        unsigned target=~0u,segment=~0u;float arm[12];
+        assert(fscanf_s(recorded," %u %u",&target,&segment)==2);
+        for(float& v:arm)assert(fscanf_s(recorded," %f",&v)==1);
+        assert(saved.targets[i]==target&&saved.arms[i].segment==segment);
+        assert(!memcmp(saved.arms[i].local.m,arm,sizeof(arm)));
+
     }
     fclose(recorded);
     auto missing=LoadEquipmentLayout();same(saved.mounts[0],missing.mounts[0],Count*12);
+    // Older custom layouts retain their five original poses; missing slots use new defaults.
+    Layout oldExpected=saved;
+    assert(!fopen_s(&recorded,argv[2],"r")&&recorded);
+    assert(fscanf_s(recorded,"METRO_BODY_LAYOUT %u",&version)==1&&version==1);
+    for(unsigned i=0;i<LegacyCount;++i){unsigned id=~0u;
+        assert(fscanf_s(recorded," %u",&id)==1&&id==i);
+        for(float& v:oldExpected.mounts[i])assert(fscanf_s(recorded," %f",&v)==1);
+    }
+    fclose(recorded);
+    assert(CopyFileA(argv[2],"vr_equipment_layout.txt",FALSE));
+    auto legacy=LoadEquipmentLayout();same(oldExpected.mounts[0],legacy.mounts[0],Count*12);
+    FILE* migration=nullptr;assert(!fopen_s(&migration,"vr_throwable_layout.txt","w"));
+    fputs("METRO_THROWABLE_LAYOUT 1\n0 -.3 -.4 .2\n1 .2 -.3 .1\n2 .3 -.2 .2\n3 .4 -.3 .3\n",migration);fclose(migration);
+    legacy=LoadEquipmentLayout();same(oldExpected.mounts[0],legacy.mounts[0],LegacyCount*12);
+    assert(legacy.mounts[Knife][3]==-.3f&&legacy.mounts[Incendiary][11]==.3f);
+    assert(SaveEquipmentLayout(saved)); // Unified layouts take precedence over the legacy override.
+    auto unified=LoadEquipmentLayout();same(saved.mounts[0],unified.mounts[0],Count*12);
+    assert(DeleteFileA("vr_equipment_layout.txt"));
+    legacy=LoadEquipmentLayout();assert(legacy.mounts[Knife][3]==-.3f);
+    assert(DeleteFileA("vr_throwable_layout.txt"));
+    // An accepted pre-v3 knife fit survives missing/v2 body files. Once the
+    // unified file is saved, its explicit target and fit win over legacy data.
+    auto knifeFit=ArmEquipment::DefaultKnifePlacement();knifeFit.local.m[3]+=.013f;
+    assert(!fopen_s(&migration,"vr_knife_arm_mount.txt","w"));
+    fprintf(migration,"METRO_ARM_KNIFE 1 %u",knifeFit.segment);
+    for(float v:knifeFit.local.m)fprintf(migration," %.9g",double(v));
+    fputs("\n",migration);fclose(migration);
+    auto armLegacy=LoadEquipmentLayout();assert(armLegacy.targets[Knife]==LeftArm);
+    same(armLegacy.arms[Knife].local.m,knifeFit.local.m);
+    assert(CopyFileA(argv[3],"vr_equipment_layout.txt",FALSE));
+    armLegacy=LoadEquipmentLayout();same(armLegacy.arms[Knife].local.m,knifeFit.local.m);
+    // A v3 document explicitly owns its arm placement and must ignore legacy data.
+    assert(CopyFileA(argv[1],"vr_equipment_layout.txt",FALSE));
+    armLegacy=LoadEquipmentLayout();same(armLegacy.arms[Knife].local.m,saved.arms[Knife].local.m);
+    armLegacy.targets[Knife]=RightArm;armLegacy.targets[Filter]=LeftArm;
+    armLegacy.arms[Knife].local.m[3]-=.027f;
+    assert(SaveEquipmentLayout(armLegacy));
+    const auto armUnified=LoadEquipmentLayout();
+    assert(armUnified.targets[Knife]==RightArm&&armUnified.targets[Filter]==LeftArm);
+    same(armUnified.arms[Knife].local.m,armLegacy.arms[Knife].local.m);
+    same(armUnified.mounts[0],saved.mounts[0],Count*12);
+    assert(DeleteFileA("vr_knife_arm_mount.txt")&&DeleteFileA("vr_equipment_layout.txt"));
     preview.mounts[0][3]+=.1f;preview.Reset();same(saved.mounts[0],preview.mounts[0],Count*12);
     for(unsigned k=0;k<100;++k){const auto f=body(k*.071f);
         for(unsigned i=0;i<Count;++i){float original[12],pose[12];
@@ -66,6 +120,54 @@ int main(int argc,char** argv){
     assert(!drag.Update(false,true,-1,changed,c,saved,preview)&&drag.Item()==-1);same(saved.mounts[Filter],preview.mounts[Filter]);
     drag.Update(false,true,-1,f,c,saved,preview);drag.Update(true,true,Syringes,f,c,saved,preview);
     assert(!drag.Update(false,false,-1,f,c,saved,preview)&&drag.Item()==-1);same(saved.mounts[Syringes],preview.mounts[Syringes]);
+    for(unsigned i=Knife;i<Count;++i){
+        Drag interrupted;
+        interrupted.Update(false,true,-1,f,c,saved,preview);
+        interrupted.Update(true,true,i,f,c,saved,preview);
+        assert(interrupted.Item()==int(i));
+        assert(!interrupted.Update(false,true,-1,changed,c,saved,preview)&&interrupted.Item()==-1);
+        same(saved.mounts[0],preview.mounts[0],Count*12);
+        interrupted.Update(false,true,-1,f,c,saved,preview);
+        interrupted.Update(true,true,i,f,c,saved,preview);
+        assert(!interrupted.Update(false,false,-1,f,c,saved,preview)&&interrupted.Item()==-1);
+        same(saved.mounts[0],preview.mounts[0],Count*12);
+    }
+    // Either controller may own any item. The other grip never saves or steals it.
+    for(unsigned hand=0;hand<2;++hand)for(unsigned item=0;item<Count;++item){
+        TwoHandDrag both;Layout original,held;
+        float left[12],right[12];controller(.1f,.2f,left);controller(-.2f,.1f,right);
+        const float* poses[2]={left,right};bool grips[2]={false,false},valid[2]={true,true};
+        int hits[2]={int(item),int(item)};
+        assert(both.Update(grips,valid,hits,f,poses,original,held)==-1);
+        assert(both.WantsPickup(hand,true));grips[hand]=true;
+        assert(both.Update(grips,valid,hits,f,poses,original,held)==-1&&both.Owner()==int(hand));
+        float initial[12],inverse[12],offset[12];Pose(original,item,f,Anchor(item),initial);
+        MountInverse(poses[hand],inverse);MountMultiply(inverse,initial,offset);
+        grips[hand]=false;grips[1-hand]=true;
+        assert(both.Update(grips,valid,hits,f,poses,original,held)==-1&&both.Owner()==int(hand));
+        float* moving=hand?right:left;controller(.4f,-.3f,moving);moving[3]+=.12f;
+        // Losing the unused hand does not invalidate the owner's pose.
+        valid[1-hand]=false;
+        assert(both.Update(grips,valid,hits,f,poses,original,held)==-1);
+        float expected[12],actual[12];MountMultiply(moving,offset,expected);Pose(held,item,f,Anchor(item),actual);same(expected,actual);
+        grips[hand]=true;
+        assert(both.Update(grips,valid,hits,f,poses,original,held)==int(hand)&&both.Owner()==-1);
+        for(unsigned other=0;other<Count;++other)if(other!=item)same(original.mounts[other],held.mounts[other]);
+        assert(!both.WantsPickup(1-hand,true));
+        // New release/press acquires again; losing owner tracking discards preview.
+        grips[0]=grips[1]=false;valid[0]=valid[1]=true;
+        both.Update(grips,valid,hits,f,poses,original,held);grips[hand]=true;
+        both.Update(grips,valid,hits,f,poses,original,held);assert(both.Owner()==int(hand));
+        valid[hand]=false;both.Update(grips,valid,hits,f,poses,original,held);
+        assert(both.Owner()==-1);same(original.mounts[0],held.mounts[0],Count*12);
+    }
+    {TwoHandDrag both;Layout original,held;const float* poses[2]={c,c};
+        bool grips[2]={true,true},valid[2]={true,true};int hits[2]={Knife,Grenade};
+        both.Update(grips,valid,hits,f,poses,original,held);assert(both.Owner()==-1); // preheld
+        grips[0]=grips[1]=false;both.Update(grips,valid,hits,f,poses,original,held);
+        grips[0]=grips[1]=true;both.Update(grips,valid,hits,f,poses,original,held);assert(both.Owner()==0);
+        both.Cancel(grips);assert(both.Owner()==-1&&!both.WantsPickup(0,true)&&!both.WantsPickup(1,true));
+    }
     // Rotating the syringe row rotates its spacing, while all five retain size.
     const float row[12]={0,-1,0,.2f,1,0,0,-.3f,0,0,1,.15f};memcpy(saved.mounts[Syringes],row,sizeof(row));
     float first[12],last[12];const auto a=Anchor(Syringes);
@@ -76,12 +178,21 @@ int main(int argc,char** argv){
     memcpy(bad,row,sizeof(bad));bad[3]=3;assert(!ValidMount(bad));
     // Real atomic persistence, reload, last-save backup and malformed-file rejection.
     assert(GetFileAttributesA("vr_equipment_layout.txt")==INVALID_FILE_ATTRIBUTES);
+    for(unsigned i=Knife;i<Count;++i){controller(.2f*float(i),.1f*float(i),saved.mounts[i]);assert(ValidMount(saved.mounts[i]));}
     assert(SaveEquipmentLayout(saved));auto loaded=LoadEquipmentLayout();same(saved.mounts[0],loaded.mounts[0],Count*12);
     preview=saved;preview.mounts[Lighter][3]+=.05f;assert(SaveEquipmentLayout(preview));
     assert(GetFileAttributesA("vr_equipment_layout.bak")!=INVALID_FILE_ATTRIBUTES);
     loaded=LoadEquipmentLayout();same(preview.mounts[0],loaded.mounts[0],Count*12);
+    auto invalid=preview;invalid.mounts[Knife][0]=2;
+    assert(!SaveEquipmentLayout(invalid));loaded=LoadEquipmentLayout();same(preview.mounts[0],loaded.mounts[0],Count*12);
+    FILE* header=nullptr;assert(!fopen_s(&header,"vr_equipment_layout.txt","r"));
+    assert(fscanf_s(header,"METRO_BODY_LAYOUT %u",&version)==1&&version==4);fclose(header);
     FILE* file=nullptr;fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 1\n0 nan",file);fclose(file);
     loaded=LoadEquipmentLayout();Layout defaults;same(defaults.mounts[0],loaded.mounts[0],Count*12);
+    fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 2\n",file);
+    for(unsigned i=0;i<ThrowableLayoutCount-1;++i){fprintf(file,"%u",i);for(float v:defaults.mounts[i])fprintf(file," %.9g",v);fputs("\n",file);}fclose(file);
+    loaded=LoadEquipmentLayout();same(defaults.mounts[0],loaded.mounts[0],Count*12);
+    static_assert(sizeof(EquipmentGrab::Settings)==EquipmentLayout::Count*3*sizeof(float),"Every equipment item needs three grab-size axes");
     EquipmentGrab::Settings sizes;sizes.scale[2][0]=1.75f;sizes.scale[3][2]=.5f;
     assert(SaveEquipmentGrabSettings(sizes));auto loadedSizes=LoadEquipmentGrabSettings();
     assert(!memcmp(&sizes,&loadedSizes,sizeof(sizes)));

@@ -1,9 +1,36 @@
 import struct
 import unittest
-from audit_charger_startup_assets import material, dds_top
+from pathlib import Path
+import tempfile
+from audit_charger_startup_assets import material, dds_top, runtime_inputs, PARTS
 
 
 class ArchiveChecks(unittest.TestCase):
+    def test_canonical_runtime_transforms_cannot_be_removed_as_captures(self):
+        with tempfile.TemporaryDirectory(prefix='metro-startup-assets-') as temporary:
+            root = Path(temporary)
+            identity = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.]
+            for part in PARTS:
+                (root / part).mkdir()
+                (root / part / 'instance.bin').write_bytes(struct.pack('<16f', *identity))
+            palette = [0.] * 964
+            palette[148:160] = identity[:12]
+            (root / 'body/cb8.bin').write_bytes(struct.pack('<964f', *palette))
+            self.assertTrue(runtime_inputs(root)['runtime_inputs_valid'])
+            self.assertFalse(runtime_inputs(root)['render_ready'])
+            missing = root / PARTS[-1] / 'instance.bin'
+            original = missing.read_bytes()
+            missing.unlink()
+            with self.assertRaises(FileNotFoundError):
+                runtime_inputs(root)
+            missing.write_bytes(original[:-1])
+            with self.assertRaises(ValueError):
+                runtime_inputs(root)
+            missing.write_bytes(original)
+            (root / 'body/cb8.bin').write_bytes(bytes(3856))
+            with self.assertRaises(ValueError):
+                runtime_inputs(root)
+
     def test_complete_small_chain(self):
         payload = struct.pack('<10I', 0x31414D43, 1, 40, 4, 4, 3, 71, 71, 0, 3) + bytes(24)
         desc, top = material(payload)

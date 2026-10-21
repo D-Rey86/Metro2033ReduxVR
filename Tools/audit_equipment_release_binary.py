@@ -7,6 +7,11 @@ def audit(path):
     data = path.read_bytes()
     forbidden = (
         "metro-harness-v1",
+        "SHOULDER CALIBRATION",
+        "vr_ik_shoulder_fit.txt",
+        "METRO_IK_SHOULDER_FIT",
+        "VisualGestures/healing-trace.bin",
+        "VisualGestures/healing-crash-%lu.bin",
         "charger_cancel_events.tsv",
         "measure_charger_handle_contact.txt",
         "test_charger_controller_attachment.txt",
@@ -49,7 +54,9 @@ def audit(path):
     if present:
         raise ValueError(f"Development-only names retained: {present}")
     # Positive control: stripping the whole feature is not successful cleanup.
-    for required in ("equipment-depth-detail.bin", "cached-native-charger\\materials"):
+    for required in ("equipment-depth-detail.bin", "cached-native-charger\\materials",
+                     "VisualGestures/arm_rig_normal.bin", "VisualGestures/native-hands/",
+                     "native-throwables", "native-melee-knife"):
         if not contains(required):
             raise ValueError(f"Equipment runtime resource missing from binary: {required}")
     return len(forbidden)

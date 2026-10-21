@@ -1,5 +1,19 @@
 #pragma once
 #include <cstdint>
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "ArmEquipmentMount.h"
+#include "ArmEquipmentSpace.h"
+#endif
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+#include "ControllerGripPose.h"
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+#include "ControllerGripCalibration.h"
+#include "ControllerWeaponMount.h"
+#endif
+#if defined(METRO_PHYSICAL_THROWABLES)
+namespace PhysicalThrowables { struct HandFrame; }
+#endif
 
 // Metro2033ReduxVR milestone 1: poll HMD orientation from OpenVR once per
 // frame and cache it as a game-space row-major 3x3 DELTA rotation (relative
@@ -23,6 +37,32 @@ struct ID3D11Texture2D;
 struct ID3D11RenderTargetView;
 
 namespace VRPose {
+#if defined(METRO_PHYSICAL_THROWABLES)
+    bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out);
+    void PublishLighterIgnitionQuad(const float eyeQuad[4][3],unsigned variant);
+    void SetThrowableHandProfilesReady(bool left,unsigned readyMask);
+    bool GetThrowableHoldingProfile(bool left,unsigned* item);
+    bool GetThrowableHeldPose(float submitted[12],unsigned* item,bool* prepared=nullptr);
+    bool GetMeleeHoldingProfile(bool left);
+    void SetMeleeKnifeVisualReady(bool ready);
+    bool GetMeleeKnifePoses(float stored[12],float held[12],bool* holding);
+#endif
+#if defined(METRO_SHARED_BODY_GRAB)
+    bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds=nullptr,const float* modelGrip=nullptr);
+    struct ThrowableHolder { float mount[12]; std::uint32_t count; bool item,counter,valid; };
+    void SetThrowableVisualReady(bool ready);
+    bool GetThrowableHolders(ThrowableHolder out[4]);
+    bool PublishArmEquipmentFrame(unsigned side,const ArmEquipment::Frame& frame);
+    unsigned EquipmentPlacementDestination();
+    void CycleEquipmentPlacementDestination(int direction);
+    void ResetLeftArmEquipmentFrame();
+    unsigned LeftArmEquipmentRevision();
+#endif
+#if defined(METRO_ARTICULATED_HANDS)
+    bool GetFreeHandFingerCurls(bool left,float out[5]);
+    bool IsNativePrimaryEmptyForFreeHand();
+#endif
+    unsigned EquipmentMountRevision();
     bool IsEquipmentCalibrationActive();
     bool IsEquipmentGrabCalibrationActive();
     void ToggleEquipmentGrabCalibration();
@@ -389,7 +429,23 @@ namespace VRPose {
 	// The controller's rotation relative to the headset, in game view space,
 	// measured from a rest pose captured once tracking settles. The weapon's
 	// instance transform is local-to-VIEW, so this drops almost straight in.
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+    bool GetControllerAttachmentPose(bool left, ControllerGripPose::Space space, float out[12]);
+    bool GetControllerAttachmentPoseHeadRelative(bool left, ControllerGripPose::Space space, float out[12]);
+    float GetTrackingWorldScale();
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    bool GetControllerHandModelPoseHeadRelative(bool left,float out[12]);
+    void NoteControllerGripHandApplied(bool left);
+    bool IsControllerGripHandApplied(bool left);
+#endif
 	bool GetWeaponRotationDelta(float out[9]);
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation);
+    bool GetControllerWeaponAffine(float out[12],float meshScale);
+    bool GetSharedWeaponLegacyCorrection(float out[12]);
+    bool GetLegacyWeaponRotationDelta(float out[9]);
+#endif
 
 	// How far the controller has moved from its rest position, in game view
 	// space - the translation half of 6DOF, and the same near-direct mapping
@@ -432,25 +488,37 @@ namespace VRPose {
 	void ResetPersistentChargerAttachment();
 	void ResetEquipmentBodyFrame();
 	bool WantsChargerHandleContactHand();
-	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue=false);
+	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue=false
+#if defined(METRO_PHYSICAL_THROWABLES)
+        ,const float* submittedParent=nullptr
+#endif
+    );
 	void RecordChargerHandleContactHand(const float desired[12],const float wrist[3],
 		const float centre[3],const float offset[3],unsigned skeleton);
 	bool GetEquipmentBodyVisualTransform(const float local[3], float out[12]);
+	// Current shared torso frame, independent of all saved item placements.
+	// Outputs are committed together only after frame/recenter qualification.
+	bool GetArmShoulderFitOffset(float out[2]);
+	bool GetArmBodyFrameHeadRelative(float out[12], unsigned long long* epoch,
+		unsigned* trackedHands=nullptr);
 #if defined(METRO_GAS_MASK_VISUAL)
-	bool GetGasMaskVisualTransform(float out[12], bool* grabbed, bool* cracked);
+	bool GetGasMaskVisualTransform(float out[12], bool* grabbed, bool* cracked,bool* rightHand=nullptr);
 	void SetGasMaskVisualReady(bool ready);
 	bool UsesPhysicalGasMaskPresentation();
-	bool GetFilterVisualTransform(float out[12], bool* grabbed);
+	bool GetFilterVisualTransform(float out[12], bool* grabbed,bool* rightHand=nullptr);
 	void SetFilterVisualReady(bool ready);
 	int GetFilterInventorySeconds();
 	void SetHealingVisualReady(bool ready);
 	void SetLighterVisualReady(bool ready);
 	bool GetLighterVisualTransform(float out[12]);
 	void PublishHealingRightHand(const float parent[12],const float* palette,unsigned floats);
+#if defined(METRO_SHARED_BODY_GRAB)
+    void PublishHealingLeftHand(const float* palette,unsigned floats,bool lateVisible);
+#endif
 #if defined(METRO_HEALING_TRACE)
 	void RecordHealingRightRoute(unsigned route);
 #endif
-	bool GetHealingVisualTransforms(float out[5][12], unsigned* visible, int* held);
+	bool GetHealingVisualTransforms(float out[5][12], unsigned* visible, int* held, bool* selectedRight=nullptr);
 #endif
 #endif
 	void GetChargerCalibration(float position[3], float rotation[3]);

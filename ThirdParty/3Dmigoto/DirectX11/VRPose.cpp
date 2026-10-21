@@ -1,6 +1,20 @@
 #include "PneumaticAttachmentSpace.h"
 #include "HealingGeometry.h"
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "HealingRightGrip.h"
+#endif
 #include "VRPose.h"
+#include "ControllerMenuAxes.h"
+#include "SharedWeaponCalibration.h"
+#if defined(METRO_PHYSICAL_THROWABLES)
+#include "PhysicalThrowables.h"
+#include "PhysicalThrowableSpace.h"
+#include "PhysicalThrowableHandFrame.h"
+#include "HeadAimedThrowableSpace.h"
+#endif
+#if defined(METRO_ARTICULATED_HANDS)
+#include "HandFingerInput.h"
+#endif
 #include "NativeScriptedAssembly.h"
 #include "TempleTapGesture.h"
 #include "JournalButtonPulse.h"
@@ -11,6 +25,13 @@
 #include "VRCompatibility.h"
 #include "NativeChargerInput.h"
 #include "EquipmentBodyFrame.h"
+#include "HandArmBodyFrame.h"
+#include "HandArmFit.h"
+#include "EquipmentLayoutFile.h"
+#include "EquipmentAttachment.h"
+#if defined(METRO_WEAPON_HOLSTER)
+#include "WeaponHolster.h"
+#endif
 #if defined(METRO_TEST_HARNESS)
 #include "MetroHarnessServer.h"
 #endif
@@ -18,6 +39,7 @@
 #include "NativeVisualMount.h"
 #include "EquipmentLayout.h"
 #include "EquipmentGrabGeometry.h"
+#include "EquipmentGrabSettingsFile.h"
 #if defined(METRO_GAS_MASK_VISUAL)
 #include "GasMaskVisualMount.h"
 #include "GasMaskDamage.h"
@@ -184,6 +206,28 @@ namespace {
 	bool sReferenceTiltInverseValid = false;
 	vr::TrackedDevicePose_t sFrameRenderPoses[vr::k_unMaxTrackedDeviceCount];
 	bool sFrameRenderPosesValid = false;
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+#include "ControllerGripPoseRuntime.inl"
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+#include "ControllerGripCalibrationRuntime.inl"
+#endif
+#include "SharedWeaponCalibrationRuntime.inl"
+#if defined(METRO_ARTICULATED_HANDS)
+    // Filled by the existing controller-state polls; no additional enumeration.
+    static vr::TrackedDeviceIndex_t sFingerControllerIndices[2] = {
+        vr::k_unTrackedDeviceIndexInvalid, vr::k_unTrackedDeviceIndexInvalid };
+    struct FingerGripSource {
+        vr::TrackedDeviceIndex_t device=vr::k_unTrackedDeviceIndexInvalid;
+        bool dirty=true,analog=false;
+        bool axis2Known=false;
+        int axis2Type=0;
+        HandFingerInput::GripSignal signal;
+    };
+    static FingerGripSource sFingerGripSources[2];
+#endif
+    static vr::TrackedDeviceIndex_t sMenuRightDevice=vr::k_unTrackedDeviceIndexInvalid;
+    static ControllerMenuAxes::Types sMenuRightAxes;
 
 	void GetTrackedPosesForFrame(vr::TrackedDevicePose_t out[vr::k_unMaxTrackedDeviceCount])
 	{
@@ -1397,6 +1441,29 @@ namespace {
 static unsigned sGlobalLastShotFrame = 0xFFFFFFFF;
 
 namespace VRPose {
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+    bool GetControllerAttachmentPose(bool left, ControllerGripPose::Space space, float out[12]) {
+        return ReadControllerAttachmentPose(left, space, out);
+    }
+    bool GetControllerAttachmentPoseHeadRelative(bool left, ControllerGripPose::Space space, float out[12]) {
+        return ReadControllerAttachmentPose(left, space, out, true);
+    }
+    float GetTrackingWorldScale() { return TrackingWorldScale(); }
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    bool GetControllerHandModelPoseHeadRelative(bool left,float out[12]) {
+        float pose[12];
+        // The extended index direction belongs to the palm/hand-model chart.
+        // Grip -Z follows the tube through curled fingers, not open fingers.
+        // Missing palm metadata keeps the existing legacy placement path.
+        return ReadControllerAttachmentPose(left,ControllerGripPose::Space::HandModel,pose,true)
+            && ApplyGripCalibration(left,pose,out);
+    }
+    void NoteControllerGripHandApplied(bool left) {
+        InterlockedExchange(&sGripHandAppliedFrame[left?0:1],LONG(G->frame_no));
+    }
+    bool IsControllerGripHandApplied(bool left) { return GripHandApplied(left); }
+#endif
 	bool PresentMenuOverlay(ID3D11Texture2D *texture)
 	{
 		return ShowMenuOverlay(texture);
@@ -3476,6 +3543,9 @@ namespace VRPose {
 	static bool UpdateNativeFilterGesture(bool leftGrip);
 	static bool InvokeNativeFilterReplacement();
 	static bool ResolveMetroPlayer(void **playerOut);
+#if defined(METRO_WEAPON_HOLSTER)
+    static void DispatchWeaponHolster();
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
 	static void DispatchPendingHealingAction();
 #endif
@@ -4071,12 +4141,12 @@ namespace VRPose {
 	static volatile LONG sLeftHandAdjustMode = 0;
 	// Final normal-game hand placement from the headset-validated release setup.
 	// A local file remains an optional per-user/controller override.
-	static float sLeftHandAdjust[3] = { 0.004000f, 0.172000f, -0.178000f };
+	static float sLeftHandAdjust[3] = { -0.058000f, 0.184000f, -0.178000f };
 	// Authored hand-rest orientation relative to the controller: pitch, roll,
 	// then wrist twist. The third component was added after the original
 	// two-axis calibration proved insufficient to align the wrist.
 	static float sLeftHandRotationAdjust[3] = {
-		1.149999f, -0.440000f, 0.650000f
+		1.149999f, -0.440000f, 0.590658f
 	};
 	static bool sLeftHandAdjustLoaded = false;
 	// The prologue hand is a different mesh/skeleton. Seed its independent
@@ -4156,7 +4226,40 @@ namespace VRPose {
 		return snapshot.body.valid && snapshot.frame == G->frame_no
 			&& snapshot.recenter == GetControllerRecenterGeneration();
 	}
+#if defined(METRO_PHYSICAL_THROWABLES)
+    static SRWLOCK sPhysicalHandFrameLock=SRWLOCK_INIT;
+    static PhysicalThrowables::HandFrame sPhysicalHandFrames[2];
+    static void StorePhysicalThrowableHand(const EquipmentSnapshot& snapshot,bool right,const float parent[12],const float* reference){
+        const unsigned hand=right?1:0,device=right?sHealingInputRightIndex:sChargerInputLeftIndex;
+        const unsigned long long generation=unsigned(InterlockedCompareExchange(&StereoTwin::gViewGeneration,0,0));
+        AcquireSRWLockShared(&sPhysicalHandFrameLock);
+        const bool published=sPhysicalHandFrames[hand].Matches(snapshot.frame,snapshot.recenter,device,
+            snapshot.body.epoch,generation)&&sPhysicalHandFrames[hand].frame==snapshot.frame;
+        ReleaseSRWLockShared(&sPhysicalHandFrameLock);
+        if(published)return;
+        PhysicalThrowables::HandFrame next;
+        if(G->vrCachedViewValid&&G->vrStereoParamsValid&&(right?snapshot.rightValid:snapshot.leftValid))
+            next.Store(parent,G->vrCachedView3x4,G->vrViewCorrection3x4,snapshot.head,G->vrEyeOffsetView[0],
+                TrackingWorldScale(),snapshot.frame,snapshot.recenter,device,snapshot.body.epoch,generation,reference);
+        AcquireSRWLockExclusive(&sPhysicalHandFrameLock);sPhysicalHandFrames[hand]=next;ReleaseSRWLockExclusive(&sPhysicalHandFrameLock);
+    }
+    bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out){
+        if(!out||!TryAcquireSRWLockShared(&sPhysicalHandFrameLock))return false;
+        const auto sample=sPhysicalHandFrames[right?1:0];ReleaseSRWLockShared(&sPhysicalHandFrameLock);
+        EquipmentSnapshot snapshot;
+        if(!GetEquipmentSnapshot(snapshot)||!(right?snapshot.rightValid:snapshot.leftValid)
+            ||!sample.Matches(snapshot.frame,snapshot.recenter,right?sHealingInputRightIndex:sChargerInputLeftIndex,
+                snapshot.body.epoch,unsigned(InterlockedCompareExchange(&StereoTwin::gViewGeneration,0,0))))return false;
+        *out=sample;return true;
+    }
+#endif
 #include "EquipmentLayoutStorage.inl"
+#if defined(METRO_SHARED_BODY_GRAB)
+#if !defined(METRO_ARTICULATED_HANDS) || !defined(METRO_WEAPON_HOLSTER) || !defined(METRO_GAS_MASK_VISUAL)
+#error Shared body grabbing requires articulated hands, weapon holstering and visual equipment
+#endif
+#include "SharedBodyHandContact.inl"
+#endif
 	struct HandContactDescriptor {
         bool prologue=false;
 		float controllerFromModel[12]={};
@@ -4167,11 +4270,18 @@ namespace VRPose {
 	};
 	static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
 	static HandContactDescriptor sRenderedContact;
-	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue)
+	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue
+#if defined(METRO_PHYSICAL_THROWABLES)
+        ,const float* submittedParent
+#endif
+    )
 	{
 		if(!IsChargerAttachmentPreviewEnabled())return;
 		HandContactDescriptor contact;contact.prologue=prologue;EquipmentSnapshot snapshot;
 		if(supportedPose&&GetEquipmentSnapshot(snapshot)&&snapshot.leftValid){
+#if defined(METRO_PHYSICAL_THROWABLES)
+            if(submittedParent&&!prologue)StorePhysicalThrowableHand(snapshot,false,submittedParent,HealingVisual::ModelFromGrip());
+#endif
 			float controller[12],inverse[12];
 			if(NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller)
 				&&NativeVisualReplay::MountInverse(controller,inverse)){
@@ -4305,7 +4415,7 @@ namespace VRPose {
 		const auto& hmd = sFrameRenderPoses[vr::k_unTrackedDeviceIndex_Hmd];
 		const float* h = &hmd.mDeviceToAbsoluteTracking.m[0][0];
 		if (!sFrameRenderPosesValid || !hmd.bPoseIsValid || !hmd.bDeviceIsConnected
-			|| !IsGameplayModeActive() || VRMenu::IsOpen() || VRMenu::GetSettings().gamepadMode
+			|| !IsGameplayModeActive() || VRMenu::GetSettings().gamepadMode
 			) {
 			ResetEquipmentBodyFrame(); return;
 		}
@@ -4378,6 +4488,18 @@ namespace VRPose {
 		float item[12];
 		return EquipmentMount(EquipmentLayout::Charger,snapshot.body,{local[0],local[1],local[2]},item)
 			&& NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out);
+	}
+	bool GetArmBodyFrameHeadRelative(float out[12], unsigned long long* epoch,
+		unsigned* trackedHands)
+	{
+		if(!out||!epoch)return false;
+		EquipmentSnapshot snapshot;
+		float next[12];
+		if(!GetEquipmentSnapshot(snapshot)
+			||!HandArmBodyFrame::HeadRelative(snapshot.body,snapshot.head,TrackingWorldScale(),next))return false;
+		memcpy(out,next,sizeof(next));*epoch=snapshot.body.epoch;
+		if(trackedHands)*trackedHands=(snapshot.leftValid?1u:0u)|(snapshot.rightValid?2u:0u);
+		return true;
 	}
 	static void PublishChargerAttachment(const float *controller, const float *head, bool acquire)
 	{
@@ -5626,6 +5748,30 @@ namespace VRPose {
 		if (!sVRSystem)
 			return false;
 		vr::TrackedDeviceIndex_t idx = sVRSystem->GetTrackedDeviceIndexForControllerRole(role);
+        if(role==vr::TrackedControllerRole_RightHand)sMenuRightDevice=idx;
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+        if (role == vr::TrackedControllerRole_LeftHand || role == vr::TrackedControllerRole_RightHand)
+            sGripControllerIndices[role == vr::TrackedControllerRole_LeftHand ? 0 : 1] = idx;
+#endif
+#if defined(METRO_ARTICULATED_HANDS)
+        const unsigned fingerSide=role==vr::TrackedControllerRole_LeftHand?0:1;
+        if(role==vr::TrackedControllerRole_LeftHand||role==vr::TrackedControllerRole_RightHand){
+            sFingerControllerIndices[fingerSide]=idx;
+            auto& source=sFingerGripSources[fingerSide];
+            if(source.dirty||source.device!=idx){
+                source.device=idx;source.dirty=false;source.analog=false;source.axis2Known=false;
+                source.signal.Reset();
+                if(idx<vr::k_unMaxTrackedDeviceCount){
+                    vr::ETrackedPropertyError error=vr::TrackedProp_Success;
+                    const auto type=sVRSystem->GetInt32TrackedDeviceProperty(idx,vr::Prop_Axis2Type_Int32,&error);
+                    source.axis2Known=error==vr::TrackedProp_Success;source.axis2Type=type;
+                    // SteamVR's legacy scalar axis 2 is Grip Value. A second
+                    // joystick/trackpad uses vector2 instead; never treat it as grip.
+                    source.analog=error==vr::TrackedProp_Success&&type==vr::k_eControllerAxis_Trigger;
+                }
+            }
+        }
+#endif
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 		if (role == vr::TrackedControllerRole_LeftHand) sChargerInputLeftIndex = idx;
 		if (role == vr::TrackedControllerRole_RightHand) sHealingInputRightIndex = idx;
@@ -5682,8 +5828,37 @@ namespace VRPose {
 		out[2] = sWeaponAdjust[2];
 	}
 
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+	bool GetCurrentWeaponMenuAdjust(float position[3],float rotationDegrees[3]) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return ReadGripCalibration(false,position,rotationDegrees);
+#endif
+        return ReadSharedWeaponCalibration(position,rotationDegrees);
+    }
+    bool AdjustCurrentWeaponMenuPosition(int axis,float deltaMetres) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return AdjustGripCalibration(false,false,axis,deltaMetres);
+#endif
+        return AdjustSharedWeaponCalibration(false,axis,deltaMetres);
+    }
+    bool AdjustCurrentWeaponMenuRotation(int axis,float deltaDegrees) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return AdjustGripCalibration(false,true,axis,deltaDegrees);
+#endif
+        return AdjustSharedWeaponCalibration(true,axis,deltaDegrees);
+    }
+    bool SaveCurrentWeaponMenuAdjust() {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return SaveGripCalibration(false);
+#endif
+        return SaveSharedWeaponCalibration();
+    }
+#else
 	bool GetCurrentWeaponMenuAdjust(float position[3], float rotationDegrees[3])
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return ReadGripCalibration(false,position,rotationDegrees);
+#endif
 		LoadWeaponAdjusts();
 		if (position) memcpy(position, sWeaponAdjust, sizeof(sWeaponAdjust));
 		if (rotationDegrees) {
@@ -5696,6 +5871,9 @@ namespace VRPose {
 
 	bool AdjustCurrentWeaponMenuPosition(int axis, float deltaMetres)
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return AdjustGripCalibration(false,false,axis,deltaMetres);
+#endif
 		if (axis < 0 || axis >= 3 || !IsWeaponBodyRecentlySeen(2)
 			|| sActiveWeaponProfileKey < 0) return false;
 		const std::unordered_set<unsigned> &meshes = !sActiveWeaponMeshes.empty()
@@ -5712,6 +5890,9 @@ namespace VRPose {
 
 	bool AdjustCurrentWeaponMenuRotation(int axis, float deltaDegrees)
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return AdjustGripCalibration(false,true,axis,deltaDegrees);
+#endif
 		if (axis < 0 || axis >= 3 || !IsWeaponBodyRecentlySeen(2)
 			|| sActiveWeaponProfileKey < 0) return false;
 		const std::unordered_set<unsigned> &meshes = !sActiveWeaponMeshes.empty()
@@ -5731,6 +5912,9 @@ namespace VRPose {
 
 	bool SaveCurrentWeaponMenuAdjust()
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(false))return SaveGripCalibration(false);
+#endif
 		if (!IsWeaponBodyRecentlySeen(2) || sActiveWeaponProfileKey < 0) {
 			LogInfo("VRPose weapon: menu save ignored (no identified held weapon)\n");
 			return false;
@@ -5751,8 +5935,13 @@ namespace VRPose {
 		return saved;
 	}
 
+#endif
+
 	bool GetCurrentLeftHandMenuAdjust(float position[3], float rotationDegrees[3])
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(true))return ReadGripCalibration(true,position,rotationDegrees);
+#endif
 		LoadLeftHandAdjust();
 		if (position) memcpy(position, sLeftHandAdjust, sizeof(sLeftHandAdjust));
 		if (rotationDegrees) {
@@ -5765,6 +5954,9 @@ namespace VRPose {
 
 	bool AdjustCurrentLeftHandMenuPosition(int axis, float deltaMetres)
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(true))return AdjustGripCalibration(true,false,axis,deltaMetres);
+#endif
 		if (axis < 0 || axis >= 3) return false;
 		LoadLeftHandAdjust();
 		sLeftHandAdjust[axis] = (std::max)(-0.75f, (std::min)(0.75f,
@@ -5774,6 +5966,9 @@ namespace VRPose {
 
 	bool AdjustCurrentLeftHandMenuRotation(int axis, float deltaDegrees)
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(true))return AdjustGripCalibration(true,true,axis,deltaDegrees);
+#endif
 		if (axis < 0 || axis >= 3) return false;
 		LoadLeftHandAdjust();
 		const float deltaRadians = deltaDegrees * 0.01745329251994329577f;
@@ -5784,6 +5979,9 @@ namespace VRPose {
 
 	bool SaveCurrentLeftHandMenuAdjust()
 	{
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(GripHandApplied(true))return SaveGripCalibration(true);
+#endif
 		LoadLeftHandAdjust();
 		return SaveLeftHandAdjust();
 	}
@@ -8866,8 +9064,18 @@ namespace VRPose {
 	static void DispatchPendingLighterAction();
 	static void DispatchPendingPumpAction();
 	static void DispatchPendingNightVisionAction();
+#if defined(METRO_PHYSICAL_THROWABLES)
+    static void DispatchPhysicalNative(bool headOnly);
+    static bool HeadAimedNativeReleaseEnabled();
+#endif
 	static void DispatchPendingNativeFlashlightAction()
 	{
+#if defined(METRO_PHYSICAL_THROWABLES)
+        if(HeadAimedNativeReleaseEnabled())DispatchPhysicalNative(true);
+#endif
+#if defined(METRO_WEAPON_HOLSTER)
+        DispatchWeaponHolster();
+#endif
 		const int action = (int)InterlockedExchange(
 			&sPendingNativeFlashlightAction, -1);
 		void *playerActions = InterlockedCompareExchangePointer(
@@ -9086,6 +9294,20 @@ namespace VRPose {
 			*out = cachedOut;
 		return cachedKnown;
 	}
+
+#if defined(METRO_WEAPON_HOLSTER)
+    #include "WeaponHolsterNative.inl"
+#endif
+#if defined(METRO_ARTICULATED_HANDS)
+    bool IsNativePrimaryEmptyForFreeHand(){
+#if defined(METRO_WEAPON_HOLSTER)
+        return InterlockedCompareExchange(&sWeaponFreePrimaryEmpty,0,0)!=0
+            &&(DWORD)(GetTickCount()-(DWORD)InterlockedCompareExchange(&sWeaponHolsterTick,0,0))<250;
+#else
+        return false;
+#endif
+    }
+#endif
 
 #if defined(METRO_TEST_HARNESS)
 	static void PollMetroTestHarness()
@@ -10248,6 +10470,10 @@ namespace VRPose {
 #if defined(METRO_GAS_MASK_VISUAL)
 #include "GasMaskVisualInput.inl"
 #include "FilterVisualInput.inl"
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_PHYSICAL_THROWABLES)
+static bool ThrowableWinsSyringeContact(const EquipmentSnapshot&,unsigned,int);
+static int AvailableBodyThrowablePickup(const EquipmentSnapshot&,unsigned,float*);
+#endif
 #include "HealingVisualInput.inl"
 #include "LighterVisualInput.inl"
 #include "PneumaticPumpInput.inl"
@@ -10258,11 +10484,33 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
     unsigned bits=0;
     contacts.syringe=InterlockedCompareExchange(&sHealingVisualReady,0,0)
         &&ReadHealingInventory(player,&bits)?FindHealingPickup(snapshot,HealingVisual::Count(bits)):-1;
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_PHYSICAL_THROWABLES)
+    if(contacts.syringe>=0&&ThrowableWinsSyringeContact(snapshot,0,contacts.syringe))contacts.syringe=-1;
+    contacts.throwable=AvailableBodyThrowablePickup(snapshot,0,nullptr);
+#endif
 }
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "SharedBodyGrabInput.inl"
+#if defined(METRO_PHYSICAL_THROWABLES)
+static int ThrowableReservedItem();
+#endif
+#include "BodyThrowableVisual.inl"
+#if defined(METRO_PHYSICAL_THROWABLES)
+#if !defined(METRO_WEAPON_HOLSTER)
+#error Physical throwables require the verified weapon/equipment adapter
+#endif
+#include "PhysicalThrowableNative.inl"
+static bool MeleeOwnsHand(unsigned hand);
+static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
+#include "HeadAimedThrowableInput.inl"
+#include "MeleeKnifeInput.inl"
+#endif
+#endif
 #include "EquipmentCalibrationInput.inl"
 #endif
 #if !defined(METRO_TEST_HARNESS) && !defined(METRO_VISUAL_EQUIPMENT)
 	bool IsEquipmentCalibrationActive(){return false;}
+    bool GetArmShoulderFitOffset(float out[2]){if(!out)return false;out[0]=out[1]=0;return true;}
     bool IsEquipmentGrabCalibrationActive(){return false;}
     void ToggleEquipmentGrabCalibration(){}
     void ResetEquipmentGrabSizes(){}
@@ -10641,7 +10889,11 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 			InterlockedExchange(&sPadButtons, 0);
 			return;
 		}
-		const bool mod = haveLeft && left.rAxis[1].x > 0.5f;
+        const bool mod = haveLeft && left.rAxis[1].x > 0.5f
+#if defined(METRO_PHYSICAL_THROWABLES)
+            &&!ThrowableOwnsHand(0)
+#endif
+            ;
 		const bool leftStickClick = haveLeft &&
 			(left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad)) != 0;
 		const bool rightStickClick = haveRight &&
@@ -10727,8 +10979,10 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 			const uint64_t b = right.ulButtonPressed;
 			const bool aDown = (b & vr::ButtonMaskFromId(vr::k_EButton_A)) != 0;
 			const bool bDown = (b & vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) != 0;
+#if !defined(METRO_WEAPON_HOLSTER)
 			if (b & vr::ButtonMaskFromId(vr::k_EButton_Grip))
 				out |= XINPUT_GAMEPAD_RIGHT_SHOULDER;   // Secondary
+#endif
 
 			if (physicalWeaponInventory) {
 				// Metro's weapon wheel uses D-pad directions. Translate the right
@@ -10770,7 +11024,14 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 				if (aDown) out |= XINPUT_GAMEPAD_A;       // Jump
 				if (manualCrouchDown || physicalCrouchPulse)
 					out |= XINPUT_GAMEPAD_B;              // Crouch Toggle
-				if (rightStickClick)
+				if (rightStickClick
+#if defined(METRO_PHYSICAL_THROWABLES)
+                    &&!MeleeOwnsHand(0)&&!MeleeOwnsHand(1)
+#endif
+#if defined(METRO_WEAPON_HOLSTER)
+                    && !WeaponHolsterSuppressFire()
+#endif
+                    )
 					out |= XINPUT_GAMEPAD_RIGHT_THUMB;    // Melee Attack
 				if (!physicalWeaponInventory && rightDpadUpReady)
 					out |= XINPUT_GAMEPAD_DPAD_UP;         // Lighter
@@ -10833,6 +11094,32 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		bool recentered = false;
 		uint32_t lastRecenterEvent = 0;
 		while (sVRSystem && sVRSystem->PollNextEvent(&event, sizeof(event))) {
+            if(event.trackedDeviceIndex==sMenuRightAxes.device &&
+                (event.eventType==vr::VREvent_TrackedDeviceActivated
+                ||event.eventType==vr::VREvent_TrackedDeviceDeactivated
+                ||event.eventType==vr::VREvent_TrackedDeviceUpdated
+                ||(event.eventType==vr::VREvent_PropertyChanged
+                    &&event.data.property.prop>=vr::Prop_Axis2Type_Int32
+                    &&event.data.property.prop<=vr::Prop_Axis4Type_Int32)))sMenuRightAxes.Invalidate();
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+            if (event.eventType == vr::VREvent_TrackedDeviceActivated
+                || event.eventType == vr::VREvent_TrackedDeviceDeactivated
+                || event.eventType == vr::VREvent_TrackedDeviceUpdated
+                || (event.eventType == vr::VREvent_PropertyChanged
+                    && event.data.property.prop == vr::Prop_RenderModelName_String)) {
+                for (auto& source : sGripComponentSources)
+                    if (source.device == event.trackedDeviceIndex) { source.dirty = true; source.retryAfter = 0; }
+            }
+#endif
+#if defined(METRO_ARTICULATED_HANDS)
+            if(event.eventType==vr::VREvent_TrackedDeviceActivated
+                ||event.eventType==vr::VREvent_TrackedDeviceDeactivated
+                ||event.eventType==vr::VREvent_TrackedDeviceUpdated
+                ||(event.eventType==vr::VREvent_PropertyChanged&&event.data.property.prop==vr::Prop_Axis2Type_Int32)){
+                for(auto& source:sFingerGripSources)
+                    if(source.device==event.trackedDeviceIndex)source.dirty=true;
+            }
+#endif
 			if (event.eventType != vr::VREvent_SeatedZeroPoseReset
 				&& event.eventType != vr::VREvent_StandingZeroPoseReset
 				&& event.eventType != vr::VREvent_ChaperoneUniverseHasChanged)
@@ -10847,8 +11134,87 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		}
 	}
 
+#if defined(METRO_ARTICULATED_HANDS)
+    static SRWLOCK sFingerInputLock=SRWLOCK_INIT;
+    static HandFingerInput::State sFingerInputStates[2];
+    static float sFingerCurls[2][5]={};
+    static bool sFingerInputValid[2]={};
+    static volatile LONG sFingerEquipmentOwnsLeft=0;
+    static LONGLONG sFingerInputTick=0;
+    static LONGLONG FingerClockFrequency(){
+        static const LONGLONG frequency=[](){LARGE_INTEGER value={};QueryPerformanceFrequency(&value);return value.QuadPart;}();
+        return frequency;
+    }
+    static void PublishFingerInput(bool haveLeft,bool haveRight,
+        const vr::VRControllerState_t&left,const vr::VRControllerState_t&right){
+        LARGE_INTEGER clock={};const bool clockValid=QueryPerformanceCounter(&clock)!=0;
+        if(!TryAcquireSRWLockExclusive(&sFingerInputLock))return;
+        const LONGLONG frequency=FingerClockFrequency();
+        const float seconds=sFingerInputTick&&frequency>0&&clock.QuadPart>=sFingerInputTick
+            ?float(double(clock.QuadPart-sFingerInputTick)/double(frequency)):0.f;
+        const bool have[2]={haveLeft,haveRight};
+        const vr::VRControllerState_t*states[2]={&left,&right};
+        const auto& hmd=sFrameRenderPoses[vr::k_unTrackedDeviceIndex_Hmd];
+        const bool trackingValid=sFrameRenderPosesValid&&hmd.bPoseIsValid&&hmd.bDeviceIsConnected;
+        const unsigned origin=GetControllerRecenterGeneration();
+        for(unsigned side=0;side<2;++side){
+            const auto device=sFingerControllerIndices[side];
+            bool valid=have[side]&&trackingValid&&clockValid&&frequency>0
+                &&device<vr::k_unMaxTrackedDeviceCount;
+            if(valid){
+                const auto& pose=sFrameRenderPoses[device];
+                valid=pose.bPoseIsValid&&pose.bDeviceIsConnected;
+                const float* matrix=&pose.mDeviceToAbsoluteTracking.m[0][0];
+                for(unsigned i=0;i<12&&valid;++i)valid=std::isfinite(matrix[i]);
+            }
+            sFingerInputStates[side].SetSource(device,origin);
+            const bool grip=have[side]&&(states[side]->ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_Grip));
+            const float trigger=have[side]?states[side]->rAxis[1].x:0;
+            const float pressure=have[side]?states[side]->rAxis[2].x:0;
+            auto& source=sFingerGripSources[side];
+            const bool analog=valid&&source.signal.Observe(source.device==device&&source.analog,pressure,grip);
+            sFingerInputValid[side]=analog
+                ?sFingerInputStates[side].UpdateAnalog(valid,pressure,trigger,sFingerCurls[side])
+                :sFingerInputStates[side].Update(valid,grip,trigger,seconds,sFingerCurls[side]);
+        }
+        sFingerInputTick=clockValid?clock.QuadPart:0;ReleaseSRWLockExclusive(&sFingerInputLock);
+    }
+    bool GetFreeHandFingerCurls(bool left,float out[5]){
+        // Menus/calibration own actions, not the free hand's visual pose. Late
+        // outfits also need this remap for their palm parent and contact chart.
+        if(!out||!IsGameplayModeActive()||VRMenu::GetSettings().gamepadMode
+            ||IsJournalPresented()
+            ||ScriptedHandPerformanceActive())return false;
+        // The retained charger owns its calibrated holding/pumping poses even
+        // after grip release. Reuse the existing exact native body heartbeat.
+        if(IsChargerVisualActive())return false;
+        // Reuse ownership already resolved by the gesture/support systems.
+        // Their calibrated grasp takes precedence over partial free-hand curl.
+        if(left&&InterlockedCompareExchange(&sFingerEquipmentOwnsLeft,0,0))return false;
+        // The retained lighter is equipment even after grip release. Its native
+        // body notification is already published; no object lookup is needed.
+        const LONG lighter=InterlockedCompareExchange(&sLighterBodyLastSeenTick,0,0);
+        if(left&&lighter&&(DWORD)(GetTickCount()-lighter)<1000)return false;
+        LARGE_INTEGER now={};QueryPerformanceCounter(&now);
+        if(!TryAcquireSRWLockShared(&sFingerInputLock))return false;
+        // The existing free-right pose follows WeaponControllerRole in
+        // Left-Handed Mode. Its fingers must follow that same physical device.
+        const unsigned side=left||WeaponControllerRole()==vr::TrackedControllerRole_LeftHand?0:1;
+        const LONGLONG frequency=FingerClockFrequency();
+        const bool valid=sFingerInputValid[side]&&frequency>0&&sFingerInputTick>0
+            &&now.QuadPart>=sFingerInputTick&&now.QuadPart-sFingerInputTick<frequency/10;
+        if(valid)memcpy(out,sFingerCurls[side],5*sizeof(float));
+        ReleaseSRWLockShared(&sFingerInputLock);return valid;
+    }
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    static void InstallNativeWeaponLocomotion();
+#endif
 	void UpdateControllerInput()
 	{
+#if defined(METRO_ARTICULATED_HANDS)
+        InterlockedExchange(&sFingerEquipmentOwnsLeft,0);
+#endif
 		// All early returns (lost controllers, menus, real-gamepad mode) revoke
 		// an unconsumed turn request. They must not leave a deferred body turn.
 		NativeBodyTurnInputScope nativeBodyTurnInput;
@@ -10869,14 +11235,40 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		vr::VRControllerState_t left, right;
 		bool haveLeft = GetControllerState(vr::TrackedControllerRole_LeftHand, &left);
 		bool haveRight = GetControllerState(vr::TrackedControllerRole_RightHand, &right);
+#if defined(METRO_CONTROLLER_GRIP_POSES)
+        PublishControllerGripPoses();
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        LoadGripCalibration();
+        LoadSharedWeaponCalibration();
+        InstallNativeWeaponLocomotion();
+#endif
+#if defined(METRO_ARTICULATED_HANDS)
+        PublishFingerInput(haveLeft,haveRight,left,right);
+#endif
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 		UpdateEquipmentBodyFrame(haveLeft,haveRight);
 		UpdatePersistentChargerAttachment(haveLeft);
 #endif
 		const bool gamepadMode = VRMenu::GetSettings().gamepadMode;
 		if (!haveLeft && !haveRight && !gamepadMode) {
+#if defined(METRO_WEAPON_HOLSTER)
+            UpdateWeaponShoulder(false,false,true);
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
             UpdatePneumaticPumpInput(false,true);
+#endif
+#if defined(METRO_SHARED_BODY_GRAB)
+            UpdateSharedBodyRightRoute(false,false,true);
+            sSharedLeftRelease.Update(false,false);
+            ChestPickupContacts chest;
+            UpdateGasMaskVisualInput(false,true,chest);
+            UpdateFilterVisualInput(false,true);
+            UpdateHealingVisualInput(false,true,false);
+            InterlockedExchange(&sSharedBodyLeftBusy,0);
+#if defined(METRO_PHYSICAL_THROWABLES)
+            UpdateThrowableBodyInput(false,false,true,true,false,false);
+#endif
 #endif
 			return;
         }
@@ -10905,15 +11297,41 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 			(left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
 		const bool rightGrip = haveRight &&
 			(right.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
+        bool calibrationRightGrip=rightGrip;
+#if defined(METRO_WEAPON_HOLSTER)
+        bool weaponGrip=rightGrip;
+#if defined(METRO_ARTICULATED_HANDS)
+        const auto& weaponGripSource=sFingerGripSources[1];
+        weaponGrip=haveRight&&WeaponHolster::GripButton(rightGrip,
+            (right.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_Axis2))!=0,
+            weaponGripSource.analog&&weaponGripSource.device==sFingerControllerIndices[1]);
+#endif
+        calibrationRightGrip=weaponGrip;
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
-        UpdateEquipmentCalibration(leftGrip,haveRight?right.rAxis[0].x:0,haveRight?right.rAxis[0].y:0,haveLeft?left.rAxis[0].y:0);
+        UpdateEquipmentCalibration(leftGrip,calibrationRightGrip,haveRight?right.rAxis[0].x:0,haveRight?right.rAxis[0].y:0,haveLeft?left.rAxis[0].y:0);
         const bool calibrationOwnsInput=sEquipmentCalibrationOwnsInput;
 #else
         const bool calibrationOwnsInput=false;
 #endif
         static bool wasLeftGripForWeaponAcquire = false;
+#if defined(METRO_SHARED_BODY_GRAB)
+        const bool sharedOtherBlocksLeft=sSharedLeftRelease.Update(SharedBodyRightOwns(),leftGrip);
+#if defined(METRO_PHYSICAL_THROWABLES)
+        const bool throwableLeftBlock=ThrowableOwnsHand(0),throwableRightBlock=ThrowableOwnsHand(1);
+        const bool sharedLeftBlocked=sharedOtherBlocksLeft||throwableLeftBlock;
+#else
+        const bool sharedLeftBlocked=sharedOtherBlocksLeft;
+#endif
+#else
+        const bool sharedLeftBlocked=false;
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
         const bool pumpGripConsumed=UpdatePneumaticPumpInput(leftGrip,calibrationOwnsInput
+            ||sharedLeftBlocked
+#if defined(METRO_WEAPON_HOLSTER)
+            ||WeaponHolsterSuppressFire()
+#endif
             ||(haveLeft&&(left.rAxis[1].x>.5f||(left.ulButtonPressed&(vr::ButtonMaskFromId(vr::k_EButton_A)|vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)))))
             ||rightGrip);
 #else
@@ -10927,37 +11345,87 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 #endif
 		if (leftGripPressedForWeapon) {
 			InterlockedExchange(&sTwoHandGripAcquireAuthorized,
-				!calibrationOwnsInput && !pumpGripConsumed && IsLeftHandNearWeapon() ? 1 : 0);
+                !calibrationOwnsInput && !pumpGripConsumed && !sharedLeftBlocked && IsLeftHandNearWeapon() ? 1 : 0);
 		} else if (!leftGrip) {
 			InterlockedExchange(&sTwoHandGripAcquireAuthorized, 0);
 		}
 		wasLeftGripForWeaponAcquire = leftGrip;
         if(calibrationOwnsInput||pumpGripConsumed)InterlockedExchange(&sTwoHandGripAcquireAuthorized,0);
+#if defined(METRO_WEAPON_HOLSTER)
+        if(WeaponHolsterSuppressFire())InterlockedExchange(&sTwoHandGripAcquireAuthorized,0);
+#endif
 		// The explicit central front-waist volume belongs to the charger. The
 		// left-side hip remains the gas mask, and the higher chest remains the
 		// filter, so each press is routed to one piece of equipment only.
 		#if defined(METRO_GAS_MASK_VISUAL)
-        const bool lighterGripConsumed=UpdateLighterVisualInput(leftGrip,calibrationOwnsInput||pumpGripConsumed);
+        const bool lighterGripConsumed=UpdateLighterVisualInput(leftGrip,calibrationOwnsInput||pumpGripConsumed||sharedLeftBlocked
+#if defined(METRO_SHARED_BODY_GRAB)
+            ||SharedBodyRightOwns()
+#endif
+            );
 #else
         const bool lighterGripConsumed=false;
 #endif
-        const bool equipmentGrip=leftGrip&&!lighterGripConsumed&&!calibrationOwnsInput&&!pumpGripConsumed;
+        const bool equipmentGrip=leftGrip&&!lighterGripConsumed&&!calibrationOwnsInput&&!pumpGripConsumed&&!sharedLeftBlocked
+#if defined(METRO_SHARED_BODY_GRAB)
+            &&!SharedBodyRightOwns()
+#endif
+            ;
+#if defined(METRO_WEAPON_HOLSTER)
+#if !defined(METRO_SHARED_BODY_GRAB)
+        UpdateWeaponShoulder(haveRight,weaponGrip,calibrationOwnsInput||VRMenu::IsOpen()
+            ||(haveRight&&right.rAxis[1].x>.1f)||(haveLeft&&left.rAxis[1].x>.5f)
+            ||(haveLeft&&(left.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))));
+#endif
+#endif
         const bool chargerGripConsumed = UpdateNativeChargerGesture(equipmentGrip);
+#if defined(METRO_SHARED_BODY_GRAB)
+        const bool sharedRightRoute=UpdateSharedBodyRightRoute(weaponGrip,leftGrip,
+            calibrationOwnsInput||pumpGripConsumed||chargerGripConsumed||lighterGripConsumed
+#if defined(METRO_PHYSICAL_THROWABLES)
+            ||throwableRightBlock
+#endif
+            );
+        sSharedLeftRelease.Update(sharedRightRoute,leftGrip);
+        const bool bodyGrip=sharedRightRoute?weaponGrip:leftGrip;
+        UpdateWeaponShoulder(haveRight,weaponGrip,sharedRightRoute||calibrationOwnsInput||VRMenu::IsOpen()
+#if defined(METRO_PHYSICAL_THROWABLES)
+            ||throwableRightBlock
+#endif
+            ||(haveRight&&right.rAxis[1].x>.1f)||(haveLeft&&left.rAxis[1].x>.5f)
+            ||(haveLeft&&(left.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))));
+#else
+        const bool sharedRightRoute=false;
+        const bool bodyGrip=leftGrip;
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
         ChestPickupContacts chestPickup;
-		const bool gasMaskGripConsumed = UpdateGasMaskVisualInput(leftGrip,pumpGripConsumed||chargerGripConsumed||lighterGripConsumed||calibrationOwnsInput,chestPickup);
+		const bool gasMaskGripConsumed = UpdateGasMaskVisualInput(bodyGrip,
+            pumpGripConsumed||chargerGripConsumed||lighterGripConsumed||calibrationOwnsInput
+            ||(!sharedRightRoute&&sharedLeftBlocked),chestPickup,sharedRightRoute);
 #else
 		const bool gasMaskGripConsumed = chargerGripConsumed
 			? false : UpdateNativeGasMaskGesture(leftGrip);
 #endif
 #if defined(METRO_GAS_MASK_VISUAL)
-		const bool filterGripConsumed = UpdateFilterVisualInput(leftGrip,pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||lighterGripConsumed||calibrationOwnsInput,chestPickup.filter);
+		const bool filterGripConsumed = UpdateFilterVisualInput(bodyGrip,
+            pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||lighterGripConsumed||calibrationOwnsInput
+            ||(!sharedRightRoute&&sharedLeftBlocked),chestPickup.filter,sharedRightRoute);
 #else
 		const bool filterGripConsumed = chargerGripConsumed || gasMaskGripConsumed
 			? false : UpdateNativeFilterGesture(leftGrip);
 #endif
 #if defined(METRO_GAS_MASK_VISUAL)
-		const bool healingGripConsumed=UpdateHealingVisualInput(leftGrip,pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||lighterGripConsumed||calibrationOwnsInput,haveLeft&&left.rAxis[1].x>0.5f,chestPickup.syringe);
+		const bool healingGripConsumed=UpdateHealingVisualInput(bodyGrip,
+            pumpGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||lighterGripConsumed||calibrationOwnsInput
+            ||(!sharedRightRoute&&sharedLeftBlocked),
+            sharedRightRoute?(haveRight&&right.rAxis[1].x>.5f):(haveLeft&&left.rAxis[1].x>.5f),
+#if defined(METRO_SHARED_BODY_GRAB)
+            sharedRightRoute?int(InterlockedCompareExchange(&sSharedBodyRightSyringe,0,0)):chestPickup.syringe,sharedRightRoute
+#else
+            chestPickup.syringe
+#endif
+            );
 #if defined(METRO_EQUIPMENT_PICKUP_TRACE)
         if(leftGripPressedForWeapon&&sEquipmentPickupTraceFrame==G->frame_no){
             EquipmentSnapshot snapshot{};GetEquipmentSnapshot(snapshot);FILE* f=nullptr;
@@ -10971,12 +11439,41 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
             }
         }
 #endif
+#if defined(METRO_SHARED_BODY_GRAB)
+#if defined(METRO_PHYSICAL_THROWABLES)
+        const bool meleeGrips[2]={leftGrip,weaponGrip},meleeInputs[2]={haveLeft,haveRight};
+        const bool meleeBusy[2]={calibrationOwnsInput||sharedOtherBlocksLeft||pumpGripConsumed||lighterGripConsumed||chargerGripConsumed
+            ||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed||InterlockedCompareExchange(&sTwoHandGripAcquireAuthorized,0,0)!=0
+            ||InterlockedCompareExchange(&sThrowableHeldHand,0,0)==0,
+            calibrationOwnsInput||sharedRightRoute||InterlockedCompareExchange(&sThrowableHeldHand,0,0)==1};
+        UpdateMeleeBodyInput(meleeGrips,meleeBusy,meleeInputs);
+        UpdateThrowableBodyInput(leftGrip,weaponGrip,
+            calibrationOwnsInput||sharedOtherBlocksLeft||pumpGripConsumed||lighterGripConsumed||chargerGripConsumed
+                ||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed
+                ||MeleeOwnsHand(0)
+                ||InterlockedCompareExchange(&sTwoHandGripAcquireAuthorized,0,0)!=0,
+            calibrationOwnsInput||sharedRightRoute||MeleeOwnsHand(1),haveLeft,haveRight,
+            haveLeft&&left.rAxis[1].x>.5f,haveRight&&right.rAxis[1].x>.5f);
+#endif
+        InterlockedExchange(&sSharedBodyLeftBusy,!sharedRightRoute
+            &&(pumpGripConsumed||lighterGripConsumed||chargerGripConsumed||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed
+#if defined(METRO_PHYSICAL_THROWABLES)
+                ||ThrowableOwnsHand(0)
+#endif
+                )?1:0);
+#endif
 #else
 		const bool healingGripConsumed=false;
 #endif
         // Always update edges/cancellation, including when another item owns grip.
         UpdateNativeFlashlightGesture(leftGrip,pumpGripConsumed||calibrationOwnsInput||lighterGripConsumed
-            ||chargerGripConsumed||filterGripConsumed||gasMaskGripConsumed||healingGripConsumed);
+            ||chargerGripConsumed||filterGripConsumed||gasMaskGripConsumed||healingGripConsumed||sharedRightRoute||sharedLeftBlocked);
+#if defined(METRO_ARTICULATED_HANDS)
+        const bool supportOwns=leftGrip&&InterlockedCompareExchange(&sTwoHandGripAcquireAuthorized,0,0)!=0;
+        InterlockedExchange(&sFingerEquipmentOwnsLeft,!sharedRightRoute&&(calibrationOwnsInput||pumpGripConsumed
+            ||lighterGripConsumed||chargerGripConsumed||filterGripConsumed||gasMaskGripConsumed
+            ||healingGripConsumed||supportOwns)?1:0);
+#endif
 		if (!haveGamepad)
 			VRMenu::UpdateToggleInput(leftStickClick, rightStickClick, leftGrip, rightGrip);
 		const bool menuConfirm = haveRight &&
@@ -10989,12 +11486,32 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		// neutral, so trigger pressure cannot become menu navigation.
 		float menuLeftY = haveLeft ? left.rAxis[0].y : 0.0f;
 		float menuRightX = haveRight ? right.rAxis[0].x : 0.0f;
-		if (fabsf(menuRightX) < 0.55f && haveRight) {
-			for (int axis = 2; axis < 5; ++axis) {
-				if (fabsf(right.rAxis[axis].x) > fabsf(menuRightX))
-					menuRightX = right.rAxis[axis].x;
-			}
-		}
+        if(!haveGamepad && VRMenu::IsOpen() && haveRight
+            && (!std::isfinite(menuRightX) || fabsf(menuRightX)<.55f)){
+            const auto now=(sMenuRightAxes.dirty || sMenuRightAxes.device!=sMenuRightDevice)
+                ?GetTickCount64():0;
+            const auto vectors=sMenuRightAxes.Resolve(sMenuRightDevice,now,[&](unsigned axis,int& type){
+#if defined(METRO_ARTICULATED_HANDS)
+                // Reuse the grip classification already resolved by this same
+                // controller poll; no duplicate axis-2 property query.
+                const auto& grip=sFingerGripSources[1];
+                if(axis==2 && grip.device==sMenuRightDevice && !grip.dirty && grip.axis2Known){
+                    type=grip.axis2Type;return true;
+                }
+#endif
+                vr::ETrackedPropertyError error=vr::TrackedProp_Success;
+                type=sVRSystem->GetInt32TrackedDeviceProperty(sMenuRightDevice,
+                    static_cast<vr::ETrackedDeviceProperty>(vr::Prop_Axis0Type_Int32+axis),&error);
+                // Unknown means this driver does not expose that optional
+                // control. Cache absence until an actual device/property event;
+                // only transient property failures need the bounded retry.
+                if(error==vr::TrackedProp_UnknownProperty){type=vr::k_eControllerAxis_None;return true;}
+                return error==vr::TrackedProp_Success;
+            });
+            const float axes[5]={right.rAxis[0].x,right.rAxis[1].x,right.rAxis[2].x,
+                right.rAxis[3].x,right.rAxis[4].x};
+            menuRightX=ControllerMenuAxes::Horizontal(axes,vectors);
+        }
 		if (!haveGamepad)
 			VRMenu::UpdateNavigation(haveLeft ? left.rAxis[0].x : 0.0f,
 				menuLeftY,
@@ -11062,7 +11579,11 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		// no keyboard bind to send in the first place.
 		const float kStickDead = 0.35f;
 		const VRMenu::Settings &controlMenu = VRMenu::GetSettings();
-		const bool modHeld = haveLeft && left.rAxis[1].x > 0.5f;
+        const bool modHeld = haveLeft && left.rAxis[1].x > 0.5f
+#if defined(METRO_PHYSICAL_THROWABLES)
+            &&!ThrowableOwnsHand(0)
+#endif
+            ;
 		static const bool kNonWeaponCalibrationEnabled = false;
 		if (!kNonWeaponCalibrationEnabled) {
 			InterlockedExchange(&sJournalAdjustMode, 0);
@@ -12147,6 +12668,12 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 			// Right trigger fires.
 			static bool sFiring = false;
 			bool wantFire = right.rAxis[1].x > 0.5f;
+#if defined(METRO_PHYSICAL_THROWABLES)
+            wantFire=wantFire&&!ThrowableOwnsHand(1);
+#endif
+#if defined(METRO_WEAPON_HOLSTER)
+            wantFire=wantFire&&!WeaponHolsterSuppressFire();
+#endif
 #if defined(METRO_GAS_MASK_VISUAL)
             wantFire=wantFire&&!IsPneumaticPumpActive();
 #endif
@@ -12511,6 +13038,11 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 
 	static bool IsWeaponNearFace()
 	{
+#if defined(METRO_WEAPON_HOLSTER)
+        if(WeaponHolsterSuppressFire()){
+            sWeaponNearFace=false;sScopeNearEye=false;return false;
+        }
+#endif
 		if (VRMenu::GetSettings().gamepadMode) {
 			sWeaponNearFace = false;
 			sScopeNearEye = false;
@@ -12587,10 +13119,20 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 	static const float kTwoHandEngageSideHalfMeters = 0.10f;
 	static const float kTwoHandEngageUpHalfMeters = 0.10f;
 
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    static bool TryNativeWeaponSupportContact(bool& inside);
+#endif
 	static bool IsLeftHandNearWeapon()
 	{
+#if defined(METRO_WEAPON_HOLSTER)
+        if(WeaponHolsterSuppressFire())return false;
+#endif
 		if (VRMenu::GetSettings().gamepadMode)
 			return false;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        bool nativeNear=false;
+        if(TryNativeWeaponSupportContact(nativeNear))return nativeNear;
+#endif
 		if (!sVRSystem || !sLastPolledPoseValid)
 			return false;
 
@@ -17880,6 +18422,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		unsigned __int64 arg6, unsigned __int64 arg7, unsigned __int64 arg8,
 		unsigned __int64 arg9, unsigned __int64 arg10);
 	static tProjectileCreate trampoline_ProjectileCreate = NULL;
+#if defined(METRO_PHYSICAL_THROWABLES)
+#include "MeleeKnifeNative.inl"
+#endif
 	typedef void *(*tHelsingArrowFactory)(void *factoryContext);
 	static tHelsingArrowFactory trampoline_HelsingArrowFactory = NULL;
 	static bool BuildVRWorldProjectileOrigin(const float *nativeOrigin, float out[4]);
@@ -22576,6 +23121,7 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 	// silently coming back as identity while translation kept working.
 	static unsigned sWeaponDeltaFrame = 0xFFFFFFFF;
 	static float sCachedRot[9] = { 1,0,0, 0,1,0, 0,0,1 };
+	static float sCachedOneHandRot[9] = { 1,0,0, 0,1,0, 0,0,1 };
 	static float sCachedTrans[3] = { 0, 0, 0 };
 	static bool sCachedRotValid = false;
 	static bool sCachedTransValid = false;
@@ -22611,7 +23157,33 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		}
 	}
 
-	bool GetWeaponRotationDelta(float out[9])
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+#include "NativeWeaponPoseRuntime.inl"
+#include "NativeWeaponLocomotion.inl"
+#endif
+
+    bool GetLegacyWeaponRotationDelta(float out[9]);
+    bool GetWeaponRotationDelta(float out[9]) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        float affine[12];
+        if(GetControllerWeaponAffine(affine,1.f)){
+            const float units=GetTrackingWorldScale();
+            for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)out[r*3+c]=affine[r*4+c]/units;
+            return true;
+        }
+#endif
+        if(!GetLegacyWeaponRotationDelta(out))return false;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        float correction[12];
+        if(GetSharedWeaponLegacyCorrection(correction)){
+            const float r[9]={correction[0],correction[1],correction[2],correction[4],correction[5],correction[6],correction[8],correction[9],correction[10]};
+            float adjusted[9];Multiply3x3(r,out,adjusted);memcpy(out,adjusted,sizeof(adjusted));
+        }
+#endif
+        return true;
+    }
+
+	bool GetLegacyWeaponRotationDelta(float out[9])
 	{
 		EnsureWeaponDeltasForFrame();
 		if (!sCachedRotValid)
@@ -22961,6 +23533,7 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		float poseDelta[9], oneHandDelta[9];
 		Multiply3x3(relGame, anchorT, poseDelta);
 		Multiply3x3(poseDelta, sWeaponAnchorOutputRot, oneHandDelta);
+        memcpy(sCachedOneHandRot,oneHandDelta,sizeof(sCachedOneHandRot));
 
 		// Optional two-handed constraint. The right controller remains the rear
 		// pivot and roll source. At grab time, capture the direction from the
@@ -22980,6 +23553,9 @@ static void ResolveChestPickupContacts(const EquipmentSnapshot& snapshot,void* p
 		// grip that began outside the box cannot acquire the weapon by entering it
 		// later; the player must release and begin a new press while touching it.
 		const bool twoHandHeld = leftGripHeld
+#if defined(METRO_WEAPON_HOLSTER)
+            &&!WeaponHolsterSuppressFire()
+#endif
 			&& (sTwoHandActive
 				|| InterlockedCompareExchange(
 					&sTwoHandGripAcquireAuthorized, 0, 0) != 0);

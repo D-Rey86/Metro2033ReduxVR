@@ -55,3 +55,96 @@ package's sim-controller and runtime directories. Pose protocol selftest passed;
 private power.turnOffControllersTimeout=0 and pauseCompositorOnStandby=false.
 No normal SteamVR settings were edited. Runtime eye captures use the MT-built
 sim-controller/metro_sim_client.exe. Research helpers/captures are private Builds.
+
+## October 19, 2026 — holstered body visibility
+
+C113 distinguishes a completed empty primary slot from an unreadable native item.
+Previously, holstering produced kind/state FFFF/FF and the lighter lookup rejected
+that as unknown, hiding the closed body model. Both completed and pending records
+must now be explicitly FFFF/FF to report a known stowed lighter. Other invalid or
+transition states retain their previous rejection. Equipped and journal item
+lookups still use the same native cache, type checks and auxiliary animation data.
+
+Visibility is separate from action availability. An empty slot does not supply a
+native item for opening the lighter, so it cannot acquire a body lighter press or
+dispatch a native lighter action. Existing native-use restrictions remain intact;
+this fix does not implement lighter use with an empty primary slot. Native recent
+lighter draws still suppress the body copy. No render resources or transforms
+changed, and no searches, allocations, logging or readbacks were added.
+
+Private Lost Tunnels runtime comparison reproduced known=1/out=0 with the gun
+drawn and known=0/out=0 after holstering in C112. C113 retained known=1/out=0 after
+holstering and displayed the closed body model. Drawing, native left-hand lighter
+pickup/flame, torso stow and a second holster passed. CPU checks cover all four
+empty-record sentinels and mismatched states, plus the existing ownership/menu/
+journal interaction table. Exact installed hashes and restoration receipt are in
+the current AI handoff. Physical headset confirmation remains Dustin's check.
+
+
+## October 20, 2026 — usable lighter with holstered primary (C117)
+
+Supersedes C113's empty-primary use limitation above. Fresh left grip on the
+body lighter now opens Metro's own lighter while the primary remains empty.
+Release and grip again at the torso to stow. Drawing a gun while this lighter
+is out preserves its stow route. The original equipped-weapon action is retained.
+
+### Measured cause and native contract
+
+The regular action 0x42 requires a selected primary actor. Holstering makes
+both completed/requested primary records FFFF/FF; the saved gun's auxiliary
+animation state becomes 0E (inactive). It cannot service lighter event 13.
+The cached type-6 actor accepts the event and changes its private flag, but
+produces no lighter draw with the primary empty. Neither route is shipped.
+
+The actual lighter is cached equipment type 19 (0x13), with interface vtable
+A9E4F0 and actor at interface minus 430, owned through interface minus 318
+by the current player plus A0. Its native D0 method (33A440) opens it using its
+own animation machine; E8 (33A570) closes it. Native permission 1CE728 invokes
+33ACD0 and rejects transitions 1/2/6/7. Preserve these native guards and exact
+entry signatures, including the 40 REX prefix on the close method.
+
+The lighter's state at interface +228 is separate from weapon +2D8. In live
+empty-primary tests it goes 7F -> 1 -> 3 (held idle), and 3 -> 2 -> 0 on stow.
+States 1 through 7 are presented; 0 and 7F are hidden. Native methods supply
+model, holding hand, flame, sound and animation. No asset/particle substitute,
+primary record write, render surface or extra per-frame scene search is added.
+
+NativeEmptyLighter.inl admits opening only on this mod's fresh, completed,
+quiet holster, with matching equipment and native object identity. Existing
+inventory/script/menu restrictions and transition permission remain enforced.
+An atomic equipment identity retains stow ownership while a gun is drawn and
+through the close animation; hidden native state releases it. When the native
+primary itself owns auxiliary 13, the original full action takes precedence.
+No stale equipment pointer is dereferenced. Scene objects remain engine-owned.
+
+### Verification and install
+
+Candidate: Builds/lighter-empty-hand-20261020/candidates/c117-independent-lighter-02.
+DLL SHA256: F670D83B3E224E04D41DD6C356DD9E572CECBEBB4B0748799B7761E4ECE7A00B.
+PDB SHA256: 81F6520FD3227405A58071DFA8E5863217639A7D8F4DDBD2E0C988E12BA33A41.
+Baseline C113 DLL: 9A952F1CAA66744844E494585B65A7A4F6BF0F66E8C8D875D9B5FAD812129327.
+Fresh pre-task save/settings/runtime-profile and DLL/PDB backups are in that
+ignored task directory; restore from its runtime-baseline.json, not older trials.
+
+LIVE: isolated SteamVR, Lost Tunnels checkpoint, PID46804:
+- First grab after holstering, with no prior native lighter warm-up, shows native
+  lighter, holding hand and flame. Both primary records stay FFFF/FF throughout.
+- Stow returns actual lighter to 0/hidden and clears retained ownership. Repeat
+  open/stow works; body lighter returns. Consumable counts unchanged.
+- Draw gun with independent lighter held, then stow: primary returns to 1/1,
+  lighter remains held and can be stowed without reholstering.
+- Original equipped-weapon native open/stow remains 25/13 -> 00/FF; independent
+  ownership stays null. Holstering this regular native presentation closes it.
+- VR and pause menus reject torso-grip stowing; actual lighter stays in state 3.
+  After resuming, a fresh grip stows normally.
+- Compositor captures and read-only state records: c117-first-open*,
+  c117-first-stow*, c117-drawn-with-lighter.json, c117-stowed-after-draw.json,
+  c117-native-*.json, c117-vr-menu-blocked.json, c117-pause-blocked.json.
+
+SOURCE/BUILD: Release build, sealed source hashes, 36-name development-boundary
+binary audit, 256 auxiliary-state cases, existing 256 grip/ownership cases plus
+29 empty-primary cases, holster tests, 106 filter-input and 163 healing-input
+regression checks pass. New work adds constant-time cache reads and input-edge
+native calls only. Hands/IK/gun transforms, knife mount, other input routes and
+render code are unchanged. No cross-GPU performance benchmark or all-outfit
+headset validation is claimed. Dustin's normal headset pickup/stow check remains.

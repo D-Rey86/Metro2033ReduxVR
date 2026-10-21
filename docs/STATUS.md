@@ -1,8 +1,8 @@
 # Project status
 
-Updated for the October 5 body-equipment, pneumatic and scripted-camera closeout.
+Updated for the October 21 hands, IK and physical-interactions closeout.
 Current installed build, acceptance limits and rollback are in
-[the detailed release handoff](HANDOFF_VISUAL_GESTURES_RELEASE_2026-10-05.md).
+[the integrated release handoff](HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md).
 
 For detailed subsystem history, exact rejected hypotheses, calibration evolution,
 and shader/native-path evidence, see `DEVELOPMENT_LOG.md`. It is historical and
@@ -21,6 +21,12 @@ chronological; later entries and current source supersede earlier candidates.
 - stereo HMD rendering and 6DOF head tracking
 - tracked-controller aiming and game input routing
 - VR hands, weapons, equipment, journal, watch, lighter, charger, scopes, reticle, and HUD treatment
+- analog grip/trigger fingers, named controller hand frames and shared gun alignment/calibration
+- shoulder holster/draw, IK with native outfits, sleeve watch and right-arm continuity correction
+- equipment placement between body/either arm; stabilized left-arm knife holder
+- head-aimed native throwable release, native wick effects and lighter-contact ignition
+- regular physical melee knife using the native first-person trench-knife model
+- shared native weapon movement-animation suppression
 - physical body charger, gas mask, filter, syringes and lighter; editable Body placement/grab sizes and night vision gesture
 - left-hand physical Tikhar/Helsing pumps, with rigid attachment/holding-hand routing
 - shared player weapon laser ownership and scripted arm/camera ownership, including headset-verified Riga and Church pitch

@@ -23,12 +23,14 @@ Only the DirectXTK library for the supported `Release | x64` target is vendored;
 
 The build copies `ThirdParty/3Dmigoto/Dependencies` and `openvr_api.dll` beside `d3d11.dll`.
 
-The x64 Release and Zip Release targets now default to body equipment and gas
-mask visuals enabled, with the development harness, captures and traces disabled.
-These defaults prevent an ordinary Release build from silently omitting equipment.
+The x64 Release and Zip Release targets default to body equipment, articulated
+hands, named controller poses, grip hands, IK arms, weapon holstering, shared
+grabs and head-aimed physical throwables enabled. Harness, captures, IK diagnostics,
+healing/pickup/crash traces and the native throw trial remain disabled. These
+defaults reproduce the integrated feature set without extra build switches.
 Explicit property overrides are for separate development builds only. Audit the
 shipping DLL with `Tools/audit_equipment_release_binary.py` before installation.
-See [release closeout and handoff](docs/HANDOFF_VISUAL_GESTURES_RELEASE_2026-10-05.md)
+See [release closeout and handoff](docs/HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md)
 for the exact accepted setup, rollback and verification scope.
 
 For a command-line build from a Visual Studio developer shell:

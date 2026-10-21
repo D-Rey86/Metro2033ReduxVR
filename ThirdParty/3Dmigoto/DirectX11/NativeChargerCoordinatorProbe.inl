@@ -8,6 +8,10 @@
 #include "NativeFilterCachedAsset.h"
 #include "NativeHealingCachedAsset.h"
 #include "HealingGeometry.h"
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "BodyThrowableGeometry.h"
+#include "GrenadeCountTexture.h"
+#endif
 #include "NativeLighterCachedAsset.h"
 #include "LighterGeometry.h"
 #endif
@@ -22,7 +26,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
 #else
     static const bool production=false;
 #endif
-    static bool checked=false,enabled=false,configured=false,ready=false,known=false,out=false;
+    static bool checked=false,enabled=false,configured=false,ready=false,known=false,out=false,sceneKnown=false;
     static bool render=false,reported=false;
     static bool cold=false,coldAttempted=false,coldConflict=false;
     static unsigned coldRoutes=0,coldFrame=0;
@@ -65,6 +69,12 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
     static RenderedHandAttachment renderedHandAttachment;
     static float canonicalInstances[6][16]={},anchorFromCapture[12]={};
     static LiveTexture textures[3];static LiveConstant screen;
+#if defined(METRO_GAS_MASK_VISUAL)
+    // Shared by optional calibration outlines and nearby inventory counts.
+    static std::unique_ptr<EquipmentGrabRenderer> grabRenderer;
+    static ID3D11Device1* grabDevice=nullptr;
+    static unsigned grabFrame=~0u;
+#endif
     static ComPtr<ID3D11Buffer> screenSource;
     static bool screenSeen=false,screenConflict=false,lightSeen=false,lightConflict=false;
     static LaserLightCBSnapshot ambient={},light={};
@@ -97,7 +107,11 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
         foregroundThisFrame=false;
         frame=G->frame_no;now=GetTickCount64();
         const bool previouslyOut=known&&out;
-        known=VRPose::IsGameplayModeActive()&&!VRMenu::IsOpen()&&VRPose::GetChargerOutForDiagnostics(&out);
+        // The VR menu hides equipment, but does not retire the native scene.
+        // Invalidating here loses the cache while holstered: no native gun draw
+        // remains to reacquire the shared equipment camera/material bindings.
+        sceneKnown=VRPose::IsGameplayModeActive()&&VRPose::GetChargerOutForDiagnostics(&out);
+        known=sceneKnown&&!VRMenu::IsOpen();
         if(!production&&previouslyOut&&known&&!out&&!heldReportWritten&&heldAttempts[0]){
             wchar_t path[MAX_PATH];FILE*f=nullptr;
             if(BuildVisualChargerPath(L"native_charger_held_handoff.json",path)&&!_wfopen_s(&f,path,L"wb")&&f){
@@ -118,7 +132,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
     const auto current=static_cast<unsigned long long>(StereoTwin::gViewGeneration);
     SceneLifecycle::Update sceneUpdate;
     if(cold){
-        sceneUpdate=scene.Observe(frame,current,known);
+        sceneUpdate=scene.Observe(frame,current,sceneKnown);
         if(sceneUpdate.invalidate){
             ++sceneEpoch;
             animatedFrame=~0u;
@@ -129,7 +143,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
             for(auto& constant:heldConstants)constant.Reset();
             if(cached)cached->RestoreBodyRest(context);
             // Scene references must not keep retired render targets alive or
-            // allow an old phase to finish after menu/registry invalidation.
+            // allow an old phase to finish after world/registry invalidation.
             // Device-owned immutable asset resources remain cached.
             assembly.Reset();routes.Reset();gate=Boundary{};
             configured=ready=normalMatches=false;coldRoutes=0;coldFrame=~0u;
@@ -507,6 +521,9 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
 #include "NativeGasMaskRender.inl"
 #include "NativeFilterRender.inl"
 #include "NativeHealingRender.inl"
+#if defined(METRO_SHARED_BODY_GRAB)
+#include "BodyThrowableRender.inl"
+#endif
 #include "NativeLighterRender.inl"
 #include "EquipmentGrabRender.inl"
 #endif

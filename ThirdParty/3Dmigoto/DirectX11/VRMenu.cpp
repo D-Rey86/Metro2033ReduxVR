@@ -57,7 +57,11 @@ namespace {
 		// Picture, Controls, UI, Advanced, Body. Display-only headings and the current
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
+#if defined(METRO_IK_ARMS)
+		static const int rows[kTabCount] = { 8, 6, 6, 16, 9 };
+#else
 		static const int rows[kTabCount] = { 8, 6, 6, 16, 6 };
+#endif
 		return rows[sCurrentTab];
 	}
 
@@ -77,7 +81,11 @@ namespace {
 		if (sCurrentTab == 2)
 			return sSelectedRow >= 1 && sSelectedRow <= 3;
 		if (sCurrentTab == 4)
-			return sSelectedRow == 4;
+			return sSelectedRow == 4
+#if defined(METRO_IK_ARMS)
+				|| sSelectedRow == 6
+#endif
+				;
 		if (sCurrentTab == 3)
 			return (sSelectedRow >= 0 && sSelectedRow <= 5)
 				|| (sSelectedRow >= 7 && sSelectedRow <= 12);
@@ -161,7 +169,18 @@ namespace {
 			else if (sSelectedRow == 2) VRPose::ToggleEquipmentGrabCalibration();
 			else if (sSelectedRow == 3) VRPose::ResetEquipmentGrabSizes();
 			else if (sSelectedRow == 4) s.equipmentTurnDegrees = max(25.f, min(80.f, s.equipmentTurnDegrees + direction * 5.f));
+#if defined(METRO_IK_ARMS)
+			else if (sSelectedRow == 5) s.ikArms = !s.ikArms;
+			else if (sSelectedRow == 6) s.ikShoulderHeightCm = max(-15.f, min(15.f, s.ikShoulderHeightCm + direction));
+			else if (sSelectedRow == 7) {
+#if defined(METRO_SHARED_BODY_GRAB)
+                VRPose::CycleEquipmentPlacementDestination(direction);
+#endif
+            }
+            else if (sSelectedRow == 8) ResetCurrentCategory();
+#else
 			else if (sSelectedRow == 5) ResetCurrentCategory();
+#endif
 			break;
 		}
 		// Advanced offsets preview live and persist only through their explicit
@@ -189,6 +208,12 @@ namespace {
 		s.turning = TurningMode::Smooth;
 		s.snapAngle = 30;
 		s.equipmentTurnDegrees = 55.f;
+#if defined(METRO_IK_ARMS)
+        s.ikArms = true;
+#else
+        s.ikArms = false;
+#endif
+		s.ikShoulderHeightCm = -3.f;
 		s.reticleEnabled = true;
 		s.ammoCounterEnabled = true;
 		s.hudSize = 1.0f;
@@ -267,6 +292,8 @@ void Save()
 		(int)s.turning, s.snapAngle, s.reticleEnabled ? 1 : 0,
 		s.ammoCounterEnabled ? 1 : 0, s.hudSize);
 	fprintf(f, "equipment_turn_degrees=%.4f\n", s.equipmentTurnDegrees);
+	fprintf(f, "ik_arms=%d\n", s.ikArms ? 1 : 0);
+	fprintf(f, "ik_shoulder_height_cm=%.2f\n", s.ikShoulderHeightCm);
 	fprintf(f, "weapon_position=%.5f,%.5f,%.5f\nweapon_rotation=%.5f,%.5f,%.5f\n",
 		s.weaponPosition[0], s.weaponPosition[1], s.weaponPosition[2],
 		s.weaponRotation[0], s.weaponRotation[1], s.weaponRotation[2]);
@@ -356,6 +383,8 @@ void Initialize()
 		ReadInt(f, "turning", (int *)&sSettings.turning);
 		ReadInt(f, "snap_angle", &sSettings.snapAngle);
 		ReadFloat(f, "equipment_turn_degrees", &sSettings.equipmentTurnDegrees);
+		ReadBool(f, "ik_arms", &sSettings.ikArms);
+		ReadFloat(f, "ik_shoulder_height_cm", &sSettings.ikShoulderHeightCm);
 		ReadBool(f, "reticle_enabled", &sSettings.reticleEnabled);
 		ReadBool(f, "ammo_counter_enabled", &sSettings.ammoCounterEnabled);
 		ReadFloat(f, "hud_size", &sSettings.hudSize);
@@ -365,6 +394,8 @@ void Initialize()
 		fclose(f);
 	}
 	sInitialized = true;
+	if (!std::isfinite(sSettings.ikShoulderHeightCm)) sSettings.ikShoulderHeightCm = -3.f;
+	sSettings.ikShoulderHeightCm = max(-15.f, min(15.f, sSettings.ikShoulderHeightCm));
 	// AER is not exposed because the current implementation is broken. Migrate
 	// any older saved selection back to the only supported render mode.
 	sSettings.renderMode = RenderMode::TrueStereo;
@@ -612,6 +643,8 @@ void ResetCurrentCategory()
 		break;
 	case 4:
 		sSettings.equipmentTurnDegrees = defaults.equipmentTurnDegrees;
+		sSettings.ikArms = defaults.ikArms;
+		sSettings.ikShoulderHeightCm = defaults.ikShoulderHeightCm;
 		break;
 	}
 	Save();

@@ -104,9 +104,30 @@
     <ClInclude Include="StereoCensus.h" />
     <ClInclude Include="StereoTwin.h" />
     <ClInclude Include="VRMenu.h" />
+    <ClInclude Include="NativeArmBendPolicy.inl" />
+    <ClInclude Include="NativeArmClavicle.inl" />
+    <ClInclude Include="NativeArmCore.h" />
+    <ClInclude Include="NativeArmDiagnostics.h" />
+    <ClInclude Include="NativeArmMesh.inl" />
+    <ClInclude Include="NativeArmReference.inl" />
+    <ClInclude Include="NativeArmReplay.inl" />
+    <ClInclude Include="NativeArmRequest.inl" />
+    <ClInclude Include="NativeArmSolve.inl" />
+    <ClInclude Include="HandArmEligibility.h" />
+    <ClInclude Include="HandArmAttachment.h" />
+    <ClInclude Include="HandArmFit.h" />
+    <ClInclude Include="ArmShoulderCalibration.inl" />
+    <ClInclude Include="NativeArmTwist.h" />
+    <ClInclude Include="NativeArmWatch.inl" />
     <ClInclude Include="VRPerf.h" />
     <ClInclude Include="VRCompatibility.h" />
     <ClInclude Include="VRPose.h" />
+    <ClInclude Include="WeaponHolster.h" />
+    <ClInclude Include="WeaponHolsterNative.inl" />
+    <ClInclude Include="NativeWeaponLocomotion.inl" />
+    <ClInclude Include="SharedBodyGrab.h" />
+    <ClInclude Include="SharedBodyHandContact.inl" />
+    <ClInclude Include="SharedBodyGrabInput.inl" />
     <ClInclude Include="VRBackend.h" />
     <ClInclude Include="OpenXRBackend.h" />
     <ClInclude Include="lock.h" />
@@ -574,6 +595,15 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <MetroVisualEquipment Condition="'$(MetroVisualEquipment)'==''">true</MetroVisualEquipment>
     <MetroGasMaskVisual Condition="'$(MetroGasMaskVisual)'==''">true</MetroGasMaskVisual>
     <MetroTestHarness Condition="'$(MetroTestHarness)'==''">false</MetroTestHarness>
+    <MetroArticulatedHands Condition="'$(MetroArticulatedHands)'==''">true</MetroArticulatedHands>
+    <MetroIKArms Condition="'$(MetroIKArms)'==''">true</MetroIKArms>
+    <MetroIKDiagnostics Condition="'$(MetroIKDiagnostics)'==''">false</MetroIKDiagnostics>
+    <MetroControllerGripPoses Condition="'$(MetroControllerGripPoses)'==''">true</MetroControllerGripPoses>
+    <MetroControllerGripHands Condition="'$(MetroControllerGripHands)'==''">true</MetroControllerGripHands>
+    <MetroWeaponHolster Condition="'$(MetroWeaponHolster)'==''">true</MetroWeaponHolster>
+    <MetroSharedBodyGrab Condition="'$(MetroSharedBodyGrab)'==''">true</MetroSharedBodyGrab>
+    <MetroPhysicalThrowables Condition="'$(MetroPhysicalThrowables)'==''">true</MetroPhysicalThrowables>
+    <MetroPhysicalNativeTrial Condition="'$(MetroPhysicalNativeTrial)'==''">false</MetroPhysicalNativeTrial>
     <MetroGasMaskCapture Condition="'$(MetroGasMaskCapture)'==''">false</MetroGasMaskCapture>
     <MetroChargerCancelTrace Condition="'$(MetroChargerCancelTrace)'==''">false</MetroChargerCancelTrace>
     <MetroHealingTrace Condition="'$(MetroHealingTrace)'==''">false</MetroHealingTrace>
@@ -585,6 +615,15 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
       <PreprocessorDefinitions>METRO_VISUAL_EQUIPMENT=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroIKArms)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_IK_ARMS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroIKArms)'=='true' and '$(MetroIKDiagnostics)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_IK_DIAGNOSTICS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <Target Name="ValidateMetroIKDependencies" BeforeTargets="PrepareForBuild" Condition="'$(MetroIKArms)'=='true'">
+    <Error Condition="'$(MetroArticulatedHands)'!='true' or '$(MetroVisualEquipment)'!='true'" Text="MetroIKArms requires MetroArticulatedHands and MetroVisualEquipment." />
+  </Target>
   <ItemDefinitionGroup Condition="'$(MetroGasMaskVisual)'=='true'">
     <ClCompile><PreprocessorDefinitions>METRO_GAS_MASK_VISUAL=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemDefinitionGroup>
@@ -606,6 +645,29 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <ClCompile>
       <PreprocessorDefinitions>METRO_TEST_HARNESS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroArticulatedHands)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_ARTICULATED_HANDS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroControllerGripPoses)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_CONTROLLER_GRIP_POSES=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroControllerGripHands)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_CONTROLLER_GRIP_HANDS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroWeaponHolster)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_WEAPON_HOLSTER=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroSharedBodyGrab)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_SHARED_BODY_GRAB=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroPhysicalThrowables)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_PHYSICAL_THROWABLES=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <!-- Private boundary tests retain these cold entry points before the controller
+       caller is connected. No test transport or per-frame diagnostics are added. -->
+  <ItemDefinitionGroup Condition="'$(MetroPhysicalThrowables)'=='true' and '$(MetroPhysicalNativeTrial)'=='true'">
+    <Link><ForceSymbolReferences>?QueuePhysicalNativeRelease@VRPose@@YA_NPEBUPhysicalNativeRequest@1@@Z;?TakePhysicalNativeResult@VRPose@@YA_NPEAUPhysicalNativeResult@1@@Z;%(ForceSymbolReferences)</ForceSymbolReferences></Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

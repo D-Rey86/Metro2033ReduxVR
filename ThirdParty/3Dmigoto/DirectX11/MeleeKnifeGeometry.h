@@ -1,0 +1,31 @@
+#pragma once
+#include "BodyThrowableHeldGeometry.h"
+#include "NativeVisualMount.h"
+namespace MeleeKnifeGeometry {
+constexpr float Unit=3.f/8192.f;
+constexpr unsigned VertexCount=1857,IndexCount=5436;
+// Selected first-person macheta.model, both opaque LOD0 parts. Authored blade
+// direction is -X, thickness Y. Part 1 is the wooden grip: its exact centre is
+// (206.5,-.5,5.5). Register that centre to the accepted closed knife grip.
+inline void ReferenceFromItem(unsigned hand,float out[12]){
+    const float offset[12]={0,1,0,0,0,0,-1,-4.f*Unit,-1,0,0,33.f*Unit};
+    NativeVisualReplay::MountMultiply(BodyThrowableHeldGeometry::ReferenceFromItem(hand,0),offset,out);
+}
+inline void MeshToMount(float out[12]){
+    // Preserve the existing stored handle centre (0,299.5,4.5)*Unit, so a
+    // saved body/arm mount does not move its handle when the model changes.
+    const float m[12]={0,1,0,.5f*Unit,1,0,0,93.f*Unit,0,0,-1,10.f*Unit};
+    std::memcpy(out,m,sizeof(m));
+}
+inline const float* PickupBounds(){
+    // Exact wooden-grip bounds, transformed by MeshToMount. Neither the blade
+    // nor the large knuckle guard can steal a neighbouring item's pickup.
+    static const float b[6]={-25.5f*Unit,151.f*Unit,-43.f*Unit,
+        25.5f*Unit,448.f*Unit,52.f*Unit};return b;
+}
+inline void BladePoints(float base[3],float tip[3]){
+    // Last blade-only cross-section before X=0, and the actual blade tip.
+    base[0]=-Unit;base[1]=-.5f*Unit;base[2]=-20.f*Unit;
+    tip[0]=-821.f*Unit;tip[1]=0;tip[2]=55.f*Unit;
+}
+}

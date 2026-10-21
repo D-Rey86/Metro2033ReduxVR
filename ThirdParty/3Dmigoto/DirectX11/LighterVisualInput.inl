@@ -1,5 +1,6 @@
 #include "LighterGeometry.h"
 #include "LighterBodyInput.h"
+#include "NativeEmptyLighter.inl"
 static volatile LONG sLighterVisualReady=0;
 static SRWLOCK sLighterVisualLock=SRWLOCK_INIT;
 static bool sLighterVisualKnown=false,sLighterVisualOut=false;
@@ -11,7 +12,8 @@ void SetLighterVisualReady(bool ready){InterlockedExchange(&sLighterVisualReady,
 // action 0x42 -> +4FAE20 -> item event 0x13 -> +2AB820. That routine
 // stores the requested auxiliary item at +504 and drives +2D8 through
 // opening 0x25, active 5, closing 0x26. Journal uses a different item id.
-static bool ReadLighterOut(void* player,bool* out) {
+static bool ReadLighterOut(void* player,bool* out,bool* itemAvailable=nullptr) {
+    if(itemAvailable)*itemAvailable=false;
     const BYTE* base=sHealingNativeBase;if(!player||!out||!base)return false;
     __try {
         const BYTE* equipment=*(const BYTE**)((const BYTE*)player+0xB70);
@@ -21,25 +23,51 @@ static bool ReadLighterOut(void* player,bool* out) {
         if(!slot||slot>3)return false;
         const BYTE* state=equipment+(slot-1)*0x1E0+0x100;
         const unsigned kind=*(const unsigned short*)state;
-        if(kind>3)return false;
         static const unsigned types[4]={1,2,16,6};
-        const BYTE* item=*(const BYTE**)(equipment+0x38+8*types[kind]);
+        const BYTE* primary=kind<=3?*(const BYTE**)(equipment+0x38+8*types[kind]):nullptr;
+        const bool nativeOwner=primary&&primary[0xAA]==types[kind]&&primary[0x504]==0x13
+            &&(primary[0x2D8]==5||primary[0x2D8]==0x25||primary[0x2D8]==0x26);
+        if(nativeOwner)InterlockedCompareExchangePointer(&sStandaloneLighterEquipment,nullptr,(PVOID)equipment);
+        // The engine may keep our independent lighter out while drawing a gun.
+        // Keep its stow route until native animation/teardown returns it hidden.
+        if(OwnsStandaloneLighter(equipment)){
+            BYTE* lighter=NativeLighterItem(player,equipment);
+            if(lighter&&LighterVisual::AuxiliaryPresented(lighter[0x228])){
+                *out=true;if(itemAvailable)*itemAvailable=true;return true;
+            }
+            InterlockedCompareExchangePointer(&sStandaloneLighterEquipment,nullptr,(PVOID)equipment);
+        }
+        if(LighterVisual::EmptyPrimaryStowed(kind,state[2],
+            *(const unsigned short*)(equipment+0x6B0),equipment[0x6B2])){
+            // Resolve the separate native lighter without selecting a weapon.
+            BYTE* lighter=EmptyPrimaryLighterItem(player,equipment);
+            *out=lighter&&LighterVisual::AuxiliaryPresented(lighter[0x228]);
+            if(itemAvailable)*itemAvailable=lighter!=nullptr;
+            return true;
+        }
+        if(kind>3)return false;
+        const BYTE* item=primary;
         if(!item||item[0xAA]!=types[kind])return false;
         const unsigned animation=item[0x2D8];
         *out=item[0x504]==0x13&&(animation==5||animation==0x25||animation==0x26);
+        if(itemAvailable)*itemAvailable=true;
         return true;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 static void DispatchPendingLighterAction(){
     void* requested=InterlockedExchangePointer(&sLighterRequestedPlayer,nullptr);
     if(!requested)return;
-    void* player=nullptr;bool out=false;
+    void* player=nullptr;bool out=false,itemAvailable=false;
     if(!IsGameplayModeActive()||VRMenu::IsOpen()||IsPauseMenuExpected()
-        ||!ResolveMetroPlayer(&player)||player!=requested||!ReadLighterOut(player,&out)
+        ||!ResolveMetroPlayer(&player)||player!=requested||!ReadLighterOut(player,&out,&itemAvailable)||!itemAvailable
         ||out==(InterlockedCompareExchange(&sLighterRequestedDirection,0,0)!=0))return;
     const BYTE* base=sHealingNativeBase;
     __try {
         BYTE* equipment=*(BYTE**)((BYTE*)player+0xB70);
+        if(OwnsStandaloneLighter(equipment)||EmptyPrimaryLighterItem(player,equipment)){
+            if(DispatchStandaloneLighter(player,equipment,!out))NotifyLighterButton(G->frame_no);
+            return;
+        }
         const BYTE* target=(*(const BYTE***)equipment)[0x48/8];
         static const BYTE expected[]={0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57,0x48,0x83,0xEC,0x40};
         if(target!=base+0x4F8D30||memcmp(target,expected,sizeof(expected)))return;
@@ -76,16 +104,16 @@ static bool TouchesVisibleLighter(const EquipmentSnapshot& snapshot){
 static bool UpdateLighterVisualInput(bool grip,bool blocked=false){
     static LighterVisual::Input input;static unsigned long long epoch=0;
     static void* previousPlayer=nullptr;static unsigned recenter=0,device=~0u;
-    EquipmentSnapshot snapshot{};void* player=nullptr;bool out=false;
+    EquipmentSnapshot snapshot{};void* player=nullptr;bool out=false,itemAvailable=false;
     const bool known=IsGameplayModeActive()&&!VRMenu::IsOpen()&&!IsPauseMenuExpected()
         &&!VRMenu::GetSettings().gamepadMode&&GetEquipmentSnapshot(snapshot)
-        &&ResolveMetroPlayer(&player)&&ReadLighterOut(player,&out);
+        &&ResolveMetroPlayer(&player)&&ReadLighterOut(player,&out,&itemAvailable);
     const bool changed=epoch!=snapshot.body.epoch||player!=previousPlayer
         ||recenter!=snapshot.recenter||device!=sChargerInputLeftIndex;
     if(changed){input.previous=grip;input.owns=false;InterlockedExchangePointer(&sLighterRequestedPlayer,nullptr);}
     epoch=snapshot.body.epoch;previousPlayer=player;recenter=snapshot.recenter;device=sChargerInputLeftIndex;
     bool touching=false,body=false;
-    const bool allowed=!blocked&&known&&snapshot.leftValid&&!IsInventoryMenuHeld()
+    const bool allowed=!blocked&&known&&itemAvailable&&snapshot.leftValid&&!IsInventoryMenuHeld()
         &&InterlockedCompareExchange(&sLighterVisualReady,0,0)!=0;
     if(allowed&&grip&&!input.previous){
         touching=TouchesVisibleLighter(snapshot);

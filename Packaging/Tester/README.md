@@ -22,11 +22,33 @@ The installer verifies the payload, backs up every replaced file, records the in
 ## VR Controls
 
 - Open the VR menu by holding both L3 and R3.
-- Holding the right menu button recenters and recalibrates the left hand and the right hand/gun.
+- Holding the right menu button recenters the VR view and controller reference.
 - Holding the left trigger opens the equipment menu; the right analog stick functions as the D-pad while it is open.
 - Holding the left trigger also makes L3 open the journal and R3 open the pause menu.
 - Holding up on the right thumbstick brings out the lighter.
 - Holding down on the right thumbstick uses a med kit.
+
+## Physical equipment and arms
+
+- Right grip beside the right side of your head/shoulder holsters or draws the gun;
+  a short vibration indicates the eligible region.
+- Grip a stored grenade or knife with an available hand and keep grip held to carry.
+  Prepare a grenade with that hand's trigger or touch its wick to the lighter flame.
+  Look at the target, make a throwing motion and release grip. Metro supplies the
+  head-directed arc and strength; these throws do not use custom arm-speed ballistics.
+- The regular melee knife is separate from throwing knives. Grip it with a free
+  hand, swing/stab physically, and release to stow. Holster before using the right hand.
+- Body > Equipment Placement supports either controller and the PLACE ON choices
+  Keep Current Mount, Body, Left Arm and Right Arm. Close the menu, grip to pick up,
+  move/rotate, then press the same grip again to save. Arm mounts require IK arms.
+- Body > IK Arms is enabled by default. The shoulder-height trim remains available;
+  the temporary shoulder-drag calibration has been retired. Advanced hand and common
+  gun calibration remain available, and gun adjustments apply across the arsenal.
+- Charger/lighter operations retain their native hand roles. Placement with either
+  controller does not change an item's native operating hand.
+
+See the source repository's October 21 integrated handoff for current defaults,
+validation scope and recovery. Hardware/outfit coverage is not exhaustive.
 
 ## VR Gestures
 

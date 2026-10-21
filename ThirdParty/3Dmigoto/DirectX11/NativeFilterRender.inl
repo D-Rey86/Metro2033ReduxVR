@@ -4,9 +4,12 @@
     static std::unique_ptr<CachedFilter> filter;
     static bool attemptedFilter=false;
     static Boundary filterGate;
-    static unsigned filterFrame=~0u;
+    static unsigned filterFrame=~0u,filterMountRevision=~0u;
     static bool filterPoseValid=false,filterForeground=false;
     static bool filterGrabbed=false;
+#if defined(METRO_SHARED_BODY_GRAB)
+    static bool filterRightHand=false;
+#endif
     static RenderedHandAttachment filterHandAttachment;
     static float filterParent[12]={},filterMin=0,filterMax=1;
     if(sceneUpdate.invalidate){filterGate=Boundary{};filterFrame=~0u;filterPoseValid=false;filterHandAttachment.Reset();}
@@ -22,16 +25,28 @@
         VRPose::SetFilterVisualReady(SUCCEEDED(result));
         LogInfo("Filter visual: asset initialization %08X\n",unsigned(result));
     }
-    if(filterFrame!=frame){
+    const unsigned filterRevision=VRPose::EquipmentMountRevision();
+    if(filterFrame!=frame||filterMountRevision!=filterRevision){
+        filterMountRevision=filterRevision;
         filterFrame=frame;filterForeground=false;
         float mount[12];
+#if defined(METRO_SHARED_BODY_GRAB)
+        bool rightHand=false;
+#endif
         // Centre of the selected body in exact native units, decoded by the
         // existing VS (3/8192). Preserve the body mount basis for pickup.
         const float centre[12]={1,0,0,.00018310546875f,0,1,0,.00018310546875f,0,0,1,-.05145263671875f};
         filterPoseValid=filter&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid
-            &&VRPose::GetFilterVisualTransform(mount,&filterGrabbed)
+            &&VRPose::GetFilterVisualTransform(mount,&filterGrabbed
+#if defined(METRO_SHARED_BODY_GRAB)
+                ,&rightHand
+#endif
+                )
             &&ComposeHeadCenteredMount(mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],centre,filterParent);
         if(!filterPoseValid||!filterGrabbed)filterHandAttachment.Reset();
+#if defined(METRO_SHARED_BODY_GRAB)
+        if(filterRightHand!=rightHand)filterHandAttachment.Reset();filterRightHand=rightHand;
+#endif
     }
     const bool allowed=filterPoseValid&&generation==current;
     if(!boundary)filterGate.Draw(frame,current,phase,allowed);
@@ -45,10 +60,17 @@
                 if(phase==1)filterForeground=sEquipmentDepthRange.Get(frame,current,filterMin,filterMax);
                 bool handOK=true;
                 if(filterGrabbed){
-                    float hand[12];memcpy(hand,sLeftHandCompletedInstance,sizeof(hand));
-                    for(unsigned r=0;r<3;++r)hand[r*4+3]=sLeftHandSubmittedWristPivot[r];
-                    handOK=filterHandAttachment.Apply(frame,current,
-                        sLeftHandCompletedInstanceFrame==frame&&sLeftHandSubmittedWristPivotFrame==frame,hand,filterParent);
+                    float hand[12];bool fresh=false;
+#if defined(METRO_SHARED_BODY_GRAB)
+                    if(filterRightHand)fresh=sSharedBodyRightSubmittedHand.Get(frame,hand);
+                    else
+#endif
+                    {
+                        memcpy(hand,sLeftHandCompletedInstance,sizeof(hand));
+                        for(unsigned r=0;r<3;++r)hand[r*4+3]=sLeftHandSubmittedWristPivot[r];
+                        fresh=sLeftHandCompletedInstanceFrame==frame&&sLeftHandSubmittedWristPivotFrame==frame;
+                    }
+                    handOK=filterHandAttachment.Apply(frame,current,fresh,hand,filterParent);
                 }
                 EyeBindings eyes[2];float instance[16]={};memcpy(instance,filterParent,sizeof(filterParent));instance[15]=1;
                 const auto&camera=sEquipmentCamera;
