@@ -3,8 +3,9 @@
 #include <cstdint>
 
 namespace LighterFuseIgnition {
-constexpr float ContactRadius=.03f;
-constexpr std::uint64_t ContactMilliseconds=150,MaximumGap=75;
+// Interaction tolerance in physical metres; geometry supplies the region.
+constexpr float ContactSlack=.005f;
+constexpr std::uint64_t MaximumGap=75;
 struct Identity {
     std::uint64_t player=0,epoch=0,generation=0;
     unsigned recenter=0,lighterDevice=~0u,grenadeDevice=~0u,hand=2,item=0;
@@ -13,31 +14,18 @@ struct Identity {
             &&lighterDevice==b.lighterDevice&&grenadeDevice==b.grenadeDevice&&hand==b.hand&&item==b.item;
     }
 };
-// No native writes or simulated button edges. An actual, recently rendered
-// flame base must stay near the wick in physical tracking metres.
+// A completed physical overlap lights the wick immediately. No dwell timer:
+// quick contact is still contact, and coarse wall-clock ticks cannot reject it.
 class Contact {
     Identity identity_;
-    bool touching_=false,fired_=false;
-    unsigned frame_=~0u;
-    std::uint64_t started_=0,last_=0;
+    bool fired_=false;
 public:
-    void Reset(){touching_=fired_=false;frame_=~0u;started_=last_=0;}
-    bool Update(bool allowed,const Identity& id,unsigned frame,std::uint64_t now,
-        const float flame[3],const float wick[3]){
-        float distance=0;
-        if(!allowed||!id.player||!id.epoch||!id.generation||id.hand>1||id.item<1||id.item>3
-            ||id.lighterDevice==~0u||id.grenadeDevice==~0u||id.lighterDevice==id.grenadeDevice
-            ||!flame||!wick||!NativeVisualReplay::MountFinite(flame,3)||!NativeVisualReplay::MountFinite(wick,3)){
-            Reset();return false;
-        }
-        for(unsigned r=0;r<3;++r){const float d=flame[r]-wick[r];distance+=d*d;}
-        if(distance>ContactRadius*ContactRadius){Reset();return false;}
+    void Reset(){fired_=false;}
+    bool Update(bool touching,const Identity& id){
+        if(!touching||!id.player||!id.epoch||!id.generation||id.hand>1||id.item<1||id.item>3
+            ||id.lighterDevice==~0u||id.grenadeDevice==~0u||id.lighterDevice==id.grenadeDevice){Reset();return false;}
         if(!(identity_==id)){Reset();identity_=id;}
-        if(touching_&&frame==frame_)return false;
-        if(touching_&&(now<=last_||now-last_>MaximumGap||frame-frame_>2))Reset();
-        if(!touching_){touching_=true;started_=now;}
-        frame_=frame;last_=now;
-        if(fired_||now-started_<ContactMilliseconds)return false;
+        if(fired_)return false;
         fired_=true;return true;
     }
 };

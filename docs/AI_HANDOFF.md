@@ -1,3 +1,39 @@
+## C125 lighter / grenade particle separation â€” 2026-10-21
+
+Dustin reported grenade sparks moved to the lighter when it was out. Reproduced
+on C124: shader/layout/viewmodel-pass identity falsely admitted fuse/world
+particles to the lighter pivot. C125 qualifies the CURRENT CB10 CPU upload's
+atlas/flags/velocity before reparenting. Measured lighter core/glow/transition
+retained; grenade sparks/smoke and world effects use normal native stereo.
+No wick, hand, IK, gun, layout, native fuse or throw transform changed.
+All56 C++ suites,507 ignition/routing checks, sealed release build and36-name
+audit pass. Fresh private Metro: both items out, trigger ignition, separated
+hand movement, wick sparks and independent lighter flame pass. Material trace
+confirms correct selection. Contact ignition with trigger0 and cancellation
+pass; stock unchanged. Private left-role-loss runs excluded from coexistence
+claim; restart recovered roles, no mod/normal-driver input change.
+Candidate Builds/lighter-wick-render-20261021/candidates/c125-lighter-particle-routing-01.
+DLL37E26EA80393611B2DCC5BD41B6C84B79B9D8745DC3E9A45514DEC789F04B11A.
+See LIGHTER_WICK_PARTICLE_ROUTING_2026-10-21.md and task receipts for installation,
+protected-file restoration and remaining headset acceptance. C124 history below.
+
+## C124 lighter contact correction â€” 2026-10-21
+
+C123 endpoint/dwell design failed Dustin's expected interaction. He clarified
+any flame part touching any wick part should ignite. New C124 full wick envelope
+versus native animated flame quad, first-contact ignition; trigger retained.
+Measured native particle layout/profile; CPU mirrors original VS and accepted GS
+pivot. No new GPU readbacks/resources/physics queries. All56 suites,444 ignition
+checks, native VS hardware+WARP2304-coordinate comparison(error0), release audit
+and source seal pass. Private Metro regular-grenade mid-wick contact armed with
+right trigger0; old endpoints9.15cm apart. Far did not arm. Pause cancelled with
+no stock loss. Trigger/native release still succeeds, stock decrements once.
+Sticky/incendiary geometry automated only; headset acceptance pending.
+Candidate c124-full-wick-flame-03 in Builds/lighter-grenade-ignition-20261020.
+DLL4BC0DDFD5B3C787C17751E381794D223223610C9AE7803857BFA7B35927A66C0.
+See LIGHTER_GRENADE_IGNITION_2026-10-20.md and task receipts for final installation,
+protected-file restoration and runtime ownership. C123 notes below are historical.
+
 ## C123 installed: lighter can ignite held grenades (2026-10-20)
 
 Dustin accepted C122 (first-person trench knife works great), then requested
@@ -2297,7 +2333,7 @@ See latestfollowup in KNIFE_PICKUP_CALIBRATION_FIX_2026-10-10.md.
 ---
 Previous records below.
 
-# Latest candidate — knife pickup and grab calibration fix
+# Latest candidate â€” knife pickup and grab calibration fix
 
 Dustin tested candidate04: throwing works well, but syringe wins knife pickup;
 left only grabs low on pouch, right cannot. Throwable wireframes absent.
@@ -2320,7 +2356,7 @@ Dustin may place knives on arms after IK; future preference, no IK work started.
 ---
 Superseded runtime records below.
 
-# Installed test build — October 10
+# Installed test build â€” October 10
 
 No Metro or private SteamVR process remains. Candidate04 is installed:
 DLL79ECCA7185F2FBC7E442C7A5E08CBBD23737721CB2EB8EF2EE1EA35D31D95BAF.
@@ -2341,7 +2377,7 @@ Current codex/head-aimed-body-throwables; no subagents; no push/public release.
 ---
 Superseded runtime records below.
 
-# Latest runtime state — October 10, candidate04
+# Latest runtime state â€” October 10, candidate04
 
 Dustin is away and authorized autonomous private game/runtime work. No user dependency.
 Previous physical work is preserved at 3e05ef4 on codex/physical-throwables-checkpoint-20261010.

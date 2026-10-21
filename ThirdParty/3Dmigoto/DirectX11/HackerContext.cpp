@@ -12242,6 +12242,7 @@ static bool GetInteractionPromptButtonCenter(ID3D11DeviceContext1 *ctx,
 	return true;
 }
 
+#include "NativeLighterFlameContact.inl"
 STDMETHODIMP HackerContext::Map(THIS_
 	/* [annotation] */
 	__in  ID3D11Resource *pResource,
@@ -12408,6 +12409,9 @@ STDMETHODIMP HackerContext::Map(THIS_
 
 	void *driverData = (SUCCEEDED(hr) && pMappedResource) ? pMappedResource->pData : NULL;
 	TrackAndDivertMap(hr, pResource, Subresource, MapType, MapFlags, pMappedResource);
+#if defined(METRO_PHYSICAL_THROWABLES)
+    if(SUCCEEDED(hr)&&pMappedResource)NativeLighterFlameContact::Map(mOrigContext1,pResource,Subresource,MapType,pMappedResource->pData);
+#endif
 
 	// Hand Metro the CPU shadow (see sDynamicShadows) - only if 3Dmigoto did
 	// not divert the pointer itself, and only on the immediate context.
@@ -12455,6 +12459,9 @@ STDMETHODIMP_(void) HackerContext::Unmap(THIS_
 {
 	VRPERF_HOOK(kHookConstants);
 	const LONGLONG unmapEnter = TicksNow();
+#if defined(METRO_PHYSICAL_THROWABLES)
+    NativeLighterFlameContact::Unmap(mOrigContext1,pResource,Subresource);
+#endif
 	// Flush a CPU-shadowed map: copy only the pages Metro wrote this time.
 	if (Subresource == 0 && !sDynamicShadows.empty()) {
 		auto it = sDynamicShadows.find((ID3D11Buffer *)pResource);
@@ -16919,6 +16926,9 @@ static void ReleaseScenePatchDeviceObjects()
 	}
 	sDynamicShadows.clear();
 	sBonePaletteUploaded.clear();
+#if defined(METRO_PHYSICAL_THROWABLES)
+    NativeLighterFlameContact::Clear();
+#endif
 }
 
 // Some separated-hand families are deliberately accepted outside the
@@ -25207,6 +25217,13 @@ bool HackerContext::BeginLeftHandLighterParticlePivotGS(bool rightEye,
 		|| sLastObjectWFrame != G->frame_no)
 		return false;
 
+#if defined(METRO_PHYSICAL_THROWABLES)
+	// The native held-fuse tuft uses this same shader and input layout. Do not
+	// transplant it (or world smoke) to the lighter when both are visible.
+	if (!NativeLighterFlameContact::CanReparent(mOrigContext1, pixelShaderHash))
+		return false;
+#endif
+
 	// The growing C717/FB0F batches are the glow/smoke surrounding the proven
 	// 252F core. They must share that core's translation pivot, not receive a
 	// rigid transform that rotates the already-generated billboards around the
@@ -25473,7 +25490,7 @@ bool HackerContext::BeginLeftHandLighterParticlePivotGS(bool rightEye,
 
 #if defined(METRO_PHYSICAL_THROWABLES)
     if(!rightEye&&!secondaryBatch&&pixelShaderHash==0x252FCE3C8790BFBCull)
-        VRPose::PublishLighterIgnitionPoint(preCorrectedDesired,lighterVariant);
+        NativeLighterFlameContact::Publish(mOrigContext1,startInstance,lighterVariant,desiredPoint,inverseProjection,effectiveScale);
 #endif
 
 	static unsigned lastLogFrame = 0xFFFFFFFF;

@@ -12,4 +12,12 @@ inline bool Tip(unsigned item,float out[3]){
     for(unsigned r=0;r<3;++r)out[r]=tip[r]*Unit;
     return true;
 }
+// Exact bounds of the separate 128-vertex wick component in each native mesh.
+// Contact covers its complete length; the body/cap components are excluded.
+inline const float* WickBounds(unsigned item){
+    static const float bounds[3][6]={{-13*Unit,-24*Unit,314*Unit,18*Unit,14*Unit,651*Unit},
+        {164*Unit,-24*Unit,318*Unit,196*Unit,14*Unit,655*Unit},
+        {-13*Unit,-24*Unit,319*Unit,18*Unit,14*Unit,656*Unit}};
+    return item>=1&&item<=3?bounds[item-1]:nullptr;
+}
 }

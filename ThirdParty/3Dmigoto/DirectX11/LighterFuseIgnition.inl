@@ -1,7 +1,8 @@
 #include "LighterFuseIgnition.h"
 #include "ThrowableFuseGeometry.h"
+#include "LighterFlameGeometry.h"
 struct RenderedLighterFlame {
-    float point[3]={};
+    float quad[4][3]={};
     unsigned frame=~0u,recenter=0,device=~0u;
     unsigned long long epoch=0,generation=0,time=0;
     void* player=nullptr;
@@ -10,9 +11,9 @@ struct RenderedLighterFlame {
 static SRWLOCK sLighterIgnitionLock=SRWLOCK_INIT;
 static RenderedLighterFlame sRenderedLighterFlame;
 static LighterFuseIgnition::Contact sLighterFuseContact;
-void PublishLighterIgnitionPoint(const float submittedPoint[3],unsigned variant){
+void PublishLighterIgnitionQuad(const float eyeQuad[4][3],unsigned variant){
     // Called only for the successfully rebuilt, sustained lighter core in eye
-    // zero. Reuse its exact calibrated wick anchor; no GPU readback or query.
+    // zero. Reuse its exact calibrated billboard; no GPU readback or query.
     if(variant>=4||(variant&1u)||!IsGameplayModeActive()||VRMenu::IsOpen()||IsPauseMenuExpected()
         ||IsEquipmentCalibrationActive()||IsJournalPresented())return;
     EquipmentSnapshot snapshot;
@@ -28,8 +29,10 @@ void PublishLighterIgnitionPoint(const float submittedPoint[3],unsigned variant)
         &&sRenderedLighterFlame.player==next.player;
     ReleaseSRWLockShared(&sLighterIgnitionLock);
     if(duplicate)return;
-    next.valid=next.player&&next.generation&&LighterFuseIgnition::TrackingPoint(submittedPoint,snapshot.head,
-        G->vrViewCorrection3x4,G->vrEyeOffsetView[0],TrackingWorldScale(),next.point);
+    const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+    next.valid=next.player&&next.generation;
+    for(unsigned n=0;n<4&&next.valid;++n)next.valid=LighterFuseIgnition::TrackingPoint(eyeQuad[n],snapshot.head,
+        identity,G->vrEyeOffsetView[0],TrackingWorldScale(),next.quad[n]);
     next.time=GetTickCount64();
     AcquireSRWLockExclusive(&sLighterIgnitionLock);sRenderedLighterFlame=next;ReleaseSRWLockExclusive(&sLighterIgnitionLock);
 }
@@ -49,17 +52,16 @@ static bool LighterTouchesHeldFuse(const PhysicalThrowables::Context& c,
     const bool current=flame.valid&&flame.player==(void*)(uintptr_t)c.player&&flame.epoch==c.epoch
         &&flame.recenter==c.recenter&&flame.generation==hand->generation&&flame.device==c.devices[0]
         &&frame-flame.frame<=1&&now>=flame.time&&now-flame.time<=LighterFuseIgnition::MaximumGap;
-    float tip[3],inReference[3],inModel[3],wick[3];
-    if(!current||!ThrowableFuseGeometry::Tip(unsigned(item),tip)){sLighterFuseContact.Reset();return false;}
-    const float* grip=BodyThrowableHeldGeometry::ReferenceFromItem(unsigned(owner),unsigned(item));
-    const float* transforms[3]={grip,hand->modelFromReference,hand->trackingFromModel};
-    const float* inputs[3]={tip,inReference,inModel};float* outputs[3]={inReference,inModel,wick};
-    for(unsigned i=0;i<3;++i)for(unsigned r=0;r<3;++r){
-        outputs[i][r]=transforms[i][r*4+3];
-        for(unsigned k=0;k<3;++k)outputs[i][r]+=transforms[i][r*4+k]*inputs[i][k];
-    }
+    const float* bounds=ThrowableFuseGeometry::WickBounds(unsigned(item));
+    if(!current||!bounds){sLighterFuseContact.Reset();return false;}
+    float modelFromItem[12],trackingFromItem[12];
+    NativeVisualReplay::MountMultiply(hand->modelFromReference,
+        BodyThrowableHeldGeometry::ReferenceFromItem(unsigned(owner),unsigned(item)),modelFromItem);
+    NativeVisualReplay::MountMultiply(hand->trackingFromModel,modelFromItem,trackingFromItem);
+    const bool touching=LighterFlameGeometry::TouchesWick(flame.quad,trackingFromItem,bounds,
+        LighterFuseIgnition::ContactSlack*TrackingWorldScale());
     LighterFuseIgnition::Identity identity;
     identity.player=c.player;identity.epoch=c.epoch;identity.generation=hand->generation;identity.recenter=c.recenter;
     identity.lighterDevice=c.devices[0];identity.grenadeDevice=c.devices[1];identity.hand=unsigned(owner);identity.item=unsigned(item);
-    return sLighterFuseContact.Update(true,identity,frame,now,flame.point,wick);
+    return sLighterFuseContact.Update(touching,identity);
 }
