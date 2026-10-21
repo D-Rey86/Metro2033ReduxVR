@@ -595,14 +595,15 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <MetroVisualEquipment Condition="'$(MetroVisualEquipment)'==''">true</MetroVisualEquipment>
     <MetroGasMaskVisual Condition="'$(MetroGasMaskVisual)'==''">true</MetroGasMaskVisual>
     <MetroTestHarness Condition="'$(MetroTestHarness)'==''">false</MetroTestHarness>
-    <MetroArticulatedHands Condition="'$(MetroArticulatedHands)'==''">false</MetroArticulatedHands>
-    <MetroIKArms Condition="'$(MetroIKArms)'==''">false</MetroIKArms>
+    <MetroArticulatedHands Condition="'$(MetroArticulatedHands)'==''">true</MetroArticulatedHands>
+    <MetroIKArms Condition="'$(MetroIKArms)'==''">true</MetroIKArms>
     <MetroIKDiagnostics Condition="'$(MetroIKDiagnostics)'==''">false</MetroIKDiagnostics>
-    <MetroControllerGripPoses Condition="'$(MetroControllerGripPoses)'==''">false</MetroControllerGripPoses>
-    <MetroControllerGripHands Condition="'$(MetroControllerGripHands)'==''">false</MetroControllerGripHands>
-    <MetroWeaponHolster Condition="'$(MetroWeaponHolster)'==''">false</MetroWeaponHolster>
-    <MetroSharedBodyGrab Condition="'$(MetroSharedBodyGrab)'==''">false</MetroSharedBodyGrab>
-    <MetroPhysicalThrowables Condition="'$(MetroPhysicalThrowables)'==''">false</MetroPhysicalThrowables>
+    <MetroControllerGripPoses Condition="'$(MetroControllerGripPoses)'==''">true</MetroControllerGripPoses>
+    <MetroControllerGripHands Condition="'$(MetroControllerGripHands)'==''">true</MetroControllerGripHands>
+    <MetroWeaponHolster Condition="'$(MetroWeaponHolster)'==''">true</MetroWeaponHolster>
+    <MetroSharedBodyGrab Condition="'$(MetroSharedBodyGrab)'==''">true</MetroSharedBodyGrab>
+    <MetroPhysicalThrowables Condition="'$(MetroPhysicalThrowables)'==''">true</MetroPhysicalThrowables>
+    <MetroPhysicalNativeTrial Condition="'$(MetroPhysicalNativeTrial)'==''">false</MetroPhysicalNativeTrial>
     <MetroGasMaskCapture Condition="'$(MetroGasMaskCapture)'==''">false</MetroGasMaskCapture>
     <MetroChargerCancelTrace Condition="'$(MetroChargerCancelTrace)'==''">false</MetroChargerCancelTrace>
     <MetroHealingTrace Condition="'$(MetroHealingTrace)'==''">false</MetroHealingTrace>

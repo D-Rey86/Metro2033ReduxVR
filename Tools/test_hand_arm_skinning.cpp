@@ -42,7 +42,13 @@ int main(int argc,char** argv) {
     // bounded channel records, then NumPy-produced expected buffer. Private
     // fixtures test real inverse binds/row mappings; never commit game data.
     if(argc==2){
-        FILE* file=std::fopen(argv[1],"rb");Check(file!=nullptr);
+        FILE* file=nullptr;
+#if defined(_MSC_VER)
+        Check(fopen_s(&file,argv[1],"rb")==0);
+#else
+        file=std::fopen(argv[1],"rb");
+#endif
+        Check(file!=nullptr);
         unsigned magic=0,cases=0;Check(std::fread(&magic,4,1,file)==1&&magic==0x31534b41);
         Check(std::fread(&cases,4,1,file)==1&&cases>0&&cases<=4096);
         static_assert(sizeof(Channel)==100,"Native oracle record layout");

@@ -22,15 +22,15 @@ struct Layout {
     ArmEquipment::Placement arms[Count];
     Layout(){Reset();}
     void Reset(){
-        // Exact nine-item layout approved by Dustin on 2026-10-09. Anchor()
-        // remains the original mesh/row reference, preserving child spacing.
-        // External layout files still override these defaults.
+        // Exact saved body/arm layout at the October 21 release closeout.
+        // The version-3 save predates melee; retain its accepted default.
+        // External files remain optional user overrides.
         static const float defaults[Count][12]={
             {0.986802936f, 0.160947084f, 0.0177711472f, -0.0476490892f, -0.157837734f, 0.980585515f, -0.116358593f, -0.492185235f, -0.0361541659f, 0.112018101f, 0.993048251f, 0.0304785594f},
             {0.621905684f, -0.24311009f, -0.744398952f, -0.28681159f, 0.0385706276f, 0.958945453f, -0.280954659f, -0.687569618f, 0.782140791f, 0.146013692f, 0.605751753f, -0.0346556082f},
             {0.496973991f, 0.284015775f, -0.819969416f, -0.206819087f, -0.481086493f, 0.876590133f, 0.0120487213f, -0.304220796f, 0.72219944f, 0.388488233f, 0.572278738f, -0.0819346756f},
-            {0.697969675f, 0.000443881378f, 0.716128111f, 0.0824683681f, 0.0674506128f, 0.99551338f, -0.0663563162f, -0.256399274f, -0.712944746f, 0.0946169868f, 0.6948089f, 0.00419866294f},
-            {0.8607952f, 0.14351362f, -0.488297373f, -0.120385401f, -0.189335749f, 0.980858147f, -0.04548724f, -0.307782888f, 0.472423166f, 0.131607696f, 0.87149018f, 0.0132940924f},
+            {0.723008752f, 0.0815065354f, 0.686015427f, 0.036931783f, 0.0225479603f, 0.989702463f, -0.141350552f, -0.265682936f, -0.690471828f, 0.117664114f, 0.713726461f, -0.00325632095f},
+            {0.215635017f, 0.0479569137f, -0.975293994f, -0.0505995862f, -0.0813944042f, 0.996200919f, 0.0309907198f, -0.32932353f, 0.973075867f, 0.0726991296f, 0.218718648f, 0.00140107051f},
             {-0.994665802f, 0.0341635831f, -0.0972716361f, -0.00787910074f, 0.0030131042f, 0.952722669f, 0.303822279f, -0.33354187f, 0.103052795f, 0.301913261f, -0.947744429f, 0.0382731147f},
             {0.80919987f, -0.0473700091f, 0.58562094f, 0.0891078562f, 0.111298829f, 0.991055846f, -0.073623836f, -0.517622948f, -0.576895237f, 0.124755941f, 0.807234406f, -0.0218412932f},
             {0.76555413f, 0.0102203395f, 0.643290699f, 0.156519219f, 0.0949541032f, 0.987129092f, -0.128682762f, -0.530346274f, -0.636326313f, 0.159596965f, 0.754730225f, -0.0608616471f},
@@ -40,6 +40,9 @@ struct Layout {
         std::memcpy(mounts,defaults,sizeof(mounts));
         for(unsigned i=0;i<Count;++i){targets[i]=Body;arms[i]=ArmEquipment::Placement{};}
         targets[Knife]=LeftArm;arms[Knife]=ArmEquipment::DefaultKnifePlacement();
+        // Preserve the saved lighter mount chart even while its target is Body.
+        arms[Lighter].segment=ArmEquipment::Upper;
+        arms[Lighter].local={{0.740172625f,-0.658522666f,-0.135993764f,0.0483067036f,0.23915793f,0.446837038f,-0.862053633f,-0.274414897f,0.628448486f,0.605545282f,0.488227785f,0.155783907f}};
     }
 };
 inline bool ValidMount(const float m[12]) {

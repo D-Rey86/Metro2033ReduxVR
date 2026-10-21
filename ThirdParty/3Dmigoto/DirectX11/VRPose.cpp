@@ -4141,12 +4141,12 @@ namespace VRPose {
 	static volatile LONG sLeftHandAdjustMode = 0;
 	// Final normal-game hand placement from the headset-validated release setup.
 	// A local file remains an optional per-user/controller override.
-	static float sLeftHandAdjust[3] = { 0.004000f, 0.172000f, -0.178000f };
+	static float sLeftHandAdjust[3] = { -0.058000f, 0.184000f, -0.178000f };
 	// Authored hand-rest orientation relative to the controller: pitch, roll,
 	// then wrist twist. The third component was added after the original
 	// two-axis calibration proved insufficient to align the wrist.
 	static float sLeftHandRotationAdjust[3] = {
-		1.149999f, -0.440000f, 0.650000f
+		1.149999f, -0.440000f, 0.590658f
 	};
 	static bool sLeftHandAdjustLoaded = false;
 	// The prologue hand is a different mesh/skeleton. Seed its independent
@@ -10510,9 +10510,6 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #endif
 #if !defined(METRO_TEST_HARNESS) && !defined(METRO_VISUAL_EQUIPMENT)
 	bool IsEquipmentCalibrationActive(){return false;}
-    bool IsArmShoulderCalibrationActive(){return false;}
-    void ToggleArmShoulderCalibration(){}
-    void ResetArmShoulderFit(){}
     bool GetArmShoulderFitOffset(float out[2]){if(!out)return false;out[0]=out[1]=0;return true;}
     bool IsEquipmentGrabCalibrationActive(){return false;}
     void ToggleEquipmentGrabCalibration(){}

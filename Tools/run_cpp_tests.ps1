@@ -18,6 +18,8 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_controller_weapon_mount.cpp'; Extra = @(); Fixture = @('fixtures/weapon_native_palms_20261015.bin','fixtures/runtime_attachment_components_20261012.bin','fixtures/approved_vr_weapon_aim_2026-10-21.txt') },
+    @{ Source = 'test_hand_arm_fit.cpp'; Extra = @() },
     @{ Source = 'test_lighter_fuse_ignition.cpp'; Extra = @() },
     @{ Source = 'test_melee_knife.cpp'; Extra = @() },
     @{ Source = 'test_arm_equipment_mount.cpp'; Extra = @() },
@@ -37,7 +39,7 @@ $tests = @(
     @{ Source = 'test_hand_arm_reach.cpp'; Extra = @() },
     @{ Source = 'test_weapon_holster.cpp'; Extra = @() },
     @{ Source = 'test_free_hand_placement.cpp'; Extra = @() },
-    @{ Source = 'test_equipment_layout.cpp'; Extra = @('/wd4505'); Isolated = $true; Fixture = @('fixtures/approved_vr_equipment_layout_2026-10-09.txt','fixtures/approved_vr_equipment_layout.txt') },
+    @{ Source = 'test_equipment_layout.cpp'; Extra = @('/wd4505'); Isolated = $true; Fixture = @('fixtures/approved_vr_equipment_layout_2026-10-21.txt','fixtures/approved_vr_equipment_layout.txt','fixtures/approved_vr_equipment_layout_2026-10-09.txt') },
     @{ Source = 'test_pneumatic_pump.cpp'; Extra = @() },
     @{ Source = 'test_helsing_pump.cpp'; Extra = @() },
     @{ Source = 'test_gas_mask_damage.cpp'; Extra = @() },

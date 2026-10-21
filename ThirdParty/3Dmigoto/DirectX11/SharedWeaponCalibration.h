@@ -10,7 +10,8 @@ inline Offset Defaults() {
     Offset value;
     // Accepted common gun fit, in the named aim frame. Saved values replace
     // this complete correction rather than adding a second pitch adjustment.
-    value.rotation[0]=-5.40f*(ControllerGripCalibration::Pi/180.f);
+    // Exact saved float32 angle for the accepted -5.40-degree fit.
+    value.rotation[0]=-.0942477509f;
     value.Rebuild();return value;
 }
 inline bool Read(FILE* file,Offset& out) {

@@ -12,7 +12,13 @@ static float TrackingWorldScale(){return 1;}
 using namespace EquipmentLayout;
 using namespace NativeVisualReplay;
 static unsigned checks=0;
-static void same(const float* a,const float* b,unsigned n=12){for(unsigned i=0;i<n;++i){assert(std::abs(a[i]-b[i])<.00002f);++checks;}}
+static void sameImpl(unsigned line,const float* a,const float* b,unsigned n=12){
+    for(unsigned i=0;i<n;++i){
+        if(std::abs(a[i]-b[i])>=.00002f){std::fprintf(stderr,"Layout mismatch at line %u component %u: %.9g != %.9g\n",line,i,a[i],b[i]);std::abort();}
+        ++checks;
+    }
+}
+#define same(...) sameImpl(__LINE__,__VA_ARGS__)
 static EquipmentBody::Frame body(float angle=0){return {{.3f,1.6f,-.1f},std::cos(angle),std::sin(angle),17,true};}
 static void controller(float a,float b,float m[12]){
     const float x[12]={1,0,0,.25f,0,std::cos(b),-std::sin(b),1.25f,0,std::sin(b),std::cos(b),-.3f};
@@ -22,12 +28,18 @@ static void controller(float a,float b,float m[12]){
 int main(int argc,char** argv){
     Layout saved,preview;
     // Independent recorded calibration is the authority for embedded defaults.
-    assert(argc==3);FILE* recorded=nullptr;assert(!fopen_s(&recorded,argv[1],"r")&&recorded);
-    unsigned version=0;assert(fscanf_s(recorded,"METRO_BODY_LAYOUT %u",&version)==1&&version==2);
+    assert(argc==4);FILE* recorded=nullptr;assert(!fopen_s(&recorded,argv[1],"r")&&recorded);
+    unsigned version=0;assert(fscanf_s(recorded,"METRO_BODY_LAYOUT %u",&version)==1&&version==3);
     for(unsigned i=0;i<ThrowableLayoutCount;++i){unsigned id=~0u;float expected[12];
         assert(fscanf_s(recorded," %u",&id)==1&&id==i);
         for(unsigned j=0;j<12;++j)assert(fscanf_s(recorded," %f",&expected[j])==1);
         assert(!memcmp(saved.mounts[i],expected,sizeof(expected))&&ValidMount(saved.mounts[i]));
+        unsigned target=~0u,segment=~0u;float arm[12];
+        assert(fscanf_s(recorded," %u %u",&target,&segment)==2);
+        for(float& v:arm)assert(fscanf_s(recorded," %f",&v)==1);
+        assert(saved.targets[i]==target&&saved.arms[i].segment==segment);
+        assert(!memcmp(saved.arms[i].local.m,arm,sizeof(arm)));
+
     }
     fclose(recorded);
     auto missing=LoadEquipmentLayout();same(saved.mounts[0],missing.mounts[0],Count*12);
@@ -60,8 +72,11 @@ int main(int argc,char** argv){
     fputs("\n",migration);fclose(migration);
     auto armLegacy=LoadEquipmentLayout();assert(armLegacy.targets[Knife]==LeftArm);
     same(armLegacy.arms[Knife].local.m,knifeFit.local.m);
-    assert(CopyFileA(argv[1],"vr_equipment_layout.txt",FALSE));
+    assert(CopyFileA(argv[3],"vr_equipment_layout.txt",FALSE));
     armLegacy=LoadEquipmentLayout();same(armLegacy.arms[Knife].local.m,knifeFit.local.m);
+    // A v3 document explicitly owns its arm placement and must ignore legacy data.
+    assert(CopyFileA(argv[1],"vr_equipment_layout.txt",FALSE));
+    armLegacy=LoadEquipmentLayout();same(armLegacy.arms[Knife].local.m,saved.arms[Knife].local.m);
     armLegacy.targets[Knife]=RightArm;armLegacy.targets[Filter]=LeftArm;
     armLegacy.arms[Knife].local.m[3]-=.027f;
     assert(SaveEquipmentLayout(armLegacy));

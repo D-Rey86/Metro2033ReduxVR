@@ -1,6 +1,8 @@
 # Visual gestures release closeout and handoff
 
-This is the current handoff for the completed `codex/visual-gestures` branch.
+**Superseded for current installation:** start the
+[October 21 integrated handoff](HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md).
+The following preserves the October 5 `codex/visual-gestures` closeout history.
 For the newer installed holster/shared-grab development candidate and recovery,
 start [October 7 development handoff](WEAPON_HOLSTER_DEVELOPMENT_2026-10-07.md).
 Its installed-state instructions supersede the release baseline below.

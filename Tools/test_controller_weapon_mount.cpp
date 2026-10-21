@@ -12,9 +12,9 @@ static void turn(unsigned axis,float angle,float out[12]){
 }
 int main(int argc,char** argv){
     using namespace NativeVisualReplay;using namespace ControllerWeaponMount;
-    require(argc==1||argc==3);
-    const char* nativeFile=argc==3?argv[1]:"Tools/fixtures/weapon_native_palms_20261015.bin";
-    const char* runtimeFile=argc==3?argv[2]:"Tools/fixtures/runtime_attachment_components_20261012.bin";
+    require(argc==1||argc==3||argc==4);
+    const char* nativeFile=argc>=3?argv[1]:"Tools/fixtures/weapon_native_palms_20261015.bin";
+    const char* runtimeFile=argc>=3?argv[2]:"Tools/fixtures/runtime_attachment_components_20261012.bin";
     FILE* f=nullptr;require(!fopen_s(&f,nativeFile,"rb")&&f);
     unsigned count=0;require(std::fread(&count,4,1,f)==1&&count==3);
     float native[3][12];require(std::fread(native,sizeof(native),1,f)==1);std::fclose(f);
@@ -97,6 +97,13 @@ int main(int argc,char** argv){
     }
     fclose(f);require(poses>0);
     SharedWeaponCalibration::State state;
+    if(argc==4){
+        FILE* approved=nullptr;require(!fopen_s(&approved,argv[3],"r")&&approved);
+        SharedWeaponCalibration::Offset saved;require(SharedWeaponCalibration::Read(approved,saved));fclose(approved);
+        require(!std::memcmp(state.preview.position,saved.position,sizeof(saved.position)));
+        require(!std::memcmp(state.preview.rotation,saved.rotation,sizeof(saved.rotation)));
+        require(!std::memcmp(state.preview.local,saved.local,sizeof(saved.local)));
+    }
     close(state.preview.rotation[0],-5.40f*(ControllerGripCalibration::Pi/180.f));
     for(unsigned k=0;k<12;++k)close(state.preview.local[k],state.committed.local[k]);
     require(state.preview.Adjust(false,2,.037f)&&state.preview.Adjust(true,2,.29f));

@@ -1,3 +1,36 @@
+## C127 release closeout — 2026-10-21
+
+Start [the integrated handoff](HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md).
+It covers the October 6–21 hands, holster/shared grabs, head-aimed throwables,
+native fuse/lighter ignition, outfit IK/watch, shared gun alignment/right-arm
+dropout fix, arm equipment, first-person melee knife and weapon-bob work.
+Older installed-state/default-off/pending-calibration notes below are history.
+
+Dustin authorized cleanup, embedding, handoff, local commit and merge. Installed
+clean Release C127 from Builds/release-closeout-20261021/candidates/c127-release-closeout-02:
+DLL F8564143ECFD52B6ECA703B8F59AA945A07EB9DA5336227DA8A83BCD569BCCC0;
+PDB A68753E7AE8C5457E8DA4E8D4BBEB936138DECC95AA96542F710C93E57513997.
+Temporary shoulder dragging/file override/API removed; supported equipment,
+grab-area, height-trim and hand/common-gun controls retained. Current effective
+body/arm, legacy hand, paired shoulder and exact gun angle defaults embedded.
+Plain Release/Zip Release now enables the same nine feature defines as C126;
+diagnostics, captures, native trial and harness stay off. No core runtime
+geometry/aim/throw/melee/fuse redesign or new performance claim.
+
+All58 C++ programs, self-contained Python/source/discovery suite, 41-marker
+binary audit and local installer simulations pass. Required runtime manifest
+expanded from95 to155 files, including the six canonical charger instances;
+166-file payload excludes captures/personal settings. Assets are hash-unchanged.
+Fresh43-file/source baseline and26 reversible archived files are in the closeout
+folder. C126 rollback helper restores only its binary pair/five saved calibration
+overrides and protects newer files; never restore an old task's saves.
+
+No game/private runtime launched for cleanup; it has no separate headset retest.
+The user's normal SteamVR started during background work and was preserved,
+including its changing live settings. Do not close it. Saves/menu settings were
+not reset. Final local commits/merge and private package metadata are recorded in
+git-closeout.json in the closeout folder. No publishing/push was authorized.
+
 ## C126 installed: universal weapon movement animation suppression — 2026-10-21
 
 Dustin accepted C125 and asked to remove walking/running gun bob. One guarded

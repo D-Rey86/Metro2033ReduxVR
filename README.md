@@ -14,6 +14,10 @@ Working areas include:
 - room-scale head translation and controller-driven weapon aiming
 - locomotion, snap/smooth turning, recentering, and configurable world scale
 - VR presentation for the main menu, HUD, journal, watch, lighter, charger, weapons, hands, and scopes
+- proportional grip/trigger fingers, runtime-based hand alignment and one common gun calibration
+- shoulder holster/draw, native outfit IK arms and a sleeve-mounted watch
+- movable equipment on the body or either arm, with either-controller placement
+- head-aimed native grenade/knife throws, wick ignition by trigger or lighter, and physical melee
 - compatibility-oriented render resolution and frame-pacing controls
 - automatic Steam install discovery and explicit rejection of the incompatible Epic build
 
@@ -29,6 +33,10 @@ Important limitations:
 See [project status](docs/STATUS.md), [performance work](docs/PERFORMANCE.md), and [initial source provenance](docs/PROVENANCE.md) before starting a fix.
 
 New maintainers and coding agents should begin with the [maintainer/AI handoff](docs/AI_HANDOFF.md). The sanitized [full development log](docs/DEVELOPMENT_LOG.md) preserves the chronological investigation history and failed approaches, while the [historical engineering notes](docs/history/README.md) retain deeper subsystem handoffs cited by the log.
+
+The [October 21 integrated handoff](docs/HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md)
+records current controls, embedded defaults, local installation/recovery and
+the validation limits of the hands, IK, equipment, throwing and melee work.
 
 ## Building
 

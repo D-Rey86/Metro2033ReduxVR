@@ -5751,11 +5751,11 @@ void HackerContext::DrawVRMenu()
 		row(-0.76f,ys[5],0.76f,0.038f); resetAt("RESET UI",ys[5]);
 	} else if(tab==4) {
 #if defined(METRO_IK_ARMS)
-		const float ys[10]={0.54f,0.36f,0.25f,0.13f,0.02f,-0.12f,-0.235f,-0.345f,-0.455f,-0.565f};
+		const float ys[9]={0.54f,0.36f,0.25f,0.13f,0.02f,-0.12f,-0.235f,-0.415f,-0.565f};
 #else
 		const float ys[6]={0.49f,0.32f,0.17f,-0.01f,-0.20f,-0.43f};
 #endif
-		row(-0.76f,ys[0],0.76f,0.060f); checkAt("EQUIPMENT PLACEMENT",-0.66f,ys[0],VRPose::IsEquipmentCalibrationActive()&&!VRPose::IsEquipmentGrabCalibrationActive()&&!VRPose::IsArmShoulderCalibrationActive(),true);
+		row(-0.76f,ys[0],0.76f,0.060f); checkAt("EQUIPMENT PLACEMENT",-0.66f,ys[0],VRPose::IsEquipmentCalibrationActive()&&!VRPose::IsEquipmentGrabCalibrationActive(),true);
 		text("EITHER GRIP GRAB / PLACE   MOVE AND ROTATE CONTROLLER",-0.61f,ys[0]-0.035f,0.0035f,0.70f,0.65f,0.52f);
 		text(VRPose::EquipmentCalibrationStatus(),-0.61f,ys[0]-0.075f,0.0038f,0.70f,0.65f,0.52f);
 #if METRO_SHARED_BODY_GRAB
@@ -5768,18 +5768,16 @@ void HackerContext::DrawVRMenu()
 		row(-0.76f,ys[4],0.76f,0.060f); sliderAt("HEAD TURN FREEDOM (DEGREES)",-0.66f,ys[4],1.22f,ms.equipmentTurnDegrees,25,80,true);
 		text("HIGHER = TURN YOUR HEAD FARTHER BEFORE EQUIPMENT FOLLOWS",-0.66f,ys[4]-0.065f,0.0035f,0.70f,0.65f,0.52f);
 #if defined(METRO_IK_ARMS)
-		row(-0.76f,ys[5],0.76f,0.045f); checkAt("IK ARMS (EXPERIMENTAL)",-0.66f,ys[5],ms.ikArms,true);
+		row(-0.76f,ys[5],0.76f,0.045f); checkAt("IK ARMS",-0.66f,ys[5],ms.ikArms,true);
         text("NATIVE OUTFITS / DEFAULT SCALE",-0.61f,ys[5]-0.045f,0.0035f,0.70f,0.65f,0.52f);
         row(-0.76f,ys[6],0.76f,0.050f); sliderAt("SHOULDER HEIGHT (CM)",-0.66f,ys[6],1.22f,ms.ikShoulderHeightCm,-15,15,true);
-        row(-0.76f,ys[7],0.76f,0.045f); checkAt("SHOULDER CALIBRATION",-0.66f,ys[7],VRPose::IsArmShoulderCalibrationActive(),true);
-        text("CLOSE MENU / EITHER GRIP DRAG / RELEASE SAVES",-0.61f,ys[7]-0.040f,0.0035f,0.70f,0.65f,0.52f);
-        row(-0.76f,ys[8],0.76f,0.040f);
+        row(-0.76f,ys[7],0.76f,0.040f);
 #if defined(METRO_SHARED_BODY_GRAB)
         const char* destinations[]={"KEEP CURRENT MOUNT","BODY","LEFT ARM","RIGHT ARM"};
-        text("PLACE ON",-0.66f,ys[8]+0.012f,0.0052f,0.88f,0.88f,0.88f);
-        buttonAt(destinations[VRPose::EquipmentPlacementDestination()%4],-0.20f,ys[8],0.86f,false,true);
+        text("PLACE ON",-0.66f,ys[7]+0.012f,0.0052f,0.88f,0.88f,0.88f);
+        buttonAt(destinations[VRPose::EquipmentPlacementDestination()%4],-0.20f,ys[7],0.86f,false,true);
 #endif
-        row(-0.76f,ys[9],0.76f,0.038f); buttonAt("RESET BODY SETTINGS",-0.31f,ys[9],0.62f,false,true);
+        row(-0.76f,ys[8],0.76f,0.038f); buttonAt("RESET BODY SETTINGS",-0.31f,ys[8],0.62f,false,true);
 #else
 		row(-0.76f,ys[5],0.76f,0.038f); buttonAt("RESET BODY TURNING",-0.28f,ys[5],0.56f,false,true);
 #endif

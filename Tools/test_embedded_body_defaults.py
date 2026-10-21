@@ -30,7 +30,18 @@ def approved_rows(name, header, count, width):
 
 layout = (SOURCE / "EquipmentLayout.h").read_text()
 table = layout.split("static const float defaults[Count][12]={", 1)[1].split("};", 1)[0]
-exact(floats(table)[:108], approved_rows("approved_vr_equipment_layout_2026-10-09.txt", "METRO_BODY_LAYOUT 2", 9, 12))
+saved = (FIXTURES / "approved_vr_equipment_layout_2026-10-21.txt").read_text().splitlines()
+assert saved[0] == "METRO_BODY_LAYOUT 3" and len(saved) == 10
+rows = [floats(line) for line in saved[1:]]
+assert all(len(row) == 27 and row[0] == i for i, row in enumerate(rows))
+exact(floats(table)[:108], [v for row in rows for v in row[1:13]])
+# The independent C++ layout test also checks target/segment/local arm matrices.
+legacy_position = (SOURCE / "VRPose.cpp").read_text()
+position = legacy_position.split("static float sLeftHandAdjust[3] = {", 1)[1].split("};", 1)[0]
+rotation = legacy_position.split("static float sLeftHandRotationAdjust[3] = {", 1)[1].split("};", 1)[0]
+exact(floats(position) + floats(rotation), floats((FIXTURES / "approved_vr_left_hand_offset_2026-10-21.txt").read_text()))
+fit = (SOURCE / "HandArmFit.h").read_text().split("inline Offset Default()", 1)[1].split("}", 1)[0]
+exact(floats(fit), floats((FIXTURES / "approved_vr_ik_shoulder_fit_2026-10-21.txt").read_text().splitlines()[1]))
 assert len(floats(table)) == 120
 grab = (SOURCE / "EquipmentGrabGeometry.h").read_text()
 table = grab.split("Settings() : scale", 1)[1].split("{}", 1)[0]
@@ -44,4 +55,4 @@ for name in ("kChargerCalibrationEnabled", "kChargerRightHandCalibrationEnabled"
              "kWeaponCalibrationEnabled", "kPrologueLighterCalibrationEnabled",
              "kNonWeaponCalibrationEnabled"):
     assert f"static const bool {name} = false;" in pose, name
-print("PASS: 108 body placement, 27 grab size and 6 late charger-hand floats match accepted defaults exactly; temporary setup chords locked")
+print("PASS: 108 body placement, shoulder/legacy hand fit, 30 grab size and 6 late charger-hand floats match accepted defaults exactly; temporary setup chords locked")
