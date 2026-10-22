@@ -1,63 +1,70 @@
-# Weapon and hand world collision — test candidate
+# Weapon and hand world collision — C11 correction
 
-Branch `codex/weapon-collision` starts at accepted C127, `b94f431232295b51e7a4f0c6655565a5c1df6349`. This is a local test candidate, not a release or physical headset acceptance. Nothing has been published. Private evidence and reversible backups are under `Builds/weapon-collision-20261022`.
+Branch `codex/weapon-collision` is based on accepted C127, `b94f431232295b51e7a4f0c6655565a5c1df6349`. C09 was rejected by Dustin's complete October 22 recording. Its earlier simulator checks did not establish correct hand contact, complete depth coverage or reliable withdrawal. C11 corrects the measured failures; this remains a local candidate, not a published release or physical-headset acceptance.
 
-The installed final candidate is C09 (`c09-feature-guard`). Its only production-source difference from runtime-tested C08 is two preprocessor guards around the Helsing contact helper. Removing those guards reconstructs the exact sealed C08 source hash; every other sealed production source is unchanged. Both default Release and `MetroControllerGripHands=false` configurations build. C09 also passes the release-binary audit and a fresh checkpoint/wall-contact/withdrawal check: all sampled gun histories were valid, at most four queries were used, and the final pose was unchanged. Its additional clean 1,982-frame control measured median GPU/client/frame-ready times of 5.05/4.14/9.32 ms, within the earlier baseline variation. Detailed three-trial timing and support-hand evidence below belongs to C08.
+## What failed and what changed
 
-## Behavior and preserved calibration
+The full 99.782-second recording was decoded (5,987 frames), its complete timeline reviewed with overview sheets, and critical hand/knife/crate/NPC moments inspected at full resolution. Fresh backups preserve the saves and settings present after Dustin's recording. Private evidence is under `Builds/weapon-collision-regressions-20261022`.
 
-Normal right-handed gameplay constrains the existing gun transform and both tracked hands against native simulation solids. The gun includes its owned attachments and gripping right hand. The free left/support hand has an independent tracked collision history. The accepted two-controller aiming policy remains. Clear poses preserve the requested affine byte-for-byte; grip, palm, IK and barrel calibration remain unchanged, including the exact accepted -5.40-degree common pitch.
+1. **Right-hand bounds used a different palette from the visible hand.** `BeginRightHandBonePalette` binds a private frozen/articulated palette without changing Metro's native binding tracker. The old collision lookup read the native uploaded animation. A live trace placed its proxy centre about 97 cm from the palm. C11 reuses the existing exact-draw palette read that already determines placement and equipment grip. The measured centre is now about 1.2 cm from the palm. No additional GPU read or placement transform was added.
+2. **Deferred sleeves and custom equipment retained foreground depth.** The prior draw scope changed the real viewport to 0..1 while its cached replay viewport remained 0...04; custom knife/equipment also selected the old range. The scope now updates and restores both real and cached viewports. Native ownership classification retains its original viewport marker. Admitted custom equipment selects world depth through a shared helper; excluded presentation paths retain their previous behavior. Actual native draw traces show hands, sleeves and knife at 0..1 in both eyes using the existing world depth resource.
+3. **A conservative rotating sweep could erase withdrawal.** An inflated initial overlap can return zero distance and `-sweepDirection`, which is not a usable physical surface normal. The old solver projected retreat against that normal and repeatedly exhausted all 32 queries. In the captured native case the pose stayed 1.22221625 m and 1.05037 radians from the request across six frames even though the requested pose was clear. C11 does not retain this artificial contact plane. After an obstructed combined move, it can perform a fully swept translation before refining rotation, within the same shared budget. The exact native counterexample now reaches the requested pose on the first frame in 12 queries and subsequently needs three. The added portable regression fails on the previous solver and passes on C11.
 
-The held regular knife has separate hand, handle/guard and blade proxies. Only its blade can pass through positively identified NPC character controllers. All proxies collide with other simulation solids. Triggers, query-only shapes and the local player capsule are excluded. Native melee damage, stroke qualification and one hit per stroke remain authoritative. Separate raw tracking prevents wall correction from manufacturing a melee swing or throw.
+## Behavior and preserved alignment
 
-World geometry can occlude admitted solid viewmodels in both eyes. Scoped full viewport depth reuses the existing stereo projection and depth resource. Non-matrix overlays retain native foreground depth. No camera, target, depth copy or additional scene pass was added.
+Admitted right-handed gameplay constrains the existing gun transform and both tracked hands against native simulation solids. Gun attachments and the gripping hand share one correction; the free/support hand has an independent history. Clear poses preserve the requested affine byte-for-byte. Palm, finger, barrel and accepted common pitch calibration are unchanged. Final IK retains its existing forearm policy.
 
-Ordinary firearm shot origins retain their accepted native policy. The live Duplet wall trace recorded nine local origin calls, all preserving their input positions near the camera. The inactive legacy RedirectShot path is unchanged. Helsing separately rebuilds a local bolt origin from raw controller tracking; that rebuilt point now receives the current gun contact correction. Each handoff rebuilds from raw tracking first, avoiding accumulated correction. Actual equipped Helsing firing against a wall remains untested.
+The regular knife uses separate hand, handle/guard and blade proxies. Only the blade ignores positively identified NPC controllers. Hand and guard still collide with them, and all three collide with ordinary world solids. Native physical stroke qualification, damage, materials, ownership, haptics and one-impact-per-stroke handling remain authoritative. Locomotion, recentering and contact displacement are not new attack inputs. Head-aimed throwable launch direction remains unchanged.
 
-Menus, scripted hands, charger/journal presentation, gamepad mode and the unsupported left-handed path yield to accepted behavior. Missing/invalid catalogue or native identities disable collision admission. Special-purpose equipment meshes, non-solid decoration and ragdolls are not all covered by the regular hand/gun/knife path.
+Firing/reticle points reuse the gun correction. The existing raw-tracking Helsing bolt helper shares that correction, but its equipped live path remains untested. Charger, journal, gamepad, left-handed and scripted presentation gates retain their prior paths. Collision is not claimed for unsupported executable/native contexts or visuals without native solid collision.
 
-## Measured integration and performance design
+The proxies conservatively enclose audited geometry; they are not exact mesh contact. Native NPC controllers are capsules rather than animated body surfaces. Physical contact feel and the amount of visible separation still require headset acceptance.
 
-The guarded adapter resolves the local player's controller-owned scene. PhysX 3.3.1 x64 layouts and sweep/lock/unlock slots were measured against installed native consumers and live queries. Code/vtable, ownership, finite values and native result bounds are checked. One native scene read lock covers a rig solve; no physics actor is written. The blade exception requires category 6, concrete game CCT type and a managed actor/wrapper/CCT ownership round trip, not a broad category mask alone.
+## Native scene and bounded runtime work
 
-The actual HUD parent at +80 matches submitted transforms; +C0 does not. Native CPU skin rows match the compact GPU palette byte-for-byte. Bounds use current CPU rows and visibility masks. Offline preparation follows actual LOD links and indexed opaque geometry, including visibility-boundary edges and owned attachments. There is no runtime GPU vertex readback.
+The supported executable and PhysX 3.3.1 consumer ABI were checked against native calls and live controls. One native scene read lock covers a whole rig solve. Queries reject triggers and the exact local player/controller shapes. The blade exception also requires category 6, the concrete native controller type, and the managed actor/controller round trip; ordinary props cannot acquire the exception by category alone.
 
-`WorldContact.h` implements continuous capsule sweeps, conservative rotational envelopes, retained contact planes, sliding and bounded initial-overlap recovery. Each solve shares a fixed 32-query budget. Budget exhaustion retains a checked pose; unchecked recovery is rejected. The native exact-axis capsule-overlap case returns signed depth with three NaN normal components. Only that measured case uses bounded axis probes, then checks the original capsule at the proposed full correction. Other native failures invalidate the result. Ordinary frames pay no extra recovery queries.
+One to four capsules enclose each rig. Sweeps include angular inflation, bounded overlap recovery, subdivision and sliding, with at most 32 queries per rig/frame. A zero-distance sweep still checks stationary poses for moving solids. Ambiguous exact-axis initial overlaps use bounded probes; unresolved native errors invalidate the solve. Budget exhaustion retains only an already checked pose.
 
-Stable catalogue/model bindings are cached and invalidated by native identity changes. Histories include scene/controller, geometry, body epoch, recenter, device, render generation and world scale. A rig solves once per frame; other consumers reuse it. Mesh-scale changes invalidate both gun history and shared affine cache with preserved lock order. No added per-frame global searches, device enumeration, heap allocation or formatted logs occur. The decoder allocates only at catalogue initialization.
+Stable catalogue/model bindings are cached. Histories include scene/controller, geometry, body epoch, recenter, device, view generation and scale. A rig solves once per frame and other consumers reuse it. The native context is checked once per frame. Mesh-scale invalidation preserves lock ordering. These paths add no per-frame global searches, device enumeration, heap allocations or formatted logging. Initialization alone loads/decodes the catalogue. There is no added camera, render target, depth copy or scene pass, and the corrected right hand reuses an existing palette read.
+
+## Runtime verification
+
+The following evidence belongs to C11 unless explicitly marked C10:
+
+- The exact captured native withdrawal replay compares old and corrected solvers against the same locked scene and measured three-proxy fixture; requested clearance is independently checked.
+- Actual gun, regular knife and left-hand wall/crate sequences include rotation and withdrawal. The properly acquired knife is confirmed by native holding state and three active proxies. Both knife withdrawals and left-hand withdrawals return to unmodified poses. The earlier sequence named `c11-measured-crate-cases-02` had the gun equipped and is classified as gun evidence. A later dead-player sequence is excluded.
+- Independent native overlap queries find no penetration in 52 sampled corrected poses: four gun, 24 knife and 24 left-hand poses.
+- Actual completed basic-suit IK palettes keep the wrist-clipped right/left hand vertices (1,088/1,109) inside their collision envelopes at a twisted wall pose. Only 24 forearm palette floats change; palm and finger channels do not. C10 neutral-pose enclosure checks also pass. Other outfits retain static envelope checks, not live acceptance.
+- Native D3D traces show both-eye hands (1,443/6,066/4,623 indices), sleeves (6,576), and regular knife (5,436) using 0..1 depth. The full native trace also identifies the existing per-eye depth resource and ordering. Representative traces cover C10 and C11; rare presentation paths are not all exercised.
+- Freshly discovered live NPC controls block normal queries and exclude blade queries, while the blade still hits the floor. A rendered knife/NPC sequence near Bourbon is inspected in both eyes: NPC occlusion is retained, hand/guard generate 182/105 sampled NPC blocking hits and blade generates none. Withdrawal returns to an unmodified pose in three queries.
+- One sampled physical knife strike submits 35 native ray samples but forwards one native impact. This verifies retained dispatch/deduplication in that case, not damage magnitude or universal NPC kill behavior.
+- A two-handed acquisition/contact/release sequence has 71 sampled active states, all with valid gun and support-hand histories. Contact reaches the 32-query cap; the last 12 samples confirm the latch released. Earlier observers that ended mid-sequence are not release evidence.
+- A firing/reload spot-check records nine native origin-build samples before contact, nine during the clamped gun pose and nine after reloading and firing again. All return successfully with valid current/previous-frame contact histories, consistent with the existing shot-before-draw policy. Ordinary firearms retain their accepted native-origin policy; this does not claim that every shot was rebuilt from a visual muzzle.
+- All 62 C++ test programs and self-contained Python/store checks pass; the portable contact test has 1,252 checks. Default Release and `MetroControllerGripHands=false` builds pass the 41-marker release-binary audit. All 120 sealed production inputs match C11. Static checks are distinct from the native/rendered evidence above.
+
+The first expanded GPU research probe crashed its own Frida agent because a resource descriptor was read through the wrong interface into an undersized buffer. It was retired; the accepted baseline was restored immediately and the dump was inspected. Later bounded depth/memory traces use one session at a time. Clean timing processes contain no research injections or proof modules. This diagnostic failure did not justify a speculative production change.
+
+## Performance
+
+A one-shot native microbenchmark runs 64 solves per group against captured scene/poses. A clear three-proxy knife pose uses three queries: median 7.8 microseconds, p95 13.4. Sampled rotating contact uses 32: median 78.9 microseconds, p95 99.7. These measurements include native read locking and query work but are not whole-mod frame-time or allocation measurements.
+
+Two fresh-process trials per build use identical settings, the original checkpoint and fixed controller poses. Native camera coordinates match at the start/end; C127 contributes 3,946 frames and C11 3,943. Neither process contains research hooks or proof modules. Median ranges across trials, in milliseconds:
+
+| Runtime field | C127 | C11 |
+| --- | ---: | ---: |
+| GPU render | 4.951 to 4.953 | 4.914 to 4.930 |
+| Client interval | 3.954 to 3.980 | 3.930 to 3.935 |
+| New frame ready | 9.100 to 9.125 | 9.095 to 9.111 |
+
+GPU p95 is 5.436 to 5.453 ms for C127 and 5.395 to 5.401 for C11. Frame-ready p95 is 10.451 to 10.613 versus 10.511 to 10.519; p99 also overlaps. No regression is demonstrated in this controlled null-HMD scene. This is not a physical-headset FPS/drop-rate measurement, allocation trace or cross-hardware guarantee. Longer runs with changing combat state and checkpoint reloads with changed native camera coordinates are excluded. Matched raw CSVs and metadata are preserved in `matched-performance.json` and the accompanying trial receipts.
 
 ## Geometry and packaging
-
-Prepare the private runtime file from audited native extractions:
 
 ```text
 python Tools/prepare_weapon_collision_geometry.py <native-hud-weapon-root> <output>/weapon_collision_shapes.bin --hands <native-hud-root>
 ```
 
-All four hand outfits/two sides are required. The schema-3 catalogue contains 137 assets (129 weapons/attachments plus eight hands), 85,448 bytes, SHA256 `E1FA0BD9D3F67D1415ACF9865A4847FF9ECE9C748DF6FA342E66EFFE0A6D43B2`. Install beside the mod DLL; it is required in `Packaging/visual-equipment-runtime-files.txt`. Native assets, captures and probes remain outside Git. Malformed counts/mappings, non-finite bounds, unsupported visibility weights and failed catalogue seals are rejected.
+All four hand outfits/two sides are required. The schema-3 catalogue contains 137 assets (129 weapons/attachments and eight hands), 85,448 bytes, SHA256 `E1FA0BD9D3F67D1415ACF9865A4847FF9ECE9C748DF6FA342E66EFFE0A6D43B2`. Install beside the DLL; `Packaging/visual-equipment-runtime-files.txt` requires it. Native assets, captures and probes remain outside Git. Malformed counts, mappings, bounds, visibility weights and seals are rejected.
 
-## Evidence and limits
-
-- Native six-direction casts found floor, ceiling and walls. Deliberate 2 cm overlap returned corresponding penetration depth under the scene lock.
-- Controlled gun sweeps clamp the shared affine and recover on withdrawal. Measured query counts were one stationary, two clear motion and four at gun contact. Free-left/right wall sweeps also clamp and recover. Holster and regular-knife pickup/hold/wall/release passed; the knife used three stationary and six wall-hold queries.
-- Compiled live controls hit two NPC controllers with ordinary collision, pass through them with the blade and still hit the floor. Exact-axis NPC overlap recovered in five queries and independently confirmed final clearance.
-- Independent replay encloses 8,123 visible Duplet vertices, and all eight hand envelopes over 64 arbitrary palettes each, without excess vertices. CPU/GPU parent and palette comparisons match.
-- Native draw tracing confirms the existing per-eye world depth resource, a clear before foreground solids and later LESS_EQUAL world geometry. Both solid-eye draws use full depth; the non-matrix overlay control retains native depth.
-- C08 passes all 62 C++ programs, self-contained Python/store checks and the 41-marker release-binary audit. Rig tests cover identity/frame expiry, unchanged clear points and rotated bolt/gun point coherence. Static checks are not runtime/visual acceptance.
-- C08's measured support-hand acquisition/contact/withdrawal/release sequence retained the two-hand latch during 23 sampled contact states, with valid hand/gun histories and at most four queries per rig. Both histories returned to unchanged poses and the latch released normally. Initial fixture targets were invalid because its bounded pose lease expired during mirror capture; the corrected fixture uses the measured active-pose acquisition centre. Production tracking/calibration was not changed.
-
-Three clean trials per build used the same checkpoint, settings and controller sequence without injected probes. C127 contributed 5,949 frames; C08 contributed 5,946. Median ranges across those trials, in milliseconds:
-
-| Runtime field | C127 | C08 |
-| --- | ---: | ---: |
-| GPU render | 4.97–5.58 | 4.96–4.99 |
-| Client interval | 3.68–4.26 | 3.83–4.24 |
-| New frame ready | 8.85–9.42 | 9.03–9.43 |
-
-C08 GPU p95 was 5.47–5.54 ms versus C127's 5.49–6.63 ms. Client-interval p95 was 5.26–5.36 ms versus 4.95–5.40 ms. These overlap baseline variation and show no demonstrated regression in this controlled null-HMD scene; they are not real-headset FPS, allocation measurements or a cross-hardware guarantee. Bounds-only optimized CPU replay measured about 1.10–1.16 microseconds per hand and 1.23/3.33 microseconds for Duplet/AK. The earlier instrumented solver maximum was about 0.09 ms including observer overhead; it is not a clean whole-mod cost measurement.
-
-An earlier C04 research run ended when concurrent Frida observers detached. WER/full-dump analysis identifies an explicit fatal-exit instruction in `frida-agent.dll` on its worker/cleanup stack. C127 was immediately restored; no speculative production fix was made. Later probes used one session at a time. Clean performance controls exclude research injections.
-
-Physical headset contact feel, two-hand transitions, nondefault scale, reload/weapon switching, special presentation transitions, Helsing, ragdolls and other headset/GPU combinations remain acceptance work. The implementation uses the game's CPU scene queries and existing runtime-recommended eye targets, with no new NVIDIA-specific API; AMD and other headsets have not been tested.
-
-The accepted C127 pair, saves/calibrations and normal OpenVR configuration were preserved in a 34-file manifest. Every candidate installation has another paired build/settings backup. The final local installation receipt records installed hashes, clean timing results and environment cleanup.
+Physical-headset contact feel, all reload/weapon transitions, equipped Helsing, nondefault scale, ragdolls and other GPU/headset combinations remain outside this runtime coverage. The implementation uses the game's CPU PhysX queries and existing runtime-recommended eye targets, with no added NVIDIA-specific API. AMD and other headsets have not been tested. C127 remains the accepted recovery baseline; restore only its paired DLL/PDB while preserving current saves/settings.

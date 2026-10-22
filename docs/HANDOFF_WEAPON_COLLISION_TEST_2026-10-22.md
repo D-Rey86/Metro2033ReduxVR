@@ -1,90 +1,46 @@
-# Weapon collision test handoff
+# Weapon collision correction — C11 test handoff
 
-Branch: `codex/weapon-collision`, based on accepted C127/main `b94f431`.
-This supersedes the October 21 handoff's installed-build statement for this
-local test only. C127 remains the accepted baseline; no release, merge or push
-has occurred.
+C09 failed Dustin's October 22 gameplay recording and is superseded. The full 99.782-second timeline was reviewed, including the final NPC/sticking sequence. C11 addresses three measured causes: the right-hand collision shape used a different bone palette from the visible hand; deferred sleeves/custom equipment retained foreground depth; and conservative rotating sweeps could permanently reject clear withdrawal.
 
-## Installed and ready for a normal launch
+Branch: `codex/weapon-collision`, based on accepted C127/main `b94f431`. Nothing has been merged, pushed or published. C127 remains the accepted recovery baseline.
+
+## Candidate and installation
 
 Game: `H:/Games/Steam/steamapps/common/Metro 2033 Redux`.
-Candidate: `Builds/weapon-collision-20261022/candidates/c09-feature-guard`.
+Candidate: `Builds/weapon-collision-20261022/candidates/c11-rotating-withdrawal`.
+C11 is installed with collision enabled automatically. The task-owned game and private SteamVR sessions are closed. All 32 protected save/settings files match the fresh pre-test manifest, including the normal SteamVR configuration and OpenVR path registry. Final hashes and cleanup are recorded in `Builds/weapon-collision-regressions-20261022/installed.json`.
 
-| Installed file | SHA256 |
+| File | SHA256 |
 | --- | --- |
-| d3d11.dll | `963880D9E94DFA6437F41EAE81C992E9EB2A050E9371B67F96FB875AB11F86C9` |
-| d3d11.pdb | `8E41B331D9BF489422A843B2F4B91549DE173A1AB4F53C5AF191B7EBB5E17C71` |
+| d3d11.dll | `C76CDA936C25C440F1FC297A171C417C0E1581009265CB0D2A251EBE541B0577` |
+| d3d11.pdb | `99F3044AAE511B3A3C489988A5A226C2F83B953D057E9E99C0A1087BC1C428AB` |
 | weapon_collision_shapes.bin | `E1FA0BD9D3F67D1415ACF9865A4847FF9ECE9C748DF6FA342E66EFFE0A6D43B2` |
 
-Collision activates automatically in the admitted right-handed gameplay path
-when the valid catalogue/native scene is available. No personal setting was
-changed. Gun attachments and gripping hand share one rigid correction; the
-other hand has an independent history. The knife blade ignores positively
-identified NPC controllers, while its guard/handle and hand retain collision.
-Native melee damage and the accepted alignment remain authoritative.
+Collision activates automatically in the admitted right-handed gameplay path. No personal setting needs changing. Hands, sleeves, gun and custom knife/equipment share ordinary world depth. The knife blade alone ignores positively identified NPC controllers; the hand and guard retain NPC collision. Native melee remains responsible for damage. Clear poses retain the accepted affine and calibration.
 
-The last task-owned game/private SteamVR session was stopped after verification.
-The normal OpenVR path registry and SteamVR settings match their original
-hashes. All 32 protected non-build files, including saves and menu/calibration,
-remain unchanged. Task-generated shader text/log files were archived
-reversibly under `generated-root-files` and `generated-root-files-c09`. The candidate and catalogue remain
-installed. If Metro presents its previous-launch safe-mode question after the
-task's forced process shutdown, choose **No** to retain the accepted settings.
+## Verification performed
 
-## Verification
+- All 62 C++ test programs and self-contained Python/store checks pass; the portable collision solver passes 1,252 checks. Default Release and controller-grip-hands-disabled builds pass the release-binary audit. All 120 sealed production inputs match C11.
+- The exact recorded native failure remains 1.22 m wrong with the old solver across six frames. C11 reaches the clear requested pose in the first frame with 12 queries, then three when stationary.
+- Actual gun, left hand and confirmed held-knife sequences cover wall/crate contact, rotation and withdrawal. Independent native overlap checks find no penetration in 52 sampled corrected poses. Both knife and left-hand withdrawal cases clear their correction.
+- The completed native basic-suit IK hand mesh stays inside its collision shape at a twisted wall pose. Palm/finger palette channels remain unchanged. Native D3D traces confirm ordinary world depth for both hands, sleeves and knife in both eyes.
+- A rendered interaction near a live NPC retains correct occlusion in both eyes. Hand/guard produce NPC blocking hits and blade produces none; withdrawal returns to the unmodified pose. Fresh native positive controls also show that blade/world collision remains active.
+- Physical melee still dispatches a native impact: the sampled stroke forwards one impact despite 35 ray submissions. Two-handed acquisition/contact/release keeps valid hand/gun histories and releases the latch normally. A firing/reload spot-check produces native shot samples before contact, while blocked, and after reload; ordinary firearm origins retain their accepted policy. Holster, knife pickup/release, native pause and flashlight gestures work during these checks.
 
-All 62 C++ programs, self-contained Python/store checks, release binary audit,
-production source seal and installed hashes pass. Controlled native/simulator
-checks cover gun and both hand wall contact, withdrawal, holstering, regular
-knife pickup/contact/release, the blade/NPC filter, native overlap recovery,
-both-eye depth ownership and two-handed acquisition/contact/release. C08's
-support sequence retained valid gun/hand histories, used at most four queries
-per rig, and recovered on withdrawal.
+Two matched fresh-process timing trials per build cover 3,946 C127 frames and 3,943 C11 frames at the original checkpoint and identical native camera coordinates. C11 median GPU time is 4.914 to 4.930 ms versus C127's 4.951 to 4.953 ms; median frame-ready time is 9.095 to 9.111 versus 9.100 to 9.125 ms. Their p95/p99 frame-ready distributions overlap. No slowdown is demonstrated in this null-HMD control; this does not establish physical-headset performance or allocation behavior. Longer changing-combat runs and checkpoint reloads with changed camera positions are excluded. Timing processes contain no research hooks or proof modules.
 
-C09 differs from C08 only by two feature guards around the new Helsing helper.
-Both default Release and `MetroControllerGripHands=false` builds pass. C09's
-fresh checkpoint/wall/withdrawal check also passes with valid histories and a
-four-query maximum. Its separate clean 1,982-frame check measured median
-GPU/client/frame-ready times of 5.05/4.14/9.32 ms. The detailed three-trial and
-two-handed sequence results described here were collected on C08.
+A separate native microbenchmark measures the sampled three-proxy clear knife solve at median 7.8 microseconds (three queries), and rotating contact at 78.9 microseconds (32 queries). The query cap is unchanged. There is no added camera, render target, depth copy, scene pass or palette read.
 
-Three clean trials per build at the same checkpoint found no demonstrated
-timing regression outside C127 variation. Candidate median GPU render time was
-4.96–4.99 ms versus C127's 4.97–5.58 ms; CPU/frame-ready distributions overlap.
-This null-HMD result is not physical headset performance or visual acceptance.
-No additional camera, target, depth copy or scene pass was added. Research
-injections were absent from the timing runs and are not release dependencies.
+## Limits and headset acceptance
 
-See [the implementation/evidence note](WEAPON_WORLD_COLLISION_2026-10-22.md)
-for query budgets, asset preparation, gates and measured limitations. The final
-private receipt is `Builds/weapon-collision-20261022/installed.json`.
+These are automated/native and rendered simulator checks, not physical headset acceptance. Conservative capsule envelopes can leave separation from visible geometry; NPC controllers are not animated mesh collision. Contact feel, all reload/weapon transitions, equipped Helsing, nondefault scale, ragdolls and other headset/GPU combinations remain outside the exercised coverage. The accepted alignment math remains unchanged, but only a headset can establish physical comfort and perceived alignment.
 
-## User testing next
+The implementation uses the game's CPU PhysX scene and existing runtime-recommended eye targets, without a new NVIDIA-specific path. AMD and other headset combinations have not been tested. Scripted, charger, journal, gamepad and left-handed exclusions keep their prior paths.
 
-1. Push/slide the gun and each hand against a wall or prop, then withdraw.
-   Check comfortable contact distance, unchanged free-space alignment and
-   occlusion in both eyes.
-2. Repeat with a two-handed grip, reload and switch weapons. Check holstering,
-   menu return and special equipment transitions.
-3. Use the regular knife against walls/props and NPCs. Check blade penetration,
-   hand/guard contact and the accepted physical melee damage behavior.
-4. Fire an equipped Helsing with the gun blocked. Its raw-tracking bolt origin
-   now shares the gun correction, but this equipped live path remains untested.
-
-Nondefault scale, ragdolls, left-handed/special paths and other GPU/headset
-combinations are not accepted by these checks. Unsupported paths yield to
-their prior behavior. Do not declare this a release based on static/simulator
-checks alone.
+See [the implementation and evidence note](WEAPON_WORLD_COLLISION_2026-10-22.md). Private probes, native assets, dumps, videos and captures remain outside Git.
 
 ## Reversible recovery
 
-`Builds/weapon-collision-20261022/restore-c127.ps1` restores the exact preserved
-C127 DLL/PDB pair with Metro closed. It verifies both current C09 hashes and
-both baseline hashes, then backs up C09 before restoring. It refuses to
-overwrite a later build. It preserves current saves/settings and leaves the
-extra catalogue, which C127 does not load. Do not restore old subsystem trials
-or the October 21 C126 recovery snapshot over this work.
+`Builds/weapon-collision-regressions-20261022/restore-c127.ps1` restores only the exact C127 DLL/PDB pair with Metro closed. It verifies the installed C11 pair and accepted baseline, backs up C11, and refuses to overwrite a later build. It preserves current saves/settings and leaves the unused catalogue in place. The earlier C09 recovery script is not the C11 recovery procedure.
 
-The initial 34-file manifest is `baseline.json`; fresh paired backups precede
-each installation, including `before-c09-feature-guard`. Private geometry,
-native dumps, timing CSVs, probes and captures remain outside Git.
+The fresh 35-file manifest in `Builds/weapon-collision-regressions-20261022/baseline.json` preserves the files present after Dustin's rejected trial. Build switches have additional paired backups. Do not restore older saved progress or subsystem trials over the user's current files.

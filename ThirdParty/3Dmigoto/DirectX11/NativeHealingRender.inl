@@ -44,7 +44,7 @@
         if(permission){
             bool passed=true;
             if(phase==1){
-                if(phase==1)healingForeground=sEquipmentDepthRange.Get(frame,current,healingMin,healingMax);
+                if(phase==1)healingForeground=GetEquipmentDepthRange(frame,current,healingMin,healingMax);
                 bool handOK=true;
                 if(healingGrabbed>=0){
 #if defined(METRO_SHARED_BODY_GRAB)

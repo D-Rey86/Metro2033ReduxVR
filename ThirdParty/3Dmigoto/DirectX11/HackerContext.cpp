@@ -16264,11 +16264,9 @@ static bool IsViewmodelPass()
 	return sCurrentViewportMaxZ < kViewmodelMaxDepth;
 }
 
-// Native scene geometry follows the foreground solids in the same per-eye
-// depth buffer, using LESS_EQUAL and the same projection. Give admitted solid
-// viewmodels the ordinary depth range for this draw and its twin. Keep the
-// cached native viewport unchanged: it still identifies foreground ownership.
-// No depth copy, surface, shader, or additional scene pass is needed.
+// Native and deferred draws must capture the same effective viewport. Keep
+// sCurrentViewportMaxZ native for ownership classification, while the scoped
+// sRSViewport carries the depth range actually submitted by both eyes/replays.
 class WorldViewmodelDepth {
     ID3D11DeviceContext1* context_=nullptr;
     D3D11_VIEWPORT native_={};
@@ -16277,12 +16275,12 @@ public:
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
         if(single&&IsViewmodelPass()&&sRSViewportCount==1&&sCurrentDSV
             &&VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)&&VRPose::IsWorldCollisionEnabled()){
-            context_=context;native_=sRSViewport;auto world=native_;world.MinDepth=0;world.MaxDepth=1;
-            context_->RSSetViewports(1,&world);
+            context_=context;native_=sRSViewport;sRSViewport.MinDepth=0;sRSViewport.MaxDepth=1;
+            context_->RSSetViewports(1,&sRSViewport);
         }
 #endif
     }
-    ~WorldViewmodelDepth(){if(context_)context_->RSSetViewports(1,&native_);}
+    ~WorldViewmodelDepth(){if(context_){sRSViewport=native_;context_->RSSetViewports(1,&native_);}}
 };
 
 // The vertex shaders that draw the player's viewmodel.
@@ -17067,14 +17065,10 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 #if defined(METRO_IK_ARMS)
     if(indexCount==7161&&ArmCombined::openingRight)worldHandFamily=3;
 #endif
-    if(rightHandOnly&&worldHandFamily<4){
-        const auto pose=sBonePaletteUploaded.find(sBoundVSCB[8]);
-        if(pose!=sBonePaletteUploaded.end()&&pose->second.frame==G->frame_no&&pose->second.data.size()==3856){
-            static const unsigned palms[]={105,111,126,117};const auto* palette=reinterpret_cast<const float*>(pose->second.data.data());
-            worldHandReady=VRPose::GetWorldHandBounds(worldHandFamily,false,palette,964,worldHandBounds)
-                &&ControllerHandMount::ModelFromGrip(palette,964,palms[worldHandFamily],false,worldHandReference);
-        }
-    }
+    // BeginRightHandBonePalette binds a private frozen/articulated palette.
+    // sBoundVSCB remains Metro's native binding; its CPU upload is a different
+    // pose. Acquire collision bounds below from the existing exact-draw read
+    // that also determines this hand's placement and equipment grip.
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
     float sharedRightPalm[3]={},sharedRightBounds[6]={},healingRightGrip[12]={};
@@ -17493,6 +17487,14 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 							rightBones, 0, 3856);
 						rightBones->Release();
 						if (boneBytes) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+                            if(worldHandFamily<4){
+                                static const unsigned palms[]={105,111,126,117};
+                                const auto* palette=reinterpret_cast<const float*>(boneBytes);
+                                worldHandReady=VRPose::GetWorldHandBounds(worldHandFamily,false,palette,964,worldHandBounds)
+                                    &&ControllerHandMount::ModelFromGrip(palette,964,palms[worldHandFamily],false,worldHandReference);
+                            }
+#endif
 							static const unsigned palmBone[9] = {
 								60, 63, 66, 69, 72, 75, 99, 102, 105
 							};
@@ -21746,6 +21748,14 @@ static int NativeChargerReplaySlot(UINT count, ID3D11VertexShader *vs,
 #include "NativeChargerCachedAsset.h"
 #include "EquipmentDepthRange.h"
 static EquipmentDepth::Range sEquipmentDepthRange;
+static bool GetEquipmentDepthRange(unsigned frame,unsigned long long generation,float& lo,float& hi){
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    // Stored and held rigid items share the hands' ordinary world depth.
+    // The native foreground observation remains untouched for excluded modes.
+    if(VRPose::IsWorldCollisionEnabled()){lo=0;hi=1;return true;}
+#endif
+    return sEquipmentDepthRange.Get(frame,generation,lo,hi);
+}
 #include "NativeChargerCoordinatorProbe.inl"
 #if !defined(METRO_VISUAL_EQUIPMENT)
 #include "NativeChargerStartupProbe.inl"

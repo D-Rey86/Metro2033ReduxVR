@@ -172,7 +172,20 @@ template<class Oracle> class Solver {
             if(accepted<=fraction){fraction=accepted;lastNormal_=hit.normal;}
         }
         if(!obstructed){result_.pose=target;return true;}
-        result_.contact=true;Remember(lastNormal_);
+        result_.contact=true;
+        // An inflated initial overlap is only a conservative rotation bound.
+        // PhysX may return -sweepDirection here rather than a surface normal;
+        // projecting withdrawal against it would erase the escape direction.
+        if(!initial||angle<=1.e-5f)Remember(lastNormal_);
+        if(depth==0&&angle>1.e-5f&&distance>1.e-8f){
+            // Spend the existing bounded budget on an actual, uninflated
+            // translation before refining the obstructed rotation. Otherwise
+            // an overlap of the rotation envelope can freeze a clear retreat
+            // on every frame. Each accepted segment is still swept in full.
+            Affine translation=from;Translate(translation,travel);
+            if(!Segment(translation,depth+1))return false;
+            return Segment(target,depth+1);
+        }
         if(angle>1.e-5f&&depth<limits_.subdivisions){
             // Narrow conservative rotation envelopes near a surface. Fixed
             // depth and one shared query budget bound even a 180-degree turn.

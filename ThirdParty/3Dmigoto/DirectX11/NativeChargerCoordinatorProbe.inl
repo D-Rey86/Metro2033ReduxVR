@@ -448,7 +448,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
         if(permission){
             // Freeze one observed range at body phase for all following parts.
             // Missing/conflicting observation retains the verified world path.
-            if(phase==1)foregroundThisFrame=depthReady&&sEquipmentDepthRange.Get(
+            if(phase==1)foregroundThisFrame=depthReady&&GetEquipmentDepthRange(
                 frame,current,foregroundMin,foregroundMax);
             unsigned reasonMask=0,partMask=0;
             EyeBindings inputs[6][2];float parent[12],mount[12],instances[6][16];bool grabbed=false;

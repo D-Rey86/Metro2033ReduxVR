@@ -80,6 +80,25 @@ int main(){
     Require(RotationAngle(start,result.pose)<pi*.5f,"rotation stops before crossing wall");
     Require(result.queries<=32,"rotation query cap");
     Require(HandFingerPose::Rigid(result.pose),"contact pose stays rigid");
+    // Native regression: an inflated starting overlap reports distance zero
+    // and -sweepDirection, even while the actual capsules are clear. With
+    // three knife/hand proxies this previously starved withdrawal for seconds.
+    Proxy withdrawing[3]={longShape,longShape,longShape};
+    for(auto& p:withdrawing)p.geometry.radius=.05f;
+    auto nativeInflation=[&](const WorldCollisionQuery::Transform& pose,const Proxy& p,Vec direction,
+        float distance,float inflation,WorldCollisionQuery::Hit& hit,bool& blocked){
+        if(!world(pose,p,direction,distance,inflation,hit,blocked))return false;
+        if(inflation>0&&blocked&&hit.distance<0){hit.distance=0;hit.normal=Mul(direction,-1);}
+        return true;
+    };
+    start=At(.052f,0,0,pi*.5f);
+    const float withdrawalPosition[]={.352f,0,0};
+    auto spin=HandFingerPose::Transform({std::sin(.6f),0,0,std::cos(.6f)},withdrawalPosition);
+    auto turn=At(0,0,0,pi*.5f);desired=Product(turn,spin);desired.m[3]=.352f;desired.m[7]=0;
+    result=Resolve(start,desired,withdrawing,3,nativeInflation);
+    Require(result.valid&&!result.budgetLimited,"rotating withdrawal does not starve its query budget");
+    Require(!std::memcmp(result.pose.m,desired.m,sizeof(desired.m)),"clear rotating withdrawal reaches the exact requested pose in one frame");
+    Require(result.queries<=32,"rotating withdrawal retains the shared query cap");
     Limits budget;budget.queries=2;
     result=Resolve(start,desired,&longShape,1,world,budget);
     Require(result.valid&&result.budgetLimited&&result.queries==2,"exhaustion retains checked pose");
