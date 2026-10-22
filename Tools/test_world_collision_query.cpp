@@ -1,0 +1,68 @@
+#include "../ThirdParty/3Dmigoto/DirectX11/WorldCollisionQuery.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+using namespace WorldCollisionQuery;
+static unsigned checks=0;
+static void Require(bool value,const char* text){++checks;if(!value){std::fprintf(stderr,"FAIL: %s\n",text);std::exit(1);}}
+struct Shape {const void* const* table;std::uint64_t base=0;const void* owner=nullptr;std::uint8_t flags=3;FilterData data;};
+static std::uint8_t* Flags(const void* object,std::uint8_t* out){*out=static_cast<const Shape*>(object)->flags;return out;}
+static FilterData* Data(const void* object,FilterData* out){*out=static_cast<const Shape*>(object)->data;return out;}
+struct Controller {const void* const* table;bool character=false;};
+static bool Character(const void* owner){return static_cast<const Controller*>(owner)->character;}
+static unsigned sweepCalls=0,lockCalls=0,unlockCalls=0;
+static bool bad=false;
+static bool nanNormal=false;
+static bool NativeSweep(const void*,const Capsule*,const Transform*,const Vec*,float,
+    Buffer* buffer,const std::uint16_t* flags,const FilterData* filter,Filter*,const void* cache,float inflation){
+    ++sweepCalls;Require(*flags==0x207&&filter->flags==7&&!cache&&inflation==0,"query ABI flags and parameters");
+    buffer->hasBlock=true;buffer->block.actor=buffer;buffer->block.shape=buffer;
+    buffer->block.distance=bad?2.f:-.02f;buffer->block.normal={0,1,0};
+    if(nanNormal){const float n=std::numeric_limits<float>::quiet_NaN();buffer->block.normal={n,n,n};}
+    using Final=void(*)(Buffer*);reinterpret_cast<Final>(const_cast<void*>(buffer->vtable[1]))(buffer);
+    return true;
+}
+static void NativeLock(const void*,const char* file,unsigned line){Require(!file&&!line,"native read lock args");++lockCalls;}
+static void NativeUnlock(const void*){++unlockCalls;}
+int main(){
+    const void* shapeTable[34]={};shapeTable[19]=reinterpret_cast<void*>(&Data);shapeTable[33]=reinterpret_cast<void*>(&Flags);
+    const void* controllerTable[1]={};Controller player{controllerTable},npc{controllerTable,true},prop{shapeTable};
+    Shape shape{shapeTable};Filter filter;filter.shapeFlags=Flags;filter.shapeFilter=Data;filter.controller=&player;filter.controllerVtable=controllerTable;filter.characterOwner=Character;
+    std::uint16_t flags=7;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"solid blocks");
+    shape.flags=6;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"trigger excluded");
+    shape.flags=2;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"query-only shape excluded");
+    shape.flags=3;shape.owner=&player;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"player excluded by native ownership");
+    shape.owner=&npc;shape.data.words[0]=70;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"NPC blocks ordinary hand or gun");
+    filter.blade=true;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"blade NPC exception");
+    npc.character=false;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"native actor ownership is also required");npc.character=true;
+    shape.owner=&prop;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"group alone cannot exempt prop");
+    shape.owner=&npc;shape.data.words[0]=0;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"controller-shaped owner alone cannot exempt prop");
+    filter.playerShape=&shape;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"explicit player shape excluded");filter.playerShape=nullptr;
+    const void* unknown[34]={};shape.table=unknown;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0&&filter.faulted,"unknown ABI invalidates query");shape.table=shapeTable;
+    const void* sceneTable[99]={};sceneTable[87]=reinterpret_cast<void*>(&NativeSweep);sceneTable[97]=reinterpret_cast<void*>(&NativeLock);sceneTable[98]=reinterpret_cast<void*>(&NativeUnlock);
+    struct Object {const void* const* table;} object{sceneTable};
+    Scene scene;scene.object=&object;scene.sweep=NativeSweep;scene.lock=NativeLock;scene.unlock=NativeUnlock;
+    Require(scene.Valid(),"supported scene table");
+    Capsule capsule;capsule.radius=.04f;Transform pose;Hit hit;bool blocked=false;
+    {ReadScope scope(scene);
+        Require(Query(scene,filter,capsule,pose,{0,-1,0},0,0,hit,blocked)&&blocked&&hit.distance==-.02f,"zero-distance signed overlap survives ABI");
+        bad=true;Require(!Query(scene,filter,capsule,pose,{0,-1,0},1,0,hit,blocked),"out-of-range result rejected");bad=false;
+        nanNormal=true;const auto ambiguous=Query(scene,filter,capsule,pose,{0,-1,0},0,0,hit,blocked);
+        Require(!ambiguous&&ambiguous.ambiguousOverlap,"coincident signed MTD is distinguished without accepting its NaN normal");
+        Require(!Query(scene,filter,capsule,pose,{0,-1,0},1,0,hit,blocked).ambiguousOverlap,"ordinary invalid sweep cannot invoke overlap recovery");nanNormal=false;
+        const auto before=sweepCalls;
+        Require(!Query(scene,filter,capsule,pose,{0,-2,0},1,0,hit,blocked)&&sweepCalls==before,"invalid direction avoids native call");
+        pose.q[3]=2;Require(!Query(scene,filter,capsule,pose,{0,-1,0},1,0,hit,blocked)&&sweepCalls==before,"invalid orientation avoids native call");
+    }
+    Require(lockCalls==1&&unlockCalls==1,"one lock covers multiple queries");
+    // Independent raw-byte fixture for the observed x64 callback offsets.
+    Buffer buffer;unsigned char bytes[96]={};
+    const float position[]={11,12,13},normal[]={0,0,1},distance=-.125f;
+    std::memcpy(bytes+36,position,12);std::memcpy(bytes+48,normal,12);std::memcpy(bytes+60,&distance,4);bytes[72]=1;
+    std::memcpy(&buffer,bytes,sizeof(bytes));
+    Require(buffer.hasBlock&&buffer.block.position.y==12&&buffer.block.normal.z==1&&buffer.block.distance==-.125f,"measured byte fixture decodes correctly");
+    std::printf("PASS: native world query %u checks\n",checks);return 0;
+}

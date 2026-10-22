@@ -161,6 +161,21 @@ int main(){
     check(handFrame.Store(submitted,newView,correction,head,eyeOffsets[0],1,100,3,2,7,11,bad));
     check(!handFrame.referenceValid);check(!handFrame.ItemFromReference(child,renderB,nativeB,pointB));
     close(renderA,renderB,12);close(nativeA,nativeB,16);close(pointA,pointB,3);
+    // A moving contact surface can displace the visible item while its physical
+    // hand remains still. Native/render origins follow contact; qualification
+    // samples stay byte-identical to the original unblocked tracking frame.
+    float rawEye[12];MountMultiply(correction,submitted,rawEye);
+    PhysicalThrowables::HandFrame contactA,contactB;
+    float displaced[12];std::memcpy(displaced,submitted,sizeof(displaced));displaced[3]+=.25f;displaced[7]-=.1f;
+    check(contactA.Store(submitted,newView,correction,head,eyeOffsets[0],1,100,3,2,7,11,reference,rawEye));
+    check(contactB.Store(displaced,newView,correction,head,eyeOffsets[0],1,101,3,2,7,11,reference,rawEye));
+    check(!std::memcmp(contactA.trackingFromModel,contactB.trackingFromModel,sizeof(contactA.trackingFromModel)));
+    check(std::memcmp(contactA.worldFromModel,contactB.worldFromModel,sizeof(contactA.worldFromModel))!=0);
+    check(contactA.ItemFromReference(child,renderA,nativeA,pointA));
+    check(contactB.ItemFromReference(child,renderB,nativeB,pointB));
+    close(pointA,pointB,3);check(std::memcmp(renderA,renderB,sizeof(renderA))!=0);
+    std::memcpy(bad,rawEye,sizeof(bad));bad[0]=std::numeric_limits<float>::quiet_NaN();
+    check(!contactB.Store(displaced,newView,correction,head,eyeOffsets[0],1,101,3,2,7,11,reference,bad));
     // Independent rotating-point control: map actual point displacement, then
     // compare with native omega x native lever. A polar-vector spin sign fails.
     for(unsigned n=0;n<24;++n){

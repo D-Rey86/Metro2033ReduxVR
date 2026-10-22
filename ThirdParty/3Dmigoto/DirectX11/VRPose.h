@@ -441,8 +441,12 @@ namespace VRPose {
 #endif
 	bool GetWeaponRotationDelta(float out[9]);
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-    void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation);
+    void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation,const float* bounds=nullptr);
     bool GetControllerWeaponAffine(float out[12],float meshScale);
+    void SetWorldCollisionWeaponScale(float scale);
+    bool IsWorldCollisionEnabled();
+    bool GetWorldHandBounds(unsigned family,bool left,const float* palette,unsigned floats,float out[6]);
+    bool ConstrainWorldHandInEyeChart(bool left,float parent[12],const float bounds[6],const float reference[12],unsigned family,float outDelta[12]);
     bool GetSharedWeaponLegacyCorrection(float out[12]);
     bool GetLegacyWeaponRotationDelta(float out[9]);
 #endif

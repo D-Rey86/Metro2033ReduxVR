@@ -165,7 +165,7 @@ private:
 	// splitting triangles (which breaks skinning at the wrist).
 	bool BeginLeftHandBonePalette(bool rigidInstanceOnly = false,
 		bool prologueSkeleton = false, bool lateGameSkeleton = false,
-		bool lateVisibleSkeleton = false);
+		bool lateVisibleSkeleton = false,unsigned collisionFamily = ~0u);
 	bool BeginRightHandBonePalette(bool postClothingSkeleton = false, bool lateVisibleSkeleton = false);
 	bool SubstituteLeftHandCompletedInstance(UINT indexCount,
 		bool survivalAnalog = false, bool survivalTimerHand = false);

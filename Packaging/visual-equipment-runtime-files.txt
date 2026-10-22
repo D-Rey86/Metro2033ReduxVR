@@ -1,5 +1,6 @@
 # Required by the accepted body equipment renderer; runtime data is not stored in Git.
 # Deliberately excludes captures, reports, calibration overrides and development payloads.
+weapon_collision_shapes.bin
 VisualGestures/approved-native-charger/body/cb5.bin
 VisualGestures/approved-native-charger/body/cb8.bin
 VisualGestures/approved-native-charger/body/indices.bin

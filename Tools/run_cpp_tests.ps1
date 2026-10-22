@@ -18,6 +18,10 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_world_contact.cpp'; Extra = @() },
+    @{ Source = 'test_world_collision_query.cpp'; Extra = @() },
+    @{ Source = 'test_weapon_collision_geometry.cpp'; Extra = @() },
+    @{ Source = 'test_world_collision_rig.cpp'; Extra = @() },
     @{ Source = 'test_controller_weapon_mount.cpp'; Extra = @(); Fixture = @('fixtures/weapon_native_palms_20261015.bin','fixtures/runtime_attachment_components_20261012.bin','fixtures/approved_vr_weapon_aim_2026-10-21.txt') },
     @{ Source = 'test_hand_arm_fit.cpp'; Extra = @() },
     @{ Source = 'test_lighter_fuse_ignition.cpp'; Extra = @() },

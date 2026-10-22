@@ -6,6 +6,7 @@
 #include "VRPose.h"
 #include "ControllerMenuAxes.h"
 #include "SharedWeaponCalibration.h"
+#include "WorldCollisionNative.h"
 #if defined(METRO_PHYSICAL_THROWABLES)
 #include "PhysicalThrowables.h"
 #include "PhysicalThrowableSpace.h"
@@ -4227,6 +4228,9 @@ namespace VRPose {
 			&& snapshot.recenter == GetControllerRecenterGeneration();
 	}
 #if defined(METRO_PHYSICAL_THROWABLES)
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    static bool WorldHandTrackingEyeParent(bool right,const EquipmentSnapshot& snapshot,float out[12]);
+#endif
     static SRWLOCK sPhysicalHandFrameLock=SRWLOCK_INIT;
     static PhysicalThrowables::HandFrame sPhysicalHandFrames[2];
     static void StorePhysicalThrowableHand(const EquipmentSnapshot& snapshot,bool right,const float parent[12],const float* reference){
@@ -4238,9 +4242,13 @@ namespace VRPose {
         ReleaseSRWLockShared(&sPhysicalHandFrameLock);
         if(published)return;
         PhysicalThrowables::HandFrame next;
+        float trackingEye[12];const float* trackingParent=nullptr;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(WorldHandTrackingEyeParent(right,snapshot,trackingEye))trackingParent=trackingEye;
+#endif
         if(G->vrCachedViewValid&&G->vrStereoParamsValid&&(right?snapshot.rightValid:snapshot.leftValid))
             next.Store(parent,G->vrCachedView3x4,G->vrViewCorrection3x4,snapshot.head,G->vrEyeOffsetView[0],
-                TrackingWorldScale(),snapshot.frame,snapshot.recenter,device,snapshot.body.epoch,generation,reference);
+                TrackingWorldScale(),snapshot.frame,snapshot.recenter,device,snapshot.body.epoch,generation,reference,trackingParent);
         AcquireSRWLockExclusive(&sPhysicalHandFrameLock);sPhysicalHandFrames[hand]=next;ReleaseSRWLockExclusive(&sPhysicalHandFrameLock);
     }
     bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out){
@@ -18428,6 +18436,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	typedef void *(*tHelsingArrowFactory)(void *factoryContext);
 	static tHelsingArrowFactory trampoline_HelsingArrowFactory = NULL;
 	static bool BuildVRWorldProjectileOrigin(const float *nativeOrigin, float out[4]);
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+	static void ConstrainWorldWeaponPoint(float point[3]);
+#endif
 	static bool BuildVRWorldBarrelDirection(float out[3]);
 	typedef void *(*tHelsingArrowTransformCopy)(void *destination, void *source);
 	static tHelsingArrowTransformCopy trampoline_HelsingArrowTransformCopy = NULL;
@@ -19511,6 +19522,12 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					+ controllerRelativeToHead[0] * viewBasis[2]
 					+ controllerRelativeToHead[1] * viewBasis[5]
 					+ controllerRelativeToHead[2] * viewBasis[8];
+				// This point was rebuilt from raw tracking above, so apply the
+				// same world contact delta as the gun exactly once. Ordinary
+				// firearms retain their accepted native-origin policy.
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+				ConstrainWorldWeaponPoint(out);
+#endif
 			}
 		}
 		return isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
@@ -23158,8 +23175,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	}
 
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
+static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],unsigned long long generation,const float* bounds);
 #include "NativeWeaponPoseRuntime.inl"
 #include "NativeWeaponLocomotion.inl"
+#include "WorldCollisionRuntime.inl"
 #endif
 
     bool GetLegacyWeaponRotationDelta(float out[9]);

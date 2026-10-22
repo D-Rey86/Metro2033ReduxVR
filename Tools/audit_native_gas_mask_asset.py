@@ -34,7 +34,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def audit(path):
+def audit(path, lod_index=0):
     raw = path.read_bytes()
     top = chunks(raw)
     require(len(top[1]) == 64 and top[1][0] in (22, 23),
@@ -42,13 +42,15 @@ def audit(path):
     version = top[1][0]
     require(top[1][1] in (2, 3, 4, 13), "Expected skeleton model or direct mesh")
     if top[1][1] == 4:
+        require(lod_index == 0, "Direct mesh has only one LOD")
         require(9 in top, "Direct skinned mesh lacks parts")
         lods = {0: top[9]}
         groups = [(0, {1: top[1], 9: top[9]})]
     else:
         lods = chunks(top[15])
         require(set(lods) == {0, 1, 2}, "Unexpected LOD container")
-        groups = [(group_id, chunks(group)) for group_id, group in chunks(lods[0]).items()]
+        require(lod_index in lods, "Missing requested LOD")
+        groups = [(group_id, chunks(group)) for group_id, group in chunks(lods[lod_index]).items()]
     report = {'schema': 1, 'source': str(path.resolve()), 'sha256': digest(raw),
               'evidence': 'STATIC archive bytes; no runtime shader/state proof',
               'coordinate_policy': 'Packed native integers, no Blender transform or rescaling',
@@ -109,7 +111,7 @@ def audit(path):
                 'packed_bounds': [[min(a) for a in bounds], [max(a) for a in bounds]],
                 'streams': {name: {'bytes': len(data), 'sha256': digest(data)}
                             for name, data in streams[key].items()}})
-    require(report['parts'], "No LOD0 geometry")
+    require(report['parts'], "No requested LOD geometry")
     return report, streams
 
 
