@@ -4,6 +4,10 @@ C09 failed Dustin's October 22 gameplay recording and is superseded. The full 99
 
 Branch: `codex/weapon-collision`, based on accepted C127/main `b94f431`. Nothing has been merged, pushed or published. C127 remains the accepted recovery baseline.
 
+**Game-version correction after closeout:** Steam automatically installed the Next-Gen update at 10:13–10:15 on October 22, after the final tested game exited. This replaced supported 1.0.0.3 with unsupported 1.0.0.4 while leaving C11 intact. The later flat-in-headset report had successful OpenVR initialization but no recorded stereo scene transition. Steam is now set to its official `metro_2033_redux_legacy` branch (build 3790582); executable `183EF652…14E15` and PhysX `90A48DE6…6D327` exactly match the tested versions, and all 155 existing runtime assets plus the C11 pair/catalogue match. The initial final installation receipt checked mod files but missed the concurrent native-game update. New evidence is in `Builds/vr-startup-20261022`.
+
+A post-restoration isolated SteamVR check failed in the compositor before Metro launched, with GPU-fence failures and matching Windows NVIDIA driver events. Only that task-owned private session was stopped. No post-restoration game/headset success is claimed; the original C11 gameplay evidence applies to these restored exact binaries. Do not repeat GPU-failing launches or change global driver/runtime settings without new evidence. The Galaxy XR/SteamVR setup remains the user's documented hardware path.
+
 ## Candidate and installation
 
 Game: `H:/Games/Steam/steamapps/common/Metro 2033 Redux`.
