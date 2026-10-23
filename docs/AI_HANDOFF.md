@@ -1,3 +1,13 @@
+## C16 weapon collision follow-up - 2026-10-23
+
+Read [the collision handoff](HANDOFF_WEAPON_COLLISION_TEST_2026-10-22.md) first
+for the current installed build, lower-crate diagnosis, cache/fallback fixes,
+clean runtime checks, blade damage evidence, performance limits and rollback.
+C16 supersedes the C127 installed-state statements below. The source remains on
+`codex/weapon-collision`; this is a local candidate, with no push/publication.
+Physical Galaxy XR/SteamVR acceptance remains necessary. Normal settings/saves
+are preserved; private simulator runtime and test game are closed at closeout.
+
 ## C127 release closeout — 2026-10-21
 
 Start [the integrated handoff](HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md).

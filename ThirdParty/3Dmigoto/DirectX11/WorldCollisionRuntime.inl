@@ -4,7 +4,10 @@ static SRWLOCK lock=SRWLOCK_INIT;
 static WeaponCollisionGeometry::Catalogue catalogue;
 static WorldCollisionNative::GunBinding gun;
 static WorldCollisionNative::Context native;
+static WorldStaticNative::Cache staticGeometry;
 static WorldCollisionRig::History histories[3]; // free left, free right, gun rig
+static WorldStaticContact::Bounds roleRegions[3];
+static unsigned roleRegionFrames[3]={~0u,~0u,~0u};
 static Affine headCorrections[3];
 static Affine requestedEyeParents[2];static unsigned requestedFrames[2]={~0u,~0u};
 static unsigned contextFrame=~0u;
@@ -66,10 +69,32 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
     auto& history=histories[role];
     if(history.valid&&history.frame==G->frame_no&&history.identity==key)return true;
     WorldContact::Limits limits;limits.skin=.002f*key.scale;limits.maximumRecovery=1.5f*key.scale;
+    WorldStaticContact::Bounds region;float reach=0;
+    for(unsigned i=0;i<count;++i)reach=(std::max)(reach,proxies[i].Reach());
+    region.Include(Position(desired),reach+limits.maximumRecovery);
+    if(history.valid&&history.identity==key)region.Include(Position(history.pose),reach+limits.maximumRecovery);
+    roleRegions[role]=region;roleRegionFrames[role]=G->frame_no;
+    for(unsigned other=0;other<3;++other){const auto& h=histories[other];const auto& k=h.identity;
+        if(other!=role&&h.valid&&G->frame_no-roleRegionFrames[other]<=1
+            &&k.scene==key.scene&&k.controller==key.controller&&k.generation==key.generation
+            &&k.epoch==key.epoch&&k.recenter==key.recenter&&k.scale==key.scale&&roleRegions[other].valid){
+            region.Include(roleRegions[other].low);region.Include(roleRegions[other].high);
+        }
+    }
+    // Spatial/resource locks must never nest inside the PhysX scene read lock.
+    // A missing/overflowed supplementary cache must not disable the native
+    // collision path that already protects walls, dynamic props and characters.
+    const bool haveStaticGeometry=staticGeometry.GatherGuarded(native,G->frame_no,region,key.scale);
+    unsigned queries=0;
     auto oracle=[&](const WorldCollisionQuery::Transform& pose,const Proxy& proxy,Vec direction,float distance,float inflation,
         WorldCollisionQuery::Hit& hit,bool& blocked){
         native.filter.blade=proxy.blade;
-        return WorldCollisionQuery::Query(native.scene,native.filter,proxy.geometry,pose,direction,distance,inflation,hit,blocked);
+        if(queries==limits.queries)return WorldCollisionQuery::Answer(false,false,0,true);
+        ++queries;
+        const auto sceneAnswer=WorldCollisionQuery::Query(native.scene,native.filter,proxy.geometry,pose,direction,distance,inflation,hit,blocked);
+        if(!sceneAnswer||!haveStaticGeometry)return sceneAnswer;
+        auto answer=staticGeometry.Query(pose,proxy.geometry,direction,distance,inflation,hit,blocked,queries,limits.queries);
+        ++answer.cost;return answer;
     };
     auto run=[&](){return history.Solve(G->frame_no,key,desired,proxies,count,oracle,limits);};
     if(!WorldCollisionNative::Locked(native,run)){history.Reset();return false;}

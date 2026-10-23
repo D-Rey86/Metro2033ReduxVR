@@ -106,8 +106,11 @@ template<class Oracle> class Solver {
         WorldCollisionQuery::Hit& hit,bool& blocked,bool* ambiguous=nullptr){
         if(ambiguous)*ambiguous=false;
         if(result_.queries==limits_.queries){result_.budgetLimited=true;return false;}
-        ++result_.queries;const WorldCollisionQuery::Answer answer=oracle_(NativePose(Product(pose,proxies_[i].local)),proxies_[i],
+        const WorldCollisionQuery::Answer answer=oracle_(NativePose(Product(pose,proxies_[i].local)),proxies_[i],
             direction,distance,inflation,hit,blocked);
+        if(answer.cost>limits_.queries-result_.queries){result_.budgetLimited=true;return false;}
+        result_.queries+=answer.cost;
+        if(answer.budgetLimited){result_.budgetLimited=true;return false;}
         if(ambiguous)*ambiguous=answer.ambiguousOverlap;return answer;
     }
     bool RecoverAmbiguous(unsigned i,float& recovered){

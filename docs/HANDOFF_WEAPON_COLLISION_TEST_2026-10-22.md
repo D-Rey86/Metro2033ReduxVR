@@ -1,6 +1,235 @@
-# Weapon collision correction — ongoing follow-up
+# Weapon collision correction — C16 local candidate
 
-## October 23 continuation state
+## Current installed state — October 23, 2026
+
+C16 is installed with collision automatically enabled on `codex/weapon-collision`.
+The lower crate with logs behind/right of the starting save now participates in
+hand, gun and held-knife collision. C13 remains the reversible baseline. This is
+a local candidate, not a public release or physical-headset acceptance claim.
+
+Candidate: `Builds/weapon-collision-20261022/candidates/c16-bounded-static-refresh`.
+
+- DLL: `CAF0D1ECDDDA56B5AFB0F1CD325E5E3C65373F4E574ABA041A4C8EE38026BEB3`
+- PDB: `8D164CB41E3E0138DE23A1F2F65EE1529E86A51274497C9BD302DBB0570D0E98`
+- Catalogue: `E1FA0BD9D3F67D1415ACF9865A4847FF9ECE9C748DF6FA342E66EFFE0A6D43B2`
+
+Steam legacy build 3790582 / EXE 1.0.0.3 remains installed. Next-Gen support stays
+deferred. C14–C16 do not change alignment, aim calibration, native melee damage,
+motion thresholds, blade samples, stereo resources or runtime resolution policy.
+The C13 local-body and NPC blade filter corrections remain in place.
+
+## Diagnosis and final implementation
+
+The exact lower crate is shipped entity 64273 (`st_l05_grizmond_1329`), model
+`static/covers/covers_woodcase_021`, Lost Tunnels. Its authored `04 04` tail skips
+native body creation; its live CStatic `+110` body is null. All three PhysX scenes
+and both physical/relaxed sweep controls miss the lower face. Its original cooked
+triangle meshes hit it. This is not a scene-selection or trigger-filter problem.
+Whether the player can walk through the crate was not established.
+
+`WorldStaticNative.h` supplements native scene sweeps using the engine's spatial
+AABB query and cooked-mesh cache. Only visible exact CStatic instances without a
+native body qualify. The callback snapshots authored transforms and retains asset
+name tokens under the spatial read lock. Resource lookup/release occurs after
+that lock; cooked resources are strongly retained. Positive orthogonal SRT is
+preserved exactly. Reflection, shear and unsupported contracts are rejected.
+No native scene actor/body is inserted or changed.
+
+The independent lower-face control hits at 0.396273285 m; signed penetration
+controls agree within 1.2 micrometers. Scene and mesh sweeps share the existing
+32-call narrowphase budget. One additional shared local spatial lookup serves the
+active roles and both eyes; bounds reject irrelevant mesh parts before sweeping.
+
+C16's spatial coverage is rebuilt from current/previous-frame role demands;
+only same-frame requests expand an existing result. It no longer accumulates
+distant geometry while walking or remains stuck with an overflowed search area.
+The 101-step walking control remains local. A live cache control recovers from
+a failed 100 m request to a valid local request with 13 candidates next frame.
+Supplementary cache failure preserves ordinary native wall/prop/NPC collision.
+
+The cache is fixed at 456,776 bytes: 64 nearby instances, 128 resources and 64
+parts/resource, with negative lookups cached. Overflow or unsupported resources
+fall back to native scene collision. This is not coverage proof for every
+decorative model in every level. There are no new GPU resources, hot-path heap
+allocations, global searches, duplicate eye solves or per-frame diagnostic strings.
+
+## Verification
+
+Private evidence is under `Builds/weapon-collision-round2-20261022`; no proof DLL,
+instrumentation or private OpenVR registry is installed into the game.
+
+- All 63 C++ programs and all self-contained public-source tests pass, including
+  1,125 focused geometry/cache-policy checks. Default Release and the isolated
+  `MetroControllerGripHands=false` build pass binary diagnostic audits. All 260
+  sealed production inputs still match the tested C16 build.
+- Clean C16 crate hand/gun cycles: 2,700 coherent snapshots, all histories valid;
+  left/gun constrained 1,040/1,370 times; maximum 32 calls; final clear with one/four
+  queries (`c16-01-crate-cycles.jsonl`).
+- Clean C16 held-knife crate cycles: 2,696 coherent snapshots, all left/right
+  histories valid; constrained 950/1,061 times; geometry identity 5 confirms the
+  three-proxy knife rig; final clear after withdrawal/release with one query
+  (`c16-01-knife-crate.jsonl`). Both eye images were inspected. Darkness limits
+  fine visual assessment.
+- Final fresh, uninstrumented C16 process: four translating/rotating wall cycles,
+  2,401 coherent snapshots, all left/gun histories valid; constrained 851/887
+  times; maximum 32 calls; both final histories clear with one query
+  (`c16-02-walls.jsonl`, `c16-02-wall-summary.json`). Module inventory excludes
+  private proof/Frida modules. Stereo startup and original-save loading pass.
+- Earlier C14 clean crate/knife/wall controls and normal checkpoint reload pass.
+  Private controls passed 16 contacts and 16 rotating withdrawals. Across 1,000
+  local lookups, nine initial cache loads stayed at nine; mean lookup was
+  0.003696 ms. This instrumented micro-control is not a headset FPS claim.
+- C15's live fault control deliberately disabled supplementary geometry. Native
+  hand/gun wall collision stayed valid, capped at 32 calls and cleared on retreat.
+  C16 retains that fallback branch unchanged.
+
+### Blade damage
+
+The five original blade samples include exact base and tip. Ordinary C13 traces
+proved tip sample 4 (origin match 0.0404 mm, health 1 to -2.4) and base sample 0
+(match 0.599 mm, health 1 to -0.7). C16 leaves that melee code unchanged.
+
+Current C16 ordinary forward and side-on strokes caused native health loss too.
+The forward fixture aimed with the tip, but its actual damage matches sample 3
+at 0.1205 mm; it is not labelled an exact-tip proof. The side-on trace has 25.9 mm
+of native camera/world-conversion offset and is not used for exact attribution.
+
+The three interior samples were individually isolated in the private process:
+only the selected original ray was forwarded, with no origin, direction, range
+or native collision-filter changes. Measured native health subtraction:
+
+| Blade fraction | Sample | Before | After |
+| --- | --- | --- | --- |
+| 25% | 1 | 1 | -2.4000001 |
+| 50% | 2 | 0.972973585 | 0.292973578 |
+| 75% | 3 | 0.292973578 | -0.387026429 |
+
+These are damage-path controls, not claims that each interior sample naturally
+won the first hit with all five rays active. Private controls suppressed AI-to-AI
+and incoming player damage, retained player-to-NPC damage, and did not write NPC
+health. A temporary NPC-capsule experiment was restored before these three tests;
+the release filter remains unchanged. Several failed fixtures were limited by
+nearby props/hand contact, moving targets or preparation inside a contact. No
+speculative damage/collision change was deployed from them. All five rays were
+restored and normal process exit removed all instrumentation. See
+`c16-blade-damage-summary.json` and its referenced raw receipts.
+
+### Frame timing and remaining physical acceptance
+
+Matched clean-process trials use the same save camera/torch state, controller
+poses, private null-HMD runtime and 2268×2520 eye size. C13 has 1,919/1,922 frames;
+C16 sequential samples 03/04 have 1,919/1,922. C16 samples 01/02 are excluded
+because the timing fixtures briefly overlapped. Reload-position and older
+resolution samples are also excluded.
+
+C13 frame-ready medians: 9.058/9.247 ms; p95: 10.810/10.689; p99: 11.727/11.615.
+C16 medians: 9.227/9.263 ms; p95: 10.642/10.520; p99: 11.580/11.174.
+GPU medians vary: C13 4.932/5.356 ms; C16 5.782/5.431 ms. These measurements do
+not establish zero overhead or performance across hardware. The necessary added
+cost is a shared local spatial query plus bounded mesh sweeps. Full distributions
+are in `c16-matched-timing-summary.json`.
+
+Galaxy XR/SteamVR physical wrist feel, actual controller motion and fine stereo
+occlusion still require Dustin's headset use. Native runtime traces, simulator
+input and mirror inspection cannot substitute for that final acceptance.
+Other headsets and AMD/NVIDIA hardware have not all been runtime tested.
+
+## Preservation and rollback
+
+The task-owned game and private null-HMD runtime are closed after final checks.
+C16 stays installed and enabled for a normal Galaxy XR launch. Normal OpenVR/
+SteamVR settings, saves and native binaries are hash-checked against
+`before-lower-crate-attribution-20261023/manifest.json`; only the intended DLL/PDB
+and Steam's LastPlayed metadata differ. The separately captured active AppData
+`user.cfg` is checked too. Only task-created `xbox_net_data` knife-test counters
+were restored, with the pre-restoration file backed up; all other fields were
+byte-identical. Preserve later user changes over older snapshots.
+
+C13's matching DLL/PDB/catalogue remain at
+`Builds/weapon-collision-20261022/candidates/c13-npc-body-blade`.
+Rollback when Metro is closed by restoring that matching pair and catalogue;
+C13 DLL is `11DD45AB12A5A90CB7686A11C3C171B055E637760B8AF9DE6C192F08C8D05888`.
+Do not install the isolated no-grip build or restore save/SteamVR snapshots as
+part of DLL rollback. No push or publication was performed.
+
+The records below are historical intermediate states. Installed-state claims
+and pending items in those records are superseded by this C16 section.
+
+
+
+## Earlier C14 adapter verification (historical)
+
+C14 (`CCAB0578E75AB8F78C8D9889330B457BB2FD1AAC021205AB5AF11139319DCB43`)
+implements collision against nearby CStatic props whose native physics body is
+absent. The candidate pair/catalogue is preserved in
+`Builds/weapon-collision-20261022/candidates/c14-static-cooked-geometry`.
+C13 remains the reversible baseline; temporary C13 timing-control installations
+are recorded separately. Final installed state and NPC/performance checks are
+still pending at this documentation update.
+
+The lower crate is shipped entity 64273, `st_l05_grizmond_1329`, using
+`static/covers/covers_woodcase_021` in Lost Tunnels. Its authored tail bytes `04 04`
+select false / category 4 / false at native `8FA310`, deliberately skipping body
+creation. The live CStatic instance has a null `+110` body. All three PhysX scenes
+were queried; physical and relaxed filters both miss its lower face. The old
+60-row nearby list was incomplete, but the replacement all-scene probe emitted
+all 13 nearby actor rows. Changing scene selection or including triggers is not
+supported by that evidence.
+
+C14 reuses native spatial AABB lookup `8F4D90` (center and half extents, not min/max)
+and the native cooked-mesh cache `73B810`. Only exact CStatic spatial/entity types,
+visible models, and absent native bodies qualify. The spatial callback snapshots
+transforms and retains interned asset names. Resource lookup happens after its
+read lock; the engine's name interface is represented by a retained name snapshot,
+so engine entities and visuals are not retained across that lock. Native cooked
+resources remain strongly referenced in a bounded 128-entry cache; 64 nearby
+instances are allowed. Negative lookups are cached. Scene changes invalidate the
+cache, and every frame refreshes nearby instance transforms/visibility. Positive
+orthogonal SRT is preserved exactly; reflection/shear is rejected rather than
+approximated. World bounds come from the cooked meshes, not visible-box guesses.
+
+Direct PhysX geometry sweeps use the original meshes and signed MTD flag `0207`.
+The lower-face sphere control hits at 0.396273285 m (radius 0.01 m); independent
+penetration controls agree within 1.2 micrometers. No native scene actor/body is
+created, no native player/NPC collision is changed, and no new render resources,
+placement, aim, damage, motion thresholds or blade sampling changes are included.
+One shared spatial broadphase result serves hands/gun/eyes; only intersecting mesh
+parts receive narrowphase queries. Scene and mesh sweeps share the existing
+32-query solve budget, now accounted as actual native calls. The spatial lookup
+is additional and shared, outside that narrowphase budget. Release code contains
+no measurement counters, scans, captures or per-frame diagnostic strings.
+
+Verification so far:
+
+- All 63 C++ programs and all self-contained public-source tests pass, including
+  919 new transform, bounds, hit-selection and native-query-budget checks. Default
+  Release and its binary diagnostic-marker audit pass.
+- Private live adapter controls passed 16 contacts and 16 rotating withdrawals.
+  Across 1,000 repeated lookups, nine mesh-cache loads stayed at nine; lookup mean
+  was 0.003696 ms. This instrumented micro-control is not a headset FPS claim.
+- Clean C14 PID 39652 passed two lower-crate hand/gun cycles: 2,999 coherent snapshots,
+  all left/gun histories valid, 872/1,285 constrained snapshots, maximum 32 native
+  narrowphase calls, both final histories unconstrained with one query.
+- Four clean translating/rotating wall cycles passed: 1,800 coherent snapshots,
+  all left/gun histories valid, 836/856 constrained, final clear with one/two queries.
+- Held-knife lower-crate cycles passed: 3,299 coherent snapshots, all left/right
+  histories valid, 823/950 constrained, maximum 32 queries, final clear with one
+  query. Geometry identity 5 confirms the three-proxy knife profile was active.
+  Both eye contact images were inspected. Darkness limits fine visual assessment.
+- Normal checkpoint reload completed. Earlier C14 timing samples 01/02 followed
+  a reload at a different camera position and are excluded from a matched-build
+  comparison; fresh-launch timing comparison is underway. Physical-headset and
+  additional live NPC blade-region verification remain pending.
+
+Private evidence/replay tools are under
+`Builds/weapon-collision-round2-20261022`; none is in the game installation or
+release source. All protected save/settings/native binaries stayed unchanged
+through the first clean candidate run; Steam updated only LastPlayed in its
+appmanifest. The separately captured active AppData `user.cfg` also stayed byte
+identical through normal exit. Preserve later user changes over older snapshots.
+
+## Earlier C13 continuation record (historical)
+
 
 The C11 handoff below is historical. C13 is currently installed for continued
 validation on `codex/weapon-collision`; this follow-up is **not complete**.
@@ -26,7 +255,7 @@ collision proxies. These simulator checks do not establish physical-headset
 acceptance, complete blade damage, or the specific reported first-crate case.
 
 Remaining work: finish intermediate blade contact checks,
-identify the exact reported crate and its missing surface, and complete physical
+fix the confirmed lower crate's collision-query miss, and complete physical
 headset acceptance. Clean regression and controlled performance checks are
 recorded below. A sampled native knife modifier read ruled out distance
 falloff as the explanation for the missed tip hit. First-impact stroke consumption
@@ -131,10 +360,34 @@ or complete visual-asset attribution. See `c13-08-008-physical.json`,
 `c13-08-011-rays.json`, `c13-08-026-low-native.json`,
 `c13-08-027-low-native-hits.json` and `c13-08-028-final-native-hits.json`.
 
-This narrows the lower-crate case but does not establish that it is Dustin's
-reported first crate or identify a safe production replacement for the missing
-surface. Confirm that object before building visual-asset collision. No blanket
-filter, primitive, world transform, damage, or native-object mutation was deployed.
+Dustin subsequently confirmed that the reported object is this lower crate.
+Do not ask for its identification again or treat that as a stopping condition.
+No blanket filter, primitive, world transform, damage, or native-object mutation
+was deployed.
+
+The subsequent background archive investigation identifies authored entity
+64273, `st_l05_grizmond_1329`, model `static/covers/covers_woodcase_021`, in
+`2033/l05_lost_tunnel`. Its exact authored matrix places the visible crate under
+the separately identified dynamic logs (`static_4732`, `drova_01`). The model
+and `.nxcform33x` both contain the lower face. Offline triangle intersections
+using the measured live query origin/direction hit the rendered face at
+0.40712 m, the first cooked mesh at 0.40712 m, and its separate collision part
+at 0.41697 m. The same lower live scene sweep instead continued 2.20735 m.
+Evidence: private `lower-crate-near-entities.json`,
+`lower-crate-asset-comparison.json`, and extracted source hashes. The level
+decoder independently validates all 1,168 direct static visual bounds against
+their vertex streams within the file's 0.00101 m padding. This is STATIC asset
+and authored-instance evidence; live crate-actor attribution remains open.
+
+An audit also found that `scene-physical-shapes.cpp` prints at most 60 nearby
+shape rows, and the prior result reaches that limit. Its whole-scene flag
+histogram and later per-actor shape-cap check remain valid, but the absence of
+a crate row cannot establish that its actor is missing. The native physics
+singleton has three scenes; only the controller scene was queried previously.
+A new private one-shot `scene-crate-audit` diagnostic compiles successfully,
+compares all scenes, and reports nearby output truncation explicitly. It has
+not yet been run. No production change is justified until this discriminator
+resolves whether the issue is scene selection, filtering, or missing registration.
 Intermediate blade-sample gameplay coverage and physical-headset acceptance also
 remain open. Do not describe this candidate as fully tested or release-ready.
 

@@ -7,6 +7,7 @@
 #include "ControllerMenuAxes.h"
 #include "SharedWeaponCalibration.h"
 #include "WorldCollisionNative.h"
+#include "WorldStaticNative.h"
 #if defined(METRO_PHYSICAL_THROWABLES)
 #include "PhysicalThrowables.h"
 #include "PhysicalThrowableSpace.h"

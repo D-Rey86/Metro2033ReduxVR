@@ -133,7 +133,9 @@ struct ReadScope {
 inline bool Finite(Vec a) { return std::isfinite(a.x)&&std::isfinite(a.y)&&std::isfinite(a.z); }
 struct Answer {
     bool valid,ambiguousOverlap;
-    Answer(bool ok=false,bool ambiguous=false):valid(ok),ambiguousOverlap(ambiguous){}
+    unsigned cost;bool budgetLimited;
+    Answer(bool ok=false,bool ambiguous=false,unsigned queries=1,bool exhausted=false)
+        :valid(ok),ambiguousOverlap(ambiguous),cost(queries),budgetLimited(exhausted){}
     operator bool()const{return valid;}
 };
 // The caller already holds one read lock for the entire solve. No allocation,

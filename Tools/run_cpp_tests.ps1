@@ -19,6 +19,7 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 
 $tests = @(
     @{ Source = 'test_world_contact.cpp'; Extra = @() },
+    @{ Source = 'test_world_static_contact.cpp'; Extra = @() },
     @{ Source = 'test_world_collision_query.cpp'; Extra = @() },
     @{ Source = 'test_weapon_collision_geometry.cpp'; Extra = @() },
     @{ Source = 'test_world_collision_rig.cpp'; Extra = @() },

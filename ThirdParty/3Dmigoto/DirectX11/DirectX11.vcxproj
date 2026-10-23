@@ -127,6 +127,8 @@
     <ClInclude Include="NativeWeaponLocomotion.inl" />
     <ClInclude Include="WeaponCollisionGeometry.h" />
     <ClInclude Include="WorldCollisionNative.h" />
+    <ClInclude Include="WorldStaticContact.h" />
+    <ClInclude Include="WorldStaticNative.h" />
     <ClInclude Include="WorldCollisionQuery.h" />
     <ClInclude Include="WorldCollisionRig.h" />
     <ClInclude Include="WorldCollisionRuntime.inl" />
