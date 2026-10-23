@@ -25,9 +25,10 @@ inspected. A later instrumented pickup confirmed a held knife and all three
 collision proxies. These simulator checks do not establish physical-headset
 acceptance, complete blade damage, or the specific reported first-crate case.
 
-Remaining work: finish base/intermediate blade contact checks,
-identify and reproduce the exact reported crate pose, and finish regression and
-performance checks. A sampled native knife modifier read ruled out distance
+Remaining work: finish intermediate blade contact checks,
+identify the exact reported crate and its missing surface, and complete physical
+headset acceptance. Clean regression and controlled performance checks are
+recorded below. A sampled native knife modifier read ruled out distance
 falloff as the explanation for the missed tip hit. First-impact stroke consumption
 and sparse blade samples remain hypotheses; neither has been changed without a
 discriminating runtime result. The prior instrumented C12 exit was restored to C11
@@ -68,7 +69,7 @@ control (stroke 3) is separate and does not establish visible tip contact. The
 successful ordinary stroke 7 used its original controller-derived rays. A
 read-only hardware watchpoint identified the real health subtraction after
 earlier effect/impact guards proved insufficient; no actor-health memory writes
-were enabled. A fresh uninjected run is still required after research.
+were enabled. Fresh uninjected post-research checks are recorded below.
 
 Stroke 11 later produced an authoritative base-sample impact (sample 0 of 5,
 origin match within 0.000599 m). The native health handler applied 1.7 damage
@@ -79,6 +80,83 @@ fixture pass. See `physical-middle03-summary.json`. Other lateral attempts
 were constrained or missed moving targets; they do not prove interior coverage.
 No production motion thresholds, damage multipliers or blade sample counts
 were changed.
+
+A subsequent diagnostic process stalled after loading an experimental early
+health-event gate and a one-time room-query probe. Its preserved thread dump
+(`c13-controlled07-hang.dmp`) places hot thread 29752 in the engine's reader
+spin loop at `+75AD50`; it does not establish which operation left the lock held.
+That run is excluded from stability, timing and later visual evidence. The
+installed C13 files were unchanged. The stalled task-owned process was stopped,
+and fresh uninjected process 10800 reached stereo gameplay. Four further
+translating/rotating wall cycles produced 3,300 coherent snapshots: left-hand
+and gun histories both ended valid, unconstrained and at one query; maximum
+queries remained 32. See `c13-clean07-walls-summary.json`. Research controls
+remain absent from the game installation.
+
+The uninjected October 23 performance comparison contains two samples per build
+(3,964 C13 frames and 3,964 C11 frames), identical controller poses, the original
+checkpoint, and native camera coordinates matching within 0.000008 m. C13 median
+GPU times were 4.928/4.953 ms and frame-ready times 8.971/9.329 ms; C11 measured
+4.941/5.519 ms and 8.956/9.294 ms. Both builds varied between samples, including
+the unchanged C11 GPU path. Their frame-time distributions overlap and this
+control does not establish a consistent C13 slowdown. It does not measure
+physical-headset allocation pressure or prove performance in changing combat.
+Raw samples and percentiles are in `c11-c13-performance-preliminary.json` and
+the referenced CSV files. C11 was installed only for this comparison, after a
+fresh backup of the C13 pair, and C13 was then restored with exact hash checks.
+
+The later controlled process 38144 used the previously stable `+233940` health
+control, not the stalled run's early health-event gate. It exposed a repeatable
+lower-face pass-through at the low crate with stacked logs behind/right of the
+starting position. `front-contact02` keeps both synthetic-controller pose leases
+alive throughout both eye captures; the earlier first capture let its leases
+expire between eyes and cannot serve as a stereo comparison. The repeated
+contact images and read-only histories are `c13-08-near-crate02-*` and
+`c13-08-centered-crate-*` in private evidence. Thirteen matched source/final
+palette triplets keep all 1,109 tested visible left-hand vertices inside the
+existing collision envelope, with no palm/finger palette changes.
+
+Walking toward that area stopped the player, but the lower hand-height query
+paths miss its visible front. A one-time locked native actor/shape enumeration
+found 7,586 shapes (7,238 flags 3, 304 trigger flags 6, 44 disabled flags 0),
+and no simulation-only flags-1 shapes. Standard sphere sweeps, ordinary rays
+and two-sided rays at the measured lower height all continue to geometry farther
+behind the visible face. Thus merely admitting query-only shapes or adding a
+raycast flag has no supporting counterexample. A controlled native melee-query
+pair submitted at world Y=1.54317 and Y=2.24317 with the same X/Z/direction and
+1.5 m range produced only the upper log hit (travel 0.44008 m); a later callback
+drain confirmed no delayed lower hit. The diagnostic stroke cannot claim
+production damage. These are native query controls, not a natural knife swing
+or complete visual-asset attribution. See `c13-08-008-physical.json`,
+`c13-08-011-rays.json`, `c13-08-026-low-native.json`,
+`c13-08-027-low-native-hits.json` and `c13-08-028-final-native-hits.json`.
+
+This narrows the lower-crate case but does not establish that it is Dustin's
+reported first crate or identify a safe production replacement for the missing
+surface. Confirm that object before building visual-asset collision. No blanket
+filter, primitive, world transform, damage, or native-object mutation was deployed.
+Intermediate blade-sample gameplay coverage and physical-headset acceptance also
+remain open. Do not describe this candidate as fully tested or release-ready.
+
+After the research process exited through the native menu, fresh uninjected
+process 9284 reached stereo gameplay and completed another four translating and
+rotating wall cycles. Its 2,699 coherent snapshots kept left/gun histories valid;
+both ended unconstrained at one query and stayed within the 32-query limit.
+Both final eye images were inspected. `c13-clean09-modules.json` contains no
+research module or Frida agent, and all 120 sealed production inputs still match.
+See `c13-clean09-walls-summary.json` and `c13-source-seal-final.json`. This closes
+the post-research clean smoke test, while the remaining crate/interior/headset
+limitations above continue to apply.
+
+At this continuation stop, C13 and its matching PDB/catalogue are installed with
+collision automatically enabled. The game and task-owned private SteamVR runtime
+are closed. The final audit preserves the resumed save/settings hashes and normal
+OpenVR/SteamVR configuration; only Steam's appmanifest changed during ordinary
+play. Legacy build 3790582 and both native module hashes remain correct. No old
+save or global setting was restored. Installation hashes and outstanding work are
+in `Builds/weapon-collision-round2-20261022/installed-final.json`; detailed file
+comparisons are in `audit-final.json`. Work is local on `codex/weapon-collision`,
+with no push, publication or merge.
 
 Exploratory box queries are not a replacement candidate: the downward native
 box sweep worked, but its initial-overlap positive control did not block. The
