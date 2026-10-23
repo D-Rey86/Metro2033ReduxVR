@@ -10,6 +10,16 @@ static std::uint8_t* Flags(const void* object,std::uint8_t* out){*out=static_cas
 static FilterData* Data(const void* object,FilterData* out){*out=static_cast<const Shape*>(object)->data;return out;}
 struct Controller {const void* const* table;bool character=false;};
 static bool Character(const void* owner){return static_cast<const Controller*>(owner)->character;}
+struct Body {const void* const* table;const void* reference;};
+static const void* BodyReference(const void* owner,const void* type){
+    const auto* body=static_cast<const Body*>(owner);
+    return body&&body->table==type?body->reference:nullptr;
+}
+struct ActorReference {const void* controllerType;bool character;};
+static bool CharacterReference(const void* reference,const void* type){
+    const auto* actor=static_cast<const ActorReference*>(reference);
+    return actor&&actor->character&&actor->controllerType==type;
+}
 static unsigned sweepCalls=0,lockCalls=0,unlockCalls=0;
 static bool bad=false;
 static bool nanNormal=false;
@@ -38,6 +48,22 @@ int main(){
     filter.blade=true;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"blade NPC exception");
     npc.character=false;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"native actor ownership is also required");npc.character=true;
     shape.owner=&prop;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"group alone cannot exempt prop");
+    const void* bodyTable[1]={};ActorReference playerReference{controllerTable,true},npcReference{controllerTable,true};
+    filter.playerReference=&playerReference;filter.bodyVtable=bodyTable;filter.bodyReference=BodyReference;
+    Body body{bodyTable,&playerReference};shape.owner=&body;shape.data.words[0]=4;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"local animated body cannot block the blade");
+    filter.blade=false;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"local animated body cannot trap a hand or gun");
+    body.reference=&npcReference;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"nonlocal body collision is preserved");
+    filter.characterReference=CharacterReference;
+    filter.blade=true;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"blade passes verified NPC animated body parts");
+    filter.blade=false;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"hands and guns still collide with NPC body parts");
+    filter.blade=true;npcReference.character=false;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"non-character animated props block the blade");npcReference.character=true;
+    npcReference.controllerType=shapeTable;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"NPC body exception requires the concrete character controller");npcReference.controllerType=controllerTable;
+    body.reference=&playerReference;body.table=shapeTable;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"local reference alone cannot exempt an unknown shape owner");
+    filter.playerReference=nullptr;filter.bodyReference=nullptr;filter.blade=true;
     shape.owner=&npc;shape.data.words[0]=0;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"controller-shaped owner alone cannot exempt prop");
     filter.playerShape=&shape;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"explicit player shape excluded");filter.playerShape=nullptr;
     const void* unknown[34]={};shape.table=unknown;

@@ -6,6 +6,14 @@
 // dereferences engine objects. All offsets are supported-executable contracts.
 namespace WorldCollisionNative {
 using namespace WorldContact;
+inline const void* BodyReference(const void* owner,const void* type){
+    if(!owner||!type)return nullptr;
+    __try {
+        const auto p=static_cast<const unsigned char*>(owner);
+        if(*reinterpret_cast<const void*const*>(p)!=type)return nullptr;
+        return *reinterpret_cast<const void*const*>(p+0x20);
+    }__except(1){return nullptr;}
+}
 inline bool Character(const void* owner){
     if(!owner)return false;
     __try {
@@ -21,6 +29,16 @@ inline bool Character(const void* owner){
         return wrapper&&*reinterpret_cast<const void* const*>(wrapper+8)==owner;
     }__except(1){return false;}
 }
+inline bool CharacterReference(const void* reference,const void* controllerType){
+    if(!reference||!controllerType)return false;
+    __try {
+        const auto object=*static_cast<const unsigned char*const*>(reference);if(!object)return false;
+        const auto wrapper=*reinterpret_cast<const unsigned char*const*>(object-0xa0+0x4f8);if(!wrapper)return false;
+        const auto controller=*reinterpret_cast<const unsigned char*const*>(wrapper+8);
+        return controller&&*reinterpret_cast<const void*const*>(controller)==controllerType
+            &&*reinterpret_cast<const void*const*>(controller+0x80)==reference;
+    }__except(1){return false;}
+}
 struct Context {
     const unsigned char* game=nullptr;const unsigned char* physics=nullptr;
     const unsigned char* player=nullptr;void* controller=nullptr;void* capsule=nullptr;
@@ -32,14 +50,20 @@ inline bool Read(Context& out,const unsigned char* game,const unsigned char* phy
         static const unsigned char rootSignature[]={0x48,0x89,0x5c,0x24,0x20,0x55,0x48,0x83,0xec,0x40};
         static const unsigned char capsuleSignature[]={0x4c,0x89,0x81,0xf8,0,0,0};
         static const unsigned char sceneSignature[]={0x48,0x8b,0x93,0xf8,0,0,0};
+        static const unsigned char bodyTypeSignature[]={0x48,0x8d,0x41,0xf8,0xc3};
         if(std::memcmp(game+0x1fcaa0,rootSignature,sizeof(rootSignature))
             ||std::memcmp(game+0x89d408,capsuleSignature,sizeof(capsuleSignature))
-            ||std::memcmp(game+0x89d7d9,sceneSignature,sizeof(sceneSignature)))return false;
+            ||std::memcmp(game+0x89d7d9,sceneSignature,sizeof(sceneSignature))
+            ||std::memcmp(game+0x800c0,bodyTypeSignature,sizeof(bodyTypeSignature))
+            ||*reinterpret_cast<const void*const*>(game+0xbfe8a0+3*sizeof(void*))!=game+0x800c0)return false;
         const auto root=*reinterpret_cast<const unsigned char* const*>(game+0xd01ea8);if(!root)return false;
         const auto holder=*reinterpret_cast<const unsigned char* const*>(root+0x38);if(!holder)return false;
         const auto reference=*reinterpret_cast<const unsigned char* const*>(holder+0xa0);if(!reference)return false;
         const auto player=*reinterpret_cast<const unsigned char* const*>(reference);if(!player)return false;
         const auto p=player-0xa0;
+        const auto actorReference=*reinterpret_cast<const unsigned char*const*>(p+0xa0);
+        if(!actorReference||actorReference!=reference
+            ||*reinterpret_cast<const void*const*>(actorReference)!=p+0xa0)return false;
         const auto wrapper=*reinterpret_cast<const unsigned char* const*>(p+0x4f8);if(!wrapper)return false;
         auto controller=*reinterpret_cast<unsigned char* const*>(wrapper+8);if(!controller)return false;
         if(*reinterpret_cast<const void* const*>(controller)!=game+0xbfde30)return false;
@@ -55,6 +79,9 @@ inline bool Read(Context& out,const unsigned char* game,const unsigned char* phy
         value.filter.shapeFlags=reinterpret_cast<WorldCollisionQuery::ShapeFlags>(const_cast<unsigned char*>(physics)+0x7f8a0);
         value.filter.shapeFilter=reinterpret_cast<WorldCollisionQuery::ShapeFilter>(const_cast<unsigned char*>(physics)+0x7ece0);
         value.filter.characterOwner=Character;
+        value.filter.playerReference=actorReference;value.filter.bodyVtable=game+0xbfe8a0;
+        value.filter.bodyReference=BodyReference;
+        value.filter.characterReference=CharacterReference;
         out=value;return true;
     }__except(1){return false;}
 }

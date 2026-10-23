@@ -47,6 +47,8 @@ static_assert(sizeof(Buffer)==96&&offsetof(Buffer,block)==8&&offsetof(Buffer,has
 using ShapeFlags = std::uint8_t* (*)(const void*,std::uint8_t*);
 using ShapeFilter = FilterData* (*)(const void*,FilterData*);
 using CharacterOwner = bool (*)(const void*);
+using BodyReferenceFn = const void* (*)(const void*,const void*);
+using CharacterReferenceFn = bool (*)(const void*,const void*);
 struct Filter {
     const void* const* vtable;
     void* controller=nullptr;
@@ -55,6 +57,10 @@ struct Filter {
     ShapeFlags shapeFlags=nullptr;
     ShapeFilter shapeFilter=nullptr;
     CharacterOwner characterOwner=nullptr;
+    const void* playerReference=nullptr;
+    const void* bodyVtable=nullptr;
+    BodyReferenceFn bodyReference=nullptr;
+    CharacterReferenceFn characterReference=nullptr;
     bool blade=false,faulted=false;
     Filter() : vtable(Table()) {}
     static int Pre(Filter* self,const void*,const void* shape,const void*,std::uint16_t*) {
@@ -71,6 +77,16 @@ struct Filter {
         if(!(flags&1)||(flags&4))return 0;
         const void* owner=*reinterpret_cast<const void* const*>(static_cast<const std::uint8_t*>(shape)+16);
         if(shape==self->playerShape||(self->controller&&owner==self->controller))return 0;
+        // Native animated body parts have separate shapes/userData from the
+        // character controller. Exclude only the concrete body-part type whose
+        // managed actor reference is the current local player's reference.
+        const auto body=self->bodyReference?self->bodyReference(owner,self->bodyVtable):nullptr;
+        if(body&&body==self->playerReference)return 0;
+        // The blade must also pass the NPC's separate animated body shapes.
+        // A concrete body-part type alone does not identify a character: its
+        // managed actor must round-trip to a native character controller.
+        if(self->blade&&body&&self->characterReference
+            &&self->characterReference(body,self->controllerVtable))return 0;
         if(self->blade&&owner&&self->controllerVtable){
             FilterData data;
             if(self->shapeFilter(shape,&data)!=&data){self->faulted=true;return 0;}

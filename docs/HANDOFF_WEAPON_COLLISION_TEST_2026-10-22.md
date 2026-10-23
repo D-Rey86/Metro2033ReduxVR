@@ -1,4 +1,92 @@
-# Weapon collision correction — C11 test handoff
+# Weapon collision correction — ongoing follow-up
+
+## October 23 continuation state
+
+The C11 handoff below is historical. C13 is currently installed for continued
+validation on `codex/weapon-collision`; this follow-up is **not complete**.
+C13 DLL is `11DD45AB12A5A90CB7686A11C3C171B055E637760B8AF9DE6C192F08C8D05888`,
+with PDB `CDAA88C8ECCEDDAC62662D2A657982F9C5E060440CC2CF64AFDC28E1E92D6229`.
+Collision remains automatically enabled. Its fresh paired C11 backup and current
+settings/save manifest are in `Builds/weapon-collision-round2-20261022/before-c13`.
+Do not restore older saved progress or SteamVR settings over subsequent user changes.
+
+Live paired native queries established two omissions in C11's filter: the local
+player's separate animated body parts could obstruct hands/weapons, and NPC
+animated body parts could still block the knife blade despite the controller
+exception. C13 identifies these through the measured concrete body type and
+managed actor/controller ownership round trips. Ordinary hands/guns still block
+NPC bodies; non-character props and world geometry remain solid. No new scene
+queries, rendering resources or alignment transforms were added.
+
+The release build, all self-contained tests and release diagnostic-marker audit
+pass. Clean C13 startup reached stereo gameplay; repeated translating/rotating
+hand and gun contacts returned to unconstrained tracking, with both eye images
+inspected. A later instrumented pickup confirmed a held knife and all three
+collision proxies. These simulator checks do not establish physical-headset
+acceptance, complete blade damage, or the specific reported first-crate case.
+
+Remaining work: finish base/intermediate blade contact checks,
+identify and reproduce the exact reported crate pose, and finish regression and
+performance checks. A sampled native knife modifier read ruled out distance
+falloff as the explanation for the missed tip hit. First-impact stroke consumption
+and sparse blade samples remain hypotheses; neither has been changed without a
+discriminating runtime result. The prior instrumented C12 exit was restored to C11
+immediately and its dump preserved; it is not evidence that C13 has passed all
+startup/stability cases.
+
+The October 23 read-only resume audit found Metro/SteamVR closed, C13 intact,
+legacy build 3790582 and native module hashes unchanged, and all save files
+unchanged. Normal SteamVR settings and Steam's appmanifest changed since the
+October 22 snapshot and were preserved. Dustin subsequently authorized resumed
+runtime/desktop work. Evidence and replay fixtures are under
+`Builds/weapon-collision-round2-20261022`.
+
+An October 23 diagnostic audit invalidated the recent zero-submission knife
+traces: an observer patched native impact entry `+3D9360` before the mod's lazy
+installer checked its original signature. All three melee trampolines remained
+null. A fresh process with that observer removed installed all three hooks,
+updated motion state while held, and submitted native rays during deliberate
+controller strokes. No production threshold or damage change was justified by
+the invalid traces. That instrumented process later crashed inside
+`frida-agent.dll` during native combat; the dump and exact run are preserved and
+excluded from stability acceptance. Subsequent research uses a bounded native
+combat recorder instead of JavaScript callbacks on combat worker paths.
+
+The later ordinary-controller tip test succeeded on C13 without a production
+melee change. Stroke 7's authoritative impact matches sample 4 of 5 (the actual
+tip) within 0.000041 m of its submitted origin, with 0.02266 m travel. It is the
+only impact recorded for that stroke. The native health subtraction at `+233940`
+then applied 3.4 damage to the intended living NPC: health 1 became -2.4000001,
+followed by native death state -1. The fixture stopped advancing on the claim.
+Evidence: `physical-tip-02.csv`, `physical-tip02-native-combat.json` and
+`physical-tip02-summary.json` in the private round-two evidence folder.
+
+This is a controlled combat diagnostic, not clean release acceptance. Private
+native modules suppress non-player damage and protect the test player; they are
+absent from the installed C13 binary. The earlier five-ray redirected positive
+control (stroke 3) is separate and does not establish visible tip contact. The
+successful ordinary stroke 7 used its original controller-derived rays. A
+read-only hardware watchpoint identified the real health subtraction after
+earlier effect/impact guards proved insufficient; no actor-health memory writes
+were enabled. A fresh uninjected run is still required after research.
+
+Stroke 11 later produced an authoritative base-sample impact (sample 0 of 5,
+origin match within 0.000599 m). The native health handler applied 1.7 damage
+after native hit scaling, taking a second NPC from 1 to -0.700000048, then -1.
+The input fixture reached its controller-coordinate limit before that queued
+impact arrived, so this is evidence of base damage rather than a complete
+fixture pass. See `physical-middle03-summary.json`. Other lateral attempts
+were constrained or missed moving targets; they do not prove interior coverage.
+No production motion thresholds, damage multipliers or blade sample counts
+were changed.
+
+Exploratory box queries are not a replacement candidate: the downward native
+box sweep worked, but its initial-overlap positive control did not block. The
+first hand-box comparison also exhausted its diagnostic sample window before
+the attack. Neither establishes a safe geometry change. All geometry probes
+remain private, and a fresh process removes them before further validation.
+
+## Historical C11 handoff
 
 C09 failed Dustin's October 22 gameplay recording and is superseded. The full 99.782-second timeline was reviewed, including the final NPC/sticking sequence. C11 addresses three measured causes: the right-hand collision shape used a different bone palette from the visible hand; deferred sleeves/custom equipment retained foreground depth; and conservative rotating sweeps could permanently reject clear withdrawal.
 
