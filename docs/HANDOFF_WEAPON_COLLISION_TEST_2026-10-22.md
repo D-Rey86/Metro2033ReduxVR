@@ -1,4 +1,115 @@
-# Weapon collision correction — C16 local candidate
+# Weapon collision correction — C18 local candidate
+
+## Current installed state — October 23 follow-up
+
+C18 is installed on `codex/weapon-collision`, with collision enabled and IK arms
+enabled. It addresses the rear knife-entry obstruction, accumulated sleeve twist,
+and the measured zero-depth overlap that could trap a hand or weapon. The C16
+lower-crate implementation remains intact. This is a local test candidate; no
+push, publication or Next-Gen port was performed.
+
+- Candidate: `Builds/stealth-knife-arm-20261023/candidates/c18-ambiguous-overlap-recovery`.
+- DLL: `79AC2A7FA01078D1C9E8A968E52AE4356EDE88CC4FD3562688ED9448DCA7F4D2`.
+- PDB: `BC413523CB1F2D929E7A83DD098D5469EC4D7C3FC5845BE0818A4900B1A164EF`.
+- Catalogue remains `E1FA0BD9D3F67D1415ACF9865A4847FF9ECE9C748DF6FA342E66EFFE0A6D43B2`.
+- Install receipt: `Builds/stealth-knife-arm-20261023/install-c18.json`.
+- C16 rollback pair: fresh `baseline/030-d3d11.dll` and `baseline/031-d3d11.pdb`
+  under that folder; the immediately preceding C17 pair is in `before-c18-install`.
+
+The test-owned Metro process exited normally through Quit Game. Its isolated
+SteamVR simulator was closed. Normal OpenVR registration, SteamVR settings,
+Metro settings and saved games match the fresh pre-work baseline. Only the
+installed DLL/PDB and Steam's LastPlayed metadata differ. Native statistics
+changed by test kills were backed up and restored after exit, with all other
+configuration lines verified identical. No private proof DLL is installed into
+the game directory; injected probes existed only in the closed test process.
+
+### Diagnosis and changes
+
+The entire knife-holding rig shares one constrained parent. An NPC blocking its
+hand or grip can therefore hold back the blade even when the blade's own filter
+ignores that NPC. The knife-holding hand, grip and blade now ignore verified
+character controllers and their animated body parts. Exact ownership/type
+validation remains required. Other scenery still blocks the knife; ordinary
+free hands and guns retain their character collision behavior.
+
+The forearm's fractional twist bones previously consumed an indefinitely
+unwrapped wrist angle. A full wrist revolution could leave a fractional bone
+rotated 180 degrees at the original controller pose. Sleeve twist now stays in
+the principal +/-180-degree range and returns across that boundary with a bounded
+720-degree/second rate. Singular poses hold the previous valid value. The tracked
+palm, hand alignment and equipment targets are unchanged; equipment targets are
+captured before the sleeve deformation. One clock sample serves both arms/eyes.
+
+The snag was reproduced against a native one-sided world triangle mesh. Its
+zero-distance MTD query returned zero depth and exactly the opposite sweep
+direction as a fallback normal, so recovery could not move while withdrawal
+remained blocked. On that specific uninflated ambiguous overlap, C18 retries the
+same native scene/filter/capsule/pose with both-sided MTD. Only a valid measured
+negative depth replaces the conservative contact. Ordinary sweeps are unchanged.
+The extra call is charged to the existing 32-call budget; no additional camera,
+render texture, global search, allocation or per-frame diagnostic was added.
+
+### Verification and limits
+
+Private evidence is in `Builds/stealth-knife-arm-20261023`.
+
+- Watched the complete 38.899-second October 23 video through the final frame;
+  all 2,334 frames decoded and the full temporal sheets were reviewed.
+- Default Release and the isolated no-grip/shared-body build pass binary audits.
+  All 63 C++ programs and the Python/source/discovery suite pass. All 260 sealed
+  production inputs still match the tested C18 build. Only five production
+  source files differ from C16; blade geometry, native damage, motion thresholds,
+  calibration, stereo resources and runtime resolution policy remain unchanged.
+- Called the installed production NPC filter against 60 character body parts,
+  15 controllers and 2,644 other solid shapes: no knife-rig NPC blockers, all
+  2,644 other solids retained, no filter faults. C16 blocked all 75 NPC shapes
+  for the hand/grip in the corresponding control.
+- Called the installed production overlap query on the measured trapped shape:
+  one-call control returned the original zero-depth blocker; the budgeted retry
+  returned a finite -0.245273 m depth. The solver moved 1.24221 m with five calls,
+  stopping at subsequent real scenery rather than crossing it.
+- Actual C18 rear knife entry produced native type-3 damage, 0.7 to -2.7 health;
+  the recorded impact origin was behind the NPC and travel followed its forward
+  direction. No knife collision blockers were recorded during that stroke.
+  Another moving-target stroke produced 1.02 native damage and killed its target.
+  These demonstrate entry and native damage, not an unaware-AI stealth-kill
+  acceptance test. No damage multiplier or artificial instant kill was added.
+- The earlier C17 isolated tip control hit from sample 4 of 5 and caused 3.4
+  native damage; a rear control hit from sample 3 of 5 and caused 0.255 damage.
+  C18 retains that exact five-sample blade/motion/damage code. The C18 moving-
+  target run contacted nearer the blade base, so it is not counted as another
+  isolated tip-only proof.
+- Repeated two full wrist turns per arm: 2,927 right and 2,938 left fresh valid
+  samples; sleeve values remained bounded. Both-eye images at 0/180/360/540/720
+  degrees were inspected; full turns returned consistently without retained
+  winding. Hand/equipment invariance checks also pass.
+- Held-knife crate contact/rotation/withdrawal: 2,278 coherent snapshots, all
+  histories valid, maximum 32 calls; knife identity 5 confirmed 947 held samples.
+  Both hands constrained against scenery and the held rig ended clear before
+  release. Both-eye contact images were inspected.
+- Gun crate cycles: 1,799 coherent snapshots; left hand constrained 298 times and
+  released. Raised gun withdrawal then gave 720/720 valid, clear samples. Four
+  lateral wall cycles gave 2,272 valid snapshots, maximum 32 calls; left hand
+  released. The low gun endpoint in that crate-facing lateral test remained at
+  real scenery contact, so it is not counted as a clear gun endpoint. Passive
+  recording also confirmed supplementary cooked-mesh contacts missed by the
+  native scene, preserving the lower-crate path.
+- Clean C18 timing before diagnostic injection: 1,919 frames, 2268x2520 per eye,
+  same scene/camera/poses/health: new-frame median/p95/p99 =
+  9.009/10.445/11.202 ms. C16 control medians were 9.001-9.436 ms, p95
+  10.464-10.929 ms and p99 11.102-11.669 ms. No material slowdown was observed
+  in these controls. Private standby settings differed between some controls;
+  see `timing-final-c18-summary.json` and the per-run metadata. This is not a
+  physical-headset, cross-GPU or zero-cost performance claim.
+
+The remaining acceptance is physical Galaxy XR/SteamVR feel: a controlled
+unaware rear stab, wrist comfort and natural contact/withdrawal gestures. Saved
+simulator poses and native traces cannot establish those physical sensations or
+guarantee every AI awareness state or decorative model. Launch normally with
+the headset's SteamVR runtime; no private simulator override is needed.
+
+## Previous C16 handoff — retained evidence
 
 ## Current installed state — October 23, 2026
 

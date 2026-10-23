@@ -4,7 +4,7 @@
 // No palm/upper-arm target changes. Caller owns continuity and reset epochs.
 namespace ArmForearmTwist06 {
 using namespace ArmGeometryCore06;
-inline bool ApplySide(unsigned side,float targets[4][12],const float wrist[12],const double* previous,double* angle,bool* held){
+inline bool ApplySide(unsigned side,float targets[4][12],const float wrist[12],const double* previous,double seconds,double* angle,bool* held){
     if(side>1||!targets||!wrist||!angle||!held)return false;
     const auto* bindings=Bindings();if(!bindings)return false;float staged[4][12];memcpy(staged,targets,sizeof(staged));double next;bool nextHeld=false;
     {
@@ -18,7 +18,7 @@ inline bool ApplySide(unsigned side,float targets[4][12],const float wrist[12],c
         const double length=Length(limb);if(!Normalize(limb,axis))return false;
         float inverse[12];if(!NativeVisualReplay::MountInverse(mappedPalm.m,inverse))return false;
         const Affine residual=HandFingerPose::Multiply(desired,A(inverse));
-        if(!HandArmRetarget::ContinuousTwist(residual,axis,previous,next,nextHeld))return false;
+        if(!HandArmRetarget::BoundedSleeveTwist(residual,axis,previous,seconds,next,nextHeld))return false;
         for(unsigned i=0;i<2;++i){
             const auto joint=A(targets[first+i]);if(!HandFingerPose::Rigid(joint))return false;
             double amount=Dot(Subtract(P(joint),P(lower)),axis)/length;

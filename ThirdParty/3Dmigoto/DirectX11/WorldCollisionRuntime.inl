@@ -85,16 +85,17 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
     // A missing/overflowed supplementary cache must not disable the native
     // collision path that already protects walls, dynamic props and characters.
     const bool haveStaticGeometry=staticGeometry.GatherGuarded(native,G->frame_no,region,key.scale);
+    native.filter.knifeRig=role<2&&count==3;
     unsigned queries=0;
     auto oracle=[&](const WorldCollisionQuery::Transform& pose,const Proxy& proxy,Vec direction,float distance,float inflation,
         WorldCollisionQuery::Hit& hit,bool& blocked){
         native.filter.blade=proxy.blade;
         if(queries==limits.queries)return WorldCollisionQuery::Answer(false,false,0,true);
-        ++queries;
-        const auto sceneAnswer=WorldCollisionQuery::Query(native.scene,native.filter,proxy.geometry,pose,direction,distance,inflation,hit,blocked);
+        const auto sceneAnswer=WorldCollisionQuery::Query(native.scene,native.filter,proxy.geometry,pose,direction,distance,inflation,hit,blocked,limits.queries-queries);
+        queries+=sceneAnswer.cost;
         if(!sceneAnswer||!haveStaticGeometry)return sceneAnswer;
         auto answer=staticGeometry.Query(pose,proxy.geometry,direction,distance,inflation,hit,blocked,queries,limits.queries);
-        ++answer.cost;return answer;
+        answer.cost+=sceneAnswer.cost;return answer;
     };
     auto run=[&](){return history.Solve(G->frame_no,key,desired,proxies,count,oracle,limits);};
     if(!WorldCollisionNative::Locked(native,run)){history.Reset();return false;}

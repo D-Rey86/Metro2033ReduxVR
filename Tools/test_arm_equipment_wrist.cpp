@@ -43,7 +43,7 @@ int main(int argc,char** argv){
             frame.segments[1].rigid=A(joints[1]);
             Check(StretchAtPivot(frame.segments[1].rigid,stretchAxes[0][1],stretchFactors[0][1],frame.segments[1].deformed));
             Affine actual;Check(ArmEquipment::Pose(frame,placement,actual));Near(actual,expected);
-            double angle;bool held;Check(ArmForearmTwist06::ApplySide(0,joints,wrist.m,nullptr,&angle,&held));
+            double angle;bool held;Check(ArmForearmTwist06::ApplySide(0,joints,wrist.m,nullptr,1./90,&angle,&held));
             for(unsigned i=0;i<12;++i)if(std::fabs(joints[1][i]-neutral[1][i])>.05f)skinMoved=true;
             ArmEquipment::Placement restored;Check(ArmEquipment::Relative(frame,1,actual,restored));Near(restored.local,placement.local);
         }

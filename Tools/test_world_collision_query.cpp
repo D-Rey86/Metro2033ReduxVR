@@ -23,11 +23,17 @@ static bool CharacterReference(const void* reference,const void* type){
 static unsigned sweepCalls=0,lockCalls=0,unlockCalls=0;
 static bool bad=false;
 static bool nanNormal=false;
-static bool NativeSweep(const void*,const Capsule*,const Transform*,const Vec*,float,
+static bool zeroFallback=false,retryMissing=false;
+static bool NativeSweep(const void*,const Capsule*,const Transform*,const Vec* direction,float distance,
     Buffer* buffer,const std::uint16_t* flags,const FilterData* filter,Filter*,const void* cache,float inflation){
-    ++sweepCalls;Require(*flags==0x207&&filter->flags==7&&!cache&&inflation==0,"query ABI flags and parameters");
+    ++sweepCalls;Require((*flags==0x207||(*flags==0x287&&zeroFallback&&distance==0&&inflation==0))&&filter->flags==7&&!cache,"query ABI flags and parameters");
     buffer->hasBlock=true;buffer->block.actor=buffer;buffer->block.shape=buffer;
     buffer->block.distance=bad?2.f:-.02f;buffer->block.normal={0,1,0};
+    if(zeroFallback){
+        buffer->block.distance=*flags==0x287?-.495141804f:0;
+        buffer->block.normal=*flags==0x287?Vec{0,0,1}:Vec{-direction->x,-direction->y,-direction->z};
+        if(*flags==0x287&&retryMissing)buffer->hasBlock=false;
+    }
     if(nanNormal){const float n=std::numeric_limits<float>::quiet_NaN();buffer->block.normal={n,n,n};}
     using Final=void(*)(Buffer*);reinterpret_cast<Final>(const_cast<void*>(buffer->vtable[1]))(buffer);
     return true;
@@ -46,6 +52,10 @@ int main(){
     shape.owner=&npc;shape.data.words[0]=70;
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"NPC blocks ordinary hand or gun");
     filter.blade=true;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"blade NPC exception");
+    filter.blade=false;filter.knifeRig=true;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"knife-holding hand and grip pass NPC controller");
+    shape.owner=&prop;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"knife rig still collides with category-6 props");
+    shape.owner=&npc;filter.knifeRig=false;filter.blade=true;
     npc.character=false;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"native actor ownership is also required");npc.character=true;
     shape.owner=&prop;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"group alone cannot exempt prop");
     const void* bodyTable[1]={};ActorReference playerReference{controllerTable,true},npcReference{controllerTable,true};
@@ -57,6 +67,11 @@ int main(){
     filter.characterReference=CharacterReference;
     filter.blade=true;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"blade passes verified NPC animated body parts");
     filter.blade=false;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"hands and guns still collide with NPC body parts");
+    filter.knifeRig=true;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"knife-holding hand and grip pass verified NPC body parts");
+    npcReference.character=false;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"knife rig retains animated-prop collision");
+    npcReference.character=true;filter.knifeRig=false;
     filter.blade=true;npcReference.character=false;
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"non-character animated props block the blade");npcReference.character=true;
     npcReference.controllerType=shapeTable;
@@ -79,6 +94,19 @@ int main(){
         nanNormal=true;const auto ambiguous=Query(scene,filter,capsule,pose,{0,-1,0},0,0,hit,blocked);
         Require(!ambiguous&&ambiguous.ambiguousOverlap,"coincident signed MTD is distinguished without accepting its NaN normal");
         Require(!Query(scene,filter,capsule,pose,{0,-1,0},1,0,hit,blocked).ambiguousOverlap,"ordinary invalid sweep cannot invoke overlap recovery");nanNormal=false;
+        zeroFallback=true;auto calls=sweepCalls;
+        auto recovered=Query(scene,filter,capsule,pose,{1,0,0},0,0,hit,blocked,2);
+        Require(recovered&&blocked&&recovered.cost==2&&sweepCalls==calls+2&&hit.distance==-.495141804f&&hit.normal.z==1,"back-face zero-depth overlap obtains measured MTD and counts both calls");
+        calls=sweepCalls;recovered=Query(scene,filter,capsule,pose,{1,0,0},0,0,hit,blocked,1);
+        Require(recovered&&blocked&&recovered.cost==1&&sweepCalls==calls+1&&hit.distance==0,"one remaining query retains conservative contact without exceeding budget");
+        calls=sweepCalls;recovered=Query(scene,filter,capsule,pose,{1,0,0},1,0,hit,blocked,2);
+        Require(recovered&&blocked&&recovered.cost==1&&sweepCalls==calls+1&&hit.distance==0,"forward sweep keeps its original result");
+        calls=sweepCalls;recovered=Query(scene,filter,capsule,pose,{1,0,0},0,.01f,hit,blocked,2);
+        Require(recovered&&blocked&&recovered.cost==1&&sweepCalls==calls+1,"inflated rotation envelope cannot invoke depenetration retry");
+        retryMissing=true;calls=sweepCalls;recovered=Query(scene,filter,capsule,pose,{1,0,0},0,0,hit,blocked,2);
+        Require(recovered&&blocked&&recovered.cost==2&&sweepCalls==calls+2&&hit.distance==0,"missing retry MTD cannot remove the original blocker");retryMissing=false;zeroFallback=false;
+        calls=sweepCalls;recovered=Query(scene,filter,capsule,pose,{1,0,0},0,0,hit,blocked,2);
+        Require(recovered&&blocked&&recovered.cost==1&&sweepCalls==calls+1&&hit.distance==-.02f,"defined signed overlaps do not add a query or change normal");
         const auto before=sweepCalls;
         Require(!Query(scene,filter,capsule,pose,{0,-2,0},1,0,hit,blocked)&&sweepCalls==before,"invalid direction avoids native call");
         pose.q[3]=2;Require(!Query(scene,filter,capsule,pose,{0,-1,0},1,0,hit,blocked)&&sweepCalls==before,"invalid orientation avoids native call");

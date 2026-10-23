@@ -61,7 +61,7 @@ struct Filter {
     const void* bodyVtable=nullptr;
     BodyReferenceFn bodyReference=nullptr;
     CharacterReferenceFn characterReference=nullptr;
-    bool blade=false,faulted=false;
+    bool blade=false,knifeRig=false,faulted=false;
     Filter() : vtable(Table()) {}
     static int Pre(Filter* self,const void*,const void* shape,const void*,std::uint16_t*) {
         if(!shape||!self->shapeFlags||!self->shapeFilter){self->faulted=true;return 0;}
@@ -82,12 +82,14 @@ struct Filter {
         // managed actor reference is the current local player's reference.
         const auto body=self->bodyReference?self->bodyReference(owner,self->bodyVtable):nullptr;
         if(body&&body==self->playerReference)return 0;
-        // The blade must also pass the NPC's separate animated body shapes.
+        // The complete knife-holding rig must pass NPCs: a hand/grip blocker
+        // otherwise holds back the shared parent and prevents blade entry.
+        // Free hands and guns retain ordinary character collision.
         // A concrete body-part type alone does not identify a character: its
         // managed actor must round-trip to a native character controller.
-        if(self->blade&&body&&self->characterReference
+        if((self->blade||self->knifeRig)&&body&&self->characterReference
             &&self->characterReference(body,self->controllerVtable))return 0;
-        if(self->blade&&owner&&self->controllerVtable){
+        if((self->blade||self->knifeRig)&&owner&&self->controllerVtable){
             FilterData data;
             if(self->shapeFilter(shape,&data)!=&data){self->faulted=true;return 0;}
             // Metro's category-6 physical controller owns its shape through
@@ -141,10 +143,10 @@ struct Answer {
 // The caller already holds one read lock for the entire solve. No allocation,
 // logging, runtime lookup, cache search or repeated lock per proxy/query.
 inline Answer Query(const Scene& scene,Filter& filter,const Capsule& capsule,
-    const Transform& pose,Vec direction,float distance,float inflation,Hit& hit,bool& blocked) {
+    const Transform& pose,Vec direction,float distance,float inflation,Hit& hit,bool& blocked,unsigned budget=1) {
     blocked=false;
     const float length=direction.x*direction.x+direction.y*direction.y+direction.z*direction.z;
-    if(!Finite(pose.p)||!Finite(direction)||!std::isfinite(length)||std::fabs(length-1)>1.e-3f
+    if(!budget||!Finite(pose.p)||!Finite(direction)||!std::isfinite(length)||std::fabs(length-1)>1.e-3f
         ||!std::isfinite(distance)||distance<0||!std::isfinite(inflation)||inflation<0
         ||capsule.type!=2||!std::isfinite(capsule.radius)||capsule.radius<=0
         ||!std::isfinite(capsule.halfHeight)||capsule.halfHeight<0)return false;
@@ -167,6 +169,29 @@ inline Answer Query(const Scene& scene,Filter& filter,const Capsule& capsule,
     if(!Finite(hit.normal))return Answer(false,hit.distance<0&&distance==0&&inflation==0
         &&std::isnan(hit.normal.x)&&std::isnan(hit.normal.y)&&std::isnan(hit.normal.z));
     if(std::fabs(normal-1)>1.e-2f||hit.distance>distance+1.e-3f)return false;
-    blocked=true;return true;
+    blocked=true;
+    // Metro's one-sided world meshes can report an initial overlap with zero
+    // depth and the fallback -sweepDirection normal even with MTD requested.
+    // That is not a usable surface normal: it can block every withdrawal.
+    // Retry only that uninflated overlap, using the same scene/filter/pose.
+    // Both-sided MTD supplies a measured escape; ordinary sweeps stay unchanged.
+    const float opposing=hit.normal.x*direction.x+hit.normal.y*direction.y+hit.normal.z*direction.z;
+    if(budget>1&&distance==0&&inflation==0&&hit.distance==0&&opposing<-.99999f){
+        Buffer retry;const std::uint16_t recoveryFlags=0x287;
+        filter.faulted=false;
+        scene.sweep(scene.object,&capsule,&pose,&direction,0,&retry,&recoveryFlags,&data,&filter,nullptr,0);
+        if(filter.faulted||retry.count||retry.touches||retry.capacity)return Answer(false,false,2);
+        if(retry.hasBlock){
+            const auto& recovered=retry.block;
+            const float recoveredNorm=recovered.normal.x*recovered.normal.x+recovered.normal.y*recovered.normal.y+recovered.normal.z*recovered.normal.z;
+            if(!recovered.actor||!recovered.shape||!std::isfinite(recovered.distance)
+                ||!Finite(recovered.normal)||std::fabs(recoveredNorm-1)>1.e-2f||recovered.distance>1.e-3f)
+                return Answer(false,false,2);
+            // An unavailable MTD keeps the original conservative contact.
+            if(recovered.distance<0)hit=recovered;
+        }
+        return Answer(true,false,2);
+    }
+    return true;
 }
 }
