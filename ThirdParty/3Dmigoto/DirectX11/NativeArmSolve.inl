@@ -27,6 +27,8 @@ static float bodyView[12]={},shouldersBody[2][3]={},shouldersView[2][3]={},clavi
 static unsigned long long bodyEpoch=0;static bool bodyReady=false,inferredFit=false;static float inferredCentre[3]={};
 static unsigned previousFrame[2]={~0u,~0u},previousGeneration[2]={~0u,~0u};static unsigned long long previousEpoch[2]={};
 static bool twistValid[2]={};static double twistAngles[2]={};
+static double twistSeconds=0;
+static LARGE_INTEGER twistFrequency={},twistTick={};
 #if defined(METRO_IK_DIAGNOSTICS)
 static bool twistHeld[2]={},clavicleAdjusted[2]={};
 #endif
@@ -69,6 +71,13 @@ static bool BeginFrame(){
     if(frame==G->frame_no&&bodyGeneration==generation)return bodyReady;
     frame=G->frame_no;bodyGeneration=generation;readyMask=0;bodyReady=false;
     const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};if(!Body(identity)){twistValid[0]=twistValid[1]=false;return false;}
+    // One clock sample shared by both arms and both eyes, with no device or
+    // scene queries. Continuity reset below still owns gaps/recenter changes.
+    if(!twistFrequency.QuadPart)QueryPerformanceFrequency(&twistFrequency);
+    LARGE_INTEGER tick;QueryPerformanceCounter(&tick);
+    twistSeconds=twistTick.QuadPart&&twistFrequency.QuadPart&&tick.QuadPart>=twistTick.QuadPart
+        ?double(tick.QuadPart-twistTick.QuadPart)/double(twistFrequency.QuadPart):0.;
+    twistTick=tick;
     for(unsigned side=0;side<2;++side){if(!(trackedHands&(1u<<side)))twistValid[side]=false;}
     for(unsigned side=0;side<2;++side)for(unsigned axis=0;axis<3;++axis){
         const float* b=bodyView;const auto* rest=shouldersBody[side];const auto* d=clavicleToRestShoulder[side];
@@ -96,7 +105,7 @@ static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[
 #if defined(METRO_SHARED_BODY_GRAB)
         memcpy(equipmentTargets[side][ArmEquipment::Upper],staged[3],48);memcpy(equipmentTargets[side][ArmEquipment::Forearm],staged[1],48);
 #endif
-        if(!ArmForearmTwist06::ApplySide(side,staged,wrist,twistValid[side]?twistAngles+side:nullptr,&next,&held)){twistValid[side]=false;return false;}
+        if(!ArmForearmTwist06::ApplySide(side,staged,wrist,twistValid[side]?twistAngles+side:nullptr,twistSeconds,&next,&held)){twistValid[side]=false;return false;}
         memcpy(targets+side*4,staged,sizeof(staged));ARM_DIAGNOSTIC(memcpy(wrists[side],wrist,48);memcpy(submittedParents[side],parent,48);memcpy(palmSkins[side],palm.m,48));
         twistAngles[side]=next;ARM_DIAGNOSTIC(twistHeld[side]=held;clavicleAdjusted[side]=adjusted);twistValid[side]=true;
         previousFrame[side]=G->frame_no;previousGeneration[side]=generation;previousEpoch[side]=bodyEpoch;readyMask|=bit;ARM_DIAGNOSTIC(++solves[side]);

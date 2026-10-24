@@ -32,6 +32,11 @@ Explicit property overrides are for separate development builds only. Audit the
 shipping DLL with `Tools/audit_equipment_release_binary.py` before installation.
 See [release closeout and handoff](docs/HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md)
 for the exact accepted setup, rollback and verification scope.
+The [October 24 collision release handoff](docs/HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md)
+records the later collision/knife acceptance, required geometry catalogue and
+44-marker release audit. Temporary shader dumps and frame-step traces do not
+ship. The native PhysX regression program is an explicit local-library test;
+it never launches Metro and does not require redistributing the game's DLL.
 
 For a command-line build from a Visual Studio developer shell:
 

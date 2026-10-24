@@ -16264,6 +16264,25 @@ static bool IsViewmodelPass()
 	return sCurrentViewportMaxZ < kViewmodelMaxDepth;
 }
 
+// Native and deferred draws must capture the same effective viewport. Keep
+// sCurrentViewportMaxZ native for ownership classification, while the scoped
+// sRSViewport carries the depth range actually submitted by both eyes/replays.
+class WorldViewmodelDepth {
+    ID3D11DeviceContext1* context_=nullptr;
+    D3D11_VIEWPORT native_={};
+public:
+    WorldViewmodelDepth(ID3D11DeviceContext1* context,bool single){
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(single&&IsViewmodelPass()&&sRSViewportCount==1&&sCurrentDSV
+            &&VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)&&VRPose::IsWorldCollisionEnabled()){
+            context_=context;native_=sRSViewport;sRSViewport.MinDepth=0;sRSViewport.MaxDepth=1;
+            context_->RSSetViewports(1,&sRSViewport);
+        }
+#endif
+    }
+    ~WorldViewmodelDepth(){if(context_){sRSViewport=native_;context_->RSSetViewports(1,&native_);}}
+};
+
 // The vertex shaders that draw the player's viewmodel.
 //
 // Proximity alone is a hack and behaves like one: it attaches whatever happens
@@ -17040,6 +17059,17 @@ static bool MatchesCapturedHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classifying,
 	bool leftHand, bool rightHandOnly, unsigned chargerHandProfile)
 {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    float worldHandBounds[6]={},worldHandReference[12]={};bool worldHandReady=false;
+    unsigned worldHandFamily=indexCount==12132?0u:indexCount==21762?1u:indexCount==17784?2u:~0u;
+#if defined(METRO_IK_ARMS)
+    if(indexCount==7161&&ArmCombined::openingRight)worldHandFamily=3;
+#endif
+    // BeginRightHandBonePalette binds a private frozen/articulated palette.
+    // sBoundVSCB remains Metro's native binding; its CPU upload is a different
+    // pose. Acquire collision bounds below from the existing exact-draw read
+    // that also determines this hand's placement and equipment grip.
+#endif
 #if defined(METRO_SHARED_BODY_GRAB)
     float sharedRightPalm[3]={},sharedRightBounds[6]={},healingRightGrip[12]={};
     bool sharedRightPalmValid=false,sharedRightBoundsValid=false,healingRightGripValid=false;
@@ -17457,6 +17487,14 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 							rightBones, 0, 3856);
 						rightBones->Release();
 						if (boneBytes) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+                            if(worldHandFamily<4){
+                                static const unsigned palms[]={105,111,126,117};
+                                const auto* palette=reinterpret_cast<const float*>(boneBytes);
+                                worldHandReady=VRPose::GetWorldHandBounds(worldHandFamily,false,palette,964,worldHandBounds)
+                                    &&ControllerHandMount::ModelFromGrip(palette,964,palms[worldHandFamily],false,worldHandReference);
+                            }
+#endif
 							static const unsigned palmBone[9] = {
 								60, 63, 66, 69, 72, 75, 99, 102, 105
 							};
@@ -17670,6 +17708,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
             if(!leftHand&&!rightHandOnly){
                 float affine[12],correction[12];
+                VRPose::SetWorldCollisionWeaponScale(weaponScale);
                 bool mounted=VRPose::GetControllerWeaponAffine(affine,weaponScale);
                 if(mounted)mounted=ControllerWeaponMount::InFirstEyeChart(affine,G->vrEyeOffsetView[0],affine);
                 if(!mounted&&VRPose::GetSharedWeaponLegacyCorrection(correction)){
@@ -17941,6 +17980,16 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                             sWeaponFirstEyeCorrection, G->vrEyeOffsetView[0], identity, modernInst))
                             VRPose::NoteControllerGripHandApplied(false);
                     }
+                }
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+                if(rightHandOnly&&worldHandReady&&sWeaponFirstEyeCorrectionValid){
+                    float eyeFromModel[12],delta[12],inverse[12];
+                    NativeVisualReplay::MountMultiply(sWeaponFirstEyeCorrection,modernInst,eyeFromModel);
+                    if(VRPose::ConstrainWorldHandInEyeChart(false,eyeFromModel,worldHandBounds,
+                        healingRightGripValid?healingRightGrip:worldHandReference,worldHandFamily,delta)
+                        &&NativeVisualReplay::MountInverse(sWeaponFirstEyeCorrection,inverse))
+                        NativeVisualReplay::MountMultiply(inverse,eyeFromModel,modernInst);
                 }
 #endif
                 if(rightHandOnly){memcpy(sHealingRightInstance,modernInst,sizeof(modernInst));sHealingRightInstanceFrame=G->frame_no;}
@@ -21699,6 +21748,14 @@ static int NativeChargerReplaySlot(UINT count, ID3D11VertexShader *vs,
 #include "NativeChargerCachedAsset.h"
 #include "EquipmentDepthRange.h"
 static EquipmentDepth::Range sEquipmentDepthRange;
+static bool GetEquipmentDepthRange(unsigned frame,unsigned long long generation,float& lo,float& hi){
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    // Stored and held rigid items share the hands' ordinary world depth.
+    // The native foreground observation remains untouched for excluded modes.
+    if(VRPose::IsWorldCollisionEnabled()){lo=0;hi=1;return true;}
+#endif
+    return sEquipmentDepthRange.Get(frame,generation,lo,hi);
+}
 #include "NativeChargerCoordinatorProbe.inl"
 #if !defined(METRO_VISUAL_EQUIPMENT)
 #include "NativeChargerStartupProbe.inl"
@@ -22609,6 +22666,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexed(THIS_
 {
 	VRPERF_HOOK(kHookDraw);
     ObservePlayerLaserOwnerFrame();
+    WorldViewmodelDepth worldDepth(mOrigContext1,true);
 #if defined(METRO_GAS_MASK_CAPTURE)
 	ObserveNativeGasMaskCapture(this,IndexCount);
 #endif
@@ -23122,7 +23180,7 @@ bool HackerContext::BeginRightHandBonePalette(bool postClothingSkeleton,bool lat
 }
 
 bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
-	bool prologueSkeleton, bool lateGameSkeleton, bool lateVisibleSkeleton)
+	bool prologueSkeleton, bool lateGameSkeleton, bool lateVisibleSkeleton,unsigned collisionFamily)
 {
 	if (prologueSkeleton)
 		VRPose::MarkPrologueLeftHandActive();
@@ -24040,6 +24098,21 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 			ID3D11Buffer *privateInstance =
 				mHackerDevice->GetOrCreateVRWeaponPrivateVB();
 			if (privateInstance) {
+#if defined(METRO_ARTICULATED_HANDS)
+                // Collision and the eventual draw consume the same completed
+                // finger palette. Wrist/parent placement above uses unchanged
+                // palm rows; articulation only changes the digit channels.
+                if(articulateNormalHand)ApplyFreeHandFingerPose(true,palette.data(),palette.size(),true,lateVisibleSkeleton);
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+                const unsigned family=collisionFamily<4?collisionFamily:prologueSkeleton?3u:lateVisibleSkeleton?2u:0u;
+                float bounds[6],delta[12];
+                if(VRPose::GetWorldHandBounds(family,true,palette.data(),unsigned(palette.size()),bounds)
+                    &&VRPose::ConstrainWorldHandInEyeChart(true,desiredInstance,bounds,HealingVisual::ModelFromGrip(),family,delta)){
+                    float correctedWatch[12];NativeVisualReplay::MountMultiply(delta,desiredWatchInstance,correctedWatch);
+                    memcpy(desiredWatchInstance,correctedWatch,sizeof(correctedWatch));
+                }
+#endif
 				float rigidInstance[16], rigidWatchInstance[16];
 				memcpy(rigidInstance, submittedInstance, sizeof(rigidInstance));
 				memcpy(rigidWatchInstance, submittedInstance,
@@ -24234,9 +24307,6 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
                     ,sLeftHandCompletedInstance
 #endif
                 );
-#endif
-#if defined(METRO_ARTICULATED_HANDS)
-                if(articulateNormalHand)ApplyFreeHandFingerPose(true,palette.data(),palette.size(),true,lateVisibleSkeleton);
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
                 VRPose::PublishHealingLeftHand(palette.data(),unsigned(palette.size()),lateVisibleSkeleton);
@@ -26177,6 +26247,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	__in  UINT StartInstanceLocation)
 {
 	VRPERF_HOOK(kHookDraw);
+    WorldViewmodelDepth worldDepth(mOrigContext1,InstanceCount==1);
 #if defined(METRO_IK_ARMS)
     ArmProbe::BeginFrame();
     bool armNativeHandGeometry=false;
@@ -27692,7 +27763,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
                     rightBonesEye0=BeginPneumaticPumpHandPalette(IndexCountPerInstance);
 				RestoreEye0IfNeeded();
 				const bool rigidEye0 = left && BeginLeftHandBonePalette(
-					true, false, false, lateGameVisibleArms);
+                    true, false, false, lateGameVisibleArms,lateGameVisibleArms?2u:postClothingArms?1u:0u);
                 ID3D11Buffer* armEye0Saved=nullptr;ID3D11Buffer* armPaletteBuffer=nullptr;bool armBones=false,armSleeves=false;
 #if defined(METRO_IK_ARMS)
                 if(IndexCountPerInstance==12132 && !clothingHandFamily && !lateGameVisibleArms

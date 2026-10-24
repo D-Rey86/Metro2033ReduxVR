@@ -127,6 +127,29 @@ inline bool ContinuousTwist(const Affine& residual,Vector direction,const double
     }else { next=previous?*previous:0.;fallback=true; }
     out=next;held=fallback;return true;
 }
+// Fractional twist on sleeve deformers must not retain whole wrist turns:
+// (angle+2*pi)*fraction is a different bone rotation. Use the principal
+// rotation and unwind across its branch cut at a bounded animation speed.
+// This affects only sleeve bones; the tracked palm remains authoritative.
+inline bool BoundedSleeveTwist(const Affine& residual,Vector direction,const double* previous,
+    double seconds,double& out,bool& held){
+    Vector axis;const double pi=std::acos(-1.0);
+    if(!HandFingerPose::Rigid(residual)||!Normalize(direction,axis)
+        ||!std::isfinite(seconds)||seconds<0
+        ||(previous&&(!std::isfinite(*previous)||std::fabs(*previous)>pi)))return false;
+    double next;bool fallback=false;
+    if(Twist(residual,axis,next)){
+        if(previous){
+            // At most two revolutions/second: a complete branch-cut unwind
+            // takes <= 0.5 seconds, independent of display refresh rate.
+            const double step=4*pi*(seconds>.05?.05:seconds);
+            const double delta=next-*previous;
+            if(delta>step)next=*previous+step;
+            else if(delta < -step)next=*previous-step;
+        }
+    }else {next=previous?*previous:0.;fallback=true;}
+    out=next;held=fallback;return true;
+}
 inline bool StablePole(Vector pole,Vector reach,const Affine& body,Vector& out){
     Vector direction,projected;
     if(!Finite(pole)||!Normalize(reach,direction)||!HandFingerPose::Rigid(body))return false;

@@ -3328,65 +3328,6 @@ STDMETHODIMP HackerDevice::CreateVertexShader(THIS_
 		StereoSinglePass::OnCreateVertexShader(mOrigDevice1, pShaderBytecode,
 			BytecodeLength, *ppVertexShader);
 
-	// TASK 27: dump the viewmodel's vertex shaders, once each.
-	//
-	// The weapon's positions turned out to be a packed short4 - the raw vertex
-	// dump in HackerContext's mesh measurement settled that - and the factor
-	// that turns those integers into metres lives in whatever decodes them.
-	// Guessing it would put this straight back to tuning by eye, which is the
-	// one thing this task must not do, so read it out of the shader instead.
-	//
-	// These are the hashes seen drawing viewmodel meshes, logged by the
-	// "viewmodel drawn by VS" line. Hardcoded because the identification has
-	// already happened and a list of six is cheaper than plumbing the draw-time
-	// verdict back to shader creation.
-	if (SUCCEEDED(hr) && ppVertexShader && *ppVertexShader) {
-		static const UINT64 kViewmodelVS[] = {
-			0x79BA9F1ECFAF0CA1ull, 0x93EF04911A6F1F6Dull, 0xB80CA200D7A77A0Bull,
-			0x65C62A5148831C58ull, 0x9420C1D720E7C3B8ull, 0x03065006306540D5ull,
-			// The muzzle flash, found by the firing-only draw diff: one
-			// shader, one layout, index counts 234/462/738 - all multiples
-			// of six, so a growing batch of quads. It draws in the WORLD
-			// pass with a slot-1 layout belonging to neither known family,
-			// so how it gets its positions decides whether the flash can be
-			// moved with the weapon at all. Read it rather than guess.
-			0xC5A6A1F5B984FBF0ull,
-		};
-
-		UINT64 hash = 0;
-		EnterCriticalSection(&G->mCriticalSection);
-		{
-			ShaderMap::iterator i = G->mShaders.find(*ppVertexShader);
-			if (i != G->mShaders.end())
-				hash = i->second;
-		}
-		LeaveCriticalSection(&G->mCriticalSection);
-
-		bool wanted = false;
-		for (size_t i = 0; i < _countof(kViewmodelVS); i++)
-			if (kViewmodelVS[i] == hash)
-				wanted = true;
-
-		if (wanted) {
-			static std::set<UINT64> dumped;
-			if (dumped.insert(hash).second) {
-				std::string asmText = BinaryToAsmText(pShaderBytecode, BytecodeLength, false);
-				char path[64];
-				_snprintf_s(path, sizeof(path), _TRUNCATE, "vm_vs_%016llX.txt",
-					(unsigned long long)hash);
-				FILE *f = NULL;
-				if (fopen_s(&f, path, "wb") == 0 && f) {
-					if (!asmText.empty())
-						fwrite(asmText.c_str(), 1, asmText.size(), f);
-					fclose(f);
-					LogInfo("VRPose mesh: dumped viewmodel VS %016llX to %s (%zu bytes)\n",
-						(unsigned long long)hash, path, asmText.size());
-				} else {
-					LogInfo("VRPose mesh: could not write %s\n", path);
-				}
-			}
-		}
-	}
 
 	return hr;
 }

@@ -3,6 +3,7 @@
 static SRWLOCK sNativeWeaponPalmLock=SRWLOCK_INIT;
 static SRWLOCK sNativeWeaponAffineLock=SRWLOCK_INIT;
 static float sNativeWeaponPalm[12];
+static float sNativeWeaponHandBounds[6];static bool sNativeWeaponHandBoundsValid=false;
 static unsigned sNativeWeaponPalmFrame=~0u;
 static unsigned long long sNativeWeaponPalmGeneration=0;
 static unsigned sNativeWeaponAffineFrame=~0u,sNativeWeaponAffineRevision=~0u;
@@ -33,19 +34,22 @@ static bool ReadWeaponBarrelPose(float out[12],bool left=false) {
         ||!ReadWeaponGraspPose(left,grip))return false;
     return ControllerWeaponMount::AtGripPoint(aim,grip,out);
 }
-void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation) {
+void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation,const float* bounds) {
     if(!generation||!nativeViewPalm||!NativeWeaponPalmAllowed()
         ||!ControllerGripPose::Orthogonal(nativeViewPalm,true))return;
     AcquireSRWLockExclusive(&sNativeWeaponPalmLock);
     memcpy(sNativeWeaponPalm,nativeViewPalm,sizeof(sNativeWeaponPalm));
     sNativeWeaponPalmFrame=G->frame_no;sNativeWeaponPalmGeneration=generation;
+    sNativeWeaponHandBoundsValid=bounds&&NativeVisualReplay::MountFinite(bounds,6);
+    if(sNativeWeaponHandBoundsValid)memcpy(sNativeWeaponHandBounds,bounds,sizeof(sNativeWeaponHandBounds));
     ReleaseSRWLockExclusive(&sNativeWeaponPalmLock);
 }
 bool GetControllerWeaponAffine(float out[12],float meshScale) {
     if(!out||!std::isfinite(meshScale)||meshScale<=0||!NativeWeaponPalmAllowed())return false;
-    float source[12];unsigned sourceFrame;unsigned long long generation;
+    float source[12],handBounds[6];bool handBoundsValid;unsigned sourceFrame;unsigned long long generation;
     AcquireSRWLockShared(&sNativeWeaponPalmLock);
     sourceFrame=sNativeWeaponPalmFrame;generation=sNativeWeaponPalmGeneration;memcpy(source,sNativeWeaponPalm,sizeof(source));
+    handBoundsValid=sNativeWeaponHandBoundsValid;memcpy(handBounds,sNativeWeaponHandBounds,sizeof(handBounds));
     ReleaseSRWLockShared(&sNativeWeaponPalmLock);
     // Shots can be produced before the next native hand draw. The immediately
     // preceding reference is usable for that phase only; absent draws expire.
@@ -66,6 +70,7 @@ bool GetControllerWeaponAffine(float out[12],float meshScale) {
                 sCachedRot,sCachedOneHandRot,support))
                 sNativeWeaponAffineValid=ControllerWeaponMount::FromBarrelPose(adjusted,source,support,
                     GetTrackingWorldScale(),1.f,sNativeWeaponAffine);
+            if(sNativeWeaponAffineValid)ConstrainWorldWeaponAffine(sNativeWeaponAffine,source,generation,handBoundsValid?handBounds:nullptr);
         }
     }
     const bool valid=sNativeWeaponAffineValid;

@@ -23,7 +23,7 @@ struct HandFrame {
     bool Store(const float submitted[12],const float firstEyeView[12],const float correction[12],
         const float head[12],const float firstEyeOffset[3],float gameUnitsPerMetre,
         unsigned renderFrame,unsigned origin,unsigned controller,std::uint64_t bodyEpoch,
-        std::uint64_t renderGeneration,const float* reference=nullptr){
+        std::uint64_t renderGeneration,const float* reference=nullptr,const float* trackingEyeParent=nullptr){
         valid=false;referenceValid=false;
         using namespace NativeVisualReplay;
         if(!bodyEpoch||!renderGeneration||controller==~0u||!RigidAffine(head)
@@ -31,7 +31,12 @@ struct HandFrame {
         float native[16],world[12],eyeFromModel[12],tracking[12],worldFromEye[12];
         if(!SubmittedItemToWorld(firstEyeView,correction,submitted,native,worldFromEye))return false;
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)world[r*4+c]=native[c*4+r];
-        MountMultiply(correction,submitted,eyeFromModel);
+        // Contact can move a visible hand without physical controller motion.
+        // Qualifying a melee stroke/throw must retain the unblocked tracking
+        // sample; world/render placement still uses the constrained parent.
+        if(trackingEyeParent){if(!MountFinite(trackingEyeParent,12))return false;
+            std::memcpy(eyeFromModel,trackingEyeParent,sizeof(eyeFromModel));}
+        else MountMultiply(correction,submitted,eyeFromModel);
         // Undo the exact rendering chart, INCLUDING the first eye offset once.
         // Divide all model basis columns too: a native model-space offset is in
         // game units, whereas the tracking point is required in physical metres.

@@ -1,3 +1,50 @@
+## Accepted C24 / C25 weapon collision release closeout — 2026-10-24
+
+Start with [the detailed October 24 release handoff](HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md).
+Dustin accepted C24's collision and minor-swing knife feel. C25 preserves that
+gameplay and removes shader dumps and temporary present-step traces. Its exact
+binary hashes, tests, cleanup/archive receipts, rollback and local Git merge
+record are documented there. No push/publication is authorized. Older installed
+states below are historical. SteamVR remains Dustin's session; do not reset it.
+
+Knife contact requires only 1 cm of physical arm travel, with no minimum speed;
+withdrawal is not a new stab. The lower-crate cooked-mesh supplement, scoped
+native triangle correction, sliding budget scheduling, world depth and bounded
+sleeve twist remain. Required geometry/assets are packaged; accepted calibration
+defaults are embedded and verified. Private native probes never ship.
+
+Permanent testing ownership is saved in Dustin's global AGENTS.md: reproduce
+and test autonomously by default; he tests only when he explicitly offers.
+When he offers, implement, automate relevant checks, install with a backup and
+hand off promptly. Preserve his active test session. Do not ask him to reproduce
+known failures or keep running simulator acceptance after implementation.
+
+## Previous C18 knife entry, sleeve twist and overlap recovery - 2026-10-23
+
+Read [the current collision handoff](HANDOFF_WEAPON_COLLISION_TEST_2026-10-22.md)
+first. C18 is installed and enabled on `codex/weapon-collision`; it supersedes
+the C16/C127 installed-state statements below. The knife-holding hand/grip/blade
+ignore verified NPCs while retaining scenery collision. Bounded sleeve twist
+prevents accumulated winding; a measured, budgeted native MTD retry addresses
+zero-depth overlap traps. The lower-crate mesh implementation is retained.
+Release/alternate builds, the full source test suite, actual native filter and
+damage controls, both-arm/both-eye wrist checks, scenery contact/withdrawal and
+clean timing controls passed. See the handoff for exact evidence and limits.
+The test game and isolated runtime are closed, normal settings/saves preserved,
+and C18 remains installed for physical Galaxy XR/SteamVR acceptance. No push or
+publication was performed. Private evidence/backups are under
+`Builds/stealth-knife-arm-20261023`; do not load older-RVA diagnostic hooks into C18.
+
+## Previous C16 weapon collision follow-up - 2026-10-23
+
+Read [the collision handoff](HANDOFF_WEAPON_COLLISION_TEST_2026-10-22.md) first
+for the current installed build, lower-crate diagnosis, cache/fallback fixes,
+clean runtime checks, blade damage evidence, performance limits and rollback.
+C16 supersedes the C127 installed-state statements below. The source remains on
+`codex/weapon-collision`; this is a local candidate, with no push/publication.
+Physical Galaxy XR/SteamVR acceptance remains necessary. Normal settings/saves
+are preserved; private simulator runtime and test game are closed at closeout.
+
 ## C127 release closeout — 2026-10-21
 
 Start [the integrated handoff](HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md).

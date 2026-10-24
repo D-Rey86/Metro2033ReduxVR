@@ -87,7 +87,7 @@
         const unsigned permission=throwableGate.Exit(frame,current,phase,nextPhase,allowed);
         if(permission){bool passed=true;
             if(phase==1){
-                float nearMin=0,nearMax=1;const bool foreground=sEquipmentDepthRange.Get(frame,current,nearMin,nearMax);
+                float nearMin=0,nearMax=1;const bool foreground=GetEquipmentDepthRange(frame,current,nearMin,nearMax);
                 EyeBindings eyes[2];float instance[16]={};instance[15]=1;
                 const auto& camera=sEquipmentCamera;
                 const bool cameraOK=camera.Matches(frame,current,cameraSource.Get())&&camera.eye0Bytes.size()>=160

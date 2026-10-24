@@ -38,7 +38,7 @@
         if(permission){
             bool passed=true;
             if(phase==1){
-                if(phase==1)lighterForeground=sEquipmentDepthRange.Get(frame,current,lighterMin,lighterMax);
+                if(phase==1)lighterForeground=GetEquipmentDepthRange(frame,current,lighterMin,lighterMax);
                 EyeBindings eyes[2];float instance[16]={};instance[15]=1;
                 const auto&camera=sEquipmentCamera;
                 const bool cameraOK=camera.Matches(frame,current,cameraSource.Get())

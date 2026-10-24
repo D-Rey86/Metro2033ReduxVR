@@ -59,7 +59,7 @@
             bool passed=true;
             if(phase==1||phase==2){
                 const unsigned part=phase-1;
-                if(phase==1)maskForeground=sEquipmentDepthRange.Get(frame,current,maskMin,maskMax);
+                if(phase==1)maskForeground=GetEquipmentDepthRange(frame,current,maskMin,maskMax);
                 bool handOK=true;
                 if(maskGrabbed){
                     float hand[12];bool fresh=false;

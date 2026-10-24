@@ -28,4 +28,13 @@ inline void BladePoints(float base[3],float tip[3]){
     base[0]=-Unit;base[1]=-.5f*Unit;base[2]=-20.f*Unit;
     tip[0]=-821.f*Unit;tip[1]=0;tip[2]=55.f*Unit;
 }
+inline const float* CollisionBounds(bool blade){
+    // Both opaque LOD0 parts clipped at native X=0. The positive-X half
+    // includes the wooden grip and guard; it retains ordinary NPC collision.
+    // Guard high-Z is rounded outward from the exact edge intersection
+    // 1299/22 native packed units. No placement/aim calibration changes.
+    static const float bounds[2][6]={{0,-44*Unit,-195*Unit,461*Unit,44*Unit,60*Unit},
+        {-821*Unit,-12*Unit,-67*Unit,0,11*Unit,67*Unit}};
+    return bounds[blade?1:0];
+}
 }

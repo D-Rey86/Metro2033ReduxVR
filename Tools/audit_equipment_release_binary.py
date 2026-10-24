@@ -6,6 +6,9 @@ from pathlib import Path
 def audit(path):
     data = path.read_bytes()
     forbidden = (
+        "vm_vs_%016llX.txt",
+        "trace frame=%u tid=%lu step=%s",
+        "trace armed: %s",
         "metro-harness-v1",
         "SHOULDER CALIBRATION",
         "vr_ik_shoulder_fit.txt",

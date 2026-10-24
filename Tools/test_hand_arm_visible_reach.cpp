@@ -40,6 +40,33 @@ int main(){
     }
     double unchanged=.12;bool held=false;auto invalid=body;invalid.m[0]=std::numeric_limits<float>::quiet_NaN();
     Check(!ContinuousTwist(invalid,{1,0,0},nullptr,unchanged,held));Check(unchanged==.12);
+    // Stateful repeated turns used to accumulate 2*pi per revolution. Because
+    // sleeve bones apply fractions of that angle, identical wrist poses then
+    // produced different sleeve matrices. Exercise both signs and refresh rates.
+    const double pi=std::acos(-1.0);
+    for(double hz:{60.,72.,90.,120.,144.})for(double sign:{-1.,1.}){
+        const double dt=1/hz;double previous=0;
+        for(unsigned frame=0;frame<unsigned(hz*8);++frame){
+            const double rotation=sign*frame*dt*pi;
+            Affine pose;Check(TwistAtPivot({1,0,0},{},rotation,pose));
+            double next;bool fallback;
+            Check(BoundedSleeveTwist(pose,{1,0,0},&previous,dt,next,fallback));
+            Check(!fallback&&std::fabs(next)<=pi);
+            Check(std::fabs(next-previous)<=4*pi*dt+1e-12);previous=next;
+        }
+        for(unsigned frame=0;frame<unsigned(hz);++frame){
+            double next;bool fallback;Check(BoundedSleeveTwist(body,{1,0,0},&previous,dt,next,fallback));previous=next;
+        }
+        Check(std::fabs(previous)<1e-7);
+        // Normal motion below the sleeve speed limit remains exact.
+        Affine pose;Check(TwistAtPivot({1,0,0},{},.01,pose));double next;bool fallback;
+        Check(BoundedSleeveTwist(pose,{1,0,0},&previous,dt,next,fallback));Check(std::fabs(next-.01)<1e-6);
+        const Affine swing={{1,0,0,0,0,-1,0,0,0,0,-1,0}};
+        Check(BoundedSleeveTwist(swing,{0,1,0},&next,dt,previous,fallback));Check(fallback&&previous==next);
+    }
+    Check(!BoundedSleeveTwist(invalid,{1,0,0},nullptr,.01,unchanged,held));Check(unchanged==.12);
+    Check(!BoundedSleeveTwist(body,{1,0,0},nullptr,-.01,unchanged,held));Check(unchanged==.12);
+    const double wound=4*pi;Check(!BoundedSleeveTwist(body,{1,0,0},&wound,.01,unchanged,held));Check(unchanged==.12);
     Vector pole={1,2,3};Check(!StablePole({}, {},body,pole));Check(pole.x==1&&pole.y==2&&pole.z==3);
     const auto fit=HandArmFit::Default();Check(fit.height==-.111468792f&&fit.depth==-.200684905f);
     std::printf("PASS %u visible reach/twist/default checks\n",checks);

@@ -1,5 +1,9 @@
 # VR hands, IK and physical equipment release closeout
 
+> October 24 follow-up: [accepted weapon collision / C25 closeout](HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md)
+> supersedes this document's installed-build and missing-collision statements.
+> The October 6-21 integration details below remain historical context.
+
 This is the current handoff for the integrated October 6–21 work. It supersedes
 older **installed-state**, default-off, missing-feature and pending-calibration
 statements in the subsystem notes. Those notes remain evidence/history, not

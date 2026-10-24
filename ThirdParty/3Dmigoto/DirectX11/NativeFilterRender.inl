@@ -57,7 +57,7 @@
             bool passed=true;
             if(phase==1){
                 filter->Timer().Update(context,VRPose::GetFilterInventorySeconds());
-                if(phase==1)filterForeground=sEquipmentDepthRange.Get(frame,current,filterMin,filterMax);
+                if(phase==1)filterForeground=GetEquipmentDepthRange(frame,current,filterMin,filterMax);
                 bool handOK=true;
                 if(filterGrabbed){
                     float hand[12];bool fresh=false;
