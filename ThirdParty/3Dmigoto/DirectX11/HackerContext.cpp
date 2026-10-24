@@ -12,6 +12,9 @@
 
 #include "HackerContext.h"
 #include "NativeGameBuild.h"
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+#include "NextGenCameraHistory.h"
+#endif
 #include "EmbeddedRightHandPose.h"
 #include "EmbeddedPrologueLeftHandPose.h"
 #if defined(METRO_ARTICULATED_HANDS)
@@ -2584,6 +2587,10 @@ static void DumpFovStringsOnce()
 // attempt divided out P_eye0 instead, which is identity for eye 0 and so
 // changed nothing - that was the bug, not the readback.
 static float sGameProjection4x4[16] = { 0 };
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+static NextGenCameraHistory::History sNextGenCameraHistory;
+static float sNextGenEyeProjectionBase[2][16] = {};
+#endif
 static float sGameProjInv4x4[16] = { 0 };
 static bool sGameProjInvValid = false;
 // PatchForBothEyes captures the right eye's full view correction here. The
@@ -11247,6 +11254,16 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		// equivalent to dividing each frustum tangent by the magnification.
 		zoomedEyeProjection[0] *= sNativeADSProjectionScale;
 		zoomedEyeProjection[5] *= sNativeADSProjectionScale;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+		if (NativeGameBuild::ExperimentalNextGen()) {
+			memcpy(sNextGenEyeProjectionBase[G->vrCurrentEye], zoomedEyeProjection,
+				sizeof(zoomedEyeProjection));
+			// The exact native projection contributes temporal sample jitter;
+			// keep it in addition to the runtime eye's asymmetric optical centre.
+			zoomedEyeProjection[2] += floats[26];
+			zoomedEyeProjection[6] += floats[30];
+		}
+#endif
 		const float *eyeProjection = zoomedEyeProjection;
 		const float *eyeInvProjection = G->vrEyeInvProjection4x4[G->vrCurrentEye];
 		if (VRPose::Invert4x4(zoomedEyeProjection, zoomedEyeInvProjection))
@@ -14304,6 +14321,42 @@ void HackerContext::SynchronizeEarlyNativeCamera(const void *objectData, UINT by
 	G->vrCurrentEye = eye;
 }
 
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+static void PatchNextGenTemporalCamera(const float *native, float *left, float *right,
+	const float *leftCorrection, const float *rightCorrection)
+{
+	uint64_t epoch = 0, generation = 0, previousEpoch = 0, previousGeneration = 0;
+	if (!VRPose::GetNativeCameraTemporalIdentity(native, false, &epoch, &generation)) return;
+	NextGenCameraHistory::Eye eyes[2];
+	const float *patched[2] = {left, right};
+	const float *corrections[2] = {leftCorrection, rightCorrection};
+	for (unsigned eye = 0; eye < 2; ++eye) {
+		memcpy(eyes[eye].viewAndInverse, patched[eye], sizeof(eyes[eye].viewAndInverse));
+		memcpy(eyes[eye].baseProjection, sNextGenEyeProjectionBase[eye], sizeof(eyes[eye].baseProjection));
+		memcpy(eyes[eye].correction, corrections[eye], sizeof(eyes[eye].correction));
+	}
+	sNextGenCameraHistory.Store(epoch, generation, G->frame_no, native, eyes);
+	if (!VRPose::GetNativeCameraTemporalIdentity(native + 88, true, &previousEpoch, &previousGeneration)) return;
+	const auto *previous = sNextGenCameraHistory.Find(previousEpoch, previousGeneration,
+		G->frame_no, native + 88);
+	if (!previous) return;
+	float *outputs[2] = {left, right};
+	for (unsigned eye = 0; eye < 2; ++eye) {
+		float projection[16];
+		memcpy(projection, previous->eyes[eye].baseProjection, sizeof(projection));
+		// Metro sometimes changes the previous sample's jitter in a later
+		// pass. Use that actual native command, retaining the identified VR
+		// view/correction and projection family from its camera generation.
+		projection[2] += native[88 + 26];
+		projection[6] += native[88 + 30];
+		memcpy(outputs[eye] + 88, previous->eyes[eye].viewAndInverse,
+			sizeof(previous->eyes[eye].viewAndInverse));
+		VRPose::Multiply4x4Affine3x4(projection, previous->eyes[eye].correction,
+			outputs[eye] + 112);
+	}
+}
+#endif
+
 void HackerContext::PatchForBothEyes(TrackedVRSlot &tracked)
 {
 	if (!tracked.mappedData) {
@@ -14363,6 +14416,13 @@ void HackerContext::PatchForBothEyes(TrackedVRSlot &tracked)
 		memcpy(G->vrCachedProjection4x4, sEye1Projection4x4, sizeof(savedProj));
 	}
 	(this->*tracked.patch)(scratch.data());
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+	if (tracked.slot == 1 && tracked.byteWidth == 512 &&
+		sLastCameraWriteWasMainPerspective && G->vrStereoParamsValid &&
+		NativeGameBuild::ExperimentalNextGen())
+		PatchNextGenTemporalCamera((const float *)raw.data(), (float *)tracked.mappedData,
+			(float *)scratch.data(), savedCorrection, G->vrViewCorrection3x4);
+#endif
 	if (tracked.slot == 1 && sLastCameraWriteWasMainPerspective) {
 		// Keep what the camera patch just computed for the right eye, so
 		// the object patch above has it available on subsequent objects.

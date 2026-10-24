@@ -22,6 +22,9 @@
 #include "JournalButtonPulse.h"
 #include "JournalPresentation.h"
 #include "NativeCameraCommandCredits.h"
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+#include "NativeCameraIdentityPackets.h"
+#endif
 #include "NativeBodyTurnIntent.h"
 #include "NativeVisibilityCoverage.h"
 #include "VRCompatibility.h"

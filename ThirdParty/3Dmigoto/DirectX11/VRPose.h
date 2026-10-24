@@ -567,6 +567,10 @@ namespace VRPose {
 	float GetCullingCancellationPitch();
 	// Candidate: credit associated with the replayed native camera generation.
 	bool GetNativeCameraRenderCredit(const float *view3x4, float *yaw, float *pitch);
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+	bool GetNativeCameraTemporalIdentity(const float *view3x4, bool previous,
+		uint64_t *epoch, uint64_t *generation);
+#endif
 
 	// Pitch a scripted camera is contributing to the rendered view. Zero during
 	// ordinary play; non-zero while a cutscene is aiming the camera, then

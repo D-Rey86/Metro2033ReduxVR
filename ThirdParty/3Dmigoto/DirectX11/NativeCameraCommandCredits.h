@@ -17,6 +17,9 @@ struct Credit {
     float yaw;
     float pitch;
     bool valid;
+    // Identity is independent of permission to cancel native head rotation.
+    // A scripted camera still needs its exact temporal history.
+    bool identified;
 };
 
 struct Command {
@@ -66,6 +69,35 @@ struct Replay {
         if (!value.valid || value.epoch != epoch) return false;
         *out = value;
         return true;
+    }
+
+    bool ConsumeIdentity(const float *nativeView, uint64_t epoch, Credit *out)
+    {
+        if (poisoned || next == count) { poisoned = true; return false; }
+        const Credit &value = commands[next++].credit;
+        if (!SameNativeView(value.nativeView, nativeView)) {
+            poisoned = true; return false;
+        }
+        if (!value.identified || value.epoch != epoch) return false;
+        *out = value;
+        return true;
+    }
+
+    // Uniform commands may be inlined by Metro. Resolve only the exact
+    // recorded payload offset; never attribute an unobserved equal matrix.
+    bool FindIdentity(unsigned offset, const float *nativeView,
+        uint64_t epoch, Credit *out) const
+    {
+        if (poisoned) return false;
+        for (unsigned i = 0; i < count; ++i) {
+            const Command &cmd = commands[i];
+            if (cmd.payloadOffset != offset) continue;
+            if (!cmd.credit.identified || cmd.credit.epoch != epoch ||
+                !SameNativeView(cmd.credit.nativeView, nativeView)) return false;
+            *out = cmd.credit;
+            return true;
+        }
+        return false;
     }
 };
 

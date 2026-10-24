@@ -25,11 +25,33 @@ static BuildFn build = NULL;
 static CopyFn copy = NULL;
 static CameraFn record = NULL, setCamera = NULL;
 static ExecuteFn execute = NULL;
+static LONG Epoch();
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
 typedef uintptr_t (__fastcall *FrustumFn)(void *, const float *, unsigned);
 typedef const float *(*VisibilitySelector)(const void *, const float *, unsigned, float *);
 static FrustumFn frustum = NULL;
 static VisibilitySelector nextGenVisibility = NULL;
+static NativeCameraIdentityPackets::Packets previousCommands;
+static __declspec(thread) NativeCameraIdentityPackets::Replay previousReplayStack[8];
+static __declspec(thread) NativeCameraIdentityPackets::Replay *previousReplay = NULL;
+static __declspec(thread) uintptr_t replayBuffer = 0;
+static __declspec(thread) Credit previousCredit = {};
+static CameraFn previousRecord = NULL;
+extern "C" void *MetroNextGenUniformTrampoline = NULL;
+extern "C" void MetroNextGenUniformBridge();
+
+extern "C" void MetroNextGenTemporalObserver(void *, unsigned id,
+    const float *matrix, const void *cursor, const void *caller)
+{
+    if ((id & 255) != 61) return;
+    previousCredit = {};
+    if (!InterlockedCompareExchange(&ready, 0, 0) ||
+        caller != module + 0x842FA5 || !previousReplay || !replayBuffer) return;
+    const uintptr_t payload = (uintptr_t)cursor - 64;
+    if (payload < replayBuffer || payload - replayBuffer > NativeCameraCredits::kBufferBytes - 64)
+        return;
+    previousReplay->FindIdentity((unsigned)(payload - replayBuffer), matrix, Epoch(), &previousCredit);
+}
 #endif
 
 static int Slot(const void *p, unsigned offset = 0)
@@ -75,7 +97,8 @@ static uintptr_t __fastcall NextGenFrustum(void *out, const float *vp, unsigned 
         memcpy(value.nativeView, module + 0xFC11B0, sizeof(value.nativeView));
         AcquireSRWLockExclusive(&lock);
         value.generation = ++generation;
-        if (value.epoch != (uint64_t)Epoch()) value.valid = false;
+        value.identified = value.epoch == (uint64_t)Epoch();
+        if (!value.identified) value.valid = false;
         slots[0] = value;
         ReleaseSRWLockExclusive(&lock);
     }
@@ -119,7 +142,9 @@ static void *__fastcall Copy(void *destination, const void *source)
         AcquireSRWLockShared(&lock);
         value = slots[src];
         if (!NativeCameraCredits::SameNativeView(value.nativeView,
-            (const float *)((const BYTE *)source + 0x40))) value.valid = false;
+            (const float *)((const BYTE *)source + 0x40))) {
+            value.valid = false; value.identified = false;
+        }
         ReleaseSRWLockShared(&lock);
     }
     void *result = copy(destination, source);
@@ -128,7 +153,9 @@ static void *__fastcall Copy(void *destination, const void *source)
         AcquireSRWLockExclusive(&lock);
         if (src < 0 || value.generation != slots[src].generation ||
             !NativeCameraCredits::SameNativeView(value.nativeView, matrix) ||
-            value.epoch != (uint64_t)Epoch()) value.valid = false;
+            value.epoch != (uint64_t)Epoch()) {
+            value.valid = false; value.identified = false;
+        }
         memcpy(value.nativeView, matrix, sizeof(value.nativeView));
         slots[dst] = value;
         ReleaseSRWLockExclusive(&lock);
@@ -143,7 +170,9 @@ static uintptr_t __fastcall Record(void *recorder, const float *matrix)
     const int slot = Slot(matrix, 0x40);
     AcquireSRWLockShared(&lock);
     if (slot >= 0) value = slots[slot];
-    if (!NativeCameraCredits::SameNativeView(value.nativeView, matrix)) value.valid = false;
+    if (!NativeCameraCredits::SameNativeView(value.nativeView, matrix)) {
+        value.valid = false; value.identified = false;
+    }
     memcpy(value.nativeView, matrix, sizeof(value.nativeView));
     ReleaseSRWLockShared(&lock);
     // The original may flush/execute old commands. Never hold our lock here.
@@ -163,6 +192,39 @@ static uintptr_t __fastcall Record(void *recorder, const float *matrix)
     return result;
 }
 
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+static uintptr_t __fastcall RecordPrevious(void *recorder, const float *matrix)
+{
+    Credit value = {};
+    const int slot = Slot(matrix, 0x40);
+    const bool source = _ReturnAddress() == module + 0x83C0EC && slot == 2;
+    if (source) {
+        AcquireSRWLockShared(&lock);
+        value = slots[2];
+        ReleaseSRWLockShared(&lock);
+        if (!NativeCameraCredits::SameNativeView(value.nativeView, matrix)) value.identified = false;
+    }
+    const uintptr_t result = previousRecord(recorder, matrix);
+    BYTE *buffer = *(BYTE **)((BYTE *)recorder + 0x10);
+    const unsigned cursor = *(unsigned *)((BYTE *)recorder + 0x18);
+    AcquireSRWLockExclusive(&lock);
+    if (!buffer || cursor < 18 || cursor > 0x2000) {
+        previousCommands.Fail();
+    } else {
+        const unsigned offset = (cursor - 16) * 4;
+        if (*(unsigned *)(buffer + offset - 8) != 0x70000017 ||
+            *(unsigned *)(buffer + offset - 4) != 61 ||
+            (source && (!NativeCameraCredits::SameNativeView(value.nativeView,
+                (float *)(buffer + offset)) || value.generation != slots[2].generation ||
+                value.epoch != (uint64_t)Epoch()))) value.identified = false;
+        // Unknown sources retain an exact offset but cannot publish identity.
+        previousCommands.Record((uintptr_t)buffer, offset, value);
+    }
+    ReleaseSRWLockExclusive(&lock);
+    return result;
+}
+#endif
+
 static void __fastcall Execute(void *buffer)
 {
     if (!InterlockedCompareExchange(&ready, 0, 0)) { execute(buffer); return; }
@@ -170,7 +232,15 @@ static void __fastcall Execute(void *buffer)
         Replay *outer = replay;
         replay = NULL;
         current.valid = false;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        current.identified = previousCredit.identified = false;
+        const uintptr_t outerBuffer = replayBuffer;
+        replayBuffer = 0;
+#endif
         execute(buffer);
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        replayBuffer = outerBuffer;
+#endif
         replay = outer;
         current.valid = false;
         return;
@@ -178,14 +248,29 @@ static void __fastcall Execute(void *buffer)
     Replay &local = replayStack[depth];
     AcquireSRWLockExclusive(&lock);
     commands.TakeReplay((uintptr_t)buffer, &local);
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    NativeCameraIdentityPackets::Replay &previousLocal = previousReplayStack[depth];
+    if (NativeGameBuild::ExperimentalNextGen())
+        previousCommands.TakeReplay((uintptr_t)buffer, &previousLocal);
+#endif
     ReleaseSRWLockExclusive(&lock);
     Replay *outer = replay;
     replay = &local;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    NativeCameraIdentityPackets::Replay *previousOuter = previousReplay;
+    const uintptr_t outerBuffer = replayBuffer;
+    previousReplay = &previousLocal;
+    replayBuffer = (uintptr_t)buffer;
+#endif
     ++depth;
     execute(buffer);
     --depth;
     replay = outer;
-    if (!local.Complete()) current.valid = false;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    previousReplay = previousOuter;
+    replayBuffer = outerBuffer;
+#endif
+    if (!local.Complete()) { current.valid = false; current.identified = false; }
     // The engine's last camera persists across batches; so does its credit.
     // Do not restore an earlier camera merely because nested replay returned.
 }
@@ -194,7 +279,15 @@ static uintptr_t __fastcall SetCamera(void *camera, const float *matrix)
 {
     if (InterlockedCompareExchange(&ready, 0, 0)) {
         current.valid = false;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        current.identified = false;
+#endif
         if (_ReturnAddress() == module + replayCallerRva && replay) {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+            if (NativeGameBuild::ExperimentalNextGen()) {
+                if (!replay->ConsumeIdentity(matrix, Epoch(), &current)) current = {};
+            } else
+#endif
             if (!replay->Consume(matrix, Epoch(), &current)) current.valid = false;
         }
     }
@@ -228,6 +321,25 @@ bool GetNativeCameraRenderCredit(const float *view, float *yaw, float *pitch)
     return true;
 }
 
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+bool GetNativeCameraTemporalIdentity(const float *view, bool previous,
+    uint64_t *outEpoch, uint64_t *outGeneration)
+{
+    using namespace CameraCreditAdapter;
+    if (!NativeGameBuild::ExperimentalNextGen() || !InterlockedCompareExchange(&ready, 0, 0))
+        return false;
+    const Credit &value = previous ? previousCredit : current;
+    if (!value.identified || !value.generation || value.epoch != (uint64_t)Epoch()) return false;
+    for (unsigned row = 0; row < 3; ++row)
+        for (unsigned col = 0; col < 4; ++col)
+            if (!isfinite(view[row * 4 + col]) ||
+                view[row * 4 + col] != value.nativeView[col * 4 + row]) return false;
+    *outEpoch = value.epoch;
+    *outGeneration = value.generation;
+    return true;
+}
+#endif
+
 static void InstallNativeCameraCreditAdapter()
 {
     using namespace CameraCreditAdapter;
@@ -244,7 +356,11 @@ static void InstallNativeCameraCreditAdapter()
         {0xD6BE0,r,sizeof(r),(LPVOID *)&record,(LPVOID)Record},
         {0x7EE2E0,e,sizeof(e),(LPVOID *)&execute,(LPVOID)Execute},
         {0x7E44D0,s,sizeof(s),(LPVOID *)&setCamera,(LPVOID)SetCamera}
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        ,{},{}
+#endif
     };
+    unsigned hookCount = 5;
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
     if (NativeGameBuild::ExperimentalNextGen()) {
         static const BYTE f[] = {0x48,0x81,0xEC,0x88,0x00,0x00,0x00,
@@ -267,14 +383,22 @@ static void InstallNativeCameraCreditAdapter()
         if (memcmp(module + 0x842F1B, dispatch, sizeof(dispatch))) return;
         slotRvas[0] = 0xFC1170; slotRvas[1] = 0xFD70E0; slotRvas[2] = 0xFD6D90;
         replayCallerRva = 0x842F1E;
+        static const BYTE pr[] = {0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x20};
+        static const BYTE uniform[] = {0x41,0x0F,0x10,0x28,0x41,0x0F,0x10,0x50,0x20,0x0F,0x28,0xE5};
+        static const BYTE uniformDispatch[] = {0xFF,0x50,0x28};
+        if (memcmp(module + 0x842FA2, uniformDispatch, sizeof(uniformDispatch))) return;
+        hooks[5] = {0xF5120,pr,sizeof(pr),(LPVOID *)&previousRecord,(LPVOID)RecordPrevious};
+        hooks[6] = {0x81F1E0,uniform,sizeof(uniform),&MetroNextGenUniformTrampoline,
+            (LPVOID)MetroNextGenUniformBridge};
+        hookCount = 7;
     }
 #endif
-    for (unsigned i = 0; i < _countof(hooks); ++i)
+    for (unsigned i = 0; i < hookCount; ++i)
         if (!module || memcmp(module + hooks[i].rva, hooks[i].bytes, hooks[i].length)) {
             LogInfo("VRPose camera-credit integration: signature rejected at +%llx; disabled\n",
                 (unsigned long long)hooks[i].rva); return;
         }
-    for (unsigned i = 0; i < _countof(hooks); ++i) {
+    for (unsigned i = 0; i < hookCount; ++i) {
         SIZE_T id = 0;
         const DWORD error = cHookMgr.Hook(&id, hooks[i].original,
             module + hooks[i].rva, hooks[i].replacement);

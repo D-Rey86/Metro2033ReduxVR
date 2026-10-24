@@ -263,3 +263,32 @@ frames while runtime eyes advanced to the loading prompt and gameplay; use
 current runtime captures and native state together when driving this test.
 
 NG10 DLL SHA256: 2C35B01C081FA462D275D2FF71140D381741387B409033CE2A07682161F4B8F9.
+
+## NG11 temporal camera checkpoint
+
+Reapplying the bounded NG09 prototype on the proven NG10 opcode correction
+produced NG11 (F0FEA5206B2FD05610EE31C1E2D194A2E08DACC84F33DC3DCB508E7E3F7532B6).
+All66 C++ tests and44-name binary boundary audit passed. `ng11-temporal-01`
+reached Lost Tunnels without a crash; exact native identity history filled
+all64 records, all usable, previous packet cache failed=0.
+
+A read-only probe compared the actual left/right CPU constant-buffer output
+against the exact previous generation's stored view/inverse and asymmetric VR
+projection, using the actual native previous jitter. During a bounded yaw/pitch
+sweep, all23,640 eligible main-camera updates matched in each eye: view error0,
+maximum projection arithmetic difference5.96e-8. There were632 non-main camera
+updates excluded by the existing native perspective gate. The earlier ungated
+probe counted those intentionally untouched updates as errors; no code was
+changed in response. All50,536 render-credit queries returned true using AL.
+The662 intercepted poses returned to neutral and all hooks detached.
+
+This adds bounded CPU sidecars and reuses existing eye constant buffers, with
+no GPU readback, new render target, camera, physics query, heap history allocation,
+or release per-frame logging. Exact identity, epoch, matrix family, capacity,
+frame age and conflicting endpoints fail closed. The normal-build path remains
+separate; a fresh normal build verification is still pending at this checkpoint.
+
+Both runtime eye captures retain the bottom-edge band seen in NG10. Weapon
+instances still use the native112-byte current/previous layout and are not yet
+ported to motion-controller transforms. This checkpoint is not release-ready
+or physical-headset accepted.

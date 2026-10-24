@@ -1,4 +1,5 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeCameraCommandCredits.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/NativeCameraIdentityPackets.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -71,6 +72,44 @@ int main() {
     Check(commands.Failed());
     commands.Clear();
     Check(!commands.TakeReplay(0, &replay));
+
+    // Equal pictures with different provenance must stay distinguishable.
+    // A scripted camera has identity even while cancellation is forbidden.
+    commands.Clear();
+    Credit scripted = Make(71, 0, false), samePicture = Make(72, 0, false);
+    scripted.identified = samePicture.identified = true;
+    Check(commands.Record(0x1000, 16, scripted));
+    Check(commands.Record(0x1000, 96, samePicture));
+    Check(commands.TakeReplay(0x1000, &replay));
+    Check(replay.FindIdentity(96, scripted.nativeView, 1, &out) && out.generation == 72 && !out.valid);
+    Check(replay.FindIdentity(16, samePicture.nativeView, 1, &out) && out.generation == 71);
+    Check(!replay.FindIdentity(32, scripted.nativeView, 1, &out));
+    Check(!replay.FindIdentity(16, scripted.nativeView, 2, &out));
+    Check(replay.ConsumeIdentity(scripted.nativeView, 1, &out) && out.generation == 71 && !out.valid);
+    Check(replay.ConsumeIdentity(samePicture.nativeView, 1, &out) && out.generation == 72);
+    Check(replay.Complete());
+    commands.Clear();
+    Check(commands.Record(0x1000, 16, unknown));
+    Check(commands.TakeReplay(0x1000, &replay));
+    Check(!replay.ConsumeIdentity(unknown.nativeView, 1, &out) && !replay.poisoned);
+    static NativeCameraIdentityPackets::Packets packets;
+    static NativeCameraIdentityPackets::Replay packetReplay, packetNested;
+    Check(packets.Record(0x1000, 16, scripted));
+    Check(packets.Record(0x1000, 96, samePicture));
+    Check(packets.TakeReplay(0x1000, &packetReplay));
+    Check(packets.Record(0x1000, 16, samePicture));
+    Check(packets.TakeReplay(0x1000, &packetNested));
+    Check(packetReplay.FindIdentity(16, scripted.nativeView, 1, &out) && out.generation == 71);
+    Check(packetNested.FindIdentity(16, scripted.nativeView, 1, &out) && out.generation == 72);
+    Check(!packetReplay.FindIdentity(32, scripted.nativeView, 1, &out));
+    for(unsigned i=0;i<NativeCameraIdentityPackets::kRecords;++i)
+        Check(packets.Record(0x2000,16+80*i,scripted));
+    Check(!packets.Record(0x2000,16+80*NativeCameraIdentityPackets::kRecords,scripted));
+    Check(!packets.TakeReplay(0x2000,&packetReplay));
+    Check(!packetReplay.FindIdentity(16,scripted.nativeView,1,&out));
+    Check(packets.Record(0x2000,16,samePicture));
+    Check(packets.TakeReplay(0x2000,&packetReplay));
+    Check(packetReplay.FindIdentity(16,scripted.nativeView,1,&out)&&out.generation==72);
     printf("PASS: %u native command-credit checks (optimized C++)\n", checks);
     return 0;
 }

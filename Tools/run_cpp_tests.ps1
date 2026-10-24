@@ -77,6 +77,8 @@ $tests = @(
     @{ Source = 'test_native_visibility_coverage.cpp'; Extra = @() },
     @{ Source = 'test_native_visibility_adapter.cpp'; Extra = @('/wd4505') },
     @{ Source = 'test_native_camera_command_credits.cpp'; Extra = @() },
+    @{ Source = 'test_nextgen_camera_history.cpp'; Extra = @() },
+    @{ Source = 'test_nextgen_uniform_bridge.cpp'; Extra = @(); Assembly = @('test_nextgen_uniform_bridge.asm', '../ThirdParty/3Dmigoto/DirectX11/NextGenUniformBridge.asm') },
     @{ Source = 'test_native_camera_credit_adapter.cpp'; Extra = @('/wd4505') },
     @{ Source = 'test_native_body_turn.cpp'; Extra = @() },
     @{ Source = 'test_native_vendor_camera_owner.cpp'; Extra = @('/wd4505') },
@@ -94,7 +96,15 @@ foreach ($test in $tests) {
     }
     $objectPath = Join-Path $testOutputRoot "$baseName.obj"
     $executablePath = Join-Path $testOutputRoot "$baseName.exe"
-    $arguments = @('/nologo', '/O2', '/EHsc', '/W4', '/WX') + $test.Extra + @($sourcePath, "/Fo$objectPath", "/Fe$executablePath")
+    $assemblyObjects = @()
+    foreach ($assembly in $test.Assembly) {
+        $assemblyPath = Join-Path $PSScriptRoot $assembly
+        $assemblyObject = Join-Path $testOutputRoot ([IO.Path]::GetFileNameWithoutExtension($assembly) + '-asm.obj')
+        & ml64.exe /nologo /c "/Fo$assemblyObject" $assemblyPath
+        if ($LASTEXITCODE -ne 0) { throw "Assembly failed: $assembly" }
+        $assemblyObjects += $assemblyObject
+    }
+    $arguments = @('/nologo', '/O2', '/EHsc', '/W4', '/WX') + $test.Extra + @($sourcePath, "/Fo$objectPath", "/Fe$executablePath") + $assemblyObjects
     & cl.exe @arguments
     if ($LASTEXITCODE -ne 0) { throw "Compilation failed: $($test.Source)" }
     $testArguments = @()
