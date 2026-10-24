@@ -156,3 +156,13 @@ fields. A live temporal trace shows the previous native view matches prior
 frame native views, but jittered projection variants require additional
 tracing; ignoring jitter merges distinct native records. Do not use a nearest
 matrix or an assumed one-frame transform as a temporal fix.
+
+## UI comparison correction
+
+The preserved official legacy/C25 recovery copy reached its native main menu.
+Both runtime eye captures in legacy-recovery-03/menu-left.bmp and menu-right.bmp
+show the same Continue header above the television. The earlier NG07 rejection
+mistook that accepted presentation for a new defect before completing the
+legacy comparison. That observation does not establish a Next-Gen UI regression.
+NG06 remains installed as the baseline while NG07 is re-evaluated unchanged
+against the runtime eye captures; do not invent a positional adjustment.
