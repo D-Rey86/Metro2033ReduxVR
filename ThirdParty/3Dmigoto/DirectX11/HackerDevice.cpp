@@ -15,6 +15,9 @@
 #include "HackerDevice.h"
 #include "NativeGameBuild.h"
 #include "NextGenShaderIdentity.h"
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+#include "NextGenPresentationShader.h"
+#endif
 #include "HookedDevice.h"
 #include "FrameAnalysis.h"
 #include "DLLMainHook.h"
@@ -3245,6 +3248,32 @@ fnv:
 
 
 // C++ function template of common code shared by all CreateXXXShader functions:
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+static bool PatchNextGenPresentationShader(const void *source, SIZE_T bytes,
+	std::vector<byte> *patched)
+{
+	ID3DBlob *assembly = NULL;
+	// Hex literals preserve every untouched native immediate exactly.
+	if (FAILED(D3DDisassemble(source, bytes, D3D_DISASM_PRINT_HEX_LITERALS |
+		D3D_DISASM_DISABLE_DEBUG_INFO, NULL, &assembly))) return false;
+	const std::string original((const char *)assembly->GetBufferPointer());
+	assembly->Release();
+	std::string replacement;
+	if (!NextGenPresentationShader::PatchAssembly(original, &replacement)) return false;
+	std::vector<char> text(replacement.begin(), replacement.end());
+	text.push_back(0);
+	std::vector<byte> native(bytes);
+	memcpy(native.data(), source, bytes);
+	try {
+		std::vector<AssemblerParseError> errors;
+		auto result = AssembleFluganWithOptionalSignatureParsing(&text, false, &native, &errors);
+		if (!errors.empty() || result.empty()) return false;
+		patched->swap(result);
+		return true;
+	} catch (...) { return false; }
+}
+#endif
+
 template <class ID3D11Shader,
 	 HRESULT (__stdcall ID3D11Device::*OrigCreateShader)(THIS_
 			 __in const void *pShaderBytecode,
@@ -3273,6 +3302,16 @@ STDMETHODIMP HackerDevice::CreateShader(THIS_
 
 	// Calculate hash
 	hash = hash_shader(pShaderBytecode, BytecodeLength);
+
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+	std::vector<byte> presentationCode;
+	if (NativeGameBuild::ExperimentalNextGen() && !wcscmp(shaderType, L"ps") &&
+		hash == 0x3AFDAEC514DED5DAull &&
+		PatchNextGenPresentationShader(pShaderBytecode, BytecodeLength, &presentationCode)) {
+		pShaderBytecode = presentationCode.data();
+		BytecodeLength = presentationCode.size();
+	}
+#endif
 
 	hr = ReplaceShaderFromShaderFixes<ID3D11Shader, OrigCreateShader>
 		(hash, pShaderBytecode, BytecodeLength, pClassLinkage,

@@ -292,3 +292,42 @@ Both runtime eye captures retain the bottom-edge band seen in NG10. Weapon
 instances still use the native112-byte current/previous layout and are not yet
 ported to motion-controller transforms. This checkpoint is not release-ready
 or physical-headset accepted.
+
+## NG12/NG13 final presentation correction
+
+Read-only NG11 traces establish that PS3afdaec514ded5da / VS7eed8635b82c3210
+runs once per frame only at the2560x1440 final presentation target/viewport.
+Its last cb_screen upload was made during a2560x1421 scene pass, with inverse
+screen size(1/2560,1/1421), and cb10 depth-pixel scale was(1,1). The new final
+combine shader samples both normalized scene UVs and integer depth from
+SV_Position; it does not have the legacy final single-texture blit contract.
+The mismatch extended sampling below the scene. Do not alias its t0 noise
+input to the old completed-scene capture path.
+
+NG12 tested an exact pixel-coordinate correction as a private loose shader.
+The first trial used the wrong assembly filename suffix and did not load;
+`ng12-final-pixels-02` used the correct name and reached Lost Tunnels. Both eyes
+lost the repeated bottom rows. NG13 moves that same transformation into the
+experimental DLL and removes the loose file. The source contains only the
+transformation, not the game's shader program. It runs at shader creation,
+uses hex literals to preserve native immediate bits, and leaves unknown build,
+hash, program structure or assembler errors untouched. No new constant buffer,
+render target, camera or per-frame CPU work is added. The fixed2560x1440 value
+is the wrapper's existing presentation contract; headset eye submission still
+uses the runtime recommendation.
+
+`ng13-presentation-01` captured the actual shader passed to Direct3D:
+original2412bytes, patched2492bytes, CreatePixelShader S_OK. Independent DXBC
+instruction comparison found69 of72 native instructions byte-identical; only
+the temp declaration and two intended pixel-coordinate instructions changed,
+with two instructions added. Startup/menu/gameplay captures have continuous
+bottom detail. NG11 gameplay had32 nearly identical bottom rows; NG13 had0
+in each eye. Gameplay/native menu states were1/0 and command-cache failed=0.
+The normal build and experimental binary audits pass. The fresh normal build
+uses unchanged previously verified decompiler/NVAPI static libraries; an initial
+reused C:/D: alias PCH was discarded, then the normal sources compiled cleanly
+with consistent D: paths. No normal DLL replaced C25.
+
+NG13 DLL SHA256: BBB9995E3BA4B6661EC11503F2566A996E03BB5F223B2FAED47D959D64B79ED4.
+Quality/AA variants with different final shader programs still need mapping;
+this correction intentionally targets only the measured program.
