@@ -78,3 +78,27 @@ equipment appear.
 Private evidence, binaries, captures, scripts, and receipts are under
 `Builds/nextgen-experimental-20261024`. Game binaries and captured proprietary
 shader programs must remain local and excluded from Git.
+
+## HUD identity checkpoint (NG05)
+
+Only two unambiguous executable-program/signature matches are aliased: the
+magazine icon VS/PS. The comparison excludes RDEF/STAT/container differences;
+all captured legacy programs and the larger legacy assembly corpus corroborate
+these identities. Broad shader aliases were rejected because some programs
+have multiple legacy metadata identities.
+
+NG05 stayed gameplay-inactive in the front end and until the native ammo HUD
+appeared in Lost Tunnels after bounded fire/reload input. It then activated
+through the existing HUD marker, without writing the latch. Both eye captures
+remain clean. The ordinary startup-menu UI classifier is still unported, so
+this is not complete gameplay compatibility.
+
+## Profile isolation verification
+
+A baseline recheck caught an earlier original user.cfg write; all personal saves
+were unchanged. The exact original config was restored from its verified backup.
+The launcher now also redirects native NT file opens/queries and rename buffers.
+Read-only ANSI and direct NtCreateFile controls resolve to the private profile.
+A subsequent NG03 control reached Lost Tunnels and exited normally with every
+original save/settings hash matching the backup. Steam launch metadata changed
+normally and was not rolled back. Recheck originals after subsequent runs.

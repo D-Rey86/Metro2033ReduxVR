@@ -13,6 +13,8 @@
 #include "lock.h"
 
 #include "HackerDevice.h"
+#include "NativeGameBuild.h"
+#include "NextGenShaderIdentity.h"
 #include "HookedDevice.h"
 #include "FrameAnalysis.h"
 #include "DLLMainHook.h"
@@ -3236,6 +3238,8 @@ fnv:
 			break;
 	}
 
+	if (G->shader_hash_type == ShaderHashType::FNV && NativeGameBuild::ExperimentalNextGen())
+		hash = NextGenShaderIdentity::LegacyAlias(hash);
 	return hash;
 }
 
