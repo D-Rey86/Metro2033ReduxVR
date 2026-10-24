@@ -102,3 +102,35 @@ Read-only ANSI and direct NtCreateFile controls resolve to the private profile.
 A subsequent NG03 control reached Lost Tunnels and exited normally with every
 original save/settings hash matching the backup. Steam launch metadata changed
 normally and was not rolled back. Recheck originals after subsequent runs.
+
+## Native camera checkpoint (NG06)
+
+The exact-build experiment now ports the native look/body input predicates,
+forced-look and scripted camera/inventory ownership, trade/customize ownership,
+and the camera copy/command/replay sidecar. Equipment callers retain the legacy
+resolver, so unverified equipment actions are not enabled by this camera port.
+
+Both new view builders are inlined. Their existing frustum calls at returns
+6C3893/6C4FEF occur only after complete view/projection/VP writes. A read-only
+trace confirmed both producer tuples and the subsequent source-to-buffer copy.
+The new observer calls Metro unchanged and publishes only the existing sidecar.
+The main-world visibility adapter shares this hook, with exact caller/VP/mask
+qualification and the existing matrix-product consistency check.
+
+Live intro traces confirmed camera state 5, owner association, state vtable
+B909C0, track field108, and restriction-node vtable BA7528 with matching UI/torch
+flags. The private NG06 startup and gameplay test installed all native adapters.
+All 64 C++ tests passed, and the release binary audit passed.
+
+A bounded diagnostic supplied exact yaw/pitch rotation matrices at the return
+of the existing OpenVR WaitGetPoses call, then detached and restored ordinary
+runtime poses. During startup: 659 pose frames, no native rotation credit and
+0/83,628 render-credit queries accepted. In Lost Tunnels after the native ammo
+HUD activated gameplay: native yaw/pitch credit followed the input sweep and
+57,668/57,668 sampled render-credit queries succeeded. Returning to neutral
+cleared pitch and left yaw within 3e-9 radians. Both subsequent eye captures
+remain clean. This is quantitative synthetic-input evidence, not physical HMD
+or compositor reprojection approval. Full motion-controlled weapon/equipment,
+startup UI recognition, and remaining native actions are still in progress.
+
+NG06 DLL SHA-256: ADE828F914EF38EC00B6A9099608EC13C8C3B6EB234D789499C77AB64F6A730F.

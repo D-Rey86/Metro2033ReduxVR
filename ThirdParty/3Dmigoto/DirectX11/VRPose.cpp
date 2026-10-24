@@ -9175,6 +9175,15 @@ namespace VRPose {
 		return player != NULL;
 	}
 
+	static bool ResolveCameraPlayer(void **out)
+	{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+		if (NativeGameBuild::ExperimentalNextGen())
+			return NativeGameBuild::ResolveExperimentalCameraPlayer(out);
+#endif
+		return ResolveMetroPlayer(out);
+	}
+
 	// Current and previous front-end mode bytes (+0x138 / +0x139 of the state
 	// object behind the game manager; 1 = main-menu level, 0 = gameplay), with
 	// the same executable guard as IsNativeMainMenuActive. -1 when unreadable.
@@ -13856,11 +13865,15 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		BYTE *base = (BYTE *)GetModuleHandleA(NULL);
 		if (!base)
 			return;
-		void *function = base + kCameraEffectorBlendRva;
+		DWORD_PTR blendRva = kCameraEffectorBlendRva;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+		if (NativeGameBuild::ExperimentalNextGen()) blendRva = 0x6C3E90;
+#endif
+		void *function = base + blendRva;
 		static const BYTE expected[] = { 0x48, 0x8B, 0xC4, 0x88, 0x50, 0x10,
 			0x55, 0x53, 0x56, 0x57 };
 		if (memcmp(function, expected, sizeof(expected)) != 0) {
-			LogInfo("VRPose native ownership observer: signature mismatch at +0x69C370\n");
+			LogInfo("VRPose native ownership observer: signature mismatch at +%llx\n", (unsigned long long)blendRva);
 			InterlockedExchange(&sNativeCameraObserverInstalled, 1);
 			return;
 		}
@@ -13874,7 +13887,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			return;
 		}
 		InterlockedExchange(&sNativeCameraObserverInstalled, 1);
-		LogInfo("VRPose native ownership observer: installed at +0x69C370\n");
+		LogInfo("VRPose native ownership observer: installed at +%llx\n", (unsigned long long)blendRva);
 	}
 
 #include "NativeVendorCameraOwner.inl"
@@ -13896,6 +13909,13 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	static tNativeAngularUpdate trampoline_NativeAngularUpdate = NULL;
 	static __declspec(thread) BYTE *sNativeFollowPlayer = NULL;
 	static BYTE *sNativeFollowModule = NULL;
+	static DWORD_PTR sNativeInputFlagsRva = 0xD07664;
+	static DWORD_PTR sNativeInputManagerRva = 0xD01E50;
+	static DWORD_PTR sNativeInputGateRva = 0x69B170;
+	static DWORD_PTR sNativeInputActionsRva = 0x29ABD0;
+	static DWORD_PTR sNativeInputCaptureRva = 0x29A3E0;
+	static DWORD_PTR sNativeYawCallerRva = 0x8FE54A;
+	static DWORD_PTR sNativePitchCallerRva = 0x8FE717;
 
 	static bool MetroNativeLookInputAllowed(BYTE *player)
 	{
@@ -13904,19 +13924,19 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		// never look axes 5..8. Refuse an unverified replacement implementation.
 		__try {
 			BYTE *base = sNativeFollowModule;
-			if ((base[0xD07664] && !base[0xD07665]) ||
+			if (!base || (base[sNativeInputFlagsRva] && !base[sNativeInputFlagsRva + 1]) ||
 				!(*(float *)(player + 0x308) > 0.0f))
 				return false;
-			BYTE *root = *(BYTE **)(base + 0xD01E50);
+			BYTE *root = *(BYTE **)(base + sNativeInputManagerRva);
 			void *manager = root ? *(void **)(root + 0x10) : NULL;
 			typedef bool (__fastcall *tAllowed)(void *);
-			if (!manager || !((tAllowed)(base + 0x69B170))(manager))
+			if (!manager || !((tAllowed)(base + sNativeInputGateRva))(manager))
 				return false;
 			BYTE *input = *(BYTE **)(root + 8);
 			if (!input) return false;
 			void **vtable = *(void ***)input;
-			if (vtable[0x88 / sizeof(void *)] != base + 0x29ABD0 ||
-				vtable[0xD0 / sizeof(void *)] != base + 0x29A3E0)
+			if (vtable[0x88 / sizeof(void *)] != base + sNativeInputActionsRva ||
+				vtable[0xD0 / sizeof(void *)] != base + sNativeInputCaptureRva)
 				return false;
 			if (((tAllowed)vtable[0xD0 / sizeof(void *)])(input) && input[0xE1])
 				return false;
@@ -13947,9 +13967,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			factor, bounded, hardLimits, softActive, softLimits, multiplier);
 		if (!sNativeFollowPlayer || !angle || !pending || !G)
 			return;
-		const bool yaw = caller == sNativeFollowModule + 0x8FE54A &&
+		const bool yaw = caller == sNativeFollowModule + sNativeYawCallerRva &&
 			pending == (float *)(sNativeFollowPlayer + 0xF4C);
-		const bool pitch = caller == sNativeFollowModule + 0x8FE717 &&
+		const bool pitch = caller == sNativeFollowModule + sNativePitchCallerRva &&
 			pending == (float *)(sNativeFollowPlayer + 0xF48);
 		if (!yaw && !pitch) return;
 		const float *head = G->vrHeadRotation3x3;
@@ -13981,7 +14001,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		void *local = NULL;
 		if (InterlockedCompareExchange(&sNativeStateFollowInstalled, 0, 0) == 1 &&
 			InterlockedCompareExchange(&sUpstreamCameraBasisProbeActive, 0, 0) &&
-			ResolveMetroPlayer(&local) && local == player) {
+			ResolveCameraPlayer(&local) && local == player) {
 			const bool allowed = NativeFollowInputAllowed((BYTE *)player);
 			const int bodyTurnUnits = TakeNativeBodyTurnIntent();
 			const bool settling = sNativeFollowSettleFrames != 0;
@@ -14020,32 +14040,58 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			0xF0,0x0F,0xB1,0x0A,0x75,0xF8 };
 		static const BYTE bodyLook[] = { 0x48,0x89,0x74,0x24,0x10,0x57,
 			0x48,0x81,0xEC,0xA0,0x00,0x00,0x00 };
-		if (memcmp(base + 0x28BFC0, look, sizeof(look)) ||
-			memcmp(base + 0x8FE740, angular, sizeof(angular)) ||
-			memcmp(base + 0x69B170, gate, sizeof(gate)) ||
-			memcmp(base + 0x28B280, bodyLook, sizeof(bodyLook))) return;
-		const BYTE *bodyDispatch = base + 0x28B4C2;
+		DWORD_PTR lookRva = 0x28BFC0, angularRva = 0x8FE740, gateRva = 0x69B170;
+		DWORD_PTR bodyRva = 0x28B280, bodyDispatchRva = 0x28B4C2, bodyTargetRva = 0x28BE80;
+		DWORD_PTR calls[] = {0x8FE545, 0x8FE712};
+		const BYTE *lookBytes = look, *angularBytes = angular, *gateBytes = gate, *bodyBytes = bodyLook;
+		unsigned lookSize = sizeof(look), angularSize = sizeof(angular), gateSize = sizeof(gate), bodySize = sizeof(bodyLook);
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+		const bool nextGen = NativeGameBuild::ExperimentalNextGen();
+		if (nextGen) {
+			static const BYTE nl[] = {0x48,0x8B,0xC4,0x55,0x57,0x48,0x8D,0x68,0xA1,0x48,0x81,0xEC,0xD8,0,0,0};
+			static const BYTE na[] = {0x48,0x8B,0xC4,0xF3,0x0F,0x11,0x58,0x20,0x53,0x41,0x54,0x48,0x81,0xEC,0xC8,0,0,0};
+			static const BYTE ng[] = {0x4C,0x8B,0xC1,0xB9,0xFF,0xFF,0xFF,0xFF,0x0F,0x1F,0x84,0,0,0,0,0};
+			static const BYTE nb[] = {0x48,0x89,0x5C,0x24,0x10,0x57,0x48,0x81,0xEC,0x90,0,0,0};
+			lookBytes = nl; lookSize = sizeof(nl); angularBytes = na; angularSize = sizeof(na);
+			gateBytes = ng; gateSize = sizeof(ng); bodyBytes = nb; bodySize = sizeof(nb);
+			lookRva = 0x275D90; angularRva = 0x953480; gateRva = 0x6C2A80;
+			bodyRva = 0x275010; bodyDispatchRva = 0x27533B; bodyTargetRva = 0x275C20;
+			calls[0] = 0x9532D8; calls[1] = 0x953458;
+		}
+#endif
+		if (memcmp(base + lookRva, lookBytes, lookSize) ||
+			memcmp(base + angularRva, angularBytes, angularSize) ||
+			memcmp(base + gateRva, gateBytes, gateSize) ||
+			memcmp(base + bodyRva, bodyBytes, bodySize)) return;
+		const BYTE *bodyDispatch = base + bodyDispatchRva;
 		if (bodyDispatch[0] != 0xE8 || bodyDispatch + 5 + *(const INT32 *)(bodyDispatch + 1)
-			!= base + 0x28BE80) return;
+			!= base + bodyTargetRva) return;
 		// Validate both selected wrapper calls before installing either hook.
-		const DWORD_PTR calls[] = { 0x8FE545, 0x8FE712 };
 		for (unsigned i = 0; i < 2; ++i) {
 			BYTE *call = base + calls[i];
-			if (call[0] != 0xE8 || call + 5 + *(INT32 *)(call + 1) != base + 0x8FE740) {
+			if (call[0] != 0xE8 || call + 5 + *(INT32 *)(call + 1) != base + angularRva) {
 				InterlockedExchange(&sNativeStateFollowInstalled, -1);
 				LogInfo("VRPose native-state follow: wrapper signature rejected; native follow unavailable (no mouse fallback)\n");
 				return;
 			}
 		}
 		sNativeFollowModule = base;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+		if (nextGen) {
+			sNativeInputFlagsRva = 0xFC10E4; sNativeInputManagerRva = 0xFBD7A8;
+			sNativeInputGateRva = gateRva; sNativeInputActionsRva = 0x284360;
+			sNativeInputCaptureRva = 0x283B90;
+			sNativeYawCallerRva = calls[0] + 5; sNativePitchCallerRva = calls[1] + 5;
+		}
+#endif
 		SIZE_T angularId = 0, lookId = 0;
 		DWORD error = cHookMgr.Hook(&angularId, (LPVOID *)&trampoline_NativeAngularUpdate,
-			base + 0x8FE740, Hooked_NativeAngularUpdate);
+			base + angularRva, Hooked_NativeAngularUpdate);
 		if (!error && trampoline_NativeAngularUpdate)
 			error = cHookMgr.Hook(&lookId, (LPVOID *)&trampoline_NativeLookUpdate,
-				base + 0x28BFC0, Hooked_NativeLookUpdate);
+				base + lookRva, Hooked_NativeLookUpdate);
 		const bool installed = !error && trampoline_NativeAngularUpdate && trampoline_NativeLookUpdate;
-		if (installed) sNativeBodyLookInput = (tNativeBodyLookInput)(base + 0x28B280);
+		if (installed) sNativeBodyLookInput = (tNativeBodyLookInput)(base + bodyRva);
 		InterlockedExchange(&sNativeStateFollowInstalled, installed ? 1 : -1);
 		if (installed) {
 			sNativeFollowSettleFrames = 32;
@@ -14056,7 +14102,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		if (installed) InstallNativeCameraCreditAdapter();
 		if (installed) InstallNativeVendorCameraOwner();
 		if (installed) InstallNativeVisibilityCoverage();
-		if (installed) LogInfo("VRPose native body turn: direct +28B280 input delivery ready; native mode emits no turn mouse events\n");
+		if (installed) LogInfo("VRPose native body turn: direct +%llx input delivery ready; native mode emits no turn mouse events\n", (unsigned long long)bodyRva);
 		LogInfo("VRPose native-state follow: %s; native-only, no mouse fallback or mode toggle\n",
 			installed ? "installed and enabled" : "install failed");
 	}
@@ -14738,7 +14784,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			playerStateFrame = G->frame_no;
 			void *player = NULL;
 			playerControlOwned = false;
-			if (IsGameplayModeActive() && ResolveMetroPlayer(&player) && player) {
+			if (IsGameplayModeActive() && ResolveCameraPlayer(&player) && player) {
 				__try {
 					void *owner = *(void **)((BYTE *)player + 0xF78);
 					const WORD sentinel = *(WORD *)((BYTE *)player + 0xF90);
@@ -14775,7 +14821,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		if (!ScriptedPlayerPerformanceActive())
 			return false;
 		void *player = NULL;
-		return ResolveMetroPlayer(&player) && player
+		return ResolveCameraPlayer(&player) && player
 			&& !MetroNativeLookInputAllowed((BYTE *)player);
 	}
 

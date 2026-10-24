@@ -17,6 +17,15 @@ static bool ReadNativeScriptedCameraState(void *player)
             };
             supported = memcmp(base + 0x3AA130, setterSignature,
                 sizeof(setterSignature)) == 0;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+            if (NativeGameBuild::ExperimentalNextGen()) {
+                static const BYTE nextSetter[] = {
+                    0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x6C,0x24,0x10,
+                    0x48,0x89,0x74,0x24,0x18,0x57,0x48,0x83,0xEC,0x30
+                };
+                supported = memcmp(base + 0x393EB0, nextSetter, sizeof(nextSetter)) == 0;
+            }
+#endif
         }
         if (!supported)
             return false;
@@ -28,7 +37,11 @@ static bool ReadNativeScriptedCameraState(void *player)
         if (stateIndex != 5)
             return false;
         BYTE *state = *(BYTE *volatile *)(camera + 0x60); // +38 + 5*8
-        if (!state || *(void **)state != base + 0xB44E40
+        DWORD_PTR stateVtable = 0xB44E40;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if (NativeGameBuild::ExperimentalNextGen()) stateVtable = 0xB909C0;
+#endif
+        if (!state || *(void **)state != base + stateVtable
             || !*(void **)(state + 0x108))
             return false;
         MemoryBarrier();

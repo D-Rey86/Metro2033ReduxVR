@@ -8,7 +8,8 @@ using NativeCameraCredits::Replay;
 static NativeCameraCredits::Commands commands;
 static SRWLOCK lock = SRWLOCK_INIT;
 static Credit slots[3] = {};
-static const DWORD_PTR slotRvas[3] = { 0xD076F0, 0xD23230, 0xD22EE0 };
+static DWORD_PTR slotRvas[3] = { 0xD076F0, 0xD23230, 0xD22EE0 };
+static DWORD_PTR replayCallerRva = 0x7EEAE4;
 static BYTE *module = NULL;
 static volatile LONG ready = 0, epoch = 1;
 static uint64_t generation = 0;
@@ -24,6 +25,12 @@ static BuildFn build = NULL;
 static CopyFn copy = NULL;
 static CameraFn record = NULL, setCamera = NULL;
 static ExecuteFn execute = NULL;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+typedef uintptr_t (__fastcall *FrustumFn)(void *, const float *, unsigned);
+typedef const float *(*VisibilitySelector)(const void *, const float *, unsigned, float *);
+static FrustumFn frustum = NULL;
+static VisibilitySelector nextGenVisibility = NULL;
+#endif
 
 static int Slot(const void *p, unsigned offset = 0)
 {
@@ -38,6 +45,43 @@ static void RecordingFault()
     commands.Fail();
     ReleaseSRWLockExclusive(&lock);
 }
+
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+// Next-Gen inlines both view builders. Their existing frustum calls occur
+// after the complete view/projection/VP writes; early-out paths never call
+// this boundary. Observe only the two proven producer tuples, then carry the
+// same immutable native view through Copy/Record/Execute as on legacy.
+static uintptr_t __fastcall NextGenFrustum(void *out, const float *vp, unsigned mask)
+{
+    const void *caller = _ReturnAddress();
+    const bool producer = (caller == module + 0x6C3893 || caller == module + 0x6C4FEF)
+        && out == module + 0xFC1270 && vp == (float *)(module + 0xFC1230) && mask == 0x3F;
+    Credit value = {};
+    if (producer) {
+        value.epoch = Epoch();
+        value.valid = InterlockedCompareExchange(&ready, 0, 0)
+            && NativeStateFollowSelected()
+            && !InterlockedCompareExchange(&sUpstreamCameraYieldingToScript, 0, 0);
+        if (value.valid) {
+            value.yaw = GetCullingCancellation();
+            value.pitch = GetCullingCancellationPitch();
+        }
+    }
+    __declspec(align(16)) float widened[16];
+    const float *selected = nextGenVisibility
+        ? nextGenVisibility(caller, vp, mask, widened) : vp;
+    const uintptr_t result = frustum(out, selected, mask);
+    if (producer) {
+        memcpy(value.nativeView, module + 0xFC11B0, sizeof(value.nativeView));
+        AcquireSRWLockExclusive(&lock);
+        value.generation = ++generation;
+        if (value.epoch != (uint64_t)Epoch()) value.valid = false;
+        slots[0] = value;
+        ReleaseSRWLockExclusive(&lock);
+    }
+    return result;
+}
+#endif
 
 static void *__fastcall Build(float *out, const float *position,
     const float *forward, const float *up)
@@ -149,7 +193,7 @@ static uintptr_t __fastcall SetCamera(void *camera, const float *matrix)
 {
     if (InterlockedCompareExchange(&ready, 0, 0)) {
         current.valid = false;
-        if (_ReturnAddress() == module + 0x7EEAE4 && replay) {
+        if (_ReturnAddress() == module + replayCallerRva && replay) {
             if (!replay->Consume(matrix, Epoch(), &current)) current.valid = false;
         }
     }
@@ -200,6 +244,30 @@ static void InstallNativeCameraCreditAdapter()
         {0x7EE2E0,e,sizeof(e),(LPVOID *)&execute,(LPVOID)Execute},
         {0x7E44D0,s,sizeof(s),(LPVOID *)&setCamera,(LPVOID)SetCamera}
     };
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    if (NativeGameBuild::ExperimentalNextGen()) {
+        static const BYTE f[] = {0x48,0x81,0xEC,0x88,0x00,0x00,0x00,
+            0x0F,0x29,0x74,0x24,0x70,0x45,0x33,0xC9};
+        static const BYTE nr[] = {0x40,0x53,0x48,0x83,0xEC,0x30,0x0F,0x29,0x74,0x24,0x20};
+        hooks[0] = {0x939910,f,sizeof(f),(LPVOID *)&frustum,(LPVOID)NextGenFrustum};
+        hooks[1].rva = 0xEE640;
+        hooks[2] = {0xEFB90,nr,sizeof(nr),(LPVOID *)&record,(LPVOID)Record};
+        hooks[3].rva = 0x842640;
+        hooks[4].rva = 0x81F760;
+        // Validate both producer calls and the replay dispatch as well as
+        // function entries. A different compiler layout fails closed.
+        const DWORD_PTR calls[] = {0x6C388E, 0x6C4FEA};
+        for (unsigned i = 0; i < _countof(calls); ++i) {
+            const BYTE *call = module + calls[i];
+            if (call[0] != 0xE8 || call + 5 + *(const INT32 *)(call + 1)
+                != module + 0x939910) return;
+        }
+        static const BYTE dispatch[] = {0xFF,0x50,0x18};
+        if (memcmp(module + 0x842F1B, dispatch, sizeof(dispatch))) return;
+        slotRvas[0] = 0xFC1170; slotRvas[1] = 0xFD70E0; slotRvas[2] = 0xFD6D90;
+        replayCallerRva = 0x842F1E;
+    }
+#endif
     for (unsigned i = 0; i < _countof(hooks); ++i)
         if (!module || memcmp(module + hooks[i].rva, hooks[i].bytes, hooks[i].length)) {
             LogInfo("VRPose camera-credit integration: signature rejected at +%llx; disabled\n",

@@ -33,7 +33,11 @@ static bool NativeVendorCameraOwnerHasCameraContribution(void *owner)
 	__try {
 		BYTE *ownerBytes = (BYTE *)owner;
 		BYTE *base = (BYTE *)GetModuleHandleA(NULL);
-		if (!base || *(void **)ownerBytes != base + 0xB7A760)
+		DWORD_PTR ownerVtable = 0xB7A760;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+		if (NativeGameBuild::ExperimentalNextGen()) ownerVtable = 0xBC4958;
+#endif
+		if (!base || *(void **)ownerBytes != base + ownerVtable)
 			return false;
 		// Metro's trade/customize controller uses +0x1534 as the selected
 		// slot in its +0x318 enabled-object list. +0x322 is that list's
@@ -81,12 +85,24 @@ static void InstallNativeVendorCameraOwner()
 	static const BYTE deactivatePrologue[] = {
 		0x40,0x53,0x48,0x83,0xEC,0x20,0x80,0x79,0x60,0x01
 	};
+	const BYTE *activateBytes = activatePrologue, *deactivateBytes = deactivatePrologue;
+	unsigned activateSize = sizeof(activatePrologue), deactivateSize = sizeof(deactivatePrologue);
+	DWORD_PTR activateEntry = 0xB7A8D8, deactivateEntry = 0xB7A8E0;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+	if (NativeGameBuild::ExperimentalNextGen()) {
+		static const BYTE na[] = {0x40,0x53,0x48,0x83,0xEC,0x20,0x48,0x8B,0xD9};
+		static const BYTE nd[] = {0x40,0x53,0x48,0x83,0xEC,0x20,0x80,0x79,0x60,0x01};
+		activate = base + 0x419584; deactivate = base + 0x4195F4;
+		activateBytes = na; activateSize = sizeof(na); deactivateBytes = nd; deactivateSize = sizeof(nd);
+		activateEntry = 0xBC4AD0; deactivateEntry = 0xBC4AD8;
+	}
+#endif
 	// These adjacent vtable entries uniquely tie the two functions to the
 	// trade/customize controller that owns trade_camera_track.
-	if (memcmp(activate, activatePrologue, sizeof(activatePrologue)) != 0 ||
-		memcmp(deactivate, deactivatePrologue, sizeof(deactivatePrologue)) != 0 ||
-		*(void **)(base + 0xB7A8D8) != activate ||
-		*(void **)(base + 0xB7A8E0) != deactivate) {
+	if (memcmp(activate, activateBytes, activateSize) != 0 ||
+		memcmp(deactivate, deactivateBytes, deactivateSize) != 0 ||
+		*(void **)(base + activateEntry) != activate ||
+		*(void **)(base + deactivateEntry) != deactivate) {
 		// Metro decrypts/initializes this UI class later than the player-camera
 		// code on some starts. Stay inert and retry from the frame update; never
 		// hook an unverified address or permanently reject an unavailable class.
@@ -102,6 +118,7 @@ static void InstallNativeVendorCameraOwner()
 			(LPVOID *)&originalActivate, activate, Activate);
 	const bool installed = !error && originalActivate && originalDeactivate;
 	InterlockedExchange(&sNativeVendorCameraOwnerInstalled, installed ? 1 : -1);
-	LogInfo("VRPose vendor camera owner: %s at trade/customize +0x42DDE0/+0x42DE3C\n",
-		installed ? "installed" : "install failed");
+	LogInfo("VRPose vendor camera owner: %s at trade/customize +%llx/+%llx\n",
+		installed ? "installed" : "install failed",
+		(unsigned long long)(activate - base), (unsigned long long)(deactivate - base));
 }

@@ -23,7 +23,16 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
     frame = G->frame_no;
     NativeScriptedAssemblySnapshot next = {};
     void *player = NULL;
-    if (!IsGameplayModeActive() || !ResolveMetroPlayer(&player) || !player) {
+    bool resolved = false;
+    if (IsGameplayModeActive()) {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        resolved = NativeGameBuild::ExperimentalNextGen()
+            ? NativeGameBuild::ResolveExperimentalCameraPlayer(&player) : ResolveMetroPlayer(&player);
+#else
+        resolved = ResolveMetroPlayer(&player);
+#endif
+    }
+    if (!resolved || !player) {
         lastPlayer = NULL;
         quietFrames = 0;
         cached = next;
@@ -43,6 +52,15 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
             supported = base
                 && memcmp(base + 0x1FCAA0, pushSignature, sizeof(pushSignature)) == 0
                 && memcmp(base + 0x28CCE0, lookSignature, sizeof(lookSignature)) == 0;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+            if (NativeGameBuild::ExperimentalNextGen()) {
+                static const BYTE nextPush[] = {0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x6C,0x24,0x18,0x56,0x48,0x83,0xEC,0x40};
+                static const BYTE nextLook[] = {0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57,0x48,0x83,0xEC,0x20};
+                supported = base
+                    && memcmp(base + 0x1EBE40, nextPush, sizeof(nextPush)) == 0
+                    && memcmp(base + 0x273420, nextLook, sizeof(nextLook)) == 0;
+            }
+#endif
         }
         if (supported) {
             BYTE *p = (BYTE *)player;
@@ -67,7 +85,11 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
                 const DWORD torchlight = *(volatile DWORD *)(entry + 12);
                 // Validate the traced native inventory-node type before reading
                 // its slots. Native setters publish contents before vector size.
-                if (owner && *(void **)owner == base + 0xB5C020
+                DWORD_PTR ownerVtable = 0xB5C020;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+                if (NativeGameBuild::ExperimentalNextGen()) ownerVtable = 0xBA7528;
+#endif
+                if (owner && *(void **)owner == base + ownerVtable
                     && inventoryUi <= 1 && torchlight <= 1) {
                     const BYTE ui = *(volatile BYTE *)(owner + 0x81);
                     const BYTE light = *(volatile BYTE *)(owner + 0x82);

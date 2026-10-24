@@ -60,6 +60,34 @@ inline bool ExperimentalNextGen()
 }
 
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
+// Deliberately scoped to the camera port. Equipment/weapon callers of the
+// legacy resolver must remain inert until their own ABI/field audit is done.
+inline bool ReadExperimentalCameraPlayer(const unsigned char *base, void **out)
+{
+    __try {
+        const auto root = *reinterpret_cast<const unsigned char *const *>(base + 0xFBD820);
+        const auto holder = root ? *reinterpret_cast<const unsigned char *const *>(root + 0x38) : nullptr;
+        void *reference = holder ? *reinterpret_cast<void *const *>(holder + 0xA0) : nullptr;
+        if (!reference) return false;
+        typedef void *(__fastcall *Resolve)(void **);
+        void *player = reinterpret_cast<Resolve>(const_cast<unsigned char *>(base + 0x4D7B0))(&reference);
+        if (out) *out = player;
+        return player != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+inline bool ResolveExperimentalCameraPlayer(void **out)
+{
+    if (out) *out = nullptr;
+    if (!ExperimentalNextGen()) return false;
+    const auto base = reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+    static const bool verified = [base]() {
+        static const unsigned char leaf[] = {0x48,0x8B,0x01,0x48,0x85,0xC0};
+        return std::memcmp(base + 0x4D7B0, leaf, sizeof(leaf)) == 0;
+    }();
+    return verified && ReadExperimentalCameraPlayer(base, out);
+}
+
 // STATIC: +208A50 follows manager->state and calls +285EB0; that writer
 // owns state+138/+139. LIVE: front-end 1, startup/gameplay 0, slot+128.
 inline bool ReadExperimentalMenuMode(const unsigned char *module, int *mode, int *previous)
