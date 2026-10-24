@@ -450,3 +450,46 @@ exited with code84 before profile access; it is not a stability pass. The normal
 launcher is being observed separately without debugger or secondary attachments.
 The automatic trial cleanup restored NG13 after each ended run, and original
 save/configuration hashes still match (only Steam launch metadata differs).
+
+`ng16-stability-02` subsequently completed a 600-second normal-launcher run,
+including menu and Lost Tunnels, without debugger or secondary attachment.
+External Toolhelp/ReadProcessMemory measurement confirmed exactly one Frida
+agent, 600 native frames in10.00027 seconds, and9,718.75ms process CPU across all
+threads (16.198ms per native frame). This is an observed simulator sample, not
+a controlled GPU/headset regression comparison. The measurement injects nothing.
+All66 C++ tests passed. The post-run original-file audit again differs only in
+Steam metadata. NG16 is installed in the isolated NextGen copy and its desktop
+launcher's mod hash was updated; C25 remains hash-identical in the legacy copy.
+
+The revised private harness (`session_probe.py` / `session_probe_host.py`)
+successfully loaded and unloaded multiple graph/state/layout probes and a full
+bounded head sweep through the original launch session. External module
+enumeration confirmed one agent. The sweep returned45,964/45,964 valid credits
+and660 poses back to neutral. Frida's own module enumeration hides its current
+agent, so an empty in-agent inventory is not a zero-agent claim. Original-file
+hashes after the run again differ only in Steam metadata.
+
+On NG16, the existing dynamic-shadow table already contains a synced4MiB
+instance buffer. Its unordered-map field offsets were verified from PDB type
+information (_List+8, list size+16), then read once on the render thread.
+The first diagnostic used an incorrect assumed map offset and was discarded;
+the corrected capture is `ng16-single-agent-01/shadow-inventory-02`.
+The bone snapshot table is empty on this path. Future hand work should reuse
+the existing ring shadow and request only the necessary native palettes through
+the existing snapshot mechanism; do not add whole-ring copies or GPU readbacks.
+
+The preloaded `ng16-layout-start-01` probe captured two exact seven-element
+instance layouts. Both have six R32G32B32A32_FLOAT rows at offsets0..80,
+per-instance class and step1. The skinned layout uses `xform0..6` with float
+metadata at96; the rigid layout uses `inst0..6` with UINT metadata at96. The
+old particle exclusion by `inst` name alone is therefore insufficient for this
+build. Keep the new format separate from the legacy matrix registry until all
+112-byte submission paths are ready; merely accepting seven elements is unsafe.
+
+Actual normal-hand vertex bytes use bone row indices0,3,...105, including all
+36 bones with nonzero weights. The captured VS consumes those indices directly,
+current CB8 row+1 and previous CB13 row+3. Previous palette replacement for this
+geometry must therefore copy108 rows and preserve the native prefix and unused
+tail. `NextGenInstanceFormat.h` models the measured payload, exact descriptor
+classification, opaque metadata and bounded palette copy. Its tests bring the
+suite to67 passing tests. These helpers do not enable controller rendering yet.
