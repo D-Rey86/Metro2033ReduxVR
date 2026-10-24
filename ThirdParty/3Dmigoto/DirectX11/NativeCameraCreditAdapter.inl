@@ -152,7 +152,8 @@ static uintptr_t __fastcall Record(void *recorder, const float *matrix)
     const unsigned cursor = *(unsigned *)((BYTE *)recorder + 0x18);
     if (!buffer || cursor < 17 || cursor > 0x2000) { RecordingFault(); return result; }
     const unsigned offset = (cursor - 16) * 4;
-    if (*(unsigned *)(buffer + offset - 4) != 0x70000014 ||
+    const unsigned viewOpcode = NativeGameBuild::ExperimentalNextGen() ? 0x70000015 : 0x70000014;
+    if (*(unsigned *)(buffer + offset - 4) != viewOpcode ||
         !NativeCameraCredits::SameNativeView(value.nativeView, (float *)(buffer + offset))) {
         RecordingFault(); return result;
     }

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeCameraCommandCredits.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/NativeGameBuild.h"
 static unsigned checks;
 static void Check(bool v) { ++checks; if (!v) { fprintf(stderr, "FAIL %u\n", checks); exit(1); } }
 static void *mockCaller;

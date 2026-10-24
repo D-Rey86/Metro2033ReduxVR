@@ -124,10 +124,13 @@ All 64 C++ tests passed, and the release binary audit passed.
 
 A bounded diagnostic supplied exact yaw/pitch rotation matrices at the return
 of the existing OpenVR WaitGetPoses call, then detached and restored ordinary
-runtime poses. During startup: 659 pose frames, no native rotation credit and
-0/83,628 render-credit queries accepted. In Lost Tunnels after the native ammo
-HUD activated gameplay: native yaw/pitch credit followed the input sweep and
-57,668/57,668 sampled render-credit queries succeeded. Returning to neutral
+runtime poses. During startup: 659 pose frames and no native rotation credit.
+In Lost Tunnels after the native ammo HUD activated gameplay, native yaw/pitch
+values followed the input sweep. The initial render-credit acceptance counts
+are invalid: the Frida callback inspected EAX while the C++ Boolean result is
+only defined in AL. Do not use those counts as proof of valid render credit.
+The later command-schema investigation below found an actual replay failure.
+Returning to neutral
 cleared pitch and left yaw within 3e-9 radians. Both subsequent eye captures
 remain clean. This is quantitative synthetic-input evidence, not physical HMD
 or compositor reprojection approval. Full motion-controlled weapon/equipment,
@@ -222,3 +225,41 @@ to camera-credit slot2 and retained its generation while ownership was invalid
 in startup. This provides exact provenance for a future temporal port, rather
 than selecting a similar matrix from a frame history. No temporal fix has yet
 been implemented.
+
+## Command-schema correction in progress
+
+NG09 implemented a bounded temporal-camera prototype and passed all66 C++ tests,
+including34 x64 bridge ABI checks, plus the binary audit. Runtime inspection
+found that its current-camera history remained empty while previous-camera
+identity did survive. It was immediately reverted in source and installation
+to NG07, with `ng09-rejected-temporal.patch` and binary retained privately.
+
+The restored NG07 reproduced the same permanent current-credit failure.
+Cold-path interception captured the first rejection: native EFB90 emitted a
+correct64-byte view payload with opcode70000015, while the adapter required
+legacy70000014. The native Next-Gen replay table independently confirms that
+opcode14 is now a48-byte object transform and opcode15 is the64-byte view
+matrix, dispatched to the observed camera setter at return842F1E. The earlier
+claim that the view opcode was unchanged was incorrect. This is a command-ID
+change, not a reason to bypass credit/ownership validation. A separate NG10
+schema candidate changes only this exact-build header check; temporal code is
+still reverted while that correction is verified.
+
+NG10 schema retry `ng10-schema-02` reached Lost Tunnels. Its command cache
+remained failed=0, all three current native camera slots became valid, and a
+bounded synthetic yaw/pitch sweep measured 50,300/50,300 accepted render-credit
+queries using the correct C++ bool return byte (AL). The injected native yaw
+followed -0.2 rad and pitch followed 0.1 rad; both returned to neutral after
+659 intercepted pose frames. Left/right runtime eye captures show the world,
+with the existing bottom-edge band still unresolved. This establishes the
+command-header correction in gameplay, not physical-headset acceptance.
+
+The first NG10 attempt crashed inside frida-agent.dll (0xc0000005, RVA133F4A)
+while loading. No minidump survived Windows cleanup. The same DLL retry with an
+external crash watcher reached gameplay without reproducing that crash. Its
+cause is still unresolved; do not attribute it to the camera change or declare
+the launcher crash-free. The retry's desktop capture retained earlier menu
+frames while runtime eyes advanced to the loading prompt and gameplay; use
+current runtime captures and native state together when driving this test.
+
+NG10 DLL SHA256: 2C35B01C081FA462D275D2FF71140D381741387B409033CE2A07682161F4B8F9.
