@@ -1739,6 +1739,18 @@ static const UINT64 kAmmoMagIconVS = 0x538E17087FC52DFAull;
 static const UINT64 kAmmoMagIconPS = 0x27B24B4DB2A8945Bull;
 static const UINT64 kAmmoDigitsVS = 0x7B3EB7275D556B14ull;
 static const UINT64 kAmmoDigitsPS = 0x4A48D5D4C49DCDF2ull;
+static bool IsStandardTextPixelShader(UINT64 hash)
+{
+	if (hash == kAmmoDigitsPS) return true;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+	// Same 512px atlas sampling, signatures and text instructions; Next-Gen
+	// changes only four copies of 1.25000012 to 1.25. Recognize its UI role
+	// here while retaining the game's actual pixel program and shader ID.
+	return hash == 0x7EE8AE4257925D93ull && NativeGameBuild::ExperimentalNextGen();
+#else
+	return false;
+#endif
+}
 // The diegetic journal objective uses the same text geometry/constant-buffer
 // layout with a separate black-ink pixel shader. A journal frame captured 146
 // glyph quads through this pair; excluding it left Metro's flat-camera
@@ -1758,7 +1770,7 @@ static bool IsJournalPresentationActive()
 // depending on a preceding hand/pickup icon, since those icons vary by object.
 static bool IsPromptTextDraw(UINT64 vsHash, UINT64 psHash)
 {
-	return vsHash == kAmmoDigitsVS && psHash == kAmmoDigitsPS;
+	return vsHash == kAmmoDigitsVS && IsStandardTextPixelShader(psHash);
 }
 
 // Hiding the boxes/icons by shader identity was tried and broke
@@ -1936,7 +1948,7 @@ static bool IsAmmoCounterDraw(ID3D11VertexShader *vs, ID3D11PixelShader *ps)
 	if (vi == G->mShaders.end() || vi->second != kAmmoDigitsVS)
 		return false;
 	FastShaderHash pi = FastLookupShaderHash(ps);
-	if (pi == G->mShaders.end() || pi->second != kAmmoDigitsPS)
+	if (pi == G->mShaders.end() || !IsStandardTextPixelShader(pi->second))
 		return false;
 	// Consume the marker: only the FIRST text draw after the icon is the
 	// ammo readout. Anything further in the same block is something else.
@@ -2083,7 +2095,7 @@ static bool IsWatchDigitDraw(ID3D11VertexShader *vs, ID3D11PixelShader *ps)
 	if (vi == G->mShaders.end() || vi->second != kAmmoDigitsVS)
 		return false;
 	FastShaderHash pi = FastLookupShaderHash(ps);
-	if (pi == G->mShaders.end() || pi->second != kAmmoDigitsPS)
+	if (pi == G->mShaders.end() || !IsStandardTextPixelShader(pi->second))
 		return false;
 	// Four digits are followed by the colon. The punctuation draw uses a
 	// different projected origin and is placed explicitly in watch-local space
@@ -3479,7 +3491,7 @@ static bool IsUniversalUIDraw(ID3D11VertexShader *vs, ID3D11PixelShader *ps,
 	if (pi == G->mShaders.end())
 		return false;
 	const UINT64 vsHash = vi->second, psHash = pi->second;
-	if (vsHash == kAmmoDigitsVS && psHash == kAmmoDigitsPS)
+	if (vsHash == kAmmoDigitsVS && IsStandardTextPixelShader(psHash))
 		return true;
 	if (vsHash == kAmmoDigitsVS && psHash == kJournalObjectivePS
 		&& indexCount >= 30 && sUILastValid && !sUILastFlat)
@@ -4089,7 +4101,7 @@ void HackerContext::BeginUniversalUICB(bool matches, UINT indexCount, bool watch
 			const UINT64 vsH = (vi != G->mShaders.end()) ? vi->second : 0;
 			const UINT64 psH = (pi != G->mShaders.end()) ? pi->second : 0;
 			const char *label =
-				(vsH == kAmmoDigitsVS && psH == kAmmoDigitsPS) ? "text(ammo/watch/menu)" :
+				(vsH == kAmmoDigitsVS && IsStandardTextPixelShader(psH)) ? "text(ammo/watch/menu)" :
 				(psH == kAmmoPanelPS0) ? "panel0" :
 				(psH == kAmmoPanelPS1) ? "panel1" :
 				(psH == kAmmoPanelPS2) ? "panel2" :
@@ -7674,7 +7686,7 @@ void HackerContext::BeforeDraw(DrawContext &data)
 	FastShaderHash watchVI = FastLookupShaderHash(mCurrentVertexShaderHandle);
 	FastShaderHash watchPI = FastLookupShaderHash(mCurrentPixelShaderHandle);
 	const bool isGenericText = watchVI != G->mShaders.end() && watchPI != G->mShaders.end()
-		&& watchVI->second == kAmmoDigitsVS && watchPI->second == kAmmoDigitsPS;
+		&& watchVI->second == kAmmoDigitsVS && IsStandardTextPixelShader(watchPI->second);
 	const UINT uiDrawCount = data.call_info.IndexCount
 		? data.call_info.IndexCount : data.call_info.VertexCount;
 	// The icon-to-four-glyph sequence is the stable identifier. The earlier

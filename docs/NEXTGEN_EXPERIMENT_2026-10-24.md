@@ -135,16 +135,23 @@ startup UI recognition, and remaining native actions are still in progress.
 
 NG06 DLL SHA-256: ADE828F914EF38EC00B6A9099608EC13C8C3B6EB234D789499C77AB64F6A730F.
 
-## Rejected UI trial (NG07)
+## UI identity checkpoint (NG07)
 
 NG07 recognized the five additional exact UI sprite/panel/text-vertex program
 identities, and separately recognized the changed 512px text pixel program for
 UI classification without replacing that program. Native startup-menu exit
-then activated gameplay without an ammo-HUD action. However, the visible
-Continue label was displaced above the television. This UI routing trial is
-rejected; its source patch/binary and captures are preserved privately, and
-NG06 is the restoration baseline. Do not restore this patch without tracing
-the new native UI render target and source-matrix relationship.
+then activated gameplay without an ammo-HUD action. The first evaluation
+mistook the Continue header above the television for a regression; the
+subsequent C25 comparison below corrected that conclusion. The unchanged
+candidate was reinstalled and evaluated in runtime eye captures. Chapters,
+Options, New Game, Quit Game and Continue are present. Continue and the native
+loading prompt reach Lost Tunnels; gameplay=1, HUDConfirmed=0, StartupExitArmed=1
+and WorldPlacedUIEverSeen=1 before any fire/reload action. Both gameplay eye
+captures retain the baseline's world rendering. Edge bands and changed loading
+presentation remain unresolved; this is not full visual acceptance.
+
+NG07 DLL SHA-256: 03501BA89E5282BCA35BBB405DA30A2DC7B8CEC584C22EA1D8B0404558850B1A.
+The source patch is now retained; NG06 remains the private rollback build.
 
 The normal (no experimental macro) build of this checkpoint compiled in
 separate per-project intermediate folders and passed the binary audit, with
@@ -164,5 +171,27 @@ Both runtime eye captures in legacy-recovery-03/menu-left.bmp and menu-right.bmp
 show the same Continue header above the television. The earlier NG07 rejection
 mistook that accepted presentation for a new defect before completing the
 legacy comparison. That observation does not establish a Next-Gen UI regression.
-NG06 remains installed as the baseline while NG07 is re-evaluated unchanged
-against the runtime eye captures; do not invent a positional adjustment.
+The subsequent unchanged NG07 re-evaluation is described above. No positional
+adjustment was made.
+
+## Recovery and temporal tracing follow-up
+
+The official Legacy/C25 copy reached Lost Tunnels through its native menu and
+loading prompt in `legacy-recovery-03`; both runtime eyes were captured. Its
+desktop mirror can retain movie frames while the headset has reached the menu:
+use the runtime captures for diagnosis. The completed recovery run left all
+original saves/settings/mod hashes unchanged (only normal Steam appmanifest
+launch metadata differs). C25 itself remains byte-identical.
+
+An all-variants camera census disproved a simple previous-frame lookup. The
+native writer emits jittered camera records whose previous projection comes
+from the previous frame, plus unjittered records whose previous projection
+comes from a jittered record in the same frame. Some reconstructed jitter terms
+differ by floating-point roundoff. Ignoring jitter or keeping only the latest
+variant loses this relationship. Native writer/provenance tracing is still
+required; no temporal history approximation has been installed.
+
+Read-only resolution traces in startup and Lost Tunnels confirm native setter
+875EB0 receives full-scene calls at 877A44/86312D, quarter-resolution at 8630C8,
+and base/menu at 8789B3. Full source globals are FBDF30/34 and base FBDF38/3C;
+the setter writes FD7CC0/4. Both 4-second traces observed 240 calls per role.
