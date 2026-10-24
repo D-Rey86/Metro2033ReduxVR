@@ -82,6 +82,7 @@ inline WorldCollisionQuery::Transform NativePose(const Affine& a){
 struct Limits {
     unsigned queries=32,recoverySteps=4,subdivisions=10;
     float skin=.002f,maximumRecovery=.5f;
+    bool prioritizeSliding=false;
     bool Valid()const{return queries>0&&queries<=128&&recoverySteps>0&&recoverySteps<=8
         &&subdivisions<=16&&std::isfinite(skin)&&skin>0
         &&std::isfinite(maximumRecovery)&&maximumRecovery>=skin;}
@@ -167,7 +168,10 @@ template<class Oracle> class Solver {
         const float angle=RotationAngle(from,target);
         float fraction=1;bool obstructed=false,initial=false;
         for(unsigned i=0;i<count_;++i){WorldCollisionQuery::Hit hit;bool blocked=false;
-            const float inflation=2*proxies_[i].Reach()*std::sin(angle*.5f);
+            // Keep rotation clearance above native float precision. Do not
+            // inflate translations merely because quaternion roundoff is nonzero.
+            const float inflation=2*proxies_[i].Reach()*std::sin(angle*.5f)
+                +(angle>1.e-5f?limits_.skin:0);
             if(!Cast(from,i,direction,distance,inflation,hit,blocked))return false;
             if(!blocked)continue;
             obstructed=true;initial=initial||hit.distance<=0;
@@ -181,11 +185,33 @@ template<class Oracle> class Solver {
         // projecting withdrawal against it would erase the escape direction.
         if(!initial||angle<=1.e-5f)Remember(lastNormal_);
         if(depth==0&&angle>1.e-5f&&distance>1.e-8f){
-            // Spend the existing bounded budget on an actual, uninflated
-            // translation before refining the obstructed rotation. Otherwise
-            // an overlap of the rotation envelope can freeze a clear retreat
-            // on every frame. Each accepted segment is still swept in full.
+            // Preserve clear withdrawal for all rigs. If translation is
+            // blocked, try turning from the original checked pose first: a
+            // long rotated gun can otherwise wedge between two supports.
+            // These are solver candidates, never intermediate rendered poses.
+            // All alternatives consume the same bounded query budget.
             Affine translation=from;Translate(translation,travel);
+            if(!Segment(translation,depth+1))return false;
+            if(Length(Sub(Position(result_.pose),Position(translation)))<=1.e-6f)
+                return Segment(target,depth+1);
+            if(limits_.prioritizeSliding){
+            // Preserve checked sliding progress before spending the budget on a blocked turn.
+            for(unsigned slide=0;slide<2&&normalCount_;++slide){
+                Vec remaining=Sub(Position(target),Position(result_.pose));
+                for(unsigned pass=0;pass<3;++pass)for(unsigned i=0;i<normalCount_;++i){
+                    const float inward=Dot(remaining,normals_[i]);
+                    if(inward<0)remaining=Sub(remaining,Mul(normals_[i],inward));
+                }
+                if(Length(remaining)<1.e-6f)break;
+                Affine tangent=result_.pose;Translate(tangent,remaining);
+                if(!Segment(tangent,depth+1))return false;
+            }
+            if(Length(Sub(Position(result_.pose),Position(from)))>1.e-6f)return true;
+            }
+            result_.pose=from;
+            Affine rotation=target;rotation.m[3]=from.m[3];rotation.m[7]=from.m[7];rotation.m[11]=from.m[11];
+            if(!Segment(rotation,depth+1))return false;
+            translation=result_.pose;Translate(translation,travel);
             if(!Segment(translation,depth+1))return false;
             return Segment(target,depth+1);
         }

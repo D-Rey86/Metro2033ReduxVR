@@ -155,7 +155,7 @@ namespace VRPose {
 	// UpdateCinemaFrame; see HackerContext::ActivateUILayer).
 	bool IsUILayerScreen();
 
-	// Present-step trace in vr_compatibility_log.txt (always on, unbuffered).
+	// Present-step trace for explicit harness builds; shipping implementations are no-ops.
 	// Active for the first frames of a session and for a few frames after
 	// ArmTrace, so a hang can be pinned to the exact step it happened in.
 	void TraceStep(const char *step);

@@ -18,7 +18,7 @@ struct Identity {
 struct History {
     Identity identity;Affine pose=HandFingerPose::Identity(),correction=HandFingerPose::Identity();
     unsigned frame=~0u,queries=0;
-    bool valid=false,changed=false;
+    bool valid=false,changed=false,slideNext=false;
     void Reset(){*this=History{};}
     bool ContactPoint(unsigned current,const Identity& key,Vec& point)const{
         if(!valid||!changed||frame!=current||!(identity==key)||!WorldCollisionQuery::Finite(point))return false;
@@ -31,7 +31,14 @@ struct History {
         if(valid&&frame==current&&identity==key)return true;
         const bool continues=valid&&identity==key&&current-frame==1;
         const Affine initial=continues?pose:desired;
-        const auto result=Resolve(initial,desired,proxies,count,oracle,limits);
+        Limits scheduled=limits;
+        scheduled.prioritizeSliding=continues&&slideNext;
+        const auto result=Resolve(initial,desired,proxies,count,oracle,scheduled);
+        // A blocked turn can exhaust the budget before tangential motion is
+        // considered. Give sliding one turn after a stalled solve, then return
+        // to normal ordering so sliding cannot starve rotation in a corner.
+        slideNext=result.valid&&!scheduled.prioritizeSliding&&result.budgetLimited
+            &&Length(Sub(Position(initial),Position(result.pose)))+RotationAngle(initial,result.pose)<1.e-6f;
         valid=false;queries=result.queries;changed=false;
         if(!result.valid)return false;
         Affine inverse;

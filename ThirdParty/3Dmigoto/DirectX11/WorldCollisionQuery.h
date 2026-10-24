@@ -155,7 +155,7 @@ inline Answer Query(const Scene& scene,Filter& filter,const Capsule& capsule,
     Buffer buffer;
     // MTD requests signed penetration/normal for starting overlaps. Never set
     // ASSUME_NO_INITIAL_OVERLAP: hands can start inside a moving prop or wall.
-    const std::uint16_t flags=0x207;
+    const std::uint16_t flags=0x287;
     const FilterData data;
     filter.faulted=false;
     scene.sweep(scene.object,&capsule,&pose,&direction,distance,&buffer,&flags,&data,&filter,nullptr,inflation);
@@ -170,28 +170,7 @@ inline Answer Query(const Scene& scene,Filter& filter,const Capsule& capsule,
         &&std::isnan(hit.normal.x)&&std::isnan(hit.normal.y)&&std::isnan(hit.normal.z));
     if(std::fabs(normal-1)>1.e-2f||hit.distance>distance+1.e-3f)return false;
     blocked=true;
-    // Metro's one-sided world meshes can report an initial overlap with zero
-    // depth and the fallback -sweepDirection normal even with MTD requested.
-    // That is not a usable surface normal: it can block every withdrawal.
-    // Retry only that uninflated overlap, using the same scene/filter/pose.
-    // Both-sided MTD supplies a measured escape; ordinary sweeps stay unchanged.
-    const float opposing=hit.normal.x*direction.x+hit.normal.y*direction.y+hit.normal.z*direction.z;
-    if(budget>1&&distance==0&&inflation==0&&hit.distance==0&&opposing<-.99999f){
-        Buffer retry;const std::uint16_t recoveryFlags=0x287;
-        filter.faulted=false;
-        scene.sweep(scene.object,&capsule,&pose,&direction,0,&retry,&recoveryFlags,&data,&filter,nullptr,0);
-        if(filter.faulted||retry.count||retry.touches||retry.capacity)return Answer(false,false,2);
-        if(retry.hasBlock){
-            const auto& recovered=retry.block;
-            const float recoveredNorm=recovered.normal.x*recovered.normal.x+recovered.normal.y*recovered.normal.y+recovered.normal.z*recovered.normal.z;
-            if(!recovered.actor||!recovered.shape||!std::isfinite(recovered.distance)
-                ||!Finite(recovered.normal)||std::fabs(recoveredNorm-1)>1.e-2f||recovered.distance>1.e-3f)
-                return Answer(false,false,2);
-            // An unavailable MTD keeps the original conservative contact.
-            if(recovered.distance<0)hit=recovered;
-        }
-        return Answer(true,false,2);
-    }
+
     return true;
 }
 }

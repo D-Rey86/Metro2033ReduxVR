@@ -138,7 +138,7 @@ struct Cache {
                 Triangle mesh;memcpy(mesh.scale,c.scale,sizeof(mesh.scale));mesh.mesh=p.mesh;
                 if(used==limit)return WorldCollisionQuery::Answer(false,false,cost,true);
                 ++used;++cost;
-                WorldCollisionQuery::Hit candidate;const unsigned short flags=0x207;
+                WorldCollisionQuery::Hit candidate;const unsigned short flags=0x287;
                 if(!sweep(&direction,distance,&capsule,&pose,&mesh,&c.pose,&candidate,&flags,inflation))continue;
                 if(candidate.distance>distance+1.e-3f||!Select(candidate,hit,blocked))return false;
             }

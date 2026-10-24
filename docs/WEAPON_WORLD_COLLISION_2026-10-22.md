@@ -1,5 +1,8 @@
 # Weapon and hand world collision — C11 correction
 
+> Historical investigation. The [October 24 release handoff](HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md)
+> records the accepted C24 behavior, C25 cleanup and current recovery details.
+
 Branch `codex/weapon-collision` is based on accepted C127, `b94f431232295b51e7a4f0c6655565a5c1df6349`. C09 was rejected by Dustin's complete October 22 recording. Its earlier simulator checks did not establish correct hand contact, complete depth coverage or reliable withdrawal. C11 corrects the measured failures; this remains a local candidate, not a published release or physical-headset acceptance.
 
 ## What failed and what changed

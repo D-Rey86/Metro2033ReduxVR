@@ -132,6 +132,7 @@
     <ClInclude Include="WorldCollisionQuery.h" />
     <ClInclude Include="WorldCollisionRig.h" />
     <ClInclude Include="WorldCollisionRuntime.inl" />
+    <ClInclude Include="WorldCollisionMesh.inl" />
     <ClInclude Include="WorldContact.h" />
     <ClInclude Include="SharedBodyGrab.h" />
     <ClInclude Include="SharedBodyHandContact.inl" />

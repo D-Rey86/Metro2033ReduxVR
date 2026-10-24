@@ -33,6 +33,29 @@ int main(){
     history.changed=false;
     failed=true;Check(!history.Solve(9,key,desired,&proxy,1,clear,Limits{}));Check(!history.valid);
     failed=false;++key.scene;Check(history.Solve(10,key,desired,&proxy,1,clear,Limits{}));Check(!history.changed);
+    // Several supplementary mesh parts can make each cast cost more than one
+    // query. A blocked turn must not permanently starve sliding along a wall.
+    History rubbing;rubbing.valid=true;rubbing.identity=key;rubbing.frame=20;
+    rubbing.pose=HandFingerPose::Identity();rubbing.pose.m[3]=.052f;
+    const float blockedPosition[]={-.15f,.6f,0};
+    auto rubbingTarget=HandFingerPose::Transform({0,0,std::sin(.6f),std::cos(.6f)},blockedPosition);
+    auto expensiveWall=[&](const WorldCollisionQuery::Transform& p,const Proxy& shape,Vec direction,
+        float distance,float inflation,WorldCollisionQuery::Hit& hit,bool& blocked){
+        const float separation=p.p.x-shape.geometry.radius-inflation;
+        const float along=direction.x<0?separation/-direction.x:distance+1;
+        blocked=separation<0||along<=distance;
+        if(blocked){hit.normal={1,0,0};hit.distance=separation<0?separation:along;}
+        return WorldCollisionQuery::Answer(true,false,4);
+    };
+    for(unsigned frame=21;frame<33;++frame){
+        Check(rubbing.Solve(frame,key,rubbingTarget,&proxy,1,expensiveWall,Limits{}));
+        Check(rubbing.queries<=32&&rubbing.pose.m[3]>=.05f-1.e-6f);
+    }
+    Check(rubbing.pose.m[7]>.59f);
+    rubbingTarget.m[3]=.5f;
+    for(unsigned frame=33;frame<45;++frame)
+        Check(rubbing.Solve(frame,key,rubbingTarget,&proxy,1,expensiveWall,Limits{}));
+    Check(std::memcmp(rubbing.pose.m,rubbingTarget.m,48)==0);
     const float eye[]={-.0315f,.002f,-.001f};
     for(unsigned i=0;i<101;++i){
         const float theta=i*.041f;const float position[]={123.4f,-4.5f,7.8f};

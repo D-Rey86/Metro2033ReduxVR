@@ -1,4 +1,25 @@
-## C18 knife entry, sleeve twist and overlap recovery - 2026-10-23
+## Accepted C24 / C25 weapon collision release closeout — 2026-10-24
+
+Start with [the detailed October 24 release handoff](HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md).
+Dustin accepted C24's collision and minor-swing knife feel. C25 preserves that
+gameplay and removes shader dumps and temporary present-step traces. Its exact
+binary hashes, tests, cleanup/archive receipts, rollback and local Git merge
+record are documented there. No push/publication is authorized. Older installed
+states below are historical. SteamVR remains Dustin's session; do not reset it.
+
+Knife contact requires only 1 cm of physical arm travel, with no minimum speed;
+withdrawal is not a new stab. The lower-crate cooked-mesh supplement, scoped
+native triangle correction, sliding budget scheduling, world depth and bounded
+sleeve twist remain. Required geometry/assets are packaged; accepted calibration
+defaults are embedded and verified. Private native probes never ship.
+
+Permanent testing ownership is saved in Dustin's global AGENTS.md: reproduce
+and test autonomously by default; he tests only when he explicitly offers.
+When he offers, implement, automate relevant checks, install with a backup and
+hand off promptly. Preserve his active test session. Do not ask him to reproduce
+known failures or keep running simulator acceptance after implementation.
+
+## Previous C18 knife entry, sleeve twist and overlap recovery - 2026-10-23
 
 Read [the current collision handoff](HANDOFF_WEAPON_COLLISION_TEST_2026-10-22.md)
 first. C18 is installed and enabled on `codex/weapon-collision`; it supersedes

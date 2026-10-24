@@ -24,9 +24,9 @@ static unsigned sweepCalls=0,lockCalls=0,unlockCalls=0;
 static bool bad=false;
 static bool nanNormal=false;
 static bool zeroFallback=false,retryMissing=false;
-static bool NativeSweep(const void*,const Capsule*,const Transform*,const Vec* direction,float distance,
-    Buffer* buffer,const std::uint16_t* flags,const FilterData* filter,Filter*,const void* cache,float inflation){
-    ++sweepCalls;Require((*flags==0x207||(*flags==0x287&&zeroFallback&&distance==0&&inflation==0))&&filter->flags==7&&!cache,"query ABI flags and parameters");
+static bool NativeSweep(const void*,const Capsule*,const Transform*,const Vec* direction,float,
+    Buffer* buffer,const std::uint16_t* flags,const FilterData* filter,Filter*,const void* cache,float){
+    ++sweepCalls;Require(*flags==0x287&&filter->flags==7&&!cache,"query ABI flags and parameters");
     buffer->hasBlock=true;buffer->block.actor=buffer;buffer->block.shape=buffer;
     buffer->block.distance=bad?2.f:-.02f;buffer->block.normal={0,1,0};
     if(zeroFallback){
@@ -96,15 +96,11 @@ int main(){
         Require(!Query(scene,filter,capsule,pose,{0,-1,0},1,0,hit,blocked).ambiguousOverlap,"ordinary invalid sweep cannot invoke overlap recovery");nanNormal=false;
         zeroFallback=true;auto calls=sweepCalls;
         auto recovered=Query(scene,filter,capsule,pose,{1,0,0},0,0,hit,blocked,2);
-        Require(recovered&&blocked&&recovered.cost==2&&sweepCalls==calls+2&&hit.distance==-.495141804f&&hit.normal.z==1,"back-face zero-depth overlap obtains measured MTD and counts both calls");
+        Require(recovered&&blocked&&recovered.cost==1&&sweepCalls==calls+1&&hit.distance==-.495141804f&&hit.normal.z==1,"both-sided overlap returns measured MTD with one query");
         calls=sweepCalls;recovered=Query(scene,filter,capsule,pose,{1,0,0},0,0,hit,blocked,1);
-        Require(recovered&&blocked&&recovered.cost==1&&sweepCalls==calls+1&&hit.distance==0,"one remaining query retains conservative contact without exceeding budget");
-        calls=sweepCalls;recovered=Query(scene,filter,capsule,pose,{1,0,0},1,0,hit,blocked,2);
-        Require(recovered&&blocked&&recovered.cost==1&&sweepCalls==calls+1&&hit.distance==0,"forward sweep keeps its original result");
-        calls=sweepCalls;recovered=Query(scene,filter,capsule,pose,{1,0,0},0,.01f,hit,blocked,2);
-        Require(recovered&&blocked&&recovered.cost==1&&sweepCalls==calls+1,"inflated rotation envelope cannot invoke depenetration retry");
+        Require(recovered&&blocked&&recovered.cost==1&&sweepCalls==calls+1,"one remaining query suffices for measured overlap");
         retryMissing=true;calls=sweepCalls;recovered=Query(scene,filter,capsule,pose,{1,0,0},0,0,hit,blocked,2);
-        Require(recovered&&blocked&&recovered.cost==2&&sweepCalls==calls+2&&hit.distance==0,"missing retry MTD cannot remove the original blocker");retryMissing=false;zeroFallback=false;
+        Require(recovered&&!blocked&&recovered.cost==1&&sweepCalls==calls+1,"clear both-sided query does not repeat the same query");retryMissing=false;zeroFallback=false;
         calls=sweepCalls;recovered=Query(scene,filter,capsule,pose,{1,0,0},0,0,hit,blocked,2);
         Require(recovered&&blocked&&recovered.cost==1&&sweepCalls==calls+1&&hit.distance==-.02f,"defined signed overlaps do not add a query or change normal");
         const auto before=sweepCalls;

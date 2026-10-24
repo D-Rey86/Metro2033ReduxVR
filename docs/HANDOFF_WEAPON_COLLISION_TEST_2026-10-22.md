@@ -1,6 +1,193 @@
-# Weapon collision correction — C18 local candidate
+# Weapon collision correction — C24 minor swing and withdrawal
 
-## Current installed state — October 23 follow-up
+> Dustin accepted C24 on October 24. The [detailed release handoff](HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md)
+> records C25 diagnostic cleanup, final hashes, local merge and recovery. Pending
+> test/installed-state statements below describe the time of each trial.
+
+## Current installed state — C24, October 24
+
+C24 is installed for Dustin's natural headset test. His explicit testing offer
+remains active: no simulator/gameplay acceptance run was performed after this
+implementation. His existing SteamVR session was preserved; Metro was closed
+at installation. Testing ownership/handoff rules are saved permanently in
+`C:/Users/Dustin/.codex/AGENTS.md`.
+
+- DLL SHA256: `AE883959E7D980E342385B9AFB9D6DE5E71379D3396DD96F95FB4D655381774B`.
+- PDB SHA256: `F95F48C50DC8021A6102F6D30CF3CB404589DC061673164994B9EC9B18970952`.
+- Prior C23 binary pair and affected sources/settings:
+  `Builds/knife-swing-20261024/baseline`.
+- Release build, 41-name binary audit, all 63 C++ programs, and diff checks pass.
+  The knife program contains 112,178 checks.
+
+C23 could become eligible again when the blade passed through an interior
+query gap and then contacted the exit surface during withdrawal. C24 associates
+contact with a physical arm gesture as well as the completed query sets. The
+same gesture cannot repeatedly strike one target, the initial opposite/return
+gesture cannot become a second hit, and clearance records the current gesture
+so a subsequent contact needs a fresh gesture after that boundary.
+
+At least 1 cm of net controller movement, both in tracking space and relative
+to head translation, qualifies a gesture. There is no minimum swing speed or
+timed attack window. The existing raw controller snapshot is reused: gamepad
+walking and scenery correction cannot qualify a swing. Small tracking jitter
+cannot accumulate path length to meet the net-distance requirement. Contact
+still uses the complete visible blade, existing native damage, and NPC filter.
+Collision transforms and stereo rendering are unchanged. There are no extra
+physics queries, object searches, allocations or logging.
+
+Automated controls cover speeds from 0.001 to 6 m/s at 60/72/90/120/144 Hz,
+stationary/jitter-only input, walking-only input, stale poses, sustained contact,
+interior misses, withdrawal and a separate new stab. These establish policy
+behavior, not physical-headset acceptance. Dustin will test the minor movement
+threshold and withdrawal feel naturally.
+
+## Previous C22 state — October 24 collision and alert follow-up
+
+C22 is installed on `codex/weapon-collision`, with controller collision active
+and `ik_arms=1`. The game and isolated simulator session have been closed.
+Dustin can start his normal SteamVR connection and Metro himself. No publication
+or Next-Gen work was performed. Historical candidate sections below are retained
+as evidence, not descriptions of the currently installed build.
+
+- Candidate: `Builds/collision-alert-20261024/candidates/c22`.
+- DLL: `AD5D3A503E9862DEEFE8F51EB7FFAEAA173A7B220B543D8CE8E55EB0B8C6196D`.
+- PDB: `E1604AFEC4105EE640F0BA1B65952A2F50675345F9F3125F7DD2A6D0E8F6CAED`.
+- C20 recovery pair: `Builds/collision-alert-20261024/pre-install-c21`.
+  Fresh pre-session C19 and settings/saves are preserved in this day's `baseline`.
+  Restore binaries only with Metro closed; never overwrite later player saves.
+- Collision catalogue remains
+  `E1FA0BD9D3F67D1415ACF9865A4847FF9ECE9C748DF6FA342E66EFFE0A6D43B2`.
+
+### Measured causes and changes
+
+The native projectile query used to sample the physical blade emitted a
+"bullet flyby" sound event even without contact. C20 suppresses that exact event
+factory call only inside a registered physical-knife query. C19's full-blade
+contact behavior remains: no swing-speed, swing-distance or attack-window gate.
+Native damage, actual impact events, ordinary gunshots and footsteps keep their
+existing behavior. The knife-holding hand/grip/blade still ignore NPC collision.
+
+The sticking trace exposed two defects in this game's old PhysX capsule/triangle
+sweep: a positive back-face alignment bias rejects valid short hits, and the
+back-face extrusion misses a cap. C21 orients a stack copy of the triangle toward
+the sweep during the mod's own both-sided collision queries. Native game queries
+outside that scope and the underlying mesh are unchanged. The hook validates
+the supported PhysX binary and function signature. Rotation sweeps retain skin
+clearance, avoiding acceptance of a pose within native floating-point noise.
+
+A second measured stall spent the 32-query budget trying to turn before sliding.
+C22 gives checked sliding priority for one frame after a budget-limited solve
+that made no progress, then restores normal ordering. The budget stays at 32;
+no extra camera, render target, global search, allocation or diagnostic logging
+was added to the per-frame path. Controller alignment and blade geometry were
+not adjusted to conceal collision problems.
+
+### Verification
+
+Private evidence is under `Builds/collision-alert-20261024`.
+
+- Default Release and no-grip Release builds and 41-name binary audits passed.
+  All 63 C++ programs passed. The added sliding regression has 1,978 checks;
+  it passes C22 and fails against the exact C21 header baseline.
+- The standalone native PhysX test verifies the measured short-hit correction,
+  front/back equivalence, original distance clipping, unchanged input geometry,
+  nested scope and unchanged ordinary game queries.
+- Installed production solver: 54 gun and 54 hand rub/rotate/withdrawal paths
+  all return to their clear targets. Independent overlap checks over 54 gun
+  paths report no penetrations; all stay within the 32-query budget.
+- Actual lower-crate controller tests: `c22-crate-cycles02.jsonl` records 2,401
+  coherent frames, including 904 left-hand and 1,128 gun contact frames. Both
+  release at the end, with no invalid solve. `c22-knife-crate-cycles02.jsonl`
+  records 1,717 held-knife frames; the free hand and held rig also release.
+  Both-eye captures were inspected. The exact lower-crate face native control
+  hits at 0.396273285 m. The earlier drifting-player and unheld-knife runs are
+  excluded from these results.
+- Rear contact with a live guard: `c22-slow-tip05.csv` and
+  `c22-slow-mid01.csv` use 0.05 m/s controller movement; median visible tip speed
+  during the final approach is 0.05020 m/s. Tip-first and transverse mid-blade
+  contact both kill. Passive native health observations record initial lethal
+  damage of 2.55 and 10.2 respectively. The guard remains facing away through
+  the last living sample. No AI hold, incoming-damage suppression or artificial
+  instant kill is used. These prove slow rear-contact kills, not an independently
+  decoded internal AI-awareness/stealth classification. Post-death damage
+  callbacks were also observed while the mid-blade remained in the falling body;
+  this run is not proof of exactly one callback per sustained corpse contact.
+- Final event control (`c22-059-gun-events.json`): 17,484 physical knife queries
+  create zero flyby events; nine ordinary gun queries create nine flyby events.
+  Other native events continue. This isolates the unwanted pre-contact alert
+  source without globally silencing AI hearing.
+- Initial slow-contact attempts behind the guard at (429.185, 14.651) placed
+  the player in a box. The trace identified real blocking scenery; those runs
+  do not establish failed enemy contact. Another pass above the crouching
+  guard's body correctly caused no damage. Neither result was used to weaken
+  scenery collision or enlarge the damage reach.
+- Clean C20/C22 simulator timing captures preceded diagnostic injection.
+  First matched runs both measured approximately 5.07 ms mean GPU time.
+  Pooled frame-interval p95/p99 were 11.10/11.81 ms for C20 and 10.63/11.36 ms
+  for C22. No regression was observed in this setup; run variation prevents a
+  speedup claim. This is not physical Galaxy XR or cross-GPU performance proof.
+
+The fresh October 24 protected-file comparison found only the candidate DLL/PDB,
+Steam play metadata and one test-generated `user.cfg` statistics line changed.
+The configuration was backed up and restored; saves, normal OpenVR registration,
+SteamVR settings, native modules and VR menu settings match that fresh baseline.
+No private proof DLL was installed in the game directory. The final remaining
+acceptance is natural movement, contact feel and visuals on Dustin's Galaxy XR;
+simulator results cannot establish that subjective headset behavior.
+
+## Previous C19 state — October 23 contact follow-up
+
+C19 is installed on `codex/weapon-collision`. It removes the physical knife's
+speed, stroke-distance, attack-window and timed-rearm requirements. The current
+full blade is queried on every admitted held frame, including stationary contact;
+five blade-point travel segments cover movement between fresh completed poses.
+Motion without a native collision does not dispatch a melee impact. The knife
+uses the existing visible world pose, native damage and native target ownership.
+C18's scenery collision, NPC filtering, arm twist and alignment remain unchanged.
+
+- Candidate: `Builds/knife-contact-20261023/candidates/c19-contact`.
+- DLL: `6F847ECE92DDB57CC460A96D5B57B1FFCFB7D9CB9C9308766625995A7E076ECA`.
+- PDB: `297D27951E0F5AA2135C4165C6D2B1993DBA026BF512F27070181C33949CA1CC`.
+- Recovery pair: `Builds/knife-contact-20261023/baseline/030-d3d11.dll` and
+  `031-d3d11.pdb` (C18). Restore the pair only with Metro closed; preserve later
+  saves/settings. No publication or Next-Gen port was performed.
+
+All 63 C++ programs and the Python/source/discovery checks passed. The knife
+suite includes 105,589 checks, covering slow/stationary contacts, frame gaps,
+invalid poses, cancellation and independent target deduplication. Default Release
+build and the 41-name release boundary audit passed. Two production inputs changed
+from C18; the other 258 sealed inputs match. These are build/policy checks, not
+proof of AI awareness or physical-headset behavior.
+
+Actual simulator-driven contact with a live human NPC produced native type-3
+knife damage: health 1 to -0.700000048, damage 1.70000005, flags 1536. Measured
+controller speed at impact was 0.050000335 m/s; visible tip speed was
+0.05028897 m/s. The linear approach took 9.281 seconds. This establishes damage
+from genuinely slow blade contact below the old speed requirements. The private
+fixture suppressed incoming player and AI-to-AI damage to keep the encounter
+available; it did not set the target's awareness or position during this run.
+The target moved and turned naturally. This does **not** establish an unaware
+stealth kill. Evidence: `c19-linear-09.csv`, `c19-linear-09-analysis.json` and
+`c19-142-guard.json` under the private candidate folder.
+
+Outstanding verification includes unaware rear-contact stealth behavior, clean
+held-knife frame-time comparison and native asynchronous contact deduplication.
+The current implementation suppresses repeated contacts with the same resolved
+actor across consecutive query frames and rearms after a miss frame. Additional
+post-death damage was observed in another private setup; its cause is not yet
+established. No custom awareness classifier or artificial instant kill has been
+added. Do not treat this candidate as completed stealth acceptance.
+
+The task-owned instrumented Metro process exited normally through Quit Game;
+its isolated simulator runtime was closed before Dustin's headset test. All
+protected save/configuration/native-module files matched the fresh baseline
+before normal SteamVR started. Only the C19 DLL/PDB and Steam's play metadata
+differed. The one changed `user.cfg` statistics line was backed up and restored.
+No private proof DLL is installed in the game directory. Normal SteamVR was
+started at Dustin's readiness confirmation; he will launch his headset/game
+himself. Preserve his testing session and later save/settings changes.
+
+## Previous C18 installed state — retained evidence
 
 C18 is installed on `codex/weapon-collision`, with collision enabled and IK arms
 enabled. It addresses the rear knife-entry obstruction, accumulated sleeve twist,

@@ -1471,8 +1471,9 @@ namespace VRPose {
 		return ShowMenuOverlay(texture);
 	}
 
-	static volatile LONG sTraceFrames = 4;   // the first frames of every session
 	static volatile LONG sSuccessfulSubmits = 0;
+#if defined(METRO_TEST_HARNESS)
+	static volatile LONG sTraceFrames = 4;   // the first frames of every session
 
 	void TraceStep(const char *step)
 	{
@@ -1493,6 +1494,12 @@ namespace VRPose {
 		CompatibilityLog("trace armed: %s\n", reason);
 		InterlockedExchange(&sTraceFrames, frames);
 	}
+
+#else
+	void TraceStep(const char *) {}
+	void TraceFrameEnd() {}
+	void ArmTrace(const char *, int) {}
+#endif
 
 	unsigned SuccessfulCompositorFrames()
 	{

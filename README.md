@@ -18,6 +18,7 @@ Working areas include:
 - shoulder holster/draw, native outfit IK arms and a sleeve-mounted watch
 - movable equipment on the body or either arm, with either-controller placement
 - head-aimed native grenade/knife throws, wick ignition by trigger or lighter, and physical melee
+- world collision for hands/weapons and full-blade knife contact with a minor arm gesture
 - compatibility-oriented render resolution and frame-pacing controls
 - automatic Steam install discovery and explicit rejection of the incompatible Epic build
 
@@ -34,6 +35,10 @@ Important limitations:
 See [project status](docs/STATUS.md), [performance work](docs/PERFORMANCE.md), and [initial source provenance](docs/PROVENANCE.md) before starting a fix.
 
 New maintainers and coding agents should begin with the [maintainer/AI handoff](docs/AI_HANDOFF.md). The sanitized [full development log](docs/DEVELOPMENT_LOG.md) preserves the chronological investigation history and failed approaches, while the [historical engineering notes](docs/history/README.md) retain deeper subsystem handoffs cited by the log.
+
+The [October 24 collision release handoff](docs/HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md)
+records accepted collision/knife behavior, diagnostic cleanup, required assets,
+verification limits and recovery for the latest local integration.
 
 The [October 21 integrated handoff](docs/HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md)
 records current controls, embedded defaults, local installation/recovery and

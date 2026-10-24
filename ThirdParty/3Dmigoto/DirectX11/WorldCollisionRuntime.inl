@@ -1,3 +1,4 @@
+#include "WorldCollisionMesh.inl"
 namespace WorldCollisionRuntime {
 using namespace WorldContact;
 static SRWLOCK lock=SRWLOCK_INIT;
@@ -41,6 +42,7 @@ static bool Initialize(){
             if(!handAssets[family][side])ready=false;
         }
     }
+    if(ready)ready=WorldCollisionMesh::Install();
     LogInfo("VRPose world contact: geometry ready=%u assets=%u\n",ready?1u:0u,catalogue.Count());return ready;
 }
 static bool Allowed(){
@@ -98,6 +100,7 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
         answer.cost+=sceneAnswer.cost;return answer;
     };
     auto run=[&](){return history.Solve(G->frame_no,key,desired,proxies,count,oracle,limits);};
+    WorldCollisionMesh::Scope meshScope;
     if(!WorldCollisionNative::Locked(native,run)){history.Reset();return false;}
     if(history.changed&&!WorldCollisionRig::HeadCorrection(worldFromHead,history.correction,headCorrections[role])){
         history.Reset();return false;
