@@ -134,3 +134,25 @@ or compositor reprojection approval. Full motion-controlled weapon/equipment,
 startup UI recognition, and remaining native actions are still in progress.
 
 NG06 DLL SHA-256: ADE828F914EF38EC00B6A9099608EC13C8C3B6EB234D789499C77AB64F6A730F.
+
+## Rejected UI trial (NG07)
+
+NG07 recognized the five additional exact UI sprite/panel/text-vertex program
+identities, and separately recognized the changed 512px text pixel program for
+UI classification without replacing that program. Native startup-menu exit
+then activated gameplay without an ammo-HUD action. However, the visible
+Continue label was displaced above the television. This UI routing trial is
+rejected; its source patch/binary and captures are preserved privately, and
+NG06 is the restoration baseline. Do not restore this patch without tracing
+the new native UI render target and source-matrix relationship.
+
+The normal (no experimental macro) build of this checkpoint compiled in
+separate per-project intermediate folders and passed the binary audit, with
+the experimental markers absent. No normal build was installed over C25.
+
+The new camera constant buffer is 512 bytes: previous view/inverse-view and
+projection occupy float4 rows22..31. The existing patch changes only current
+fields. A live temporal trace shows the previous native view matches prior
+frame native views, but jittered projection variants require additional
+tracing; ignoring jitter merges distinct native records. Do not use a nearest
+matrix or an assumed one-frame transform as a temporal fix.
