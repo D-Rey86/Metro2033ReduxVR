@@ -331,3 +331,38 @@ with consistent D: paths. No normal DLL replaced C25.
 NG13 DLL SHA256: BBB9995E3BA4B6661EC11503F2566A996E03BB5F223B2FAED47D959D64B79ED4.
 Quality/AA variants with different final shader programs still need mapping;
 this correction intentionally targets only the measured program.
+
+## Native112-byte instance investigation (no port installed yet)
+
+NG13 traces found the dynamic instance ring is4MiB, with roughly60 discard
+and1,273 no-overwrite maps per second. Reading the whole mapped ring per draw
+would be wasteful. Static/live tracing instead identified native upload822430:
+RCX is the buffer wrapper (D3D buffer at+8), RDX the CPU source, R8 the byte
+offset and R9 the byte count. Its observed Map return822489 is followed by a
+bounded memcpy of precisely that range and Unmap. A diagnostic observed those
+CPU source ranges and reconstructed only the submitted112-byte instances;
+it did not alter game data or add GPU queries.
+
+Across ten viewmodel geometry groups in eight stationary frames, every
+available predecessor matched the next instance's previous48bytes exactly.
+Repeating under a bounded yaw sweep gave69 predecessor matches, maximum
+previous difference0 while current matrices changed. The final16bytes are
+metadata and must remain intact. Ring offsets change and cannot key history.
+
+The normal12132-index hand's actual native index and vertex ranges were read
+once through bounded staging buffers: 12,132 uint16 indices and2,354 vertices
+at stride32. Their combined FNV-1a hash is2C4CE141EDE7FAC7, exactly the accepted
+HandArmFamily normal geometry fingerprint. Existing anatomical palm indices
+therefore have an identified native geometry basis on this build.
+
+The current hand palette header contains integer108 (36*3 rows). Previous
+bones start at CB13 float4 row3; the first75 bones matched the prior current
+palette at CB8 row1, while unused tail rows75..79 differed. Do not assume all
+80 declared bones are populated or use those tail differences as a regression.
+Actual per-vertex bone bounds and modified-palette history still need validation
+before enabling any frozen/articulated hand path.
+
+An external process-CPU sample of idle Lost Tunnels on NG13 observed600 native
+frames in10.00034seconds (59.998fps), total process CPU8,609.375ms, or14.349ms
+across all process threads per native frame. This is a single simulator baseline,
+not a headset performance claim or a before/after regression result.
