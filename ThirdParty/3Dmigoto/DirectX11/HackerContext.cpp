@@ -11,6 +11,7 @@
 //  HackerContext <- ID3D11DeviceContext1 <- ID3D11DeviceContext <- ID3D11DeviceChild <- IUnknown
 
 #include "HackerContext.h"
+#include "NativeGameBuild.h"
 #include "EmbeddedRightHandPose.h"
 #include "EmbeddedPrologueLeftHandPose.h"
 #if defined(METRO_ARTICULATED_HANDS)
@@ -28198,7 +28199,7 @@ STDMETHODIMP_(void) HackerContext::OMSetRenderTargets(THIS_
 	// Deliberately independent of IsSceneResolution, which disagrees with
 	// Metro's applied canvas after a runtime SSAA change or when the setter
 	// hook is absent. 2D loading screens never bind three colour targets.
-	if (NumViews == 3 && pDepthStencilView && !sHighResolutionOverlayTargetBound &&
+	if (NumViews == (NativeGameBuild::ExperimentalNextGen() ? 4u : 3u) && pDepthStencilView && !sHighResolutionOverlayTargetBound &&
 		sCurrentRTWidth >= 640 && sCurrentRTHeight >= 360) {
 		VRPose::NotifyGBufferRendered(G->frame_no);
 		sOccSceneCamera = sOccLastCamera;

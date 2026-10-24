@@ -69,6 +69,7 @@
 #include "lock.h"
 #include "log.h"
 #include "Globals.h"
+#include "NativeGameBuild.h"
 #include "Overlay.h"
 #include "cursor.h"       // InstallHookLate, for the virtual gamepad below
 #include "DLLMainHook.h"  // cHookMgr, for the inline fire hook
@@ -9185,6 +9186,10 @@ namespace VRPose {
 		BYTE *base = (BYTE *)GetModuleHandleA(NULL);
 		if (!base)
 			return false;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if (NativeGameBuild::ExperimentalNextGen())
+            return NativeGameBuild::ReadExperimentalMenuMode(base, mode, previous);
+#endif
 		__try {
 			void *manager = *(void **)(base + 0xD01E50);
 			void **vtable = manager ? *(void ***)manager : NULL;
@@ -9204,6 +9209,12 @@ namespace VRPose {
 
 	bool IsNativeMainMenuActive()
 	{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if (NativeGameBuild::ExperimentalNextGen()) {
+            int mode = -1, previous = -1;
+            return ReadNativeMenuMode(&mode, &previous) && mode == 1;
+        }
+#endif
 		BYTE *base = (BYTE *)GetModuleHandleA(NULL);
 		if (!base)
 			return false;

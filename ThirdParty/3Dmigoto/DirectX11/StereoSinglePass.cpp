@@ -15,6 +15,8 @@
 #include "util.h"
 #include "Overlay.h"
 #include "StereoTwin.h"
+#include "NativeGameBuild.h"
+#include "DxbcResourceSlots.h"
 #include "D3D_Shaders\stdafx.h"
 
 namespace StereoSinglePass {
@@ -850,6 +852,14 @@ namespace StereoSinglePass {
 			}
 		}
 		refl->Release();
+		if (NativeGameBuild::ExperimentalNextGen()) {
+			// Next-Gen removes RDEF: D3DReflect can succeed with an empty resource
+			// table even when SHEX declares and samples t0..tN. Resolve once at
+			// creation, before those shaders can be mistaken for eye-independent.
+			uint32_t declared = 0;
+			mask = DxbcResourceSlots::Read(bytecode, length, &declared)
+				? declared : 0xFFFFFFFFu;
+		}
 
 		EnsureLock();
 		EnterCriticalSection(&sLock);

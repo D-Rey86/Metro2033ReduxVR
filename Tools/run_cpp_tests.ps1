@@ -18,6 +18,7 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_dxbc_resource_slots.cpp'; Extra = @() },
     @{ Source = 'test_world_contact.cpp'; Extra = @() },
     @{ Source = 'test_world_static_contact.cpp'; Extra = @() },
     @{ Source = 'test_world_collision_query.cpp'; Extra = @() },

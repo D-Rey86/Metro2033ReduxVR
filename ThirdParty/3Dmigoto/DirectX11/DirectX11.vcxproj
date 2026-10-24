@@ -650,6 +650,11 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
       <PreprocessorDefinitions>METRO_GAS_MASK_CAPTURE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroNextGenExperimental)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>METRO_NEXTGEN_EXPERIMENTAL=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(MetroTestHarness)'=='true'">
     <ClCompile>
       <PreprocessorDefinitions>METRO_TEST_HARNESS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
