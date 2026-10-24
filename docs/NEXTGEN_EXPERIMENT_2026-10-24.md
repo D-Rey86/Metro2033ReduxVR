@@ -518,3 +518,50 @@ recorded600 frames,59.997FPS and14.661ms process CPU per frame across all thread
 with one Frida agent. This is not a controlled GPU/headset performance claim.
 The normal guarded build and the experimental build pass the44-name binary
 audit. Controller placement and independent hands are still pending.
+
+## NG18 native-animation assembly placement
+
+NextGen layouts are classified at creation and carry their112-byte contract on
+the D3D object. Binding reads that classification separately from the legacy
+64-byte registry. The experimental renderer moves the complete native assembly
+with the current-frame anatomical palm and cached runtime aim/grip poses. Native
+bone animation stays intact. It uses the existing first-eye chart and the exact
+inverse of the shared view correction, one112-byte VB for both inline eyes, and
+bounded geometry/pass history retaining the rows actually submitted. Native
+previous/current row equality, frame continuity and camera/resource epochs
+qualify that history; gaps or ambiguous identity retain native placement.
+
+The measured normal gameplay draw order is hand, sleeves, gun, watch and
+attachments. A draw arriving before its current-frame hand reference disables
+placement for that frame. Native camera ownership gates the pose helper. This
+stage deliberately does not publish the legacy aiming/shot/effects affine or
+call unported equipment/collision functions. It is a rendering milestone, not
+feature parity with C25. Other outfits and independent hands remain pending.
+
+In `ng18-native-rig-01/six-axis-motion-proof`, simultaneous bounded head motion
+and all six controller axes produced840/840 matching palm/aim checks, with
+maximum palm error1.25e-7 and axis error1.95e-7. All9,240 instance uploads retain
+metadata and match the intended transform; all9,229 eligible previous-frame
+rows match the actual earlier submission exactly. All18,480 eye draws and9,240
+original-buffer restorations match. A one-shot GPU readback matches all112
+submitted bytes. The native hand palette's header and108 consumed rows also
+match; differences lie only in the unused tail. Native camera credit returned
+true in AL for47,568/47,568 queries, with659 head poses returned to neutral.
+Three leased controller tracking losses produced73 native-fallback and287
+mounted frames; all3,949 history checks, including recovery, matched. Both-eye
+captures include neutral, raised, and forward-facing controller fixtures.
+
+Both builds compile and pass the44-name binary audit; all68 C++ tests pass.
+NG18 SHA256:81E431C80D8A2AF3511E68B4EB1FB77C7F0191080A8D676D48A1ACC0D03938B2.
+Separate external CPU samples each recorded600 frames in10 seconds, but ranged
+from13.984 to17.760ms process CPU per native frame. Both samples are retained;
+they do not support a controlled headset/GPU performance conclusion.
+
+The palette-cost trace identified an avoidable capture scope: Metro reuses CB8
+and CB13 for many objects. Requesting those two handles captured71.73 palettes,
+about277KB, per native frame in this scene, while the reference only needs the
+normal hand's current palette. The first cost probe used Frida's reserved
+invocation property `depth` and failed; it is discarded. The corrected trace
+is `palette-copy-work-02`. The next experiment narrows only this new request;
+existing readers must keep their established capture behavior. All original
+save/configuration/mod hashes still match after NG18; only Steam metadata differs.

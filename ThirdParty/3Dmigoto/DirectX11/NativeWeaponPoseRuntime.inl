@@ -34,6 +34,29 @@ static bool ReadWeaponBarrelPose(float out[12],bool left=false) {
         ||!ReadWeaponGraspPose(left,grip))return false;
     return ControllerWeaponMount::AtGripPoint(aim,grip,out);
 }
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+bool GetNextGenControllerWeaponAffine(const float nativePalm[12], float out[12], uint64_t *epoch) {
+    // This first NextGen route preserves native animation and only moves its
+    // complete assembly. Do not call unported equipment/collision functions or
+    // publish the legacy shot/effects affine from this rendering-only stage.
+    using namespace CameraCreditAdapter;
+    if (epoch) *epoch = 0;
+    if (!NativeGameBuild::ExperimentalNextGen() || !nativePalm || !out || !epoch
+        || !G->vrCachedViewValid || !IsGameplayModeActive() || IsNativeMainMenuCached()
+        || IsStartupIntro() || VRMenu::IsOpen() || IsPauseMenuExpected()
+        || VRMenu::GetSettings().gamepadMode || VRMenu::GetSettings().leftHandedMode
+        || !InterlockedCompareExchange(&ready,0,0) || !NativeStateFollowSelected()
+        || InterlockedCompareExchange(&sUpstreamCameraYieldingToScript,0,0)
+        || !current.valid || !current.identified || current.epoch != uint64_t(Epoch())) return false;
+    *epoch = current.epoch;
+    float barrel[12], adjusted[12];
+    const auto offset = SharedWeaponOffset();
+    if (!ReadWeaponBarrelPose(barrel) || !offset.Apply(barrel,adjusted)
+        || !ControllerWeaponMount::FromBarrelPose(adjusted,nativePalm,nullptr,
+            GetTrackingWorldScale(),1.f,out)) return false;
+    return true;
+}
+#endif
 void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation,const float* bounds) {
     if(!generation||!nativeViewPalm||!NativeWeaponPalmAllowed()
         ||!ControllerGripPose::Orthogonal(nativeViewPalm,true))return;

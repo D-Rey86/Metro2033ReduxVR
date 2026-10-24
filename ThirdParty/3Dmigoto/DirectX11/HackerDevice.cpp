@@ -17,6 +17,7 @@
 #include "NextGenShaderIdentity.h"
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
 #include "NextGenPresentationShader.h"
+#include "NextGenInputLayout.h"
 #endif
 #include "HookedDevice.h"
 #include "FrameAnalysis.h"
@@ -2050,6 +2051,11 @@ STDMETHODIMP HackerDevice::CreateInputLayout(THIS_
 
 	ret = mOrigDevice1->CreateInputLayout(pInputElementDescs, NumElements, pShaderBytecodeWithInputSignature,
 		BytecodeLength, ppInputLayout);
+
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+	if (NativeGameBuild::ExperimentalNextGen() && SUCCEEDED(ret) && ppInputLayout)
+		NextGenInputLayout::Record(*ppInputLayout, pInputElementDescs, NumElements);
+#endif
 
 	// Metro2033ReduxVR: identify layouts using the particle/instanced-
 	// sprite system's per-instance "inst0..inst7" semantic convention at

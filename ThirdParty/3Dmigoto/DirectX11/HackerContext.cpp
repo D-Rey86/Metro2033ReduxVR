@@ -15,6 +15,8 @@
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
 #include "NextGenCameraHistory.h"
 #include "NextGenInstanceFormat.h"
+#include "NextGenInstanceHistory.h"
+#include "NextGenInputLayout.h"
 #endif
 #include "EmbeddedRightHandPose.h"
 #include "EmbeddedPrologueLeftHandPose.h"
@@ -1129,6 +1131,10 @@ static const float kFlashParticleRadius = 3.0f;
 // other IA state further down, because the particle test above needs it and a
 // static declared after its first use does not compile.
 static ID3D11InputLayout *sCurrentInputLayout = NULL;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+static NextGenInstanceFormat::Kind sNextGenInputKind = NextGenInstanceFormat::Kind::None;
+static void ResetNextGenWeaponRender();
+#endif
 
 // Is the game currently drawing PARTICLES?
 //
@@ -12735,6 +12741,10 @@ STDMETHODIMP_(void) HackerContext::IASetInputLayout(THIS_
 	// particle system's "inst0..inst7" layout) - see
 	// VRPose::IsKnownWeaponXformInputLayout and Notes/10.
 	sCurrentInputLayout = pInputLayout;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+	sNextGenInputKind = NativeGameBuild::ExperimentalNextGen()
+		? NextGenInputLayout::Read(pInputLayout) : NextGenInstanceFormat::Kind::None;
+#endif
 
 	 mOrigContext1->IASetInputLayout(pInputLayout);
 }
@@ -15153,6 +15163,9 @@ void ResetVRDeviceState(bool deviceReplaced)
 		sBonePaletteCPUSnapshots.clear();
 #if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_CONTROLLER_GRIP_HANDS)
 		sNextGenNativeHandReference = {};
+#if defined(METRO_IK_ARMS)
+		ResetNextGenWeaponRender();
+#endif
 #endif
 		sBonePaletteSnapshotWanted.clear();
 #if defined(METRO_IK_ARMS)
@@ -17184,6 +17197,7 @@ static void ObserveNextGenNativeHand(ID3D11DeviceContext1 *context,
 	// Observation only. Do not publish a controller affine before the complete
 	// 112-byte instance and modified-bone history submission path is ready.
 }
+#include "NextGenWeaponRender.inl"
 #endif
 
 bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classifying,
@@ -28151,6 +28165,11 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	BeforeDraw(c);
 
 	if (!c.call_info.skip) {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_IK_ARMS)
+		NextGenWeaponRender::Submission nextGenWeapon(mOrigContext1, mOrigDevice1,
+			IndexCountPerInstance, InstanceCount, StartIndexLocation, BaseVertexLocation,
+			StartInstanceLocation, mCurrentVertexShader, mCurrentPixelShader);
+#endif
 		RestoreEye0IfNeeded();
 
 		// Already instanced, so the eye rides in the LOW bit of the instance

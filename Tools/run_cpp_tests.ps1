@@ -19,6 +19,7 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 
 $tests = @(
     @{ Source = 'test_nextgen_instance_format.cpp'; Extra = @() },
+    @{ Source = 'test_nextgen_instance_history.cpp'; Extra = @() },
     @{ Source = 'test_dxbc_resource_slots.cpp'; Extra = @() },
     @{ Source = 'test_world_contact.cpp'; Extra = @() },
     @{ Source = 'test_world_static_contact.cpp'; Extra = @() },
