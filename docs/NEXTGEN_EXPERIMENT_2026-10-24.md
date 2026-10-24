@@ -366,3 +366,87 @@ An external process-CPU sample of idle Lost Tunnels on NG13 observed600 native
 frames in10.00034seconds (59.998fps), total process CPU8,609.375ms, or14.349ms
 across all process threads per native frame. This is a single simulator baseline,
 not a headset performance claim or a before/after regression result.
+
+NG14 reapplied the unchanged NG08 resolution-setter port on top of NG13's proven
+final-pixel correction. Startup still showed large partial-viewport corruption
+at a5120x2842 target. This disproves final presentation coordinates as the sole
+cause of the scaling failure. The trial was rejected immediately; its owned game
+was stopped, source restored to HEAD, and installed DLL hash-verified back to
+NG13. The original profile audit still differs only in Steam launch metadata.
+Do not adjust another resolution multiplier; native allocation/viewport graph
+tracing is required. The NG13 unscaled checkpoint remains the installed fallback.
+
+NG15 tested an exact scene-target viewport correction, including the measured
+case where viewport setting precedes target binding. Its four-frame graph fixed
+the full-scene viewport mismatches while preserving shadow tiles and quarter
+targets, but the large visual corruption remained. The candidate was rejected,
+all four changed source files restored to HEAD, and NG13 reinstalled and hashed.
+The rejected patch and binary are retained privately for reproduction only.
+
+Read-only reproduction `ng15-resources-01` identified a separate native temporal
+resolve mismatch. PS13334c777551a7e1 reads CB10, not the CB2 screen constants
+shown in the earlier graph. Its output and all four inputs are5120x2842, while
+CB10[0] and[1] still contain reciprocal2560x1421 and integer2560x1421. The shader
+uses those values for pixel loads, clamping, history UVs and motion conversion.
+CB10[2]/[3] contain native jitter transforms. The output is a ping-pong temporal
+texture (format10, misc2050); its previous partner is input t2. Thus changing
+CB2 for this pass would not fix its actual inputs. Allocation and native shader
+parameter production need a coherent port before another scaling candidate.
+The bounded metadata queries added no GPU readback or game-memory writes.
+
+## NG16: native canvas setup
+
+The native temporal parameter producer at +0x86E760 derives input and history
+sizes from the full/base canvas globals. The later viewport setter at +0x875EB0
+updates neither canvas. Read-only `native-scale-order-03` established that both
+device wrapper constructors precede the first native size selector at +0x828970.
+The two measured setup callers are +0x82743A and +0x826DDF, each after deriving
+a fresh base canvas and before allocating scene resources.
+
+NG16 hooks that selector only on the exact experimental executable and verified
+entry bytes. It applies the existing requested VR scale to the base canvas at
+those callers, then lets the native selector calculate all dependent sizes.
+It does not port the rejected viewport-setter/descriptor-rewrite path. Native
+code now requests 5120x2842 textures itself; their actual dimensions agree.
+Unknown builds retain the existing path. The normal build excludes the hook.
+
+`ng16-native-scale-01` and `-02` show clean startup, native menu and Lost Tunnels
+in the runtime eye captures. The four-frame gameplay graph has no full-scene
+viewport mismatches. The temporal pass's output and all four inputs agree with
+both CB10 size vectors at 5120x2842. Gameplay/menu state is 1/0 and native camera
+command-cache failure is 0. During bounded yaw/pitch motion, all 47,446 render
+credit queries returned true in AL; 659 poses completed and returned to neutral.
+A separate motion trace checked 6,362 eligible previous-camera updates per eye:
+maximum view error 0, projection difference below 5.96e-8, no history misses;
+180 non-main updates were excluded by the existing qualification.
+
+Experimental and normal builds compile and both pass the 44-name binary audit.
+NG16 DLL SHA256: 8CE1BFD4B830BF1210AAA81976BCE7D9E7D3208258EECDAB57D4F35BB5287129.
+The change adds no per-frame searches, queries, resources, or shader patches.
+The larger requested canvas naturally has a higher GPU pixel cost. A CPU sample
+overlapped a temporary graph probe and is retained as discarded evidence, not
+a performance comparison. Its clean repeat encountered the diagnostic crash
+described below, so no new uncontaminated CPU comparison is claimed.
+
+## Diagnostic-agent crash investigation
+
+Windows retained full dumps for the earlier PID50696 access violation and the
+PID20928 fail-fast during a second diagnostic attachment. Both dumps contain
+two separate Frida agent modules. PID20928's exception is C0000409, parameter7.
+Offline x64 unwind follows Frida's interceptor transaction commit to its abort
+path after code-page patching fails. The sole pending page is 0x7FFCB5800000;
+the pending function is +0x408 within that page, which is absent from the dump's
+committed memory ranges. This is a diagnostic code-patching failure; it does not
+establish a rendering DLL fault. The corresponding
+[Frida implementation](https://github.com/frida/frida-gum/blob/17.24.3/gum/guminterceptor.c#L1661)
+aborts when its memory patch operation fails.
+
+Secondary Python clients injected separate agents into the already instrumented
+process. Subsequent private probes use a request queue serviced by the original
+launcher's existing Frida session; they no longer attach another client/agent.
+This harness change needs runtime confirmation. The public launcher itself does
+not offer that diagnostic queue. A trial with an external startup debugger
+exited with code84 before profile access; it is not a stability pass. The normal
+launcher is being observed separately without debugger or secondary attachments.
+The automatic trial cleanup restored NG13 after each ended run, and original
+save/configuration hashes still match (only Steam launch metadata differs).

@@ -2770,11 +2770,65 @@ static void Hooked_MetroSetRenderResolution(unsigned width, unsigned height)
 	}
 }
 
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+static void (*sNextGenSelectSceneSize)() = nullptr;
+static unsigned sNextGenBaseTargetWidth = 0, sNextGenBaseTargetHeight = 0;
+
+static void HookedNextGenSelectSceneSize()
+{
+	BYTE *base = (BYTE *)GetModuleHandleA(nullptr);
+	const SIZE_T caller = (BYTE *)_ReturnAddress() - base;
+	// Both native setup paths first derive a fresh base canvas, then call this
+	// selector before allocating their resources. Let native code derive full,
+	// quarter and temporal sizes together from that base. Resizing descriptors
+	// at the later viewport setter leaves temporal/history parameters stale.
+	if (caller == 0x82743A || caller == 0x826DDF) {
+		unsigned &width = *(unsigned *)(base + 0xFBDF38);
+		unsigned &height = *(unsigned *)(base + 0xFBDF3C);
+		if (width != sNextGenBaseTargetWidth || height != sNextGenBaseTargetHeight) {
+			const auto target = VRCompatibility::SelectMonitorIndependentSceneTarget(
+				width, height, VRMenu::RequestedOutputResolutionWidth(),
+				VRMenu::RequestedOutputResolutionHeight(), VRMenu::ResolutionScale());
+			if (target.monitorIndependent) {
+				VRMenu::SetDetectedSceneResolution(target.baseWidth, target.baseHeight);
+				sNextGenBaseTargetWidth = target.targetWidth;
+				sNextGenBaseTargetHeight = target.targetHeight;
+				width = target.targetWidth;
+				height = target.targetHeight;
+			}
+		}
+	}
+	sNextGenSelectSceneSize();
+}
+
+static void InstallNextGenSceneSizeSelector()
+{
+	BYTE *base = (BYTE *)GetModuleHandleA(nullptr);
+	BYTE *fn = base + 0x828970;
+	static const BYTE expected[] = {
+		0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48,
+		0x8B, 0xEC, 0x48, 0x83, 0xEC, 0x70
+	};
+	if (memcmp(fn, expected, sizeof(expected))) return;
+	SIZE_T hookId = 0;
+	const DWORD error = cHookMgr.Hook(&hookId, (LPVOID *)&sNextGenSelectSceneSize,
+		fn, HookedNextGenSelectSceneSize);
+	if (error || !sNextGenSelectSceneSize)
+		LogInfo("NextGen scene size selector hook failed: 0x%x\n", error);
+}
+#endif
+
 static void InstallMetroResolutionSetterDiagnostic()
 {
 	static volatile LONG tried = 0;
 	if (InterlockedCompareExchange(&tried, 1, 0) != 0)
 		return;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+	if (NativeGameBuild::ExperimentalNextGen()) {
+		InstallNextGenSceneSizeSelector();
+		return;
+	}
+#endif
 	BYTE *base = (BYTE *)GetModuleHandleA(NULL);
 	if (!base)
 		return;
