@@ -195,3 +195,30 @@ Read-only resolution traces in startup and Lost Tunnels confirm native setter
 875EB0 receives full-scene calls at 877A44/86312D, quarter-resolution at 8630C8,
 and base/menu at 8789B3. Full source globals are FBDF30/34 and base FBDF38/3C;
 the setter writes FD7CC0/4. Both 4-second traces observed 240 calls per role.
+
+NG08 tested that address/caller port with the existing first-allocation scaling
+path. It activated a 5120x2842 target from native 2560x1421, but startup eye
+captures developed large partial-viewport smears. The trial was rejected and
+both source and installed DLL restored to NG07 immediately. Its private patch,
+binary and capture remain under `ng08-01`/`ng08`. The setter mapping alone is
+insufficient: Next-Gen allocation and viewport command relationships require
+tracing before another scaling candidate. All original hashes still match
+apart from normal Steam launch metadata.
+
+Two local desktop shortcuts now select the separate Legacy/C25 or NextGen copy.
+The source launcher is `Tools/launch_metro_isolated.py`; private configs and
+profiles are under `D:/Metro2033VR-Experiments`. User shortcuts use the user's
+selected runtime, not the autonomous simulator registry. A test config reached
+Lost Tunnels, refused a second concurrent launch, and a supervisor-termination
+test closed its owned game through the Windows job. The original profile hash
+audit passed afterward. Persistent profiles are initialized once from the
+verified backups and are not reset on later launches.
+
+A hardware write watch identified the previous-matrix upload: native 81F1E0
+transposes uniform IDs61/62/63 (m_V_prev/m_iV_prev/m_P_prev), replayed by
+70000017 at return842FA5. Main-world previous-view recording is F5120, called
+from83C0EC with sourceFD6DD0. A live trace matched all60 sampled source matrices
+to camera-credit slot2 and retained its generation while ownership was invalid
+in startup. This provides exact provenance for a future temporal port, rather
+than selecting a similar matrix from a frame history. No temporal fix has yet
+been implemented.

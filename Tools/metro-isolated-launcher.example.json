@@ -1,0 +1,10 @@
+{
+  "gameDirectory": "D:/Metro2033VR-Experiments/NextGen",
+  "exeSha256": "7c35095f27beab83b31914029eca0da07991bba8630ec12ba97eec43ffc60c38",
+  "profileDirectory": "D:/Metro2033VR-Experiments/Profiles/NextGen",
+  "logDirectory": "D:/Metro2033VR-Experiments/LaunchLogs/NextGen",
+  "seedProfiles": {
+    "documents": "D:/PrivateBackup/documents-profile",
+    "local": "D:/PrivateBackup/local-profile"
+  }
+}
