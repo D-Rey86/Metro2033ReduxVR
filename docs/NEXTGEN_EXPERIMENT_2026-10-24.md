@@ -493,3 +493,28 @@ geometry must therefore copy108 rows and preserve the native prefix and unused
 tail. `NextGenInstanceFormat.h` models the measured payload, exact descriptor
 classification, opaque metadata and bounded palette copy. Its tests bring the
 suite to67 passing tests. These helpers do not enable controller rendering yet.
+
+## NG17 native hand reference
+
+The experimental draw observer now requests only the admitted normal hand's
+CB8/CB13 snapshots and reuses the existing dynamic instance shadow. It caches
+the complete112-byte native instance and the anatomical right palm calculated
+with the accepted geometry's row105 and bind frame. It does not publish a
+weapon affine or change the submitted instance, palette, or layout registry.
+
+The first trial refused the active material variant, PS01B6069B15E2AE8B. Its
+vertex program is the already measured B9ECCDBF5CCE75E3; its motion output uses
+the same previous-position contract as PS6F28E47F669B8EFB. The material adds
+cube lighting. After restoring NG16, NG17b admits those two exact pixel shaders
+with the original geometry fingerprint, native depth range and single-instance
+requirements. Unknown variants remain excluded.
+
+`ng17b-native-pose-01/palm-03` independently recomputed the palm from native
+CPU upload data and matched480/480 gameplay frames (maximum difference9.19e-8).
+All480 cached112-byte instances match their native source bit for bit. The
+first requested palette correctly misses until its next upload. Both runtime
+eyes remain visually consistent with NG16. A separate external10-second sample
+recorded600 frames,59.997FPS and14.661ms process CPU per frame across all threads,
+with one Frida agent. This is not a controlled GPU/headset performance claim.
+The normal guarded build and the experimental build pass the44-name binary
+audit. Controller placement and independent hands are still pending.
