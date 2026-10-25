@@ -17168,7 +17168,8 @@ static bool FindNextGenHandPacket(const void *packet,
 {
     __try {
         if (!NextGenViewmodelPacket::Find(packet, NextGenViewmodelPacket::Capacity, draw, hand,&rig,false)) return false;
-        memcpy(bone, static_cast<const BYTE *>(packet) + hand.paletteOffset + 105 * 16, 48);
+        const unsigned palm=HandArmFamily::Get(hand.family).palms[1];
+        memcpy(bone, static_cast<const BYTE *>(packet) + hand.paletteOffset + palm * 16, 48);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -17190,10 +17191,11 @@ static bool ObserveNextGenNativeHandPacket(ID3D11DeviceContext1 *context,
         || vs != tFastBoundVS) return false;
     const auto vi = FastLookupShaderHash(static_cast<ID3D11DeviceChild *>(vs));
     const auto pi = FastLookupShaderHash(static_cast<ID3D11DeviceChild *>(ps));
+    const auto* profile=NextGenHandFamily::Get(hand.family);
     if (!vi.found || !pi.found || vi->second != 0xB9ECCDBF5CCE75E3ull
-        || (pi->second != 0x6F28E47F669B8EFBull && pi->second != 0x01B6069B15E2AE8Bull)) return false;
-    if (!MatchesIKHandFamilyGeometry(context, hand.start, INT(hand.base), 12132,
-        HandArmFamily::Get(HandArmFamily::Kind::Normal).geometry)) return false;
+        || !profile || (pi->second != profile->pixelShaders[0] && pi->second != profile->pixelShaders[1])) return false;
+    if (!MatchesIKHandFamilyGeometry(context, hand.start, INT(hand.base), profile->indices,
+        profile->geometry)) return false;
     const auto *bytes = ViewDynamicShadowRange(sIAVertexBuffers[1], hand.instanceOffset, 112);
     if (!bytes) return false;
     NextGenInstanceFormat::Payload instance;
@@ -17208,6 +17210,13 @@ static bool ObserveNextGenNativeHandPacket(ID3D11DeviceContext1 *context,
     memcpy(reference.palm, nativePalm, sizeof(reference.palm));
     reference.hand=hand;reference.rig=rig;
     return true;
+}
+static bool MatchesNextGenWatchPacket(const NextGenViewmodelPacket::Draw& draw,
+    const NextGenViewmodelPacket::Rig& rig)
+{
+    __try {return NextGenViewmodelPacket::FindWatch(VRPose::GetNextGenNativeCommandPacket(),
+        NextGenViewmodelPacket::Capacity,draw,rig);}
+    __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 #include "NextGenWeaponRender.inl"
 #endif

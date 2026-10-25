@@ -332,7 +332,7 @@ const void *GetNextGenNativeCommandPacket()
 bool CopyNextGenNativeBoneConstants(void *currentBones,void *previousBones,unsigned rows)
 {
     using namespace CameraCreditAdapter;
-    if(!currentBones||!previousBones||(rows!=24&&rows!=108)
+    if(!currentBones||!previousBones||(rows!=24&&rows!=108&&rows!=138)
         ||!NativeGameBuild::ExperimentalNextGen()||!ready||!depth||!replayBuffer) return false;
     // Exact backend CPU constant arrays, observed at the native draw boundary.
     // GPU comparisons establish consumed rows/prefixes; unused GPU tails may

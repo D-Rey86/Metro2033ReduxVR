@@ -91,6 +91,67 @@ static void CheckWatch() {
         assert(!rig.watch.count); // Watch failure never broadens weapon admission.
     }
 }
+static void CheckRanger(){
+    const Draw draw={17784,89421,15170,0};
+    auto packet=[](unsigned vertices=3398,unsigned rows=138,bool previous=true,unsigned copies=1){
+        auto p=Begin();GeometryCommand(p);RigPalette(p,rows,previous);
+        for(unsigned i=0;i<copies;++i)Add(p,15,{0x84001728,15170,vertices,89421,0,0x00700001});
+        GeometryCommand(p);RigPalette(p,6);
+        Add(p,15,{0x840007f4,84523,1904,439890,4368,0x00700001});
+        Add(p,0);return p;
+    };
+    Hand h={};Rig rig={};auto p=packet();
+    assert(Find(p.data(),unsigned(p.size()*4),draw,h,&rig));
+    assert(h.family==HandArmFamily::Kind::Late&&rig.hands.rows==138&&!rig.sleeve.count);
+    assert(rig.watch.count==6108&&rig.watch.instanceOffset==4368);
+    const auto* profile=NextGenHandFamily::Get(h.family);
+    assert(profile&&profile->geometry==0xD122188825C00007ull&&profile->leftBones==23);
+    assert(HandArmFamily::Get(h.family).geometry==0x17EBD84F84E8390Full);
+    for(const auto& rejected:{packet(3397),packet(3398,135),packet(3398,138,false),packet(3398,138,true,2)})
+        assert(!Find(rejected.data(),unsigned(rejected.size()*4),draw,h,&rig));
+    for(unsigned bytes=0;bytes<p.size()*4;bytes+=4)
+        assert(!Find(p.data(),bytes,draw,h,&rig));
+    p=packet();p.pop_back();GeometryCommand(p);RigPalette(p,108);HandCommand(p);Add(p,0);
+    assert(!Find(p.data(),unsigned(p.size()*4),draw,h,&rig)); // Two admitted hand families are ambiguous.
+    p=Begin();GeometryCommand(p);RigPalette(p,138);Sleeve(p);
+    Add(p,10,{0,0,5120,2842,0,0x3d23d70a});GeometryCommand(p);RigPalette(p,138);
+    Add(p,15,{0x84001728,15170,3398,89421,0,0x00700001});Add(p,0);
+    assert(!Find(p.data(),unsigned(p.size()*4),{6576,46869,7950,0},h,&rig));
+    assert(!NextGenHandFamily::Get(HandArmFamily::Kind::Armory));
+    assert(!NextGenHandFamily::Get(HandArmFamily::Kind::Opening));
+    assert(!NextGenHandFamily::Match(21252,4012,126)); // Count alone must not admit heavy suits.
+    auto chart=[](Words& words,unsigned changed=0){
+        Add(words,23,{63});for(unsigned i=0;i<16;++i)words.push_back(i+unsigned(changed==1));
+        Add(words,22);for(unsigned i=0;i<16;++i)words.push_back(i+unsigned(changed==2));
+        Add(words,10,{0,0,5120+unsigned(changed==3),2842,0,0x3d23d70a});
+    };
+    for(unsigned changed=0;changed<4;++changed){
+        p.clear();chart(p);GeometryCommand(p);RigPalette(p,138);
+        Add(p,15,{0x84001728,15170,3398,89421,0,0x00700001});
+        // Intervening world camera. Wrist must explicitly rebuild the chart.
+        Add(p,20);p.resize(p.size()+12);chart(p,changed);
+        GeometryCommand(p);RigPalette(p,6);
+        Add(p,15,{0x840007f4,84523,1904,439890,4368,0x00700001});Add(p,0);
+        assert(Find(p.data(),unsigned(p.size()*4),draw,h,&rig));
+        assert(bool(rig.watch.count)==(changed==0));
+        assert(FindWatch(p.data(),unsigned(p.size()*4),{6108,439890,84523,4368},rig)==(changed==0));
+    }
+    p.clear();chart(p);GeometryCommand(p);RigPalette(p,138);
+    Add(p,15,{0x84001728,15170,3398,89421,0,0x00700001});Add(p,0);
+    assert(Find(p.data(),unsigned(p.size()*4),draw,h,&rig)&&rig.camera.valid&&!rig.watch.count);
+    auto wrist=[&](unsigned changed=0,unsigned vertex=101,unsigned copies=1,unsigned rows=6){
+        Words q;chart(q,changed);GeometryCommand(q,vertex);RigPalette(q,rows);
+        for(unsigned i=0;i<copies;++i)Add(q,15,{0x840007f4,84523,1904,439890,4368,0x00700001});
+        Add(q,0);return q;
+    };
+    const Draw casing={6108,439890,84523,4368};auto q=wrist();
+    assert(FindWatch(q.data(),unsigned(q.size()*4),casing,rig));
+    for(unsigned bytes=0;bytes<q.size()*4;bytes+=4)assert(!FindWatch(q.data(),bytes,casing,rig));
+    for(const auto& rejected:{wrist(1),wrist(2),wrist(3),wrist(0,103),wrist(0,101,2),wrist(0,101,1,9)})
+        assert(!FindWatch(rejected.data(),unsigned(rejected.size()*4),casing,rig));
+    assert(!FindWatch(q.data(),unsigned(q.size()*4),{6108,439890,84523,4480},rig));
+    q[2]=0x7fc00000;assert(!FindWatch(q.data(),unsigned(q.size()*4),casing,rig));
+}
 int main() {
     Hand h={}; auto p=Packet(); assert(FindHand(p,h));
     assert(h.start==54516&&h.base==9152&&h.instanceOffset==112&&h.effect==111);
@@ -120,6 +181,6 @@ int main() {
     q=Begin(); GeometryCommand(q); Sleeve(q); Add(q,25,{17,0xffffffff}); Add(q,0);
     assert(!FindHand(q,h)); // Overflow cannot wrap a variable payload size.
     q=Packet(); q.insert(q.end()-1,{0x70000027,0,0,0,0}); assert(!FindHand(q,h));
-    CheckRig();CheckWatch();
+    CheckRig();CheckWatch();CheckRanger();
     std::puts("NextGen packet: both draw orders, paired rig palettes, identity, sections, bounds and ambiguity pass");
 }

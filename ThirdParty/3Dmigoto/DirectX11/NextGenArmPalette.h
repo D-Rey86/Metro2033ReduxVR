@@ -3,25 +3,25 @@
 #include <cstdint>
 
 namespace NextGenArmPalette {
-// Normal hands use eighteen bones per side. Transport the complete left
+// Audited hands use eighteen or twenty-three bones per side. Transport the complete left
 // island, including palm/fingers; the existing arm solver later replaces
 // only its two forearm deformers. No right-side or payload row is changed.
-inline bool Left(float palette[964],const float submittedParent[12],const float leftParent[12]) {
-    if(!palette||!ControllerGripPose::Rigid(submittedParent)||!ControllerGripPose::Rigid(leftParent)) return false;
-    float inverse[12],delta[12],staged[18][12];
+inline bool Left(float palette[964],const float submittedParent[12],const float leftParent[12],unsigned bones=18) {
+    if(!palette||(bones!=18&&bones!=23)||!ControllerGripPose::Rigid(submittedParent)||!ControllerGripPose::Rigid(leftParent)) return false;
+    float inverse[12],delta[12],staged[23][12];
     if(!NativeVisualReplay::MountInverse(submittedParent,inverse)) return false;
     NativeVisualReplay::MountMultiply(inverse,leftParent,delta);
     if(!ControllerGripPose::Rigid(delta)) return false;
-    for(unsigned bone=0;bone<18;++bone) {
+    for(unsigned bone=0;bone<bones;++bone) {
         const float* source=palette+4+bone*12;
         if(!ControllerGripPose::Rigid(source)) return false;
         NativeVisualReplay::MountMultiply(delta,source,staged[bone]);
         if(!ControllerGripPose::Rigid(staged[bone])) return false;
     }
-    std::memcpy(palette+4,staged,sizeof(staged));return true;
+    std::memcpy(palette+4,staged,bones*48);return true;
 }
 template<unsigned Rows> class History {
-    static_assert(Rows==24||Rows==108,"Only audited normal sleeve/hand rows");
+    static_assert(Rows==24||Rows==108||Rows==138,"Only audited NextGen sleeve/hand rows");
     float native_[Rows*4]={},submitted_[Rows*4]={},parent_[12]={};
     unsigned frame_=~0u,recenter_=0;
     uint64_t epoch_=0,generation_=0;

@@ -1185,3 +1185,114 @@ registry override. The owned smoke game was closed afterward; private SteamVR
 remains available for the next port investigations. A first test-config command
 used the wrong temporary path and produced an owned launcher error dialog; that
 launcher was closed and the private config path corrected before the valid run.
+
+
+### NG29 Ranger investigation (2026-10-25; trial pending)
+
+NG28b is preserved in ng29-preinstall; the public launcher remains pinned to
+its accepted hash. The Ranger native census uses 17784 indices, 3398 vertices,
+138 compact rows, VS B9ECCDBF5CCE75E3 and PS 838202727809DD54. Its NextGen
+geometry fingerprint is D122188825C00007; the Legacy allowlist remains unchanged.
+All indices, packed positions and skin indices/weights match the audited Legacy
+Ranger mesh. Exactly 42 vertex bytes differ, all byte15 changing0 to255. The
+compiled ARM1 reference validator accepts the actual captured palette for both
+arms. Across150 measured frames, all149 preceding current/previous palette and
+instance pairs match exactly.
+
+The captured native packet places the watch after intervening world draws,
+inside a rebuilt viewmodel section. Its explicit uniform63, projection22,
+viewport and geometry binding are byte-identical to the hand section. The
+parser retains strict section identity for normal outfits and hand anchors;
+Ranger wrist association additionally admits a complete explicit63/22/viewport
+sequence with exact byte equality and the same geometry buffers. Tests reject
+changes to each camera component. An initial native-packet check correctly
+returned no qualified watch before this measured difference was addressed;
+that version was never installed.
+
+The candidate uses separate138-row temporal history and the audited23-bone
+left island, with native138-row combined clothing deformation. It reuses the
+existing current/previous buffers and calibrated controller poses. The native
+Ranger cuff/watch geometric clearance is retained because positions, indices
+and skin weights are identical. All71 C++ checks and release builds pass;
+additional cross-section camera tests and the captured-packet validator pass.
+These checks do not establish runtime or visual acceptance. The first private
+trial DLL is CF99EEAA0F1C69F6413EDE1C0E395C00D3238E8A00C8BECF7F308B5EBC0A2AE1.
+
+
+The first NG29 runtime trial did not prepare any independent arm palettes:
+the current hand reference had valid138-row history but no qualified watch.
+NG28b was restored and hash-verified before further investigation. On that
+baseline, a new native capture shows two different command packet pointers for
+hand and casing in the same frame. All300 observed frames contain one hand,
+one casing, one60-index pass, two750-index passes and one2628-index pass.
+The hand/casing explicit63/22/viewport and geometry bindings are byte-identical
+across these packets. The earlier single-packet capture was valid but did not
+cover the larger later command stream.
+
+NG29b therefore derives the Ranger watch target at the actual casing draw,
+using the current frame's native forearm, solved forearm and cached stretch.
+The exact casing geometry/shaders and complete explicit camera plus geometry
+identity are required in its own native packet. Child passes retain their
+current/previous native-parent checks and per-object rendered history. There
+is no previous-frame source pose or reused instance offset. The normal route
+keeps its existing early wrist qualification. The new fixed camera snapshot
+and bounded casing-packet scan allocate no memory; the scan occurs once per
+qualified Ranger frame, not for each eye or face pass.
+
+Both release builds, both44-name audits and all71 C++ tests pass for NG29b.
+The compiled standalone validator accepts the two actual native packets;
+synthetic tests cover changed view/projection/viewport, wrong geometry/offset,
+duplicate casing, missing rows, truncated payloads and nonfinite camera data.
+NG29b trial hash56D6181D09FEE4D0E1BA97585E3F41F76F16F0881845BFA97468B50EBD90E650.
+An initial1080-solve capture has2160 eye draws,1080 restores and1079 exact
+history transitions with zero errors; broader runtime acceptance is pending.
+
+
+Ranger runtime results on NG29b (Church / Driving to Sparta checkpoint):
+- Left and right controller sweeps each1080 solves,2160 eye draws,1080 restores
+  and1079 exact palette-history transitions, zero errors. Maximum left-palm
+  component error2.09e-7; the audited right finger/palm rows remain native.
+- Actual GPU current3856-byte and previous3888-byte arm buffers match all
+  expected bytes, including native prefixes and unused tails.
+- Left watch sweep4500 submissions/9000 eye draws,4495 exact per-object history
+  transitions, zero metadata, binding, target or assembly errors. Independent
+  rendered-forearm oracle position error<=1.45e-7, rotation<=6.99e-7.
+- Left/right arm tracking-loss tests each390 frames/389 exact qualified pairs,
+  zero mismatches. Both raw controller-loss controls assert invalid=1 three times.
+- Left/right watch loss/recovery tests each4500 submissions/9000 views/4495
+  history transitions, zero errors. Right-loss native frames need no private
+  instance binding; the probe verifies both eyes and restoration when changed.
+- All five watch passes have exact112-byte GPU instance data and native palette
+  bindings; no arm constant buffer leaks into the watch passes.
+- Extended pose reaches forearm scale1.39270,4500 submissions/9000 views and zero
+  errors; independent position component error9.51e-8. Fresh raised/extended
+  left/right eye images show the wrist assembly on the cuff.
+- Native callback instrumentation:600 preparations average21.99us, including
+  solve16.19us;600 arm submissions average2.04us. The new casing-packet check
+  averages3.05us (max5.1us), and wrist target calculation0.47us. These are
+  intrusive function-cost measurements, not process/frame-time acceptance or
+  cross-GPU/headset performance results. No temporary diagnostics enter the DLL.
+
+The Ranger game was closed after these checks. The same DLL is undergoing
+normal-outfit regression at the isolated Lost Tunnels checkpoint; NG28b remains
+the accepted public-launcher pin until that passes.
+
+
+Normal regression on the identical NG29b DLL passes2160 hand/sleeve submissions,
+4320 eye draws,2158 exact palette-history transitions and zero errors. All four
+GPU bone buffers match expected full current/previous bytes. The normal watch
+probe qualifies4045 submissions/8090 eye draws and4040 history transitions,
+zero errors; native visibility-pass transforms outside the casing identity
+remain conservatively unqualified. Its independent oracle errors are<=2.13e-7
+position and<=1.24e-6 rotation. Fresh both-eye raised-wrist images were inspected.
+The native normal-outfit hand/sleeve and wrist paths remain intact.
+
+NG29b is accepted and installed with IK arms enabled. The public launcher pin
+now matches its exact56D6181D09FEE4D0E1BA97585E3F41F76F16F0881845BFA97468B50EBD90E650
+DLL; the launcher implementation is unchanged from the prior installed-launcher
+smoke. Its public profile has not been reseeded. NG28b remains in ng29-preinstall,
+and the new verified NG29b DLL/settings/pin are preserved in ng30-preinstall.
+All28 recovered Steam payloads still match;38/39 protected originals match, with
+Steam LastPlayed metadata the sole difference. Original C25 DLL and VR settings
+retain their accepted hashes. The next experiments must preserve this baseline.
+Physical-headset acceptance and the remaining port features are still pending.
