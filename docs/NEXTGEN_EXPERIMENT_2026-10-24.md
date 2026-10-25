@@ -814,3 +814,33 @@ the native warning. No speculative dialog visibility fix was made. The VR-layer
 capture lacks controller A/B glyphs and the opaque plate; that narrower routing
 question remains to be traced. The private RenderDoc startup injection failed
 before launch and supplied no frame-capture evidence.
+
+## NG25: retain native front-end dialog quads
+
+NG23's `chapter-confirm-draws` trace established that BeforeDraw suppressed all
+240 single-glyph text calls in120 frames and one flat C03E panel per frame.
+The read-only source trace identified the text's512x512 font atlas and the
+panel's1024x1024 native texture. This was the existing broad main-menu
+`count==6` rule, which also admitted those native UI draws.
+
+NG24 was withdrawn and restored to NG23 during investigation. Its first empty
+startup backdrop was initially called a regression prematurely: the restored
+baseline reproduced that native pre-menu phase too. Separately, exact saved
+shader comparison and history identified NG24's proposed replacement pair
+061D645498AA9DE7/1B08A6AAFCC23D83 as the watch/icon shader, not a proven chapter
+preview. That replacement was rejected. No such target is in NG25.
+
+NG25 changes only the broad six-index suppression: the exact Next-Gen experiment
+retains these native UI quads. The distinct existing preview rule and all Legacy
+behavior remain unchanged. It adds no texture query, rendering resource or
+diagnostic to the product.
+
+SHA256: `B0855A92AA6CBD0F845A941FE0D37A99EE6EDED851EAC78C629AA1012F5DB7E2`.
+Normal/experimental Release builds and both44-name release audits pass. All70
+C++ suites passed at NG23; this draw-policy-only change adds no pure algorithm.
+In `ng25-ui-quads-01/chapter-confirm-draws`, both240 glyph calls and240 C03E panel
+calls are retained. `chapter-confirm-overlay.bmp` was visually inspected and
+shows warning text, both A/B glyphs, OK/Cancel and the native plate. B cancels
+normally; `chapter-overlay.bmp` then has zero alpha throughout. Both chapter eye
+captures were inspected for retained screen content. This is scoped dialog
+acceptance, not a full world-label stereo-alignment or headset-quality claim.

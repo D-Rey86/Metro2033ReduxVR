@@ -7870,7 +7870,10 @@ void HackerContext::BeforeDraw(DrawContext &data)
 		&& universalUIDraw) {
 		const UINT count = data.call_info.IndexCount
 			? data.call_info.IndexCount : data.call_info.VertexCount;
-		const bool hide = count == 6;
+		// In Next-Gen this broad shape also covers dialog button glyphs and
+		// plates. Keep those native UI draws; the distinct preview rule below
+		// retains its own shader/flat-canvas/menu guards.
+		const bool hide = count == 6 && !NativeGameBuild::ExperimentalNextGen();
 		NoteMainMenuFlatDraw(count, hide);
 		if (hide)
 			data.call_info.skip = true;
