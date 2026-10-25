@@ -901,7 +901,8 @@ This restores the preserved checkpoint/configuration through native migration;
 it is not a claim of exact pre-task Steam metadata. Evidence is retained in
 `native-migration-recovery-proof.json`, `steam-api-recovery-{preflight,write}.json`
 and `steam-remote-recovery-final.json`. The subsequent39-file original audit
-has no mismatches. The recovery tool stays private and is not part of a launcher.
+retains exact saves/config/mod/runtime files; ordinary Steam appmanifest runtime
+metadata can differ. The recovery tool stays private and is not part of a launcher.
 
 ABI sources: [Valve Remote Storage interface016](https://raw.githubusercontent.com/ValveSoftware/Proton/proton_11.0/lsteamclient/steamworks_sdk_164/isteamremotestorage.h),
 [interface012](https://raw.githubusercontent.com/ValveSoftware/Proton/proton_11.0/lsteamclient/steamworks_sdk_132/isteamremotestorage.h),
@@ -927,5 +928,30 @@ passed. Legacy opened the preserved Documents autosave through redirected file
 I/O and entered the checkpoint scene. Both eye captures are retained as
 `legacy-public-checkpoint-left/right.bmp`. Its copied calibration in the NullHMD
 fixture gives a tilted view, so this is checkpoint/launcher acceptance only,
-not a new headset visual-quality claim. The original-file audit has no
-mismatches and all28 real Steam cache files still match the recovery set.
+not a new headset visual-quality claim. The original-file audit retains exact saves/config/mod/runtime files (ordinary
+Steam appmanifest runtime metadata can differ), and all28 real Steam cache files
+still match the recovery set.
+
+## Independent head-pose fixture for origin measurements
+
+The development controller driver has an opt-in `-HeadsetFixture` build. It
+also requires private `forcedDriver=metro_sim`, `driver_metro_sim.enable` and
+`enableHeadsetFixture` settings; controller-only builds exclude its HMD code.
+It is never installed in the normal SteamVR registry. The display contract is
+based on Valve's SDK simplehmd sample, while poses use the existing bounded,
+session/sequence-checked control leases. Expiry returns the head to identity.
+The existing touch-render-model/analog-grip controller profile is retained.
+
+`headset-fixture-build-02` compiled with /W4 /WX. Its input/pose/tracking policy
+tests pass. A fresh `headset-runtime-01` registry loaded MetroSim-HMD-v1;
+OpenVR measured the requested(.17,-.12,-.23)m displacement and an exact neutral
+position after expiry. The controller-only regression build also compiles and
+passes policy tests; its binary contains no MetroSim-HMD-v1 string. This is a
+transport/expiry proof, not headset optics, comfort or performance acceptance.
+Normal config/registry files still match the preserved baseline.
+
+SteamVR can put this stationary HMD into standby and drop an idle controller's
+active role while its raw pose remains valid. The first origin run stopped
+before firing on that failed role preflight. A bounded head-motion fixture
+changed activity3->1 and restored the role map; arm every measurement only
+after checking that positive control. No native gameplay state is forced.

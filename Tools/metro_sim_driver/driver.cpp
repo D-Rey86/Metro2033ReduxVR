@@ -8,6 +8,9 @@
 #pragma warning(pop)
 #include <mutex>
 #include "Control.h"
+#if defined(METRO_SIM_HEADSET_FIXTURE)
+#include "HeadsetFixture.h"
+#endif
 
 namespace {
 class Controller final : public vr::ITrackedDeviceServerDriver {
@@ -143,21 +146,41 @@ public:
 };
 class Provider final : public vr::IServerTrackedDeviceProvider {
     Controller left_{vr::TrackedControllerRole_LeftHand}, right_{vr::TrackedControllerRole_RightHand};
+#if defined(METRO_SIM_HEADSET_FIXTURE)
+    HeadsetFixture headset_;
+#endif
 public:
     vr::EVRInitError Init(vr::IVRDriverContext* context) override {
         VR_INIT_SERVER_DRIVER_CONTEXT(context);
         char forced[64]{};
         vr::VRSettings()->GetString("steamvr", "forcedDriver", forced, sizeof(forced));
-        if (strcmp(forced, "null") || !vr::VRSettings()->GetBool("driver_metro_sim", "enable"))
+        if (!vr::VRSettings()->GetBool("driver_metro_sim", "enable"))
             return vr::VRInitError_Driver_Failed;
+#if defined(METRO_SIM_HEADSET_FIXTURE)
+        if(strcmp(forced,"metro_sim") || !vr::VRSettings()->GetBool("driver_metro_sim","enableHeadsetFixture"))
+            return vr::VRInitError_Driver_Failed;
+        if(!vr::VRServerDriverHost()->TrackedDeviceAdded(HeadsetFixture::Serial(),vr::TrackedDeviceClass_HMD,&headset_))
+            return vr::VRInitError_Driver_Failed;
+#else
+        if (strcmp(forced, "null")) return vr::VRInitError_Driver_Failed;
+#endif
         if (!vr::VRServerDriverHost()->TrackedDeviceAdded(left_.Serial(), vr::TrackedDeviceClass_Controller, &left_) ||
             !vr::VRServerDriverHost()->TrackedDeviceAdded(right_.Serial(), vr::TrackedDeviceClass_Controller, &right_))
             return vr::VRInitError_Driver_Failed;
         return vr::VRInitError_None;
     }
-    void Cleanup() override { left_.Deactivate(); right_.Deactivate(); VR_CLEANUP_SERVER_DRIVER_CONTEXT(); }
+    void Cleanup() override {
+        left_.Deactivate(); right_.Deactivate();
+#if defined(METRO_SIM_HEADSET_FIXTURE)
+        headset_.Deactivate();
+#endif
+        VR_CLEANUP_SERVER_DRIVER_CONTEXT();
+    }
     const char* const* GetInterfaceVersions() override { return vr::k_InterfaceVersions; }
     void RunFrame() override {
+#if defined(METRO_SIM_HEADSET_FIXTURE)
+        headset_.Frame();
+#endif
         left_.Frame(); right_.Frame();
         vr::VREvent_t event{};
         for (unsigned i = 0; i < 64 && vr::VRServerDriverHost()->PollNextEvent(&event, sizeof(event)); ++i) {}
