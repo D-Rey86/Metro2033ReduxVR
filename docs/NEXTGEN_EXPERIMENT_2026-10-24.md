@@ -1173,3 +1173,15 @@ Legacy C25 and its isolated launcher remain preserved. NG26 remains archived in
 ng28-preinstall. NG28b is the new normal-outfit experimental baseline; other
 outfits/Helsing, physical body gear, world collision/physical knife, full UI
 coverage and physical-headset acceptance remain pending.
+
+The installed-launcher smoke run uses the public launcher code and existing
+Profiles/NextGen profile, with only a private runtime/log override in the test
+config. Its receipt at ng28-public-launch-smoke/20261025T062216.051480Z records
+PID43672 and the exact NG28b DLL hash. Both Steam interface selftests pass44
+checks. Native Continue loads Lost Tunnels, and fresh raised-hand left/right eye
+captures show the wrist assembly on the cuff. No private render probes are
+attached during this launcher proof. The regular desktop config has no runtime
+registry override. The owned smoke game was closed afterward; private SteamVR
+remains available for the next port investigations. A first test-config command
+used the wrong temporary path and produced an owned launcher error dialog; that
+launcher was closed and the private config path corrected before the valid run.
