@@ -1508,3 +1508,53 @@ existing NextGen path, which NVIDIA already records as tried for optimization;
 do not introduce another new game copy without accounting for automatic OPS.
 This check detects external configuration changes; it does not claim to
 sandbox NVIDIA App or change its global settings.
+
+
+NG33 first runtime result: clear-space control passed1200/1200 contact solves
+(no corrections, no duplicate calls, at most2 queries). The exact arm oracle
+passed1080 frames/2160 eye draws and1079 previous-palette transitions, with
+maximum left-palm component error2.69e-7 and zero upload/binding errors.
+The first positive wall control produced39 corrections (at most4 queries)
+with valid scene solves, but the rendered-palm oracle diverged by0.357864m.
+NG31 was restored immediately; the30-second delayed original audit passed66/66.
+This candidate is rejected, regardless of its passing static/buffer checks.
+
+The trace and known-good Legacy code identify the missing ownership step:
+Legacy constrains the actual left draw instance; Next-Gen shares an instance
+and Skin/SkinCombined replace only arm channels. Updating the IK wrist alone
+does not move palm/finger channels. The correction must transport the whole
+admitted left bone island into the constrained parent chart and publish the
+matching wrist atomically. The new Contact helper does that through the
+existing bounded Left transport. A noncommuting world-coordinate oracle for
+all four island sizes verifies complete transport, exact untouched right/
+payload bytes, matching wrist, and atomic invalid-last-bone rejection.
+These CPU checks passed; corrected runtime/visual acceptance remains pending.
+
+NG33b corrected contact checkpoint (2026-10-25): private DLL SHA256
+179BFC8902F58928D6C70FAD22273A8AAD871ADEB48D1E10A73B960210F9E073.
+The identical failed wall control now passed1201 valid contact calls with37
+corrections and maximum rendered-palm component error3.37e-7. A visible wall
+control passed1200 calls/37 corrections; both runtime eye captures show the
+left palm, cuff and digital watch together at the wall. A nine-second position
+and noncommuting wrist-rotation sweep produced528 corrections in1201 calls,
+maximum5 queries/call, no failures or duplicate frame calls, and palm error
+3.69e-7. Each18-second arm observation passed1080 frames/2160 eye draws,
+1079 exact previous-submission transitions, untouched right-hand rows, and
+zero upload/binding/restore errors.
+
+The contact watch observation passed4503 instances/9006 eye draws with zero
+metadata, history, target or child-part errors. An independent240-sample
+native-to-solved-forearm attachment oracle measured maximum position error
+2.11e-7 and rotation component error1.21e-6. GPU readback matched both complete
+arm constant buffers and all six digital-watch instance passes exactly; watch
+draws retained native palette bindings. Explicit positive tracking-loss controls
+confirmed invalid tracked poses for each side. Both loss observations passed390
+arm frames/389 identity transitions with no history mismatch, plus4500 watch
+instances/9000 eye draws with no errors. One earlier loss attempt used an
+unsupported fixture command and is excluded from loss coverage.
+
+This checkpoint qualifies the opening outfit's free left contact in the private
+HMD. Other outfit contact runtime coverage, gun/right contact, supplementary
+static resources and physical-headset/performance acceptance remain pending.
+The public launcher stays pinned to NG31 while that work continues. No added
+query, render resource or scene scan was needed for the whole-island correction.

@@ -3,6 +3,41 @@
 #include <cstdio>
 #include <limits>
 static const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+template<unsigned Bones> static void Contact(){
+    for(unsigned n=0;n<40;++n){
+        const float a=float(n)*.13f,c=std::cos(a),s=std::sin(a);
+        const float parent[12]={c,0,s,.3f,0,1,0,-.2f,-s,0,c,.1f};
+        const float contact[12]={1,0,0,-.31f,0,c,-s,.09f,0,s,c,.36f};
+        const float reference[12]={0,0,1,.75f,0,1,0,-.88f,-1,0,0,-.31f};
+        float before[964]={};for(unsigned i=0;i<80;++i)std::memcpy(before+4+i*12,identity,48);
+        for(unsigned i=0;i<4;++i)before[i]=float(i+7);
+        for(unsigned i=0;i<Bones;++i){before[4+i*12+3]=float(i)*.01f;before[4+i*12+7]=float(i)*-.02f;}
+        float palette[964],constrained[12],wrist[12];std::memcpy(palette,before,sizeof(palette));
+        NativeVisualReplay::MountMultiply(contact,parent,constrained);
+        assert(NextGenArmPalette::Contact(palette,parent,constrained,reference,Bones,wrist));
+        // Independent world-coordinate oracle, with noncommuting rotations.
+        // Both the rendered palm/digits and IK wrist must receive contact.
+        for(unsigned bone=0;bone<Bones;++bone)for(unsigned r=0;r<3;++r)for(unsigned col=0;col<4;++col){
+            double world[3]={},expected=col==3?contact[r*4+3]:0,actual=col==3?parent[r*4+3]:0;
+            for(unsigned j=0;j<3;++j){world[j]=col==3?parent[j*4+3]:0;
+                for(unsigned k=0;k<3;++k)world[j]+=double(parent[j*4+k])*before[4+bone*12+k*4+col];
+                expected+=double(contact[r*4+j])*world[j];
+                actual+=double(parent[r*4+j])*palette[4+bone*12+j*4+col];}
+            assert(std::fabs(actual-expected)<.000002);
+        }
+        float nativeWrist[12];NativeVisualReplay::MountMultiply(parent,reference,nativeWrist);
+        for(unsigned r=0;r<3;++r)for(unsigned col=0;col<4;++col){double expected=col==3?contact[r*4+3]:0;
+            for(unsigned k=0;k<3;++k)expected+=double(contact[r*4+k])*nativeWrist[k*4+col];
+            assert(std::fabs(wrist[r*4+col]-expected)<.000002);}
+        assert(!std::memcmp(palette,before,16));
+        assert(!std::memcmp(palette+4+Bones*12,before+4+Bones*12,(960-Bones*12)*4));
+        float invalid[964],saved[964],untouched[12];std::memcpy(invalid,before,sizeof(invalid));
+        invalid[4+(Bones-1)*12]=std::numeric_limits<float>::quiet_NaN();std::memcpy(saved,invalid,sizeof(saved));
+        std::memcpy(wrist,identity,48);std::memcpy(untouched,wrist,48);
+        assert(!NextGenArmPalette::Contact(invalid,parent,constrained,reference,Bones,wrist));
+        assert(!std::memcmp(invalid,saved,sizeof(saved))&&!std::memcmp(wrist,untouched,48));
+    }
+}
 template<unsigned Rows,unsigned Bones> static void Combined(){
     float native[964]={};for(unsigned i=0;i<Rows/3;++i)std::memcpy(native+4+i*12,identity,48);
     for(unsigned i=4+Rows*4;i<964;++i)native[i]=float(i);
@@ -36,6 +71,7 @@ template<unsigned Rows,unsigned Bones> static void Combined(){
     assert(!std::memcmp(saved,native,sizeof(saved)));
 }
 int main(){
+    Contact<18>();Contact<20>();Contact<21>();Contact<23>();
     Combined<138,23>();Combined<120,20>();Combined<126,21>();
     float native[964]={};for(unsigned i=0;i<36;++i)std::memcpy(native+4+i*12,identity,48);
     for(unsigned i=436;i<964;++i)native[i]=float(i);

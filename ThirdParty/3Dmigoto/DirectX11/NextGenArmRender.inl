@@ -89,8 +89,8 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
             memcpy(contactParent,submittedParent,48);
             if(VRPose::GetWorldHandBounds(unsigned(family),true,current[0],964,bounds)
                 &&VRPose::ConstrainWorldHandInEyeChart(true,contactParent,bounds,modelPalm,unsigned(family),delta)){
-                float constrained[12];NativeVisualReplay::MountMultiply(delta,wrist,constrained);
-                memcpy(wrist,constrained,48);
+                if(!NextGenArmPalette::Contact(current[0],submittedParent,contactParent,
+                    modelPalm,profile->leftBones,wrist))return false;
             }
         }
         for(unsigned axis=0;axis<3;++axis){const auto* b=ArmGeometry06::bodyView;
