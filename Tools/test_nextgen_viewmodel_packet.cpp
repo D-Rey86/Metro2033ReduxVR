@@ -72,6 +72,8 @@ static void CheckRig() {
     p=Begin();GeometryCommand(p);RigPalette(p,24);Sleeve(p);
     GeometryCommand(p);Add(p,25,{48,108});p.resize(p.size()+108*4);HandCommand(p);reject(p); // Stale current palette.
     p=Packet();assert(FindHand(p,h));assert(!Find(p.data(),unsigned(p.size()*4),{6576,46869,7950,0},h,&rig));
+    assert(Find(p.data(),unsigned(p.size()*4),{6576,46869,7950,0},h,&rig,false));
+    assert(!rig.hands.rows&&!rig.sleeves.rows); // Existing weapon admission stays usable.
 }
 int main() {
     Hand h={}; auto p=Packet(); assert(FindHand(p,h));

@@ -329,6 +329,28 @@ const void *GetNextGenNativeCommandPacket()
         ? reinterpret_cast<const void *>(replayBuffer) : nullptr;
 }
 
+bool CopyNextGenNativeBoneConstants(void *currentBones,void *previousBones,unsigned rows)
+{
+    using namespace CameraCreditAdapter;
+    if(!currentBones||!previousBones||(rows!=24&&rows!=108)
+        ||!NativeGameBuild::ExperimentalNextGen()||!ready||!depth||!replayBuffer) return false;
+    // Exact backend CPU constant arrays, observed at the native draw boundary.
+    // GPU comparisons establish consumed rows/prefixes; unused GPU tails may
+    // retain older writes. Never register the recycled handles for snapshots.
+    __try {
+        const BYTE* backend=*reinterpret_cast<const BYTE* const*>(module+0xFBD978);
+        if(!backend||*reinterpret_cast<const unsigned*>(backend+0xA0)!=241
+            ||*reinterpret_cast<const unsigned*>(backend+0xF0)!=243) return false;
+        const BYTE* currentSource=*reinterpret_cast<const BYTE* const*>(backend+0x98);
+        const BYTE* previousSource=*reinterpret_cast<const BYTE* const*>(backend+0xE8);
+        if(!currentSource||!previousSource) return false;
+        for(unsigned lane=0;lane<4;++lane)
+            if(reinterpret_cast<const unsigned*>(currentSource)[lane]!=rows) return false;
+        memcpy(currentBones,currentSource,3856);memcpy(previousBones,previousSource,3888);
+        return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
+}
+
 bool GetNextGenNativeCommandShaders(uint64_t effect, unsigned variant, void **vs, void **ps)
 {
     using namespace CameraCreditAdapter;

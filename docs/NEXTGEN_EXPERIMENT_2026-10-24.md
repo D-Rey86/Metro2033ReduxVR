@@ -1043,3 +1043,49 @@ constant sources: current backend+0x98, previous+0xE8. Unused tails differ and
 are not evidence of a consumed-row mismatch. These observations establish
 sources and temporal identity; independent hand rendering is not implemented
 or accepted by this prerequisite.
+
+## NG27: provisional normal hands and sleeves; watch remains pending
+
+The experimental branch now contains a normal-outfit arm bridge. It transports
+all eighteen left hand/finger bones to the cached calibrated controller mount,
+then reuses the audited arm solver and shoulder/forearm fit for both arms and
+sleeves. Exact packet pairing, native mesh fingerprints, context/resource,
+camera epoch, tracking and scale guards qualify the operation. Private CB8/13
+substitution preserves native prefixes, unused tails and previous rendered
+palettes; both eye draws bind the same submitted palettes and restore originals.
+The existing current-palette resource is reused; previous skinning requires one
+3888-byte constant buffer. There are no release GPU reads, new physics queries,
+controller enumeration, global scans or per-frame diagnostic strings.
+
+NG27 initially failed its native capacity guard: backend capacities are at A0/F0,
+not 90/E0. The native baseline was restored before that measured correction.
+NG27b then passed 1080 left-motion solves (maximum controller palm component error
+1.91351e-7), 2160 records / 4320 eye draws / 2160 restores, with no upload,
+binding or draw errors. All 2158 qualified previous-palette pairs matched.
+One-time GPU reads matched the four full submitted hand/sleeve buffers exactly.
+A right-motion run also passed; its final timer record was still pending and is
+excluded. Earlier counters that missed inlined binds/destructors, and an idle
+run with zero samples, are not acceptance evidence. Both eye captures were
+inspected in Lost Tunnels; the user SteamVR wrist overlay can obscure the wrist.
+
+Tracking-loss testing found six incorrect history transitions in NG27b, one
+hand/sleeve pair at each of three losses. NG26 was restored before fixing the
+history lifetime. NG27c retains the actual previous rendered palette while
+current deformation falls back to native. Separate left/right loss runs each
+positively observed three invalid runtime poses and passed 778 consecutive
+native-identity pairs across 780 family frames with zero mismatches.
+All 71 C++ suites and the experimental 44-boundary binary audit pass.
+NG27c SHA256: EBD46E403425747DC61A3B915DBB660AD7025D7A3AAD1991DF3AE951410C92F7.
+
+NG27c is not the installed candidate: inspection confirmed the watch still
+follows the whole weapon while the left arm moves independently. The verified
+NG26 DLL (2083AF6BFA715252AE858364058265DB353DA98AA682946DC06920777A84DD0D)
+was restored and hash-verified before beginning the watch port. Native captures
+identify the 6108-index casing and its 2628 / two 750-index children sharing a
+parent to within one float ULP; their palette contains native digit hiding and
+must remain intact. The intended watch route reuses the measured native
+forearm attachment and the existing per-instance temporal history. Full watch,
+physical-headset, performance and complete Legacy feature coverage are pending.
+Private evidence lives under ng27b-independent-arms-01 and
+ng27c-independent-arms-01 in the ignored experiment folder. This source commit
+preserves the provisional arm work and does not represent full port acceptance.

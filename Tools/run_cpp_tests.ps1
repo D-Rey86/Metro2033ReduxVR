@@ -18,6 +18,7 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_nextgen_arm_palette.cpp'; Extra = @() },
     @{ Source = 'test_nextgen_weapon_aim.cpp'; Extra = @() },
     @{ Source = 'test_nextgen_instance_format.cpp'; Extra = @() },
     @{ Source = 'test_nextgen_instance_history.cpp'; Extra = @() },

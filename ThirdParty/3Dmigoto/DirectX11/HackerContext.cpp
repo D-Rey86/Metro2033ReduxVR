@@ -8444,6 +8444,8 @@ struct NextGenNativeHandReference {
 	unsigned long long generation = 0;
 	NextGenInstanceFormat::Payload instance = {};
 	float palm[12] = {};
+    NextGenViewmodelPacket::Hand hand={};
+    NextGenViewmodelPacket::Rig rig={};
 };
 static NextGenNativeHandReference sNextGenNativeHandReference;
 #endif
@@ -17162,10 +17164,10 @@ static bool MatchesCapturedHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 #if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_IK_ARMS)
 static bool FindNextGenHandPacket(const void *packet,
     const NextGenViewmodelPacket::Draw &draw, NextGenViewmodelPacket::Hand &hand,
-    float bone[12])
+    float bone[12], NextGenViewmodelPacket::Rig &rig)
 {
     __try {
-        if (!NextGenViewmodelPacket::Find(packet, NextGenViewmodelPacket::Capacity, draw, hand)) return false;
+        if (!NextGenViewmodelPacket::Find(packet, NextGenViewmodelPacket::Capacity, draw, hand,&rig,false)) return false;
         memcpy(bone, static_cast<const BYTE *>(packet) + hand.paletteOffset + 105 * 16, 48);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
@@ -17179,9 +17181,10 @@ static bool ObserveNextGenNativeHandPacket(ID3D11DeviceContext1 *context,
         || sNextGenInputKind != NextGenInstanceFormat::Kind::FloatMetadata) return false;
     const void *packet = VRPose::GetNextGenNativeCommandPacket();
     NextGenViewmodelPacket::Hand hand = {};
+    NextGenViewmodelPacket::Rig rig = {};
     const NextGenViewmodelPacket::Draw draw = {count, startIndex, UINT(baseVertex), sIAOffsets[1]};
     float bone[12], modelPalm[12], nativePalm[12];
-    if (!FindNextGenHandPacket(packet, draw, hand, bone) || !ControllerGripPose::Rigid(bone)) return false;
+    if (!FindNextGenHandPacket(packet, draw, hand, bone,rig) || !ControllerGripPose::Rigid(bone)) return false;
     void *vs = nullptr, *ps = nullptr;
     if (!VRPose::GetNextGenNativeCommandShaders(hand.effect, hand.shaderVariant, &vs, &ps)
         || vs != tFastBoundVS) return false;
@@ -17203,6 +17206,7 @@ static bool ObserveNextGenNativeHandPacket(ID3D11DeviceContext1 *context,
     reference.owner = context; reference.frame = G->frame_no; reference.generation = generation;
     reference.instance = instance;
     memcpy(reference.palm, nativePalm, sizeof(reference.palm));
+    reference.hand=hand;reference.rig=rig;
     return true;
 }
 #include "NextGenWeaponRender.inl"
@@ -28172,6 +28176,10 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 			StartInstanceLocation, mCurrentVertexShader, mCurrentPixelShader);
 #endif
 		RestoreEye0IfNeeded();
+#if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_IK_ARMS)
+        NextGenArmRender::Submission nextGenArms(mOrigContext1,IndexCountPerInstance,InstanceCount,
+            StartIndexLocation,BaseVertexLocation,StartInstanceLocation);
+#endif
 
 		// Already instanced, so the eye rides in the LOW bit of the instance
 		// id: instance i is original instance i>>1 seen by eye i&1. The
@@ -28179,6 +28187,9 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		// upload is needed to tell it how - which a "first N are the left eye"
 		// split would have required, on every draw.
 		if (BeginSinglePass(true)) {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_IK_ARMS)
+            nextGenArms.Bind();
+#endif
 			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount * 2,
 				StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
 			EndSinglePass();
@@ -28186,6 +28197,9 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 			return;
 		}
 
+#if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_IK_ARMS)
+        nextGenArms.Bind();
+#endif
 		mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount, StartIndexLocation,
 			BaseVertexLocation, StartInstanceLocation);
 		// Batched when it can be; a draw the batch refuses - anything
@@ -28195,6 +28209,9 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		if (StereoBatch::gEnabled && WantsSecondEye())
 			vrBatched = HoldForSecondEye(2, IndexCountPerInstance, InstanceCount, StartIndexLocation, (UINT)BaseVertexLocation, StartInstanceLocation);
 		if (!vrBatched && BeginTwinPass(true)) {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_IK_ARMS)
+            nextGenArms.Bind();
+#endif
 			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount, StartIndexLocation,
 				BaseVertexLocation, StartInstanceLocation);
 			EndTwinPass();

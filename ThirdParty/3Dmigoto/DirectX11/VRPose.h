@@ -447,6 +447,7 @@ namespace VRPose {
     bool GetNextGenControllerWeaponAffine(const float nativePalm[12], float out[12], uint64_t *epoch);
     void NoteNextGenWeaponMounted(bool mounted, uint64_t epoch, const float *affine=nullptr);
     const void *GetNextGenNativeCommandPacket();
+    bool CopyNextGenNativeBoneConstants(void *current,void *previous,unsigned rows);
     bool GetNextGenNativeCommandShaders(uint64_t effect, unsigned variant, void **vs, void **ps);
 #endif
     void SetWorldCollisionWeaponScale(float scale);

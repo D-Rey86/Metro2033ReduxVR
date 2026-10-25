@@ -33,13 +33,15 @@ inline bool Matches(const unsigned char* p,const Draw& d) {
 }
 // Require a unique current draw and normal hand in the same explicit native
 // viewmodel section, with the same native vertex/index buffers and declaration.
-inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out,Rig* rig=nullptr) {
+inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out,Rig* rig=nullptr,
+    bool requireRig=true) {
     if(!data || bytes>Capacity || bytes<4 || (bytes&3)) return false;
     const auto* packet=static_cast<const unsigned char*>(data);
     Geometry geometry={},anchorGeometry={},handGeometry={},sleeveGeometry={};
     unsigned section=0,anchorSection=0,handSection=0,anchors=0,hands=0;
     unsigned palette=0,rows=0,header=0,variant=0,previous=0,previousRows=0;
     unsigned sleeves=0,sleeveSection=0;
+    unsigned material=0,currentMaterial=0,previousMaterial=0;
     uint64_t effect=0;
     bool viewmodel=false,ended=false;
     Hand candidate={};
@@ -74,15 +76,15 @@ inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out,Rig*
         }
         if(op==5) {
             effect=U64(p); variant=U32(p+8); geometry.valid=false;
+            ++material;
             // A new material must explicitly bind its own two palettes.
             previous=previousRows=0;
-            if(rig) palette=rows=header=0;
         }
         if(op==14) geometry={U32(p),U64(p+4),U64(p+12),true};
         // Other explicit geometry/stream bindings are not the admitted pair.
         if(op==7 || op==34 || op==37) geometry.valid=false;
-        if(op==25 && U32(p)==17) { rows=U32(p+4); palette=offset+12; header=0; }
-        if(op==25 && U32(p)==48) { previousRows=U32(p+4); previous=offset+12; }
+        if(op==25 && U32(p)==17) { rows=U32(p+4); palette=offset+12; header=0; currentMaterial=material; }
+        if(op==25 && U32(p)==48) { previousRows=U32(p+4); previous=offset+12; previousMaterial=material; }
         if(op==26 && U32(p)==18) header=U32(p+4);
         if(op==15 && viewmodel) {
             if(Matches(p,draw)) { ++anchors; anchorSection=section; anchorGeometry=geometry; }
@@ -90,24 +92,26 @@ inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out,Rig*
                 && rows==108 && header==108 && palette && effect) {
                 ++hands; handSection=section; handGeometry=geometry;
                 candidate={U32(p+12),U32(p+4),U32(p+16),palette,variant,effect};
-                paired.hands={palette,previous,previousRows==rows?rows:0};
+                paired.hands={palette,previous,previousRows==rows
+                    &&currentMaterial==material&&previousMaterial==material?rows:0};
             }
             if(Instanced(p) && (U32(p)&0xffffffu)==2192 && U32(p+8)==1202
                 && rows==24 && header==24 && palette && effect) {
                 ++sleeves; sleeveSection=section; sleeveGeometry=geometry;
                 paired.sleeve={6576,U32(p+12),U32(p+4),U32(p+16)};
-                paired.sleeves={palette,previous,previousRows==rows?rows:0};
+                paired.sleeves={palette,previous,previousRows==rows
+                    &&currentMaterial==material&&previousMaterial==material?rows:0};
             }
         }
         offset+=unsigned(size)+4;
     }
     if(!ended || anchors!=1 || hands!=1 || anchorSection!=handSection
         || !Same(anchorGeometry,handGeometry)) return false;
-    if(rig && (sleeves!=1 || sleeveSection!=handSection || !Same(handGeometry,sleeveGeometry)
-        || !paired.hands.previous || paired.hands.rows!=108
-        || !paired.sleeves.previous || paired.sleeves.rows!=24)) return false;
-    if(rig) *rig=paired;
+    const bool pairedValid=sleeves==1 && sleeveSection==handSection && Same(handGeometry,sleeveGeometry)
+        && paired.hands.previous && paired.hands.rows==108
+        && paired.sleeves.previous && paired.sleeves.rows==24;
+    if(rig && requireRig && !pairedValid) return false;
+    if(rig) *rig=pairedValid?paired:Rig{};
     out=candidate; return true;
 }
 }
-

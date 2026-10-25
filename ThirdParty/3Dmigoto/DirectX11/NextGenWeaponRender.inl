@@ -1,5 +1,6 @@
 // Included after the native hand observer and the existing IA/shadow tracking.
 // This route never registers NextGen layouts in the legacy 64-byte pipeline.
+#include "NextGenArmRender.inl"
 namespace NextGenWeaponRender {
 struct Key {
     ID3D11Buffer *vertices, *indices;
@@ -40,6 +41,7 @@ static void ClearHistories() {
     histories.clear(); exhausted=false;
 }
 static void Reset() {
+    NextGenArmRender::Reset();
     ClearHistories();
     if(instanceBuffer) instanceBuffer->Release();
     instanceBuffer=nullptr; owner=nullptr; frame=~0u; generation=0; cameraEpoch=0;
@@ -79,6 +81,8 @@ public:
                     && NativeVisualReplay::MountInverse(G->vrViewCorrection3x4,inverseView);
                 if(mounted) NativeVisualReplay::MountMultiply(inverseView,head,affine);
             } else preHandDraw=true;
+            if(!preHandDraw&&cameraEpoch)NextGenArmRender::Begin(ctx,device,reference,affine,cameraEpoch,mounted);
+            else NextGenArmRender::Invalidate();
         }
         // An unqualified packet must leave the whole assembly native. Never
         // move only the pieces that happen to follow a late hand reference.

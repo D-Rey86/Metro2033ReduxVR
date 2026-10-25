@@ -1,0 +1,51 @@
+#pragma once
+#include "ControllerGripPose.h"
+#include <cstdint>
+
+namespace NextGenArmPalette {
+// Normal hands use eighteen bones per side. Transport the complete left
+// island, including palm/fingers; the existing arm solver later replaces
+// only its two forearm deformers. No right-side or payload row is changed.
+inline bool Left(float palette[964],const float submittedParent[12],const float leftParent[12]) {
+    if(!palette||!ControllerGripPose::Rigid(submittedParent)||!ControllerGripPose::Rigid(leftParent)) return false;
+    float inverse[12],delta[12],staged[18][12];
+    if(!NativeVisualReplay::MountInverse(submittedParent,inverse)) return false;
+    NativeVisualReplay::MountMultiply(inverse,leftParent,delta);
+    if(!ControllerGripPose::Rigid(delta)) return false;
+    for(unsigned bone=0;bone<18;++bone) {
+        const float* source=palette+4+bone*12;
+        if(!ControllerGripPose::Rigid(source)) return false;
+        NativeVisualReplay::MountMultiply(delta,source,staged[bone]);
+        if(!ControllerGripPose::Rigid(staged[bone])) return false;
+    }
+    std::memcpy(palette+4,staged,sizeof(staged));return true;
+}
+template<unsigned Rows> class History {
+    static_assert(Rows==24||Rows==108,"Only audited normal sleeve/hand rows");
+    float native_[Rows*4]={},submitted_[Rows*4]={},parent_[12]={};
+    unsigned frame_=~0u,recenter_=0;
+    uint64_t epoch_=0,generation_=0;
+    bool valid_=false;
+public:
+    void Reset(){valid_=false;}
+    bool Previous(const float* previous,const float parent[12],unsigned frame,
+        uint64_t epoch,uint64_t generation,unsigned recenter,float* out)const {
+        if(!valid_||!previous||!parent||!out||!epoch||!generation
+            ||frame_==~0u||frame_+1u!=frame||epoch_!=epoch||generation_!=generation
+            ||recenter_!=recenter||std::memcmp(previous,native_,sizeof(native_))
+            ||std::memcmp(parent,parent_,sizeof(parent_))) return false;
+        std::memcpy(out,submitted_,sizeof(submitted_));return true;
+    }
+    void Store(const float* current,const float* submitted,const float parent[12],
+        unsigned frame,uint64_t epoch,uint64_t generation,unsigned recenter) {
+        valid_=false;
+        if(!current||!submitted||!parent||!epoch||!generation
+            ||!NativeVisualReplay::MountFinite(current,Rows*4)
+            ||!NativeVisualReplay::MountFinite(submitted,Rows*4)
+            ||!ControllerGripPose::Rigid(parent)) return;
+        std::memcpy(native_,current,sizeof(native_));std::memcpy(submitted_,submitted,sizeof(submitted_));
+        std::memcpy(parent_,parent,sizeof(parent_));frame_=frame;epoch_=epoch;
+        generation_=generation;recenter_=recenter;valid_=true;
+    }
+};
+}
