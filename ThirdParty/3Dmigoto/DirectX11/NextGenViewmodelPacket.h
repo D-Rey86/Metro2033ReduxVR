@@ -12,6 +12,11 @@ struct Hand {
     unsigned start, base, instanceOffset, paletteOffset, shaderVariant;
     uint64_t effect;
 };
+struct PaletteSpan { unsigned current, previous, rows; };
+struct Rig {
+    Draw sleeve;
+    PaletteSpan hands, sleeves;
+};
 struct Geometry { unsigned declaration; uint64_t vertices, indices; bool valid; };
 inline unsigned U32(const unsigned char* p) { unsigned v; std::memcpy(&v,p,4); return v; }
 inline uint64_t U64(const unsigned char* p) { uint64_t v; std::memcpy(&v,p,8); return v; }
@@ -28,15 +33,17 @@ inline bool Matches(const unsigned char* p,const Draw& d) {
 }
 // Require a unique current draw and normal hand in the same explicit native
 // viewmodel section, with the same native vertex/index buffers and declaration.
-inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out) {
+inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out,Rig* rig=nullptr) {
     if(!data || bytes>Capacity || bytes<4 || (bytes&3)) return false;
     const auto* packet=static_cast<const unsigned char*>(data);
-    Geometry geometry={},anchorGeometry={},handGeometry={};
+    Geometry geometry={},anchorGeometry={},handGeometry={},sleeveGeometry={};
     unsigned section=0,anchorSection=0,handSection=0,anchors=0,hands=0;
-    unsigned palette=0,rows=0,header=0,variant=0;
+    unsigned palette=0,rows=0,header=0,variant=0,previous=0,previousRows=0;
+    unsigned sleeves=0,sleeveSection=0;
     uint64_t effect=0;
     bool viewmodel=false,ended=false;
     Hand candidate={};
+    Rig paired={};
     for(unsigned offset=0;offset<=bytes-4;) {
         const unsigned opcode=U32(packet+offset);
         if(opcode<0x70000000u || opcode>0x7000002cu) return false;
@@ -58,18 +65,24 @@ inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out) {
         }
         if(size<0 || unsigned(size)>remain) return false;
         if(op==4 || op==20 || op==21 || op==22 || (op==23 && U32(p)==63)) {
-            ++section; palette=rows=header=0;
+            ++section; palette=rows=header=previous=previousRows=0;
         }
         if(op==10) {
             float depth; std::memcpy(&depth,p+20,4);
             viewmodel=std::isfinite(depth) && depth>0 && depth<.5f;
-            ++section; palette=rows=header=0;
+            ++section; palette=rows=header=previous=previousRows=0;
         }
-        if(op==5) { effect=U64(p); variant=U32(p+8); geometry.valid=false; }
+        if(op==5) {
+            effect=U64(p); variant=U32(p+8); geometry.valid=false;
+            // A new material must explicitly bind its own two palettes.
+            previous=previousRows=0;
+            if(rig) palette=rows=header=0;
+        }
         if(op==14) geometry={U32(p),U64(p+4),U64(p+12),true};
         // Other explicit geometry/stream bindings are not the admitted pair.
         if(op==7 || op==34 || op==37) geometry.valid=false;
         if(op==25 && U32(p)==17) { rows=U32(p+4); palette=offset+12; header=0; }
+        if(op==25 && U32(p)==48) { previousRows=U32(p+4); previous=offset+12; }
         if(op==26 && U32(p)==18) header=U32(p+4);
         if(op==15 && viewmodel) {
             if(Matches(p,draw)) { ++anchors; anchorSection=section; anchorGeometry=geometry; }
@@ -77,12 +90,24 @@ inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out) {
                 && rows==108 && header==108 && palette && effect) {
                 ++hands; handSection=section; handGeometry=geometry;
                 candidate={U32(p+12),U32(p+4),U32(p+16),palette,variant,effect};
+                paired.hands={palette,previous,previousRows==rows?rows:0};
+            }
+            if(Instanced(p) && (U32(p)&0xffffffu)==2192 && U32(p+8)==1202
+                && rows==24 && header==24 && palette && effect) {
+                ++sleeves; sleeveSection=section; sleeveGeometry=geometry;
+                paired.sleeve={6576,U32(p+12),U32(p+4),U32(p+16)};
+                paired.sleeves={palette,previous,previousRows==rows?rows:0};
             }
         }
         offset+=unsigned(size)+4;
     }
     if(!ended || anchors!=1 || hands!=1 || anchorSection!=handSection
         || !Same(anchorGeometry,handGeometry)) return false;
+    if(rig && (sleeves!=1 || sleeveSection!=handSection || !Same(handGeometry,sleeveGeometry)
+        || !paired.hands.previous || paired.hands.rows!=108
+        || !paired.sleeves.previous || paired.sleeves.rows!=24)) return false;
+    if(rig) *rig=paired;
     out=candidate; return true;
 }
 }
+

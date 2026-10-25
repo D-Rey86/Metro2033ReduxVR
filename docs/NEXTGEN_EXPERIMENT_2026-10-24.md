@@ -1016,3 +1016,30 @@ NG25/config/launcher backups remain in `ng26-preinstall`; the desktop Next-Gen
 launcher now accepts the verified NG26 hash. Steam Remote Storage's recovered
 28 payloads remain unchanged during these tests. This is origin/ownership and
 simulator rendering acceptance, not a complete port or headset-quality claim.
+
+## Independent arm prerequisite: measured native pairs
+
+NG26 remains installed while the independent hand/arm bridge is investigated.
+The legacy reader requires a64-byte instance; Next-Gen submits112 bytes. Do
+not register this layout in the old reader or enable physical gear before its
+rendered-hand contact producer is ported.
+
+`ng26-head-origin-candidate-02/arm-source-03` captures the current normal outfit
+directly from the existing command packet and CPU instance shadow. Its108-row
+hand palette and24-row sleeve palette have byte-identical rigid parents. The
+existing `HandArmNativeReference::Prepare` accepts this captured pair against
+the audited installed bind asset, including shared-joint agreement and measured
+upper/lower lengths. The paired parser now admits both material sort orders,
+requires unique hands/sleeves in the same section and geometry binding, and
+requires matching current/previous row counts. Missing, stale, cross-section,
+ambiguous and truncated pairs reject atomically. Its standalone test passes;
+the captured native pair also passes the parser and reference solver.
+
+`palette-history-01` measures150 frames and149 consecutive pairs. Both native
+previous palettes and previous instance parents exactly match the preceding
+current data in every pair. A one-time diagnostic GPU read in`palette-source-01`
+confirms the consumed hand rows and prefixes exactly match the native CPU
+constant sources: current backend+0x98, previous+0xE8. Unused tails differ and
+are not evidence of a consumed-row mismatch. These observations establish
+sources and temporal identity; independent hand rendering is not implemented
+or accepted by this prerequisite.

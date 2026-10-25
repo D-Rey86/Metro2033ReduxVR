@@ -28,6 +28,51 @@ static Words Packet(bool handFirst=false) {
 static bool FindHand(const Words& p,Hand& h,const Draw& d={6576,46869,7950,0}) {
     return Find(p.data(),unsigned(p.size()*4),d,h);
 }
+static void RigPalette(Words& p,unsigned rows,bool previous=true) {
+    Palette(p,rows);
+    if(previous){Add(p,25,{48,rows});p.resize(p.size()+rows*4);}
+}
+static Words RigPacket(bool handFirst=false) {
+    auto p=Begin();
+    auto hand=[&](){GeometryCommand(p);RigPalette(p,108);HandCommand(p);};
+    auto sleeve=[&](){GeometryCommand(p);RigPalette(p,24);Sleeve(p);};
+    if(handFirst){hand();sleeve();}else{sleeve();hand();}
+    Add(p,0);return p;
+}
+static void CheckRig() {
+    Hand h={};Rig rig={};
+    for(bool handFirst:{false,true}){
+        const auto p=RigPacket(handFirst);
+        assert(Find(p.data(),unsigned(p.size()*4),{6576,46869,7950,0},h,&rig));
+        assert(rig.sleeve.count==6576&&rig.sleeve.start==46869&&rig.sleeve.base==7950);
+        assert(rig.hands.rows==108&&rig.sleeves.rows==24);
+        for(const auto palette:{rig.hands,rig.sleeves}){
+            const auto* bytes=reinterpret_cast<const unsigned char*>(p.data());
+            assert(U32(bytes+palette.current-8)==17&&U32(bytes+palette.current-4)==palette.rows);
+            assert(U32(bytes+palette.previous-8)==48&&U32(bytes+palette.previous-4)==palette.rows);
+        }
+        for(unsigned bytes=0;bytes<p.size()*4;bytes+=4)
+            assert(!Find(p.data(),bytes,{6576,46869,7950,0},h,&rig));
+    }
+    const auto unchanged=rig;
+    auto reject=[&](Words p){Add(p,0);assert(!Find(p.data(),unsigned(p.size()*4),{6576,46869,7950,0},h,&rig));assert(!std::memcmp(&rig,&unchanged,sizeof(rig)));};
+    auto p=Begin();GeometryCommand(p);RigPalette(p,24,false);Sleeve(p);
+    GeometryCommand(p);RigPalette(p,108);HandCommand(p);reject(p);
+    p=Begin();GeometryCommand(p);RigPalette(p,24);Sleeve(p);
+    GeometryCommand(p);RigPalette(p,108,false);HandCommand(p);reject(p);
+    p=Begin();GeometryCommand(p);RigPalette(p,24);Sleeve(p);
+    GeometryCommand(p);RigPalette(p,108);HandCommand(p);
+    GeometryCommand(p);RigPalette(p,24);Sleeve(p);reject(p); // Ambiguous sleeves.
+    p=Begin();GeometryCommand(p);RigPalette(p,24);Sleeve(p);
+    Add(p,10,{0,0,5120,2842,0,0x3d23d70a});GeometryCommand(p);RigPalette(p,108);HandCommand(p);reject(p);
+    p=Begin();GeometryCommand(p,103);RigPalette(p,24);Sleeve(p);
+    GeometryCommand(p);RigPalette(p,108);HandCommand(p);reject(p);
+    p=Begin();GeometryCommand(p);RigPalette(p,24);Sleeve(p);
+    GeometryCommand(p);Palette(p,108);Add(p,25,{48,105});p.resize(p.size()+105*4);HandCommand(p);reject(p);
+    p=Begin();GeometryCommand(p);RigPalette(p,24);Sleeve(p);
+    GeometryCommand(p);Add(p,25,{48,108});p.resize(p.size()+108*4);HandCommand(p);reject(p); // Stale current palette.
+    p=Packet();assert(FindHand(p,h));assert(!Find(p.data(),unsigned(p.size()*4),{6576,46869,7950,0},h,&rig));
+}
 int main() {
     Hand h={}; auto p=Packet(); assert(FindHand(p,h));
     assert(h.start==54516&&h.base==9152&&h.instanceOffset==112&&h.effect==111);
@@ -57,5 +102,6 @@ int main() {
     q=Begin(); GeometryCommand(q); Sleeve(q); Add(q,25,{17,0xffffffff}); Add(q,0);
     assert(!FindHand(q,h)); // Overflow cannot wrap a variable payload size.
     q=Packet(); q.insert(q.end()-1,{0x70000027,0,0,0,0}); assert(!FindHand(q,h));
-    std::puts("NextGen packet: both draw orders, identity, geometry, sections, bounds and ambiguity pass");
+    CheckRig();
+    std::puts("NextGen packet: both draw orders, paired rig palettes, identity, sections, bounds and ambiguity pass");
 }
