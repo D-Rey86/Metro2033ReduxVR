@@ -565,3 +565,75 @@ invocation property `depth` and failed; it is discarded. The corrected trace
 is `palette-copy-work-02`. The next experiment narrows only this new request;
 existing readers must keep their established capture behavior. All original
 save/configuration/mod hashes still match after NG18; only Steam metadata differs.
+
+## NG20: current-frame hand acquisition before either draw order
+
+NG19 narrowed the new snapshot request to the 108-row current hand palette.
+It measured one 3,856-byte copy/frame, but its pose proof found only native
+fallback. The candidate and source were restored immediately to verified NG18.
+A baseline replay then established that NG18 also falls back in this save:
+material sorting submits sleeves before hands. This was an ordering gap, not
+proof that NG19's upload filter had regressed placement. NG19 remains rejected.
+
+`ng18-order-02/hand-packet-02` records the complete native command packet at the
+first sleeve draw. It already contains opcode19/id17's108 current bone rows,
+id18's108-row header, the normal hand's draw ranges and its112-byte instance
+offset. That instance is already present in the existing dynamic CPU shadow;
+all112 bytes match the later hand draw. Native effect resolution also predicts
+exactly the later VS/PS COM pointers (`future-shaders-03`). The native interpreter
+at842FD2 advances variable float4 arrays;842D9F consumes the24-byte indexed draw
+payload. Triangle count4044 becomes12,132 indices, while packed7340033 means
+stride112 and one instance. Native shader selection81EFB0 and81DA9B resolve the
+effect permutation to the224-byte shader record; its first two pointers are the
+actual VSSetShader/PSSetShader arguments. No native argument or command is changed.
+
+`NextGenViewmodelPacket.h` bounds its read to the native32KiB packet and rejects
+unknown/reserved commands, native callbacks, malformed arrays, missing terminators,
+multiple matching draws, mixed camera/viewport sections and different geometry
+bindings. It requires an exact current-draw identity, declaration6, one normal
+hand with2354 vertices, the measured native shader hashes, and the cached normal
+mesh fingerprint. The pose reader copies only the needed48-byte palm matrix and
+112-byte instance. Acquisition happens once on the first eligible draw/frame;
+any failure keeps the whole assembly native. Later draws retain the existing
+frozen affine and submitted-history path. This removes the NG-specific CB8/CB13
+snapshot requests altogether; other established readers retain their behavior.
+No new GPU buffer, query, readback, render surface, logger or object scan was added.
+
+The initial NG20 runtime passed840/840 independent later-hand palm and full-instance
+comparisons,840/840 controller/head checks and9,228/9,228 eligible history checks.
+Its timed GPU observer stopped during one final draw; `submission-drained` corrects
+that observation boundary by waiting for the tracked draw to restore. All2,640
+uploads,5,280 eye draws and2,640 restores match. Header and all108 consumed bone
+rows match the native CPU source on GPU; only the unused palette tail differs.
+Three tracking losses retain3,949/3,949 matching history comparisons.
+
+The clean build NG20c uses separate intermediates for each MSBuild project via
+`ng20c-intermediate.props`, avoiding shared project caches and corrupted dependency
+PDBs. Its exact SHA256 is
+1E59A4E782FC6649F607952A766C775D5800402255910DF1BCB9C03B9F4ECF4A.
+`ng20c-packet-reference-01/six-axis-motion-proof` independently repeats840/840 palm,
+instance and controller/head checks,9,240/9,240 metadata/current uploads,
+9,229/9,229 previous transforms,18,480 eye draws and9,240 restores. Maximum palm
+reference error is9.65e-8; pose error6.29e-8, axis error1.81e-7. All27,646 native
+camera-credit queries return true in AL;660 bounded head poses return to neutral.
+Its drained capture again matches2,640 uploads and restores. Tracking-loss proof
+records71 native-fallback and289 mounted frames with3,949/3,949 matching history
+comparisons. `palette-scope-02` observes120 frames with zero snapshots or requested
+palette handles. The first scope probe used stale data RVAs and is discarded;
+all retained addresses are generated from this exact build's PDB.
+
+Both normal and experimental builds compile and pass the44-name release audit;
+all69 C++ tests pass, including malformed/ambiguous packet and both-order cases.
+External, uninjected CPU samples record600 frames in10 seconds:8.411ms process
+CPU/native frame on initial NG20 and9.635ms on NG20c. These are retained observations,
+not a controlled GPU/headset comparison. Both-eye forward fixtures were captured
+on NG20, but this unlit save is too dark for broad visual acceptance.
+
+The simulator separately exposed legacy-input readiness: its standalone test
+initially could not deliver left buttons although raw tracking was valid. After
+bounded event/raw-state observations, both role APIs and both-controller input,
+axis and automatic-release tests pass. A fresh NG20c game independently observes
+both roles correctly. No controller-role override or game-state bypass was added.
+All original save/config/mod hashes still match; only normal Steam app metadata
+has changed. Rendering remains experimental: firing/aim, equipment, collision,
+independent hands and other outfit/shader families are still pending.

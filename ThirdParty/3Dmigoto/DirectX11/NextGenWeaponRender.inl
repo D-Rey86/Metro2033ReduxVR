@@ -44,6 +44,7 @@ static void Reset() {
     if(instanceBuffer) instanceBuffer->Release();
     instanceBuffer=nullptr; owner=nullptr; frame=~0u; generation=0; cameraEpoch=0;
     mounted=false; preHandDraw=false;
+    sNextGenInputKind=NextGenInstanceFormat::Kind::None;
 }
 
 class Submission {
@@ -68,6 +69,7 @@ public:
         owner=ctx;
         if(frame!=G->frame_no) {
             frame=G->frame_no; mounted=false; preHandDraw=false; cameraEpoch=0;
+            ObserveNextGenNativeHandPacket(ctx,count,start,base);
             const auto &reference=sNextGenNativeHandReference;
             if(reference.owner==ctx && reference.frame==frame && reference.generation==uint64_t(gen)) {
                 float head[12],inverseView[12];
@@ -77,7 +79,7 @@ public:
                 if(mounted) NativeVisualReplay::MountMultiply(inverseView,head,affine);
             } else preHandDraw=true;
         }
-        // An unmeasured ordering must leave the whole assembly native. Never
+        // An unqualified packet must leave the whole assembly native. Never
         // move only the pieces that happen to follow a late hand reference.
         if(preHandDraw || exhausted || !cameraEpoch) return;
         const auto *bytes=ViewDynamicShadowRange(sIAVertexBuffers[1],sIAOffsets[1],112);

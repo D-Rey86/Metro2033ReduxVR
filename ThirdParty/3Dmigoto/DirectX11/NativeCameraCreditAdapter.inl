@@ -322,6 +322,34 @@ bool GetNativeCameraRenderCredit(const float *view, float *yaw, float *pitch)
 }
 
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
+const void *GetNextGenNativeCommandPacket()
+{
+    using namespace CameraCreditAdapter;
+    return NativeGameBuild::ExperimentalNextGen() && ready && depth && replayBuffer
+        ? reinterpret_cast<const void *>(replayBuffer) : nullptr;
+}
+
+bool GetNextGenNativeCommandShaders(uint64_t effect, unsigned variant, void **vs, void **ps)
+{
+    using namespace CameraCreditAdapter;
+    if (!NativeGameBuild::ExperimentalNextGen() || !module || !effect || variant) return false;
+    // The measured native effect permutation selects a 24-byte shader-set
+    // index; +0x81DA9B selects its 224-byte backend record. Its first two
+    // pointers are exactly the VSSetShader/PSSetShader arguments below.
+    __try {
+        const BYTE *set = *reinterpret_cast<const BYTE *const *>(effect + 0x20);
+        if (!set) return false;
+        const BYTE *entries = *reinterpret_cast<const BYTE *const *>(set + 0xD0);
+        if (!entries) return false;
+        const unsigned index = *reinterpret_cast<const unsigned *>(entries + 8);
+        const BYTE *records = *reinterpret_cast<const BYTE *const *>(module + 0xF4C430 + 0x2A0);
+        if (!records || index >= 65536) return false;
+        *vs = *reinterpret_cast<void *const *>(records + index * 0xE0);
+        *ps = *reinterpret_cast<void *const *>(records + index * 0xE0 + 8);
+        return *vs && *ps;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
 bool GetNativeCameraTemporalIdentity(const float *view, bool previous,
     uint64_t *outEpoch, uint64_t *outGeneration)
 {

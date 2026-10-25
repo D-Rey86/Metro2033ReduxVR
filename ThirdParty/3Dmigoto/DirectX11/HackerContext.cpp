@@ -17,6 +17,7 @@
 #include "NextGenInstanceFormat.h"
 #include "NextGenInstanceHistory.h"
 #include "NextGenInputLayout.h"
+#include "NextGenViewmodelPacket.h"
 #endif
 #include "EmbeddedRightHandPose.h"
 #include "EmbeddedPrologueLeftHandPose.h"
@@ -17154,48 +17155,52 @@ static bool MatchesCapturedHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 #endif
 #endif
 
-// Returns true if it substituted, in which case the caller restores the
-// original binding afterwards so nothing else inherits our buffer.
+// Acquire an unmodified current-frame hand from the native replay packet.
 #if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_IK_ARMS)
-static void ObserveNextGenNativeHand(ID3D11DeviceContext1 *context,
-	UINT startIndex, INT baseVertex)
+static bool FindNextGenHandPacket(const void *packet,
+    const NextGenViewmodelPacket::Draw &draw, NextGenViewmodelPacket::Hand &hand,
+    float bone[12])
 {
-	const auto generation = StereoTwin::gViewGeneration;
-	auto &reference = sNextGenNativeHandReference;
-	if (!generation || (reference.owner == context && reference.frame == G->frame_no &&
-		reference.generation == generation) || sIAStrides[1] != 112 ||
-		!sIAVertexBuffers[1] || !sBoundVSCB[8] || !sBoundVSCB[13]) return;
-	// Admit the already measured normal geometry, using the existing cold,
-	// range-keyed fingerprint cache. No per-frame mesh scan or GPU readback.
-	if (!MatchesIKHandFamilyGeometry(context, startIndex, baseVertex, 12132,
-		HandArmFamily::Get(HandArmFamily::Kind::Normal).geometry)) return;
-	sBonePaletteSnapshotWanted.insert(sBoundVSCB[8]);
-	sBonePaletteSnapshotWanted.insert(sBoundVSCB[13]);
-	const auto current = sBonePaletteCPUSnapshots.find(sBoundVSCB[8]);
-	const auto previous = sBonePaletteCPUSnapshots.find(sBoundVSCB[13]);
-	const auto bytes = ViewDynamicShadowRange(sIAVertexBuffers[1], sIAOffsets[1], 112);
-	if (!bytes || current == sBonePaletteCPUSnapshots.end() ||
-		previous == sBonePaletteCPUSnapshots.end() ||
-		current->second.frame != G->frame_no || previous->second.frame != G->frame_no ||
-		current->second.data.size() != 3856 || previous->second.data.size() != 3888) return;
-	unsigned rows = 0;
-	memcpy(&rows, current->second.data.data(), sizeof(rows));
-	if (rows != 108) return;
-	NextGenInstanceFormat::Payload instance;
-	memcpy(&instance, bytes, sizeof(instance));
-	if (!NextGenInstanceFormat::FiniteTransforms(instance)) return;
-	float modelPalm[12], nativePalm[12];
-	if (!ControllerHandMount::ModelFromGrip(
-		reinterpret_cast<const float *>(current->second.data.data()), 964,
-		HandArmFamily::Get(HandArmFamily::Kind::Normal).palms[1], false, modelPalm)) return;
-	NativeVisualReplay::MountMultiply(instance.current, modelPalm, nativePalm);
-	reference.owner = context;
-	reference.frame = G->frame_no;
-	reference.generation = generation;
-	reference.instance = instance;
-	memcpy(reference.palm, nativePalm, sizeof(reference.palm));
-	// Observation only. Do not publish a controller affine before the complete
-	// 112-byte instance and modified-bone history submission path is ready.
+    __try {
+        if (!NextGenViewmodelPacket::Find(packet, NextGenViewmodelPacket::Capacity, draw, hand)) return false;
+        memcpy(bone, static_cast<const BYTE *>(packet) + hand.paletteOffset + 105 * 16, 48);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+static bool ObserveNextGenNativeHandPacket(ID3D11DeviceContext1 *context,
+    UINT count, UINT startIndex, INT baseVertex)
+{
+    const auto generation = StereoTwin::gViewGeneration;
+    if (!generation || sIAStrides[1] != 112 || !sIAVertexBuffers[1]
+        || sNextGenInputKind != NextGenInstanceFormat::Kind::FloatMetadata) return false;
+    const void *packet = VRPose::GetNextGenNativeCommandPacket();
+    NextGenViewmodelPacket::Hand hand = {};
+    const NextGenViewmodelPacket::Draw draw = {count, startIndex, UINT(baseVertex), sIAOffsets[1]};
+    float bone[12], modelPalm[12], nativePalm[12];
+    if (!FindNextGenHandPacket(packet, draw, hand, bone) || !ControllerGripPose::Rigid(bone)) return false;
+    void *vs = nullptr, *ps = nullptr;
+    if (!VRPose::GetNextGenNativeCommandShaders(hand.effect, hand.shaderVariant, &vs, &ps)
+        || vs != tFastBoundVS) return false;
+    const auto vi = FastLookupShaderHash(static_cast<ID3D11DeviceChild *>(vs));
+    const auto pi = FastLookupShaderHash(static_cast<ID3D11DeviceChild *>(ps));
+    if (!vi.found || !pi.found || vi->second != 0xB9ECCDBF5CCE75E3ull
+        || (pi->second != 0x6F28E47F669B8EFBull && pi->second != 0x01B6069B15E2AE8Bull)) return false;
+    if (!MatchesIKHandFamilyGeometry(context, hand.start, INT(hand.base), 12132,
+        HandArmFamily::Get(HandArmFamily::Kind::Normal).geometry)) return false;
+    const auto *bytes = ViewDynamicShadowRange(sIAVertexBuffers[1], hand.instanceOffset, 112);
+    if (!bytes) return false;
+    NextGenInstanceFormat::Payload instance;
+    memcpy(&instance, bytes, sizeof(instance));
+    if (!NextGenInstanceFormat::FiniteTransforms(instance)) return false;
+    NativeVisualReplay::MountMultiply(bone, ControllerHandMount::BindFromGrip(false), modelPalm);
+    if (!ControllerGripPose::Orthogonal(modelPalm, true)) return false;
+    NativeVisualReplay::MountMultiply(instance.current, modelPalm, nativePalm);
+    auto &reference = sNextGenNativeHandReference;
+    reference.owner = context; reference.frame = G->frame_no; reference.generation = generation;
+    reference.instance = instance;
+    memcpy(reference.palm, nativePalm, sizeof(reference.palm));
+    return true;
 }
 #include "NextGenWeaponRender.inl"
 #endif
@@ -26392,14 +26397,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 {
 	VRPERF_HOOK(kHookDraw);
     WorldViewmodelDepth worldDepth(mOrigContext1,InstanceCount==1);
-#if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_IK_ARMS)
-	if (NativeGameBuild::ExperimentalNextGen() && IndexCountPerInstance == 12132 &&
-		InstanceCount == 1 && StartInstanceLocation == 0 && IsViewmodelPass() &&
-		mCurrentVertexShader == 0xB9ECCDBF5CCE75E3ull &&
-		(mCurrentPixelShader == 0x6F28E47F669B8EFBull ||
-		 mCurrentPixelShader == 0x01B6069B15E2AE8Bull) && !VRPose::IsNativeMainMenuCached())
-		ObserveNextGenNativeHand(mOrigContext1, StartIndexLocation, BaseVertexLocation);
-#endif
+
 #if defined(METRO_IK_ARMS)
     ArmProbe::BeginFrame();
     bool armNativeHandGeometry=false;
