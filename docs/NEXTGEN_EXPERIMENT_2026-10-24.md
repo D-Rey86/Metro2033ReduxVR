@@ -920,3 +920,12 @@ owned child (process teardown is asynchronous). The real28 Steam cache payloads
 remained unchanged throughout these public-launcher runs. The public NG launcher
 configuration is pinned to the verified NG25 DLL hash. Only the separate test
 configuration contains the private simulator registry override.
+
+The same public launcher also created the separate Legacy profile and launched
+the hash-identical C25 DLL (run20261025T035540.667310Z). Both interface selftests
+passed. Legacy opened the preserved Documents autosave through redirected file
+I/O and entered the checkpoint scene. Both eye captures are retained as
+`legacy-public-checkpoint-left/right.bmp`. Its copied calibration in the NullHMD
+fixture gives a tilted view, so this is checkpoint/launcher acceptance only,
+not a new headset visual-quality claim. The original-file audit has no
+mismatches and all28 real Steam cache files still match the recovery set.
