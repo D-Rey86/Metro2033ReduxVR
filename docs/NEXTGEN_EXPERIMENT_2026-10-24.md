@@ -1933,3 +1933,56 @@ launcher. This is simulator qualification, not Dustin's physical-headset accepta
 Regular Steam C25 retains its exact hash; the Ranger run's delayed exit audit
 passes all66 protected originals. Work continues on the remaining physical
 equipment interfaces rather than treating this checkpoint as full feature parity.
+
+### NG39 equipment prerequisites
+
+The gas-mask native interface is traced separately from enabling presentation.
+Next-Gen equipment table `B2D218` uses action entry `4E5B00` and getter `4E3B80`.
+The action jump table maps42 to `4E5CAD`, which reads the active slot at+6A0,
+stride1E0, mask state+118 and pending state+6C8. A private input-thread control
+in `ng38-normal-contact-01/mask-native-control-01` accepts equip and restore:
+state255 ->0 ->1, then1 ->5 ->255, with the original state restored. Ordinary
+native guards and animation callbacks remain in charge. Cached mask item table
+`AFB9B0`, actor table `AFAA90` and actor health are observed, but damage-layout
+and full physical-equipment admission remain incomplete. A short native wheel
+A pulse produces input actions69/11 and no mask transition; it is not counted
+as a successful mask control or a reason to change product input behavior.
+
+The shared equipment camera cache remains uninitialized in NG38 even while
+the existing camera upload source advances every frame. Its exact width guard
+accepts352 bytes; Next-Gen supplies512, appending previous-frame fields at
+float4 rows22..31. The current fields retain the22-row prefix consumed by the
+cached Legacy equipment shaders. The scoped native trace
+`equipment-camera-prefix-02` compares600 frames: exact left/right view matches,
+projection component error<=3.18e-10 against the established eye projection
+times view correction, with all current-prefix values finite. The first oracle
+incorrectly compared the corrected packet projection with the uncorrected cached
+eye projection. Source tracing identified that oracle error; no product code
+was changed until the corrected measurement passed.
+
+NG39 admits only the exact experimental build's complete512-byte packet as a
+352-byte current-camera prefix at the existing capture call. Existing source,
+frame, generation, reflected/secondary-camera checks and fixed cache storage are
+retained. No native camera bytes, render targets, allocations or queries are added.
+Physical equipment state/rendering gates remain closed pending their own audits.
+Both Release configurations, both44-check binary boundaries and the existing
+equipment camera unit checks pass. Nineteen affected normal camera/collision
+functions are byte-identical. Across3,362,816 normal `.text` bytes, the37 changed
+bytes are completely accounted for by30 source-line constants incremented9,
+passed to critical-section/readback diagnostic sites; all other bytes match.
+
+NG39 DLL SHA256 is
+`2A1F4BDEA78A598B902B6E5427A2F0020F7201BDAB0265DE9CD42A26245B8B5B`;
+PDB SHA256 is
+`5CD9790ADA00DCD84A01A4EBC11030942C1D2DBDC1D80C72621774AA7F3B5F50`.
+NG38 DLL/PDB/settings and public launcher/notes are backed up in `ng39-preinstall`.
+Run `ng39-camera-prefix-01/camera-cache-01` checks601 gameplay frames and28242
+camera calls:20429 accepted captures match all three352-byte eye payloads,
+correction bytes and source/frame/generation exactly;7813 secondary writes
+preserve the entire1128-byte cache. Zero errors. This level provides no positive
+reflected-camera samples; the existing reflected-camera unit check still passes.
+The native mask asset/state gates remain zero, so this is cache qualification,
+not visual equipment acceptance. NG39 is installed and pinned in the public
+experimental launcher; profiles and selected runtime are retained. The previous
+NG38 run's delayed exit audit passes all66 protected originals. Physical equipment,
+knife, other outstanding features and physical-headset acceptance remain work.
