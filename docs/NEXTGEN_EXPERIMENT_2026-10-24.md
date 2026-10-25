@@ -715,3 +715,57 @@ other firearm families (including Helsing), equipment/flashlight controls and
 physical equipment, world collision, independent hands, other outfits/shader
 quality families, and broad visual/headset acceptance. NG21b is a scoped aiming
 checkpoint, not a claim of a complete C25 feature port.
+
+## NG22: native flashlight gesture (2026-10-24 evening)
+
+STATIC comparison of both executables confirms the registered action IDs did
+not change: flashlight34, lighter66, nightvision43, equipment popup69 and weapon
+popup70. An unused retired comment claiming flashlight70 is not evidence of a
+new action map. An isolated bind experiment (`ng21b-native-bind-01`) appended
+`bind wpn_light x_dpad_up` to a fresh copied profile; real native callbacks still
+received lighter66. That experiment was discarded and the baseline restored.
+No such binding is part of the public launcher/profile.
+
+The actual Next-Gen player action is `1E54D0`. It resolves player+1760 through
+the native weak-reference helper, checks native restriction function `1EC0B0`,
+reads the real light state, calls the torch's E60 virtual, updates the light and
+notifies the player. The live torch vtable is A6E848, identity virtual750 is
+2D5D0 and E60 is322FF0. The old Legacy E58 slot now returns a constant and cannot
+serve as the toggle. `ng21b-equipment-01/native-torch-action` first proved the
+native action's state change and a visible beam without writing a light flag.
+
+NG22 adds an experimental-only exact-signature/type guarded call to this native
+player action. The existing temporal temple-tap policy and cached tracking/body
+snapshot are reused. Its player identity check uses only the scoped camera
+resolver. The Next-Gen support exclusion uses the already cached named barrel
+and grasp poses plus the existing support volume; it does not fall back to the
+old approximate controller tilt. Legacy gesture behavior is retained.
+
+SHA256: `C376C5A1CAD29F77A7479F9D5E9F2BE0F0FCF4AA6CC6AC8BAAF2FA453C7F052C`.
+In `ng22-flashlight-02/single-tap-01`, one real bounded simulator grip gesture
+produced one native E60 call with enabled1/silent0 and native light bit6 changed
+from0 to1. `tracking-and-off-01` first observed no dispatch during a700ms leased
+tracking loss, then one fresh single tap produced one enabled0 call and bit6
+cleared. The left and right `light-on-*.bmp` captures were visually inspected:
+the native beam lights the wall and the mounted gun remains visible. Double-tap
+and away-from-head cases produced zero flashlight dispatches/setters in
+`suppression-01`; the double-tap nightvision action is still unported, so this
+proves only flashlight suppression. No game state/ownership/availability flag
+was forced for these tests.
+
+The first NG22 diagnostic hooked the native action entry before its first use,
+which changed the bytes that the product deliberately verifies. Its sole gesture
+was rejected by that check. The game was stopped and NG21b immediately restored.
+A fresh run recorded the pristine signature and observed the downstream native
+setter instead; the same unchanged candidate then passed. This is diagnostic
+interference, not evidence for weakening the signature check.
+
+All70 C++ suites, normal and experimental Release builds and both44-name binary
+audits pass. Original-file audit still matches all saves/config/mod/runtime
+files; only Steam's appmanifest metadata differs. Broad headset/performance,
+physical equipment, nightvision ownership/availability, other weapons and
+tracked muzzle origin remain open.
+`pause-suppression-03` also confirms zero gesture/setter calls for a temple tap
+while the observed native pause menu is open. An earlier instantaneous Escape
+press did not open that menu and was excluded; the real simulator pause chord
+did. The subsequent test armed its observer before issuing the bounded input.

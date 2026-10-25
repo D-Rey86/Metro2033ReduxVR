@@ -35,6 +35,16 @@ static bool ReadWeaponBarrelPose(float out[12],bool left=false) {
     return ControllerWeaponMount::AtGripPoint(aim,grip,out);
 }
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
+static bool TryNextGenWeaponSupportContact(bool& inside) {
+    float barrel[12],adjusted[12],left[12],affine[12];
+    const auto offset=SharedWeaponOffset();
+    const float palm[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+    if(!ReadWeaponBarrelPose(barrel)||!ReadWeaponGraspPose(true,left)
+        ||!offset.Apply(barrel,adjusted)
+        ||!ControllerWeaponMount::FromBarrelPose(adjusted,palm,nullptr,1.f,1.f,affine))return false;
+    const float point[3]={left[3],left[7],-left[11]};
+    return ControllerWeaponMount::SupportContains(affine,palm,point,1.f,inside);
+}
 bool GetNextGenControllerWeaponAffine(const float nativePalm[12], float out[12], uint64_t *epoch) {
     // This first NextGen route preserves native animation and only moves its
     // complete assembly. Do not call unported equipment/collision functions or

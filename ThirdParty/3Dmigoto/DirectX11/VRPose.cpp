@@ -25,6 +25,7 @@
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
 #include "NativeCameraIdentityPackets.h"
 #include "NextGenWeaponAim.h"
+#include "NextGenNativeEquipment.h"
 #endif
 #include "NativeBodyTurnIntent.h"
 #include "NativeVisibilityCoverage.h"
@@ -9750,6 +9751,11 @@ namespace VRPose {
     }
     static void ToggleGestureFlashlight()
     {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(NativeGameBuild::ExperimentalNextGen()) {
+            NextGenNativeEquipment::ToggleFlashlight();return;
+        }
+#endif
 		void *player = NULL;
 		void *torch = NULL;
 		if (!ResolveMetroPlayerTorch(&player, &torch)) {
@@ -9810,7 +9816,7 @@ namespace VRPose {
         const bool edge=gesture.NeedsTarget(leftGrip);
         void* player=previousPlayer;
         if(allowed&&(edge||gesture.Pending())){
-            allowed=ResolveMetroPlayer(&player)&&player;
+            allowed=ResolveCameraPlayer(&player)&&player;
             if(previousPlayer&&previousPlayer!=player)gesture.Cancel(leftGrip);
             previousPlayer=player;
         }
@@ -13167,9 +13173,17 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     static bool TryNativeWeaponSupportContact(bool& inside);
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    static bool TryNextGenWeaponSupportContact(bool& inside);
+#endif
 #endif
 	static bool IsLeftHandNearWeapon()
 	{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(NativeGameBuild::ExperimentalNextGen()) {
+            bool inside=false;return TryNextGenWeaponSupportContact(inside)&&inside;
+        }
+#endif
 #if defined(METRO_WEAPON_HOLSTER)
         if(WeaponHolsterSuppressFire())return false;
 #endif
