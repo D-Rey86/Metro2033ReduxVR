@@ -1874,3 +1874,62 @@ normal `.text` bytes are identical, in addition to the17 exact affected-function
 checks; this is not a whole-PE identity claim. No Legacy gameplay edit was made.
 The functional Armory NG38 checkpoint, symbols and settings are preserved in
 `ng38-verified-armory-baseline` before switching back to NG37 for measurement.
+
+The matched NG37/NG38 comparison is recorded in `ng38-performance-comparison.json`.
+Both runs use the same immutable Armory seed, runtime and controller sequence,
+with no native walk/turn input before measurement. Camera rotation matches;
+position differs by0.003815 native units. The same five CPU observer points
+measure gun-contact mean32.84/37.96 us and p9553.8/60.8 us respectively.
+Separate uninstrumented723-sample captures measure GPU mean7.783/7.791 ms,
+p958.283/8.348 ms, and p998.699/8.931 ms. Frame sample intervals average
+16.665/16.663 ms; p9517.604/17.718 ms, p9918.050/18.181 ms, standard deviation
+0.585/0.680 ms. This single private-HMD pair cannot establish physical-headset
+or cross-hardware parity, or attribute the small timing variation to a regression.
+NG38 is restored, its exact DLL/PDB hashes checked, and runtime regression
+continues in `ng38-cost-candidate-01`. The delayed NG37 exit audit passes all66
+protected originals. Public NG31 pin, regular Steam C25 and public profiles remain
+unchanged. Source is committed locally as570dfea on `codex/nextgen-experimental`.
+
+NG38 firing regression captures eight modified clear-space shots and six
+positive-contact shots with zero argument/transform errors. The contact origin
+includes the published same-frame collision correction; maximum component error
+is1.55e-5 native units and aim-basis error is zero. Native calls outside the
+qualified VR firing scope retain their exact arguments. Evidence is
+`ng38-cost-candidate-01/{shot-contact-01,shot-wall-contact-awake-01}`. The first
+attempt to move toward the wall while the simulator was idle did not move the
+camera and produced no contact shots; it is not counted as contact coverage.
+Waking before movement and checking the resulting camera established the actual
+positive-contact run. This observer does not establish impact/damage correctness.
+
+Ranger regression uses the existing Church / Driving to Sparta save in
+`ng38-ranger-contact-01`, with family2 positively verified. Left-hand motion
+passes1678 valid frames,109 corrected, maximum5 queries, with1676 exact arm
+history pairs and no upload/binding/draw errors. The independent scene/scenery
+oracle samples71 continuing left-hand histories: five overlapping targets,
+all71 solved poses clear, zero invalid inspections, maximum4 queries. The save
+is in a weapon-stowed native presentation; gun history is unadmitted throughout,
+so this run provides no Ranger gun-contact coverage. No campaign progression
+is used to reach another outfit.
+
+Normal regression uses the existing Lost Tunnels save, with family0 verified,
+in `ng38-normal-contact-01`. The initial sequence has1680 valid uncorrected gun
+frames and70 independently clear target/solved samples. At the nearby wall,
+all1680 valid gun frames are corrected; all71 sampled targets overlap and all71
+solved poses are clear of native scene bodies and supplementary cached triangles.
+The left-hand sequence passes1679 valid frames,1599 corrected, maximum8 queries;
+its independent71 samples include68 overlapping targets and no solved overlaps
+or invalid inspections. Every combined arm trace has zero render/upload/binding,
+frame, duplicate-call, publication or history errors. After native withdrawal,
+1681 valid gun frames and1679 valid left frames are uncorrected. All71 sampled
+clear targets are returned without retained correction; maximum query count2.
+
+NG38 is now pinned in `D:/Metro2033VR-Experiments/nextgen-launcher.json` and its
+START HERE notes reflect the collision checkpoint and remaining incomplete
+features. `ng38-public-pin-preinstall` preserves the prior launcher/notes, with
+the exact NG31 DLL retained in `ng31-opening`; `ng38-public-launcher-promotion.json`
+records the hashes and paths. The installed DLL matches the new pin. No public
+profile is reseeded and no private runtime override is added to the public
+launcher. This is simulator qualification, not Dustin's physical-headset acceptance.
+Regular Steam C25 retains its exact hash; the Ranger run's delayed exit audit
+passes all66 protected originals. Work continues on the remaining physical
+equipment interfaces rather than treating this checkpoint as full feature parity.
