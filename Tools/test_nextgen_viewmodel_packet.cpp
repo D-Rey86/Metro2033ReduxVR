@@ -154,6 +154,39 @@ static void CheckRanger(){
     assert(!FindWatch(q.data(),unsigned(q.size()*4),{6108,439890,84523,4480},rig));
     q[2]=0x7fc00000;assert(!FindWatch(q.data(),unsigned(q.size()*4),casing,rig));
 }
+static void CheckAnalog(){
+    auto chart=[](Words& words,unsigned changed=0){
+        Add(words,23,{63});for(unsigned i=0;i<16;++i)words.push_back(i+changed);
+        Add(words,22);for(unsigned i=0;i<16;++i)words.push_back(i);
+        Add(words,10,{0,0,5120,2842,0,0x3d23d70a});
+    };
+    auto casing=[](Words& p,unsigned vertices=602,unsigned declaration=5,unsigned vertexBuffer=101,
+        unsigned copies=1,unsigned flags=0x04000000){
+        GeometryCommand(p,vertexBuffer,declaration);
+        for(unsigned i=0;i<copies;++i)Add(p,15,{flags|846,227474,vertices,990123,3024,0x00700001});
+    };
+    Hand h={};Rig rig={};Draw found={};
+    for(bool normal:{false,true}){
+        Words p;chart(p);
+        if(normal){GeometryCommand(p);RigPalette(p,24);Sleeve(p);GeometryCommand(p);RigPalette(p,108);HandCommand(p);}
+        else{GeometryCommand(p);RigPalette(p,126);Add(p,15,{0x84000000|7084,223462,4012,966255,112,0x00700001});}
+        casing(p);Add(p,0);
+        const Draw handDraw=normal?Draw{12132,54516,9152,112}:Draw{21252,966255,223462,112};
+        assert(Find(p.data(),unsigned(p.size()*4),handDraw,h,&rig));
+        assert(rig.watch.count==2538&&rig.camera.valid);
+        assert(FindAnalogWatch(p.data(),unsigned(p.size()*4),rig,found));
+        assert(found.count==2538&&found.start==990123&&found.base==227474&&found.instanceOffset==3024);
+    }
+    auto packet=[&](unsigned vertices=602,unsigned declaration=5,unsigned buffer=101,unsigned copies=1,
+        unsigned changed=0,unsigned flags=0x04000000){Words p;chart(p,changed);casing(p,vertices,declaration,buffer,copies,flags);Add(p,0);return p;};
+    const auto p=packet();assert(FindAnalogWatch(p.data(),unsigned(p.size()*4),rig,found));
+    for(const auto& rejected:{packet(601),packet(602,6),packet(602,5,102),packet(602,5,101,2),
+        packet(602,5,101,1,1),packet(602,5,101,1,0,0x84000000)})
+        assert(!FindAnalogWatch(rejected.data(),unsigned(rejected.size()*4),rig,found));
+    for(unsigned bytes=0;bytes<p.size()*4;bytes+=4)assert(!FindAnalogWatch(p.data(),bytes,rig,found));
+    Words missing;chart(missing);Add(missing,14,{5,101,0,102,0});Add(missing,15,{0x0400034e,227474,602,990123,3024,0x00700001});Add(missing,0);
+    assert(!FindAnalogWatch(missing.data(),unsigned(missing.size()*4),rig,found));
+}
 static void CheckOpening(){
     const Draw draw={21252,946173,217487,112};
     auto packet=[](unsigned vertices=4012,unsigned rows=126,bool previous=true,unsigned copies=1){
@@ -222,6 +255,6 @@ int main() {
     q=Begin(); GeometryCommand(q); Sleeve(q); Add(q,25,{17,0xffffffff}); Add(q,0);
     assert(!FindHand(q,h)); // Overflow cannot wrap a variable payload size.
     q=Packet(); q.insert(q.end()-1,{0x70000027,0,0,0,0}); assert(!FindHand(q,h));
-    CheckRig();CheckWatch();CheckRanger();CheckArmory();CheckOpening();
+    CheckRig();CheckWatch();CheckRanger();CheckArmory();CheckOpening();CheckAnalog();
     std::puts("NextGen packet: both draw orders, paired rig palettes, identity, sections, bounds and ambiguity pass");
 }

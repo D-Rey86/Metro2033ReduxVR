@@ -34,6 +34,13 @@ inline bool Same(const Geometry& a,const Geometry& b) {
 inline bool Instanced(const unsigned char* p) {
     return (U32(p)&0xff000000u)==0x84000000u && U32(p+20)==0x00700001u;
 }
+inline bool RigidInstance(const unsigned char* p) {
+    return (U32(p)&0xff000000u)==0x04000000u && U32(p+20)==0x00700001u;
+}
+inline bool AnalogGeometry(const Geometry& hand,const Geometry& watch) {
+    return hand.valid&&watch.valid&&hand.declaration==6&&watch.declaration==5
+        &&hand.vertices&&hand.indices&&hand.vertices==watch.vertices&&hand.indices==watch.indices;
+}
 inline bool SameChart(const unsigned char* packet,const ViewChart& a,const ViewChart& b) {
     return a.valid&&b.valid&&!std::memcmp(packet+a.view,packet+b.view,68)
         &&!std::memcmp(packet+a.projection,packet+b.projection,64)
@@ -136,6 +143,12 @@ inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out,Rig*
                 if(rows==6 && header==6 && palette && effect && currentMaterial==material)
                     paired.watch={6108,U32(p+12),U32(p+4),U32(p+16)};
             }
+            // Rigid Survival casing has no bone-palette contract. Require its
+            // own explicit material, camera and declaration instead.
+            if(RigidInstance(p)&&(U32(p)&0xffffffu)==846&&U32(p+8)==602) {
+                ++watches;watchSection=section;watchGeometry=geometry;watchChart=chart;
+                if(effect)paired.watch={2538,U32(p+12),U32(p+4),U32(p+16)};
+            }
             if(Instanced(p) && (U32(p)&0xffffffu)==2192 && U32(p+8)==1202
                 && rows==24 && header==24 && palette && effect) {
                 ++sleeves; sleeveSection=section; sleeveGeometry=geometry;
@@ -156,7 +169,10 @@ inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out,Rig*
     if(rig && requireRig && !pairedValid) return false;
     const bool watchView=watchSection==handSection || (candidate.family==HandArmFamily::Kind::Late
         &&SameChart(packet,handChart,watchChart));
-    if(watches!=1 || !watchView || !Same(handGeometry,watchGeometry)) paired.watch={};
+    const bool analog=paired.watch.count==2538;
+    const bool watchCompatible=analog?(SameChart(packet,handChart,watchChart)
+        &&AnalogGeometry(handGeometry,watchGeometry)):Same(handGeometry,watchGeometry);
+    if(watches!=1 || (!analog&&!watchView) || !watchCompatible) paired.watch={};
     paired.geometry=handGeometry;paired.camera=CaptureChart(packet,handChart);
     if(rig) *rig=pairedValid?paired:Rig{};
     out=candidate; return true;
@@ -190,5 +206,33 @@ inline bool FindWatch(const void* data,unsigned bytes,const Draw& draw,const Rig
         offset+=size+4;
     }
     return ended&&anchors==1&&watches==1&&qualified;
+}
+// The timer can precede the casing. Resolve only the same packet's unique
+// rigid casing; live traces prove its complete native112 data are ready before
+// that early draw. Never borrow a preceding frame's angle or instance offset.
+inline bool FindAnalogWatch(const void* data,unsigned bytes,const Rig& handRig,Draw& out) {
+    if(!data||bytes>Capacity||bytes<4||(bytes&3)||!handRig.camera.valid)return false;
+    const auto* packet=static_cast<const unsigned char*>(data);
+    ViewChart chart={};Geometry geometry={};unsigned stage=0,watches=0;
+    uint64_t effect=0;bool viewmodel=false,ended=false,qualified=false;Draw candidate={};
+    for(unsigned offset=0;offset<=bytes-4;){
+        unsigned op,size;if(!ReadCommand(packet,offset,bytes,op,size))return false;
+        if(!op){ended=true;break;}const auto* p=packet+offset+4;
+        AdvanceChart(op,offset+4,packet,chart,stage);
+        if(op==4||op==20||op==21||op==22||(op==23&&U32(p)==63)){effect=0;geometry.valid=false;}
+        if(op==10){float depth;std::memcpy(&depth,p+20,4);viewmodel=std::isfinite(depth)&&depth>0&&depth<.5f;effect=0;geometry.valid=false;}
+        if(op==5){effect=U64(p);geometry.valid=false;}
+        if(op==14)geometry={U32(p),U64(p+4),U64(p+12),true};
+        if(op==7||op==34||op==37)geometry.valid=false;
+        if(op==15&&viewmodel&&RigidInstance(p)&&(U32(p)&0xffffffu)*3==2538){
+            ++watches;const auto camera=CaptureChart(packet,chart);
+            qualified=U32(p+8)==602&&effect&&AnalogGeometry(handRig.geometry,geometry)
+                &&camera.valid&&!std::memcmp(camera.words,handRig.camera.words,sizeof(camera.words));
+            candidate={2538,U32(p+12),U32(p+4),U32(p+16)};
+        }
+        offset+=size+4;
+    }
+    if(!ended||watches!=1||!qualified)return false;
+    out=candidate;return true;
 }
 }

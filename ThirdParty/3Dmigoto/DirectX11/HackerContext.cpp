@@ -17218,6 +17218,13 @@ static bool MatchesNextGenWatchPacket(const NextGenViewmodelPacket::Draw& draw,
         NextGenViewmodelPacket::Capacity,draw,rig);}
     __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
+static bool FindNextGenAnalogWatchPacket(const NextGenViewmodelPacket::Rig& rig,
+    NextGenViewmodelPacket::Draw& draw)
+{
+    __try {return NextGenViewmodelPacket::FindAnalogWatch(VRPose::GetNextGenNativeCommandPacket(),
+        NextGenViewmodelPacket::Capacity,rig,draw);}
+    __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
 #include "NextGenWeaponRender.inl"
 #endif
 

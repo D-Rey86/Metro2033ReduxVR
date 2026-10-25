@@ -1415,3 +1415,146 @@ unchanged.28/28 recovered Steam payloads still match; protected originals38/39
 with only Steam LastPlayed metadata differing. All four audited clothing
 families are now admitted; Survival analog watch, other missing features and
 physical-headset qualification remain pending.
+
+
+NG32 Survival investigation: ng31-opening-02 used native New Game / Survival /
+Normal in its private profile after preserving ng31-profile-before-survival.
+The new-game gamma prompt is visible only in the VR overlay; a black desktop
+mirror is not evidence of a stalled game. Native2538-index casing has602
+vertices,FNV0E509C9DE4FAF621, VS0352CDC647743749, PS838202727809DD54. Twelve
+measured watch passes have complete geometry/shader identities in
+NextGenAnalogWatch.h. Their current and previous native pivots are identical;
+24/6-index hands retain different live rotations. Unrelated weapon sight draws
+with similar counts have different identities and pivots and remain excluded.
+
+The rigid casing uses opcode15 flags04000000 and declaration5; the hand uses
+84000000/declaration6. Both share exact native VB/IB handles and complete
+camera63/projection22/viewport data. The rigid material does not bind its own
+bone palette; stale CPU palette row counts from other materials are not a
+watch contract. The early6-index timer precedes the casing. Read-only traces
+prove the packet's casing112 data are already byte-exact before that draw:
+300 idle frames,600 mask-on frames,600 mask-off frames,900 filter frames.
+The native timer angle changes substantially while current/previous pivots
+remain exact. The accepted Legacy watch history was reviewed; its fixed-parent
+calibration needs a dial-pivot correction. This route instead applies one
+common rigid change to the native case and all children, preserving their
+actual relative geometry and live angles without a guessed calibration.
+
+Native keyboard controls were measured with a foreground/PID/path-checked,
+bounded scancode hold after the ordinary UI tap did not prove mask state.
+The private helper supports only G/T,200..2000ms and always sends key-up.
+Read-only native traces confirm action42: selected mask slot3 at equipment+6A0,
+state at equipment+118+(slot-1)*1E0;255 off,0 equipping,1 worn,5 removing.
+Native42 flags1 invokes4E3440 and requests1/5; filter replacement is action53.
+The equipment pointer is player+B70 on this build. No equipment state was
+forced. One diagnostic host WaitForExit timed out before the queue completed;
+its final receipt is successful, with no errors and no orphan probe process.
+
+NG32 adds the measured rigid packet/casing route, full part identities, and
+common rigid attachment while preserving per-key actual112 history. Normal
+clothing can now pair its hand/sleeve data with the measured analog casing;
+combined clothing supports current-packet read-ahead and bounded deferred
+casing lookup. Both release builds, both44-name audits,72 C++ checks and the
+actual native packet/twelve-part mounting check pass. Trial DLL
+BC278E8D706080C22D60FCE65F94DD8E5DFE776C03D16C3056308178A52B3FCC is installed
+for private runtime qualification in ng32-survival-01. NG31 remains accepted
+and pinned publicly; its DLL/settings/pin are preserved in ng32-preinstall.
+Runtime/visual acceptance and digital-path regression checks are pending.
+
+
+NG32 opening Survival runtime: left/right arm sweeps each1080 solves,2160 eye
+draws,1080 restores,1079 exact previous-palette transitions, zero errors;
+max left-palm component error2.52e-7. A right sweep collected zero active
+samples after the private HMD went idle; that run was rejected as coverage.
+The private scenario wrapper now wakes the HMD and both roles before arming,
+and its repeat passes. Both full GPU arm buffers match expected bytes. All
+12 analog parts match their actual112-byte GPU uploads, and24 bone-buffer
+bindings remain exactly native with no private arm-buffer leakage. Analog
+shaders do not establish a consumed bone-palette contract, so no irrelevant
+palette-content claim is made for those rigid materials.
+
+The first analog sweep records10810 submissions/21620 eye draws/10798 exact
+history transitions, zero errors. Independent child-transform component
+error<=2.16e-7; independent casing/forearm oracle position<=2.25e-7,
+rotation<=1.27e-6. Both raw controller-loss controls are positive three times.
+Each arm loss trace records390 frames/389 exact pairs, zero mismatches; each
+watch loss trace10800 submissions/21600 views/10788 history transitions with
+zero errors. Extended reach reaches1.49205 scale, with10800 submissions and
+zero errors; independent casing position<=3.17e-7. Raised/extended watch views
+are being inspected. Native normal-outfit Survival coverage, mask/filter
+candidate checks, digital regression and acceptance remain pending.
+
+
+NG32 mask/filter candidate test passes: native42 wear/remove and53 filter
+press/release events are positive; selected mask states255/0/1/5 are observed.
+Analog10810 submissions/21620 views/10798 history transitions, zero errors,
+with226 distributed casing samples across the sequence. Casing position oracle
+<=1.81e-7, rotation<=1.03e-6; relative child error<=1.94e-7. Both-eye raised and
+extended opening-wrist captures were inspected.
+
+Native Chapters still exposes unlocked levels after New Game in the private
+profile. Lost Tunnels restores its older Spartan player state, so the analog
+read-ahead probe correctly sees no2538 casing there. Native census proves the
+normal12132/6576 clothing and6108 digital casing. Digital regression passes:
+2160 arm submissions/4320 views/2158 history transitions, zero errors, plus
+3600 watch submissions/7200 views/3596 history transitions, zero errors.
+Both normal arm GPU buffers and all four active digital-watch GPU instance
+passes match, with native palette bindings. Original payloads remain28/28;
+protected originals38/39, only expected Steam LastPlayed metadata differing.
+
+Static native console analysis distinguishes the desired style descriptor
+F2E130 (+18 byte, name B1F538, vtable B1F500, flags11) from the active style
+status at FD51EC, read by native status method1D8060. Read-only live result:
+requestedSurvival1, activeSurvival0 in the restored Spartan chapter. No setting
+or game-state field was written. The native new-game flow is being used to
+establish a genuinely active Survival normal-outfit test state. NG32 remains
+private/unaccepted and the public launcher remains pinned NG31.
+
+A same-process native New Game Survival/Normal control proves activeSurvival1
+in the opening level (newgame-survival-style-02). Quit-to-main then Chapters
+Lost Tunnels restores activeSurvival0 again (same-process-chapter-style-02).
+Chapter loading genuinely restores the saved style; changing the desired
+configuration alone is not a valid analog test fixture. A fresh Survival
+playthrough is being advanced with bounded ordinary controller inputs. No
+native mode, level, health, AI or position field is being forced. The private
+rig-axis helper validates the exact MetroSim device identities, bounds each
+input to100..5000ms and verifies neutral axes after expiry; it also keeps the
+private HMD/controllers active during movement. This helper is not shipped.
+
+
+NG32 is parked on codex/nextgen-analog-watch-wip pending suitable Survival
+checkpoints. The user confirmed existing saves should remain the main port
+fixtures and may obtain Survival saves later. Advancing an entire campaign
+for outfit/watch coverage was inappropriate scope; that playthrough stopped.
+The installed experimental DLL is restored to accepted NG31, with the public
+launcher hash pin matching. NG32 source, tests, binaries and positive opening
+analog evidence remain preserved. Later-outfit analog qualification is not
+claimed, and no jump or movement implementation changed during this work.
+
+The private navigation helper initially failed to wake idle controller hand
+roles despite valid poses. V18 uses a four-second neutral wake with the
+previously measured HMD/controller motion and requires active roles plus HMD
+interaction before input. Previous commands without that coverage must not
+be used to claim a product input failure. Native jump action11 press/release
+is positive for both ordinary right-A and the combined jump helper.
+
+A separate stock Next-Gen control directory contains native assets and no
+local graphics proxy or VR injection archive. Its cloned profile uses the
+same filesystem and Steam RemoteStorage isolation. The first launch lacked
+native movie assets and exited; adding the native 2033 movie directory
+resolved startup. A bounded XInput test fixture only supplies ordinary pad
+input to this exact stock process, refuses an existing physical gamepad,
+and detaches after neutral input. It does not change native game state.
+
+The first stock camera trace saturated with duplicate matrices before the
+jump and is rejected as coverage. The repeat samples across the entire
+jump. Inverting the native view matrices gives stock upward travel0.92393m
+(total vertical range1.00475m). The same cloned checkpoint in NG32 gives
+right-A upward travel about0.94404m (total range0.98492m); combined input
+range1.00923m. Native jump action11 is positive in each. Initial camera X/Z
+positions match the checkpoint at approximately214.503/-150.666. A separate
+native-recorder hook collected zero matrices under the mod and supplies no
+additional proof. Earlier0.22m results at different corridor positions are
+not an equivalent comparison and do not establish a jump regression.
+Original Steam save payloads still match28/28, protected originals38/39,
+with only expected Steam LastPlayed metadata differing.

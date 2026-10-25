@@ -1,6 +1,7 @@
 // Audited outfit bridge. Native draw/material/geometry and both stereo targets
 // remain in charge; only the consumed bone rows are privately substituted.
 #include "NextGenArmPalette.h"
+#include "NextGenAnalogWatch.h"
 namespace NextGenArmRender {
 static NextGenArmPalette::History<108> handHistory;
 static NextGenArmPalette::History<24> sleeveHistory;
@@ -23,9 +24,9 @@ static float watchTarget[12]={};
 static HandFingerPose::Affine watchCorrection={},watchPivot={};
 static HandArmRetarget::Vector watchStretchAxis={};
 static double watchStretchFactor=1;
-static bool watchReady=false;
+static bool watchReady=false,watchSourceReady=false,analogSearched=false;
 static float nativeCurrent[2][964]={},current[2][964]={},previous[2][552]={};
-static void Invalidate(){prepared=historyReady=solved=watchReady=false;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();armoryHistory.Reset();openingHistory.Reset();twistValid=false;}
+static void Invalidate(){prepared=historyReady=solved=watchReady=watchSourceReady=analogSearched=false;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();armoryHistory.Reset();openingHistory.Reset();twistValid=false;}
 static void Reset(){Invalidate();previousBuffer.Reset();currentBuffer=nullptr;owner=nullptr;resourceGeneration=0;frame=~0u;}
 static bool CopyPacket(const void* packet,const NextGenViewmodelPacket::Rig& source,const NextGenHandFamily::Profile& profile) {
     __try {
@@ -43,7 +44,17 @@ static bool CopyPacket(const void* packet,const NextGenViewmodelPacket::Rig& sou
         return true;
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
-static bool PrepareWatch(const NextGenInstanceFormat::Payload& source) {
+static bool LoadWatch(ID3D11DeviceContext1* context,const NextGenViewmodelPacket::Draw& draw) {
+    const uint64_t geometry=draw.count==6108?0x407AE531C15FB3E2ull
+        :draw.count==2538?0x0E509C9DE4FAF621ull:0;
+    if(!geometry||!MatchesIKHandFamilyGeometry(context,draw.start,INT(draw.base),draw.count,geometry))return false;
+    const auto* source=ViewDynamicShadowRange(sIAVertexBuffers[1],draw.instanceOffset,112);
+    if(!source)return false;
+    NextGenInstanceFormat::Payload payload;memcpy(&payload,source,sizeof(payload));
+    if(!NextGenInstanceFormat::FiniteTransforms(payload))return false;
+    nativeWatch=payload;return true;
+}
+static bool PrepareWatch(const NextGenInstanceFormat::Payload& source,bool digital) {
     using namespace ArmGeometryCore06;
     HandFingerPose::Affine mounted;
     if(!NextGenInstanceFormat::FiniteTransforms(source)
@@ -52,7 +63,7 @@ static bool PrepareWatch(const NextGenInstanceFormat::Payload& source) {
         const auto shift=Scale(watchStretchAxis,Dot(Subtract(P(mounted),P(watchPivot)),watchStretchAxis)*(watchStretchFactor-1));
         mounted.m[3]+=float(shift.x);mounted.m[7]+=float(shift.y);mounted.m[11]+=float(shift.z);
     }
-    if(family==HandArmFamily::Kind::Late){
+    if(digital&&family==HandArmFamily::Kind::Late){
         const float clearance=0.010700874f+12.f/32768.f;
         for(unsigned row=0;row<3;++row)mounted.m[row*4+3]+=mounted.m[row*4+1]*clearance;
     }
@@ -105,7 +116,7 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
     watchPivot=A(targets[1]);watchStretchAxis=stretchAxes[0][1];watchStretchFactor=stretchFactors[0][1];
     // Combined-outfit casings can be in a later command packet. Derive the target at
     // that actual native draw, using this frame's solved forearm and stretch.
-    if(family==HandArmFamily::Kind::Normal&&!PrepareWatch(nativeWatch))return false;
+    if(watchSourceReady&&!PrepareWatch(nativeWatch,rig.watch.count==6108))return false;
     memcpy(twist,next,sizeof(twist));twistValid=true;
     (void)recenter;return true;
 }
@@ -114,7 +125,7 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
     const auto gen=reference.generation;
     if(owner!=context||resourceGeneration!=gen||family!=reference.hand.family){
         Reset();owner=context;resourceGeneration=gen;family=reference.hand.family;}
-    frame=G->frame_no;prepared=false;solved=false;watchReady=false;
+    frame=G->frame_no;prepared=false;solved=false;watchReady=watchSourceReady=analogSearched=false;
     const auto* profile=NextGenHandFamily::Get(family);
     if(!profile||!ArmProbe::requested||!gen||!epoch||reference.rig.hands.rows!=profile->rows
         ||!HandArmEligibility::DefaultTrackingScale(VRPose::GetTrackingWorldScale())
@@ -128,16 +139,11 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
     if(!CopyPacket(VRPose::GetNextGenNativeCommandPacket(),reference.rig,*profile)) {Invalidate();return;}
     hand=reference.hand;rig=reference.rig;
     if(family==HandArmFamily::Kind::Normal){
-        const auto* watch=ViewDynamicShadowRange(sIAVertexBuffers[1],rig.watch.instanceOffset,112);
-        if(rig.watch.count!=6108 || !watch
-            ||!MatchesIKHandFamilyGeometry(context,rig.watch.start,INT(rig.watch.base),6108,0x407AE531C15FB3E2ull)){
-            Invalidate();return;
-        }
-        memcpy(&nativeWatch,watch,sizeof(nativeWatch));
-        if(!NextGenInstanceFormat::FiniteTransforms(nativeWatch)){Invalidate();return;}
+        if(!LoadWatch(context,rig.watch)){Invalidate();return;}
+        watchSourceReady=true;
     }else if(!rig.camera.valid){
         Invalidate();return;
-    }
+    }else if(rig.watch.count==2538)watchSourceReady=LoadWatch(context,rig.watch);
     // Reuse the established current-palette resource. Previous skinning needs
     // its own native3888-byte layout; neither buffer is a render surface.
     currentBuffer=ArmCombined::Palette(context);
@@ -192,14 +198,34 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
 static bool MountWatch(ID3D11DeviceContext1* ctx,UINT count,UINT start,INT base,UINT64 vs,UINT64 ps,
     const NextGenInstanceFormat::Payload& native,float out[12]) {
     if(!solved||!prepared||frame!=G->frame_no||owner!=ctx)return false;
+    unsigned partCount=0;const auto* parts=NextGenAnalogWatch::Parts(partCount);
+    bool analogPart=false;
+    // Constant-size metadata filter precedes the existing cached geometry test.
+    if(rig.watch.count==2538||!watchReady)for(unsigned i=0;i<partCount;++i)
+        if(count==parts[i].count&&vs==parts[i].vs&&ps==parts[i].ps
+            &&MatchesIKHandFamilyGeometry(ctx,start,base,count,parts[i].geometry)){analogPart=true;break;}
     if(family!=HandArmFamily::Kind::Normal&&!watchReady){
-        if(count!=6108||vs!=0xB9ECCDBF5CCE75E3ull||ps!=0x65D3F6EB63837894ull
-            ||!MatchesIKHandFamilyGeometry(ctx,start,base,count,0x407AE531C15FB3E2ull)
-            ||!MatchesNextGenWatchPacket({count,start,UINT(base),sIAOffsets[1]},rig)
-            ||!PrepareWatch(native))return false;
-        rig.watch={count,start,UINT(base),sIAOffsets[1]};
+        if(analogPart){
+            if(analogSearched&&count!=2538)return false;
+            analogSearched=true;
+            NextGenViewmodelPacket::Draw anchor={};
+            if(!FindNextGenAnalogWatchPacket(rig,anchor)||!LoadWatch(ctx,anchor)
+                ||!PrepareWatch(nativeWatch,false))return false;
+            rig.watch=anchor;
+        }else{
+            if(count!=6108||vs!=0xB9ECCDBF5CCE75E3ull||ps!=0x65D3F6EB63837894ull
+                ||!MatchesIKHandFamilyGeometry(ctx,start,base,count,0x407AE531C15FB3E2ull)
+                ||!MatchesNextGenWatchPacket({count,start,UINT(base),sIAOffsets[1]},rig)
+                ||!PrepareWatch(native,true))return false;
+            rig.watch={count,start,UINT(base),sIAOffsets[1]};
+        }
     }
     if(!watchReady)return false;
+    if(rig.watch.count==2538){
+        if(!analogPart||!NextGenAnalogWatch::SharedPivot(nativeWatch.current,native.current)
+            ||!NextGenAnalogWatch::SharedPivot(nativeWatch.previous,native.previous))return false;
+        return NextGenAnalogWatch::Mount(nativeWatch.current,native.current,watchTarget,out);
+    }
     uint64_t geometry=0;
     if(count==6108 && start==rig.watch.start && UINT(base)==rig.watch.base
         &&sIAOffsets[1]==rig.watch.instanceOffset &&vs==0xB9ECCDBF5CCE75E3ull&&ps==0x65D3F6EB63837894ull)
