@@ -106,7 +106,10 @@ public:
             it=histories.emplace(key,NextGenInstanceHistory::History{}).first;
         }
         float current[12];
-        if(mounted) NativeVisualReplay::MountMultiply(affine,native.current,current);
+        if(mounted) {
+            NativeVisualReplay::MountMultiply(affine,native.current,current);
+            NextGenArmRender::MountWatch(ctx,count,start,base,vs,ps,native,current);
+        }
         if(mounted && !NativeVisualReplay::MountFinite(current,12)) return;
         ctx->IAGetVertexBuffers(1,1,&saved,&savedStride,&savedOffset);
         if(saved!=sIAVertexBuffers[1] || savedStride!=112 || savedOffset!=sIAOffsets[1]) {

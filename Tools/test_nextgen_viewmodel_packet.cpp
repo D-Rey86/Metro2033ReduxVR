@@ -75,6 +75,22 @@ static void CheckRig() {
     assert(Find(p.data(),unsigned(p.size()*4),{6576,46869,7950,0},h,&rig,false));
     assert(!rig.hands.rows&&!rig.sleeves.rows); // Existing weapon admission stays usable.
 }
+static void CheckWatch() {
+    auto packet=[](unsigned copies,unsigned vertex=101,bool split=false,unsigned rows=6){
+        auto p=RigPacket();p.pop_back();
+        if(split)Add(p,10,{0,0,5120,2842,0,0x3d23d70a});
+        for(unsigned i=0;i<copies;++i){GeometryCommand(p,vertex);RigPalette(p,rows);
+            Add(p,15,{0x840007f4,101999,1904,530352,560,0x00700001});}
+        Add(p,0);return p;
+    };
+    Hand h={};Rig rig={};
+    auto p=packet(1);assert(Find(p.data(),unsigned(p.size()*4),{6576,46869,7950,0},h,&rig));
+    assert(rig.watch.count==6108&&rig.watch.start==530352&&rig.watch.base==101999&&rig.watch.instanceOffset==560);
+    for(const auto& rejected:{packet(0),packet(2),packet(1,103),packet(1,101,true),packet(1,101,false,9)}){
+        assert(Find(rejected.data(),unsigned(rejected.size()*4),{6576,46869,7950,0},h,&rig));
+        assert(!rig.watch.count); // Watch failure never broadens weapon admission.
+    }
+}
 int main() {
     Hand h={}; auto p=Packet(); assert(FindHand(p,h));
     assert(h.start==54516&&h.base==9152&&h.instanceOffset==112&&h.effect==111);
@@ -104,6 +120,6 @@ int main() {
     q=Begin(); GeometryCommand(q); Sleeve(q); Add(q,25,{17,0xffffffff}); Add(q,0);
     assert(!FindHand(q,h)); // Overflow cannot wrap a variable payload size.
     q=Packet(); q.insert(q.end()-1,{0x70000027,0,0,0,0}); assert(!FindHand(q,h));
-    CheckRig();
+    CheckRig();CheckWatch();
     std::puts("NextGen packet: both draw orders, paired rig palettes, identity, sections, bounds and ambiguity pass");
 }

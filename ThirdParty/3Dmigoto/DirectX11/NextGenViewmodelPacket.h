@@ -16,6 +16,7 @@ struct PaletteSpan { unsigned current, previous, rows; };
 struct Rig {
     Draw sleeve;
     PaletteSpan hands, sleeves;
+    Draw watch;
 };
 struct Geometry { unsigned declaration; uint64_t vertices, indices; bool valid; };
 inline unsigned U32(const unsigned char* p) { unsigned v; std::memcpy(&v,p,4); return v; }
@@ -37,10 +38,10 @@ inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out,Rig*
     bool requireRig=true) {
     if(!data || bytes>Capacity || bytes<4 || (bytes&3)) return false;
     const auto* packet=static_cast<const unsigned char*>(data);
-    Geometry geometry={},anchorGeometry={},handGeometry={},sleeveGeometry={};
+    Geometry geometry={},anchorGeometry={},handGeometry={},sleeveGeometry={},watchGeometry={};
     unsigned section=0,anchorSection=0,handSection=0,anchors=0,hands=0;
     unsigned palette=0,rows=0,header=0,variant=0,previous=0,previousRows=0;
-    unsigned sleeves=0,sleeveSection=0;
+    unsigned sleeves=0,sleeveSection=0,watches=0,watchSection=0;
     unsigned material=0,currentMaterial=0,previousMaterial=0;
     uint64_t effect=0;
     bool viewmodel=false,ended=false;
@@ -95,6 +96,11 @@ inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out,Rig*
                 paired.hands={palette,previous,previousRows==rows
                     &&currentMaterial==material&&previousMaterial==material?rows:0};
             }
+            if(Instanced(p) && (U32(p)&0xffffffu)==2036 && U32(p+8)==1904) {
+                ++watches; watchSection=section; watchGeometry=geometry;
+                if(rows==6 && header==6 && palette && effect && currentMaterial==material)
+                    paired.watch={6108,U32(p+12),U32(p+4),U32(p+16)};
+            }
             if(Instanced(p) && (U32(p)&0xffffffu)==2192 && U32(p+8)==1202
                 && rows==24 && header==24 && palette && effect) {
                 ++sleeves; sleeveSection=section; sleeveGeometry=geometry;
@@ -111,6 +117,7 @@ inline bool Find(const void* data,unsigned bytes,const Draw& draw,Hand& out,Rig*
         && paired.hands.previous && paired.hands.rows==108
         && paired.sleeves.previous && paired.sleeves.rows==24;
     if(rig && requireRig && !pairedValid) return false;
+    if(watches!=1 || watchSection!=handSection || !Same(handGeometry,watchGeometry)) paired.watch={};
     if(rig) *rig=pairedValid?paired:Rig{};
     out=candidate; return true;
 }

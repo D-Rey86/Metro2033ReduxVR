@@ -14,6 +14,8 @@ static double twist[2]={};
 static LARGE_INTEGER frequency={},tick={};
 static NextGenViewmodelPacket::Hand hand={};
 static NextGenViewmodelPacket::Rig rig={};
+static NextGenInstanceFormat::Payload nativeWatch={};
+static float watchTarget[12]={};
 static float nativeCurrent[2][964]={},current[2][964]={},previous[2][432]={};
 static void Invalidate(){prepared=historyReady=solved=false;handHistory.Reset();sleeveHistory.Reset();twistValid=false;}
 static void Reset(){Invalidate();previousBuffer.Reset();currentBuffer=nullptr;owner=nullptr;resourceGeneration=0;frame=~0u;}
@@ -65,6 +67,16 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
     if(!Skin(targets,submittedParent,false,true,1,current[0])
         ||!Skin(targets,submittedParent,false,false,2,current[0])
         ||!Skin(targets,submittedParent,true,false,3,current[1]))return false;
+    // Derive the attachment from this frame's unmodified native forearm.
+    // The normal cuff uses joint1 / compact row48 in the audited bind rig.
+    const auto forearm=HandFingerPose::Multiply(A(sNextGenNativeHandReference.instance.current),
+        HandFingerPose::Multiply(A(nativeCurrent[0]+49*4),bind->jointBind[1]));
+    HandFingerPose::Affine correction,mountedWatch;
+    if(!HandArmAttachment::Correction(forearm,A(targets[1]),correction)
+        ||!HandArmAttachment::Mount(correction,A(nativeWatch.current),0,mountedWatch))return false;
+    mountedWatch=FitAttachment(0,1,A(targets[1]),mountedWatch);
+    if(!HandFingerPose::Rigid(mountedWatch))return false;
+    memcpy(watchTarget,mountedWatch.m,48);
     memcpy(twist,next,sizeof(twist));twistValid=true;
     (void)recenter;return true;
 }
@@ -82,6 +94,14 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
     if(!sleeve||memcmp(sleeve,&reference.instance,96)
         ||!CopyPacket(VRPose::GetNextGenNativeCommandPacket(),reference.rig)) {Invalidate();return;}
     hand=reference.hand;rig=reference.rig;
+    // All independent arm paths require their native wrist assembly first.
+    const auto* watch=ViewDynamicShadowRange(sIAVertexBuffers[1],rig.watch.instanceOffset,112);
+    if(rig.watch.count!=6108 || !watch
+        ||!MatchesIKHandFamilyGeometry(context,rig.watch.start,INT(rig.watch.base),6108,0x407AE531C15FB3E2ull)){
+        Invalidate();return;
+    }
+    memcpy(&nativeWatch,watch,sizeof(nativeWatch));
+    if(!NextGenInstanceFormat::FiniteTransforms(nativeWatch)){Invalidate();return;}
     // Reuse the established current-palette resource. Previous skinning needs
     // its own native3888-byte layout; neither buffer is a render surface.
     currentBuffer=ArmCombined::Palette(context);
@@ -117,6 +137,28 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
     handHistory.Store(nativeCurrent[0]+4,current[0]+4,reference.instance.current,frame,epoch,gen,recenter);
     sleeveHistory.Store(nativeCurrent[1]+4,current[1]+4,reference.instance.current,frame,epoch,gen,recenter);
     prepared=true;
+}
+// The casing and its two face geometries are a single native rigid assembly.
+// Preserve all native palette/digit animation and use the existing instance
+// history for both current and previous parents, including tracking fallback.
+static bool MountWatch(ID3D11DeviceContext1* ctx,UINT count,UINT start,INT base,UINT64 vs,UINT64 ps,
+    const NextGenInstanceFormat::Payload& native,float out[12]) {
+    if(!solved||!prepared||frame!=G->frame_no||owner!=ctx)return false;
+    uint64_t geometry=0;
+    if(count==6108 && start==rig.watch.start && UINT(base)==rig.watch.base
+        &&sIAOffsets[1]==rig.watch.instanceOffset &&vs==0xB9ECCDBF5CCE75E3ull&&ps==0x65D3F6EB63837894ull)
+        geometry=0x407AE531C15FB3E2ull;
+    if(count==2628&&vs==0xBC7F3566D76628C2ull&&ps==0x43592E5DAA071740ull)
+        geometry=0xBE159976E35E79B4ull;
+    if(count==750&&((vs==0xBEBBEA70BF2257A3ull&&ps==0x19C172AFCBB0C916ull)
+        ||(vs==0x19BC4A0421227E92ull&&ps==0x377FADCC7E22C8D3ull)))geometry=0x28992CAE6FF09DECull;
+    if(count==60&&vs==0x0352CDC647743749ull&&ps==0x1965B57E43D087E1ull)geometry=0x607CD322D38E1D61ull;
+    if(!geometry)return false;
+    for(unsigned i=0;i<12;++i)
+        if(fabsf(native.current[i]-nativeWatch.current[i])>0.000001f
+            ||fabsf(native.previous[i]-nativeWatch.previous[i])>0.000001f)return false;
+    if(!MatchesIKHandFamilyGeometry(ctx,start,base,count,geometry))return false;
+    memcpy(out,watchTarget,48);return true;
 }
 class Submission {
     ID3D11DeviceContext1* context=nullptr;

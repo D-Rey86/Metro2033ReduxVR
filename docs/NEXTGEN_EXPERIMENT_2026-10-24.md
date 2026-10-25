@@ -1089,3 +1089,87 @@ physical-headset, performance and complete Legacy feature coverage are pending.
 Private evidence lives under ng27b-independent-arms-01 and
 ng27c-independent-arms-01 in the ignored experiment folder. This source commit
 preserves the provisional arm work and does not represent full port acceptance.
+
+## NG28b: normal arms and complete measured watch assembly
+
+NG28b completes the normal-outfit hand/sleeve experiment by mounting the watch
+on the solved left forearm. The bounded packet reader identifies a unique
+6108-index /1904-vertex casing in the same native viewmodel section and geometry
+binding as the arm pair. Independent arms require that qualified casing.
+One-time range fingerprints admit casing407AE531C15FB3E2, face2628
+BE159976E35E79B4, face750 28992CAE6FF09DEC and the conditional60-index visibility
+bar607CD322D38E1D61. The visibility bar was positively captured after native
+flashlight activation. Its parent matches the casing within one float ULP.
+Exact measured shader/material paths and current/previous native-parent
+agreement additionally qualify the children. Native watch palettes, digit
+hiding, metadata and game animation remain unchanged.
+
+The attachment is reconstructed each frame from the unmodified native hand
+parent, compact forearm row48 and audited joint1 bind. The existing rigid
+attachment correction maps that source onto the actual solved forearm; the
+existing stretch rule moves its translation while retaining a rigid watch.
+No empirical watch offset, extra controller query, render surface, physics query
+or new resource is added by the watch port. All children share the same final
+current parent; existing112-byte per-object history retains each actual previous
+parent through fallback/recovery. Known-good Legacy code is unchanged.
+
+Private native observation in ng26-watch-control-01 measured150 stationary
+frames (maximum local-attachment component variation4.97e-7) and150 frames
+containing firing/native arm animation (forearm component change1.45238; local
+attachment variation4.60e-5). The reload-named scenario's multiword CLI input
+was rejected; the measured native animation followed the preceding actual
+trigger input. Do not describe it as a verified reload-action control.
+
+NG28b SHA256: CBD441D3A0F9BE2C1E2F167A0766B278E142D0AE5DBC3E0CD1C93F9A06C0A727.
+Normal and experimental Release builds, both44-boundary binary audits, all71
+C++ suites and diff checks pass. Runtime evidence is under ng28b-arm-watch-01
+and ng28b-watch-loss-diagnostic-01:
+
+- Arm left-motion:1080 solves, max palm component error2.28207e-7,
+  2160 private submissions /4320 eye draws /2160 restores, zero errors;
+  all2158 qualified palette-history pairs match.
+- Arm left/right tracking loss: each780 family frames /778 qualified pairs,
+  zero previous-palette mismatches; bounded fixtures assert invalid raw poses.
+- Watch left/right motion: each4500 submissions /9000 eye draws /4500 restores,
+  zero metadata, binding, history, target or current-assembly errors;
+  all4495 qualified history pairs match. Both750 passes and the visibility bar
+  are included. Independent forearm/bind/polar-decomposition oracle errors
+  are <=2.18e-7 position components and <=1.16e-6 rotation components.
+- One-time GPU reads: all four full arm buffers match submitted data exactly;
+  all five watch-pass112-byte buffers match, native CB8/13 consumed ranges
+  match, and no private arm palette remains bound during watch draws.
+- The initial watch-loss probe reported nine child mismatches at each recovery
+  because it wrongly required byte-identical child *previous* matrices after
+  native fallback. Detailed diagnostics show current equality and exact
+  per-object previous-rendered history in every case; only native one-ULP
+  child differences remain. NG26 was restored before diagnosing this, then
+  the unchanged NG28b binary was relaunched for measurement. The corrected
+  probe compares shared current parents and each object's real previous data.
+  Left/right reruns each4500 submissions,9000 views,4495 history transitions,
+  zero errors. No product history change was made for that probe error.
+- Extended-arm test: measured forearm scale up to1.36132,4502 submissions,
+  9004 eye draws, zero errors; maximum watch-position component error2.17e-7.
+  Raised and extended both-eye captures were inspected; the watch remains on
+  the cuff with its face/visibility parts together. This is simulator evidence.
+
+The unprobed12-second comparison uses the same private HMD, checkpoint, neutral
+poses and flashlight state. Each timing CSV contains723 samples. GPU-total mean
+NG26/NG28b=8.06516/8.08949ms; p95=8.69112/8.69038ms. Timestamp interval p99
+=18.21445/18.34882ms; both remain near60 native frames/s in this fixture.
+The first process CPU samples differ (13.02 vs14.93ms/native frame), but later
+menu-controlled on/off and per-thread measurements do not reproduce a stable
+process-wide gap: worker/driver activity varies. The thread helper's frame
+count spans enumeration as well as its CPU sampling window, so its per-frame
+ratio is not an exact latency measurement. Native C callbacks measure600 arm
+preparations averaging21.45us including15.23us solve;1200 palette submissions
+average1.58us each. These diagnostics are private and not in the DLL. No broad
+headset/FPS, allocation-telemetry or GPU-vendor performance claim is made.
+
+The Body menu's IK-arms option was toggled through bounded controller input for
+cost isolation and restored to enabled. The settings file is byte-identical to
+its pre-test backup. All28 recovered Steam payloads and38/39 protected originals
+still match; Steam appmanifest LastPlayed is the sole metadata difference.
+Legacy C25 and its isolated launcher remain preserved. NG26 remains archived in
+ng28-preinstall. NG28b is the new normal-outfit experimental baseline; other
+outfits/Helsing, physical body gear, world collision/physical knife, full UI
+coverage and physical-headset acceptance remain pending.
