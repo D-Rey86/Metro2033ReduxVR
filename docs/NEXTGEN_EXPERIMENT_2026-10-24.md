@@ -1356,3 +1356,62 @@ recovered Steam payloads still match, with38/39 protected originals matching
 and only Steam LastPlayed metadata differing. NG29b remains in ng30-preinstall;
 the accepted NG30 DLL/settings/pin are preserved in ng31-preinstall before the
 opening-outfit investigation. No public save profile has been reseeded.
+
+
+NG31 opening-outfit investigation (2026-10-25): native Chapters selected the
+second entry, Tower / Prologue, on a private profile. Its 21252-index mesh has
+4012 vertices,126 palette rows,VS B9ECCDBF5CCE75E3 and PS01B6069B15E2AE8B.
+FNV25D0965A8E14E2FA and every index/vertex byte match Legacy hud_hand_heavy.
+The shared ARM1 rig validates both arms; the left island has21 bones and palms
+are rows54/117. A similarly sized heavy suit still requires a different full
+geometry identity and remains excluded by the observer.
+
+Baseline ng30-armory-01/opening-byte-history-awake-01 records180 consecutive
+palette/parent pairs, all byte-exact,176 with genuine native animation changes.
+The watch capture records300 frames with one casing, two60-index draws, two750
+and one2628 draw. The casing geometry is407AE531C15FB3E2. Hand and casing in
+frame120073 share exact camera63, projection22, viewport and geometry bindings.
+Their actual captured tuples are21252/946173/217487/112 and6108/442755/85252/672.
+The actual-packet parser/attachment check passes. Existing controller and shot
+routes retain their scripted-camera yielding guards.
+
+NG31 adds only that measured profile,21-bone transport and126-row scoped
+history/copy support. Both release builds, both44-name audits and all71 C++
+checks pass. DLL CF6B01876C58B584C1508995215F09A314CFB0F3C08DCBBAEAAD450312163C7C.
+First private trial:1080 solves,2160 eye draws,1079 exact history transitions,
+zero upload/binding/draw errors, left-palm component error<=2.52e-7. Its private
+right-unchanged assertion incorrectly included forearm hinge row108. The
+accepted NG30 DLL was restored immediately. Audited layout and SkinCombined
+confirm row108 is intentionally solved; the correct untouched interval is
+63..107 plus palm117..119. The private probe was corrected from48 to45 rows;
+no product code changed. The identical NG31 binary is now under a fresh trial
+ng31-opening-02. Public launcher remains pinned NG30 until acceptance.
+
+
+NG31 acceptance in ng31-opening-02: corrected left/right sweeps each1080 solves,
+2160 eye draws,1080 restores and1079 exact previous-palette transitions, zero
+errors. Max left-palm component error2.70e-7. Full3856/3888-byte GPU arm data
+match expected bytes. Qualified digital watch:4500 submissions,9000 eye draws,
+4495 history transitions, zero errors; independent position<=1.79e-7 and
+rotation<=1.19e-6. The five qualified watch passes retain exact112-byte GPU
+instances and native palette bindings. An additional60-index weapon pass has
+a different shader pair and is outside watch qualification; its GPU instance
+also matches its actual upload, without private arm palette bindings.
+
+Both raw controller-loss controls are positive three times. Each arm trace
+records390 frames/389 exact native-history pairs with no mismatch. Left wrist
+4503 submissions/9006 views/4498 history transitions; right4500/9000/4495;
+zero errors. Raised and extended left-wrist captures in both eyes were inspected.
+Reach scale reaches1.49235; independent position<=2.42e-7 and rotation<=1.17e-6,
+with no metadata/history/binding errors. No physical-headset acceptance is
+claimed. The prior families' transformation branches and Legacy geometry
+identities are unchanged; their71-test coverage and prior runtime evidence
+remain applicable, without claiming fresh runtime reruns for all families.
+
+NG31 is accepted, installed and pinned in the public experimental launcher,
+which retains the normal runtime selection and existing public save profile.
+NG30 is retained in ng31-preinstall. Regular C25 and IK settings hashes remain
+unchanged.28/28 recovered Steam payloads still match; protected originals38/39
+with only Steam LastPlayed metadata differing. All four audited clothing
+families are now admitted; Survival analog watch, other missing features and
+physical-headset qualification remain pending.

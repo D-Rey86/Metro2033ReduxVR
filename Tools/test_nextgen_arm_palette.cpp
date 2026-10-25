@@ -29,14 +29,14 @@ template<unsigned Rows,unsigned Bones> static void Combined(){
         assert(!std::memcmp(prior,native+4,sizeof(prior)));
     }
     float saved[964];std::memcpy(saved,native,sizeof(saved));
-    assert(!NextGenArmPalette::Left(native,identity,identity,Bones-1));
+    assert(!NextGenArmPalette::Left(native,identity,identity,22));
     assert(!std::memcmp(saved,native,sizeof(saved)));
     native[4+(Bones-1)*12]=std::numeric_limits<float>::quiet_NaN();std::memcpy(saved,native,sizeof(saved));
     assert(!NextGenArmPalette::Left(native,identity,identity,Bones));
     assert(!std::memcmp(saved,native,sizeof(saved)));
 }
 int main(){
-    Combined<138,23>();Combined<120,20>();
+    Combined<138,23>();Combined<120,20>();Combined<126,21>();
     float native[964]={};for(unsigned i=0;i<36;++i)std::memcpy(native+4+i*12,identity,48);
     for(unsigned i=436;i<964;++i)native[i]=float(i);
     float moved[964];std::memcpy(moved,native,sizeof(native));

@@ -6,6 +6,7 @@ static NextGenArmPalette::History<108> handHistory;
 static NextGenArmPalette::History<24> sleeveHistory;
 static NextGenArmPalette::History<138> rangerHistory;
 static NextGenArmPalette::History<120> armoryHistory;
+static NextGenArmPalette::History<126> openingHistory;
 static NativeVisualReplay::ComPtr<ID3D11Buffer> previousBuffer;
 static ID3D11Buffer* currentBuffer=nullptr;
 static ID3D11DeviceContext1* owner=nullptr;
@@ -24,7 +25,7 @@ static HandArmRetarget::Vector watchStretchAxis={};
 static double watchStretchFactor=1;
 static bool watchReady=false;
 static float nativeCurrent[2][964]={},current[2][964]={},previous[2][552]={};
-static void Invalidate(){prepared=historyReady=solved=watchReady=false;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();armoryHistory.Reset();twistValid=false;}
+static void Invalidate(){prepared=historyReady=solved=watchReady=false;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();armoryHistory.Reset();openingHistory.Reset();twistValid=false;}
 static void Reset(){Invalidate();previousBuffer.Reset();currentBuffer=nullptr;owner=nullptr;resourceGeneration=0;frame=~0u;}
 static bool CopyPacket(const void* packet,const NextGenViewmodelPacket::Rig& source,const NextGenHandFamily::Profile& profile) {
     __try {
@@ -159,6 +160,8 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
             &&sleeveHistory.Previous(previous[1],reference.instance.previous,frame,epoch,gen,recenter,retained[1]);
     else if(family==HandArmFamily::Kind::Armory)
         historyReady=armoryHistory.Previous(previous[0],reference.instance.previous,frame,epoch,gen,recenter,retained[0]);
+    else if(family==HandArmFamily::Kind::Opening)
+        historyReady=openingHistory.Previous(previous[0],reference.instance.previous,frame,epoch,gen,recenter,retained[0]);
     else historyReady=rangerHistory.Previous(previous[0],reference.instance.previous,frame,epoch,gen,recenter,retained[0]);
     memcpy(current,nativeCurrent,sizeof(current));
     if(!frequency.QuadPart)QueryPerformanceFrequency(&frequency);
@@ -178,6 +181,8 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
         sleeveHistory.Store(nativeCurrent[1]+4,current[1]+4,reference.instance.current,frame,epoch,gen,recenter);
     }else if(family==HandArmFamily::Kind::Armory)
         armoryHistory.Store(nativeCurrent[0]+4,current[0]+4,reference.instance.current,frame,epoch,gen,recenter);
+    else if(family==HandArmFamily::Kind::Opening)
+        openingHistory.Store(nativeCurrent[0]+4,current[0]+4,reference.instance.current,frame,epoch,gen,recenter);
     else rangerHistory.Store(nativeCurrent[0]+4,current[0]+4,reference.instance.current,frame,epoch,gen,recenter);
     prepared=true;
 }

@@ -118,8 +118,10 @@ static void CheckRanger(){
     Add(p,15,{0x84001728,15170,3398,89421,0,0x00700001});Add(p,0);
     assert(!Find(p.data(),unsigned(p.size()*4),{6576,46869,7950,0},h,&rig));
     assert(NextGenHandFamily::Get(HandArmFamily::Kind::Armory)->rows==120);
-    assert(!NextGenHandFamily::Get(HandArmFamily::Kind::Opening));
-    assert(!NextGenHandFamily::Match(21252,4012,126)); // Count alone must not admit heavy suits.
+    assert(NextGenHandFamily::Get(HandArmFamily::Kind::Opening)->rows==126);
+    // Packet metadata selects a candidate; the observer must still verify the
+    // full geometry hash because a different heavy suit also has 21252 indices.
+    assert(NextGenHandFamily::Match(21252,4012,126)->geometry==0x25D0965A8E14E2FAull);
     auto chart=[](Words& words,unsigned changed=0){
         Add(words,23,{63});for(unsigned i=0;i<16;++i)words.push_back(i+unsigned(changed==1));
         Add(words,22);for(unsigned i=0;i<16;++i)words.push_back(i+unsigned(changed==2));
@@ -151,6 +153,26 @@ static void CheckRanger(){
         assert(!FindWatch(rejected.data(),unsigned(rejected.size()*4),casing,rig));
     assert(!FindWatch(q.data(),unsigned(q.size()*4),{6108,439890,84523,4480},rig));
     q[2]=0x7fc00000;assert(!FindWatch(q.data(),unsigned(q.size()*4),casing,rig));
+}
+static void CheckOpening(){
+    const Draw draw={21252,946173,217487,112};
+    auto packet=[](unsigned vertices=4012,unsigned rows=126,bool previous=true,unsigned copies=1){
+        auto p=Begin();GeometryCommand(p);RigPalette(p,rows,previous);
+        for(unsigned i=0;i<copies;++i)Add(p,15,{0x84000000u|21252/3,217487,vertices,946173,112,0x00700001});
+        Add(p,0);return p;
+    };
+    Hand h={};Rig rig={};auto p=packet();
+    assert(Find(p.data(),unsigned(p.size()*4),draw,h,&rig));
+    assert(h.family==HandArmFamily::Kind::Opening&&rig.hands.rows==126&&!rig.sleeve.count);
+    const auto* profile=NextGenHandFamily::Get(h.family);
+    assert(profile&&profile->geometry==0x25D0965A8E14E2FAull&&profile->leftBones==21);
+    assert(profile->pixelShaders[0]==0x01B6069B15E2AE8Bull);
+    assert(HandArmFamily::Get(h.family).palms[1]==117);
+    for(const auto& rejected:{packet(4011),packet(4012,123),packet(4012,126,false),packet(4012,126,true,2)})
+        assert(!Find(rejected.data(),unsigned(rejected.size()*4),draw,h,&rig));
+    for(unsigned bytes=0;bytes<p.size()*4;bytes+=4)assert(!Find(p.data(),bytes,draw,h,&rig));
+    p=packet();p.pop_back();GeometryCommand(p);RigPalette(p,108);HandCommand(p);Add(p,0);
+    assert(!Find(p.data(),unsigned(p.size()*4),draw,h,&rig));
 }
 static void CheckArmory(){
     const Draw draw={21762,130725,22096,0};
@@ -200,6 +222,6 @@ int main() {
     q=Begin(); GeometryCommand(q); Sleeve(q); Add(q,25,{17,0xffffffff}); Add(q,0);
     assert(!FindHand(q,h)); // Overflow cannot wrap a variable payload size.
     q=Packet(); q.insert(q.end()-1,{0x70000027,0,0,0,0}); assert(!FindHand(q,h));
-    CheckRig();CheckWatch();CheckRanger();CheckArmory();
+    CheckRig();CheckWatch();CheckRanger();CheckArmory();CheckOpening();
     std::puts("NextGen packet: both draw orders, paired rig palettes, identity, sections, bounds and ambiguity pass");
 }
