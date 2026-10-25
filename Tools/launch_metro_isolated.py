@@ -136,7 +136,14 @@ def run_locked(config_path):
                  [str(Path.home() / "Documents/4A Games"), str(profile / "documents/4A Games")]]
     paths = {5: str(profile / "documents"), 26: str(profile / "roaming"),
              28: str(profile / "local"), 40: str(profile / "user"), 0: str(profile / "desktop")}
-    script_text = Path(__file__).with_name("MetroProfileIsolation.js").read_text(encoding="utf-8")
+    remote_store = profile / "steam-remote"
+    remote_store.mkdir(exist_ok=True)
+    if not remote_store.resolve().is_relative_to(profile):
+        raise RuntimeError("The Remote Storage directory must stay inside the isolated profile.")
+    script_text = Path(__file__).with_name("MetroLocalRemoteStore.js").read_text(encoding="utf-8") + "\n"
+    script_text += Path(__file__).with_name("MetroRemoteStorageIsolation.js").read_text(encoding="utf-8") + "\n"
+    script_text = script_text.replace("REMOTE_STORE_ROOT", json.dumps(str(remote_store.resolve())))
+    script_text += Path(__file__).with_name("MetroProfileIsolation.js").read_text(encoding="utf-8")
     script_text = script_text.replace("PATHS", json.dumps(paths)).replace("REDIRECTS", json.dumps(redirects))
     env = dict(os.environ, SteamAppId="286690", SteamGameId="286690",
                LOCALAPPDATA=str(profile / "local"), APPDATA=str(profile / "roaming"))

@@ -65,4 +65,4 @@ Interceptor.attach(ntdll.getExportByName('NtSetInformationFile'),{
  }
 });
 send({event:'isolation-ready',pid:Process.id,base:Process.getModuleByName('metro.exe').base.toString()});
-rpc.exports={ready(){return true;}};
+rpc.exports={ready(){return metroRemoteStorageIsolation.selftest();}};

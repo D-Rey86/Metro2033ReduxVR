@@ -844,3 +844,79 @@ shows warning text, both A/B glyphs, OK/Cancel and the native plate. B cancels
 normally; `chapter-overlay.bmp` then has zero alpha throughout. Both chapter eye
 captures were inspected for retained screen content. This is scoped dialog
 acceptance, not a full world-label stereo-alignment or headset-quality claim.
+
+## Remote Storage isolation correction and recovery
+
+The original file audit covered Documents/AppData saves, configuration, the game
+installations and runtime registry. It did **not** cover Steam's separate
+the app286690 Remote Storage cache cache. Next-Gen's ISteamRemoteStorage writes
+bypassed the game-process file-path redirects. Earlier test runs changed and
+uploaded five Steam payloads: `2033_auto_save`, the Lost Tunnels, Polis and D6
+chapter `.player` files, and `user.cfg`. The earlier broad save-preservation
+wording must be read with this correction. Dustin was informed during the work.
+
+The discovered cache and its metadata were preserved before recovery in the
+ignored `steam-remote-discovery-20261024` snapshot. This is a snapshot of the
+test-modified state, not a pre-task Steam baseline. The preserved original
+Documents/AppData files remained available. The earlier AppData configuration
+incident had already been restored byte-for-byte.
+
+The launcher now supplies process-local Remote Storage interfaces 012 and 016,
+using the exact Valve SDK 1.32/1.64 Windows ABI. All synchronous file operations
+use the profile's private `steam-remote` directory; none is forwarded to Steam.
+Cloud flags are false inside this process, and no account/app cloud preference
+is changed. Unknown Remote Storage interface versions and unexpected methods
+terminate the owned child. Both direct SDK accessors and Metro's dynamic
+GetProcAddress path are covered. A 44-check native-call startup selftest covers
+both interface versions, byte readback, enumeration, deletion, quota field
+widths/guard bytes, traversal rejection and cloud-setting isolation before the
+suspended game resumes. Writes flush a new temporary file, then replace the
+private destination atomically. No rendering/frame callback is added.
+
+An initial empty offline interface was rejected: refusing FileWrite prevented
+the native save migration from retaining copied progress. The private store
+preserves the synchronous read/write behavior instead. In
+`ng25-private-remote-01`, Next-Gen's own migration exported all27 save payloads.
+Each equals its preserved Documents source minus the four-byte trailer; all23
+unaffected chapter files also equal Steam's existing cache byte-for-byte. The
+migration output was copied into `steam-remote-recovery-candidate` with a SHA256
+manifest before further gameplay. No compressed save format was guessed.
+
+The preserved817,610-byte Lost Tunnels autosave migrated to817,606 bytes,
+SHA256 `A59F2D635EF5188DF249891534CE9C6D8CB543D076AF706AD280AF2219B01D90`.
+Next-Gen FileRead consumed that private payload. Native controller confirmation
+advanced its chapter screen into Lost Tunnels gameplay; both eye captures are
+saved as `preserved-checkpoint-left/right.bmp`. A missing visible confirmation
+prompt had initially delayed that transition. This establishes loading of the
+preserved checkpoint, not general feature/visual parity.
+
+After the owned game exited, a one-time recovery tool used the original SDK's
+flat API, verified app286690 and the expected Steam account, checked all five
+current files against the discovery snapshot and all recovery hashes against
+the immutable manifest, then wrote only those five native-exported files. Every
+write was read back through Steam's API and compared with the local cache.
+All28 cache payloads now equal the native recovery set; the other23 are unchanged.
+Steam's cloud log at22:48:23 reports Upload OK for all five and result OK.
+This restores the preserved checkpoint/configuration through native migration;
+it is not a claim of exact pre-task Steam metadata. Evidence is retained in
+`native-migration-recovery-proof.json`, `steam-api-recovery-{preflight,write}.json`
+and `steam-remote-recovery-final.json`. The subsequent39-file original audit
+has no mismatches. The recovery tool stays private and is not part of a launcher.
+
+ABI sources: [Valve Remote Storage interface016](https://raw.githubusercontent.com/ValveSoftware/Proton/proton_11.0/lsteamclient/steamworks_sdk_164/isteamremotestorage.h),
+[interface012](https://raw.githubusercontent.com/ValveSoftware/Proton/proton_11.0/lsteamclient/steamworks_sdk_132/isteamremotestorage.h),
+and [flat API declarations](https://raw.githubusercontent.com/ValveSoftware/Proton/proton_11.0/lsteamclient/steamworks_sdk_164/steam_api_flat.h).
+
+The actual public Python launcher was exercised with only its autonomous-test
+runtime override added: first run20261025T034922.174973Z (NG25), followed by
+20261025T035234.698074Z using the same persistent profile. First-run creation
+was atomic; both44-check selftests passed. The first run entered the preserved
+checkpoint. All28 private files retained their hashes across the second startup,
+which used FileRead rather than reseeding. EULA acceptance persisted; native
+marketing telemetry asked again and was denied again. The second run exited
+through native Quit/OK and reported process-terminated. Concurrent launch was
+rejected by the mutex; deliberately ending the first supervisor also ended its
+owned child (process teardown is asynchronous). The real28 Steam cache payloads
+remained unchanged throughout these public-launcher runs. The public NG launcher
+configuration is pinned to the verified NG25 DLL hash. Only the separate test
+configuration contains the private simulator registry override.
