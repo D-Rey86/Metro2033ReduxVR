@@ -21,6 +21,7 @@ $tests = @(
     @{ Source = 'test_nextgen_arm_palette.cpp'; Extra = @() },
     @{ Source = 'test_nextgen_visual_routes.cpp'; Extra = @('d3d11.lib','d3dcompiler.lib') },
     @{ Source = 'test_nextgen_equipment_camera.cpp'; Extra = @() },
+    @{ Source = 'test_nextgen_visual_pass.cpp'; Extra = @('d3d11.lib','d3dcompiler.lib') },
     @{ Source = 'test_nextgen_weapon_aim.cpp'; Extra = @() },
     @{ Source = 'test_nextgen_convex_contact.cpp'; Extra = @() },
     @{ Source = 'test_nextgen_instance_format.cpp'; Extra = @() },

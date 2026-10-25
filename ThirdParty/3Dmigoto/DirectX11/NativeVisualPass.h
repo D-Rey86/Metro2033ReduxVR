@@ -21,6 +21,12 @@ inline void ReparentInstance(const float parent[12], const float native[16], flo
 // A caller must derive these masks from the actual shader bindings/reflection.
 // Unused stale game bindings are deliberately NOT copied into the asset.
 struct PassSpec {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    // Native Next-Gen current/previous transforms plus opaque metadata.
+    // The accepted Legacy layout remains the default, including its ABI in
+    // ordinary builds. Callers must identify the shader/input layout first.
+    UINT instanceBytes=64;
+#endif
     UINT vsConstants = 0, psConstants = 0;
     UINT liveVSConstants = 0, livePSConstants = 0;
     UINT dsConstants=0,liveDSConstants=0,dsMaterialTextures=0,dsSamplers=0;
@@ -66,7 +72,10 @@ struct EyeBindings {
     D3D11_RECT scissor = {};
     ID3D11ShaderResourceView* liveTextures[16] = {};
     ConstantWrite vsConstants[14], psConstants[14],dsConstants[14];
-    const float* instance = nullptr; // full 64-byte private instance matrix
+    const float* instance = nullptr; // Legacy64; temporal callers explicitly declare112
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    UINT instanceBytes=64; // declared payload extent, checked before either eye
+#endif
 };
 
 // A restricted VS/PS triangle-list pass, matching the measured charger passes.
@@ -117,6 +126,9 @@ class Pass {
         return device->CreateShaderResourceView(copy.Get(),&view,result.GetAddressOf());
     }
     bool ValidEye(const EyeBindings& eye) const {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(eye.instanceBytes!=spec_.instanceBytes)return false;
+#endif
         if(eye.remapForegroundDepth&&(!foregroundPS_||!foregroundCB_
             ||!std::isfinite(eye.viewport.MinDepth)||!std::isfinite(eye.viewport.MaxDepth)
             ||eye.viewport.MinDepth<0||eye.viewport.MaxDepth>1
@@ -149,6 +161,9 @@ public:
 
     HRESULT Capture(ID3D11Device1* device,ID3D11DeviceContext1* context,const PassSpec& spec,
         const CaptureOverrides* overrides = nullptr) {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(spec.instanceBytes!=64&&spec.instanceBytes!=112)return E_INVALIDARG;
+#endif
         if (!device || !context || attempted_ || !spec.phase || !spec.indexCount
             || !spec.outputCount || spec.outputCount>8
             || (spec.vsConstants|spec.psConstants|spec.dsConstants)>>14
@@ -215,6 +230,9 @@ public:
         HRESULT hr=CloneInputBuffer(device,context,vb.Get(),ownVB); if(FAILED(hr))return hr;
         hr=CloneInputBuffer(device,context,ib.Get(),ownIB); if(FAILED(hr))return hr;
         D3D11_BUFFER_DESC instanceDesc={}; instanceDesc.ByteWidth=64;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        instanceDesc.ByteWidth=spec.instanceBytes;
+#endif
         instanceDesc.BindFlags=D3D11_BIND_VERTEX_BUFFER; instanceDesc.Usage=D3D11_USAGE_DEFAULT;
         hr=device->CreateBuffer(&instanceDesc,nullptr,instance_.GetAddressOf()); if(FAILED(hr))return hr;
 
@@ -283,6 +301,9 @@ public:
             ID3D11Buffer* b=ownVB.Get(); context->IASetVertexBuffers(0,1,&b,&stride,&offset);
             context->IASetIndexBuffer(ownIB.Get(),format,ibOffset);
             b=instance_.Get(); UINT instanceStride=64,zero=0;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+            instanceStride=spec.instanceBytes;
+#endif
             context->IASetVertexBuffers(1,1,&b,&instanceStride,&zero);
             context->VSSetShader(vs.Get(),nullptr,0); context->PSSetShader(ps.Get(),nullptr,0);
             if(spec.preserveTessellation){context->HSSetShader(hs.Get(),nullptr,0);context->DSSetShader(ds.Get(),nullptr,0);}
@@ -319,6 +340,11 @@ public:
         spec_=spec; ready_=true; return S_OK;
     }
     const Geometry* NativeGeometry(ID3D11DeviceContext1*c)const {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        // Geometry::Submit is the accepted Legacy64 native-draw adapter.
+        // A temporal pass must use its qualified stereo replay instead.
+        if(spec_.instanceBytes!=64)return nullptr;
+#endif
         for(unsigned i=0;i<14;++i)if((geometry_.mask&(1u<<i))&&!vsWhole_[i])return nullptr;
         return ready_&&c==captureContext_.Get()&&geometry_.Ready()?&geometry_:nullptr;
     }

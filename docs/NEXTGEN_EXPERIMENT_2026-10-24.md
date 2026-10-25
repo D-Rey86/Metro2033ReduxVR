@@ -2127,3 +2127,50 @@ NG41 is installed and pinned to the experimental launcher; public profiles and
 normal runtime selection remain intact. The preceding NG40 run's delayed exit
 audit passes all66 protected originals. Equipment instance/material/action
 integration and the previously listed feature gaps remain work.
+
+### NG42 temporal equipment replay payload
+
+The shared replay pass now accepts an explicit112-byte current/previous/
+metadata instance in experimental builds. Its default remains64 bytes. Each
+eye declares its payload extent, and both eyes must match the captured pass
+before any upload or draw. Unsupported extents fail before acquisition. Temporal
+passes cannot enter `Geometry::Submit`, whose accepted native adapter is64-byte.
+Ordinary builds retain the original class layouts and code without these fields.
+
+The temporal GPU program passes152 checks on WARP and hardware, checking distinct
+current/previous transforms, opaque metadata, motion output and whole-stereo
+rejection of a short second-eye declaration. Its first shader fixture omitted
+the pixel input position semantic; reflection proved TEXCOORD0 occupied PS v0
+versus VS o1. The fixture was corrected and now checks linkage before replay.
+No product-code adjustment was made in response to that fixture failure.
+The existing pixel/stereo/phase program passes784 checks on WARP and hardware,
+both without the experimental flag and with the experimental default64 layout.
+Both Release builds pass their44-check boundaries. The entire3,362,816-byte
+normal `.text` section is byte-identical to NG41.
+
+NG42 DLL SHA256 is
+`5A3535E0EC440E20572E12897B921E76C6A0A08C26111A3F06589CF0D2F2CCD2`;
+PDB SHA256 is
+`5528A2EDBF3FDDC2DA06415EF3076857F507BBB9AD2FB510472D6F4089D25922`.
+The verified NG41 DLL/PDB/settings and public launcher are in `ng42-preinstall`.
+The `ng42-temporal-replay-01/replay-regression-01` run passes20233 complete
+camera captures over595 admitted frames,7744 secondary-write preservation
+checks,1677 publications per arm,3354 arm submissions with3352 matching
+previous-palette histories, and6724 watch submissions with6720 target/history
+checks. All error counters are zero. Clear-space collision admits1678 left and
+1679 gun frames without correction or retained offsets; NG38 still owns the
+positive contact matrix. NG42 is installed/pinned to the experimental launcher,
+with public profiles and normal runtime selection preserved. The native
+equipment renderer remains gated pending integration and visual validation.
+
+Native material evidence is retained in
+`ng41-equipment-camera-01/material-contract-01`. Native mask equip/restore again
+returns to off255. Camera and material CBs are pointer-identical between VS and
+PS in the three observed mask passes. Full stage-specific constants are saved.
+The native opaque detail texture is BC1,1024-square,11 mips; the glass detail
+texture is BC1,512-square,10 mips. Exact static texture archives preserve every
+mip and SRV range. The approved stored-model material parameters differ from
+the first-person assembly's parameters; they must not be silently substituted.
+Existing approved geometry, texture selection and calibration remain in charge
+of the stored model. Routing, payload and cache qualification alone do not
+establish a rendered equipment feature or physical-headset acceptance.
