@@ -60,6 +60,10 @@ static unsigned sLateVisibleFreeRightFrame=~0u;
 #include "NativeVisualMount.h"
 #include "NativeEquipmentCamera.h"
 static NativeVisualReplay::EquipmentCamera sEquipmentCamera;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+#include "NextGenEquipmentCamera.h"
+static NativeVisualReplay::NextGenEquipmentCamera sNextGenEquipmentCamera;
+#endif
 static unsigned sLiveSourceCameraFrame=~0u;
 #endif
 #include "FlameParticleProfile.h"
@@ -14538,18 +14542,18 @@ void HackerContext::PatchForBothEyes(TrackedVRSlot &tracked)
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 	if(tracked.slot==1){
         sLiveSourceCameraFrame=G->frame_no;
-        unsigned equipmentCameraBytes=tracked.byteWidth;
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
-        // Next-Gen appends temporal matrices at rows22..31. The current-camera
-        // rows0..21 retain the cached equipment shaders' exact 352-byte layout.
-        // Admit only the identified build's complete packet, and keep the
-        // existing reflected-camera, source, frame and generation checks.
-        if(tracked.byteWidth==512&&NativeGameBuild::ExperimentalNextGen())
-            equipmentCameraBytes=NativeVisualReplay::EquipmentCamera::ByteWidth;
+        if(NativeGameBuild::ExperimentalNextGen()){
+            if(tracked.eye1PSBytes.size()==tracked.byteWidth)
+                sNextGenEquipmentCamera.Capture(G->frame_no,StereoTwin::gViewGeneration,tracked.buffer,
+                    sLastCameraWriteWasMainPerspective,raw.data(),tracked.byteWidth,
+                    tracked.eye0Bytes.data(),tracked.eye1Bytes.data(),tracked.eye1PSBytes.data(),
+                    G->vrViewCorrection3x4);
+        }else
 #endif
         if(tracked.eye1PSBytes.size()==tracked.byteWidth)
             sEquipmentCamera.Capture(G->frame_no,StereoTwin::gViewGeneration,tracked.buffer,
-                sLastCameraWriteWasMainPerspective,raw.data(),equipmentCameraBytes,
+                sLastCameraWriteWasMainPerspective,raw.data(),tracked.byteWidth,
                 tracked.eye0Bytes.data(),tracked.eye1Bytes.data(),tracked.eye1PSBytes.data(),
                 G->vrViewCorrection3x4);
     }

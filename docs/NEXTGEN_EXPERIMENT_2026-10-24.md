@@ -2086,3 +2086,44 @@ generation controls pass; cross-eye alpha acquisition is rejected. There are
 zero failures and no native state changes or extra GPU reads/draws. This
 qualifies routing, not a complete equipment draw or visual acceptance. The
 installed NG40 binary is unchanged; instance/camera/material integration remains.
+
+### NG41 complete native equipment camera packet
+
+Native Next-Gen body shaders consume temporal camera rows22..31, so the NG39
+352-byte current-camera prefix is insufficient for their equipment replay.
+`NextGenEquipmentCamera.h` retains all512 bytes of each existing tracked eye
+packet, including the actual previous matrices. It uses the same main-camera,
+positive-handedness, source/frame/generation and finite current-chart admission
+as the Legacy cache. It adds no camera, view calculation, readback or allocation.
+Only the identified Next-Gen build uses this separate1608-byte storage; the
+Legacy class, layout and consumers remain unchanged. Its disabled equipment
+renderer is not enabled by this cache change.
+
+Both Release builds and44-check binary boundaries pass. The new packet program
+passes70 boundary, temporal-tail, reflection, continuity and canary checks;
+the existing Legacy camera test also passes. Nineteen affected normal camera
+and collision functions remain byte-identical. Across3,362,816 normal `.text`
+bytes, all50 changed bytes are49 source-line constants incremented4, passed
+only to the existing critical-section/readback diagnostic sites.
+
+NG41 DLL SHA256 is
+`3246CE80083C4323821E17A3DAAE5EE0970EB1FDB14F09AB0EB20284FDB2C858`;
+PDB SHA256 is
+`3A89ADA91F43093813EA57408354A09B5B583B14D930FA118EB2EB67EE5BE784`.
+`ng41-preinstall` retains the verified NG40 DLL/PDB/settings and public launcher.
+Run `ng41-equipment-camera-01/camera-regression-01` checks27988 camera writes
+over596 admitted gameplay frames:20236 accepted copies match all three512-byte
+packets, the48-byte correction and source/frame/generation exactly;7752
+secondary writes preserve the entire1608-byte cache. Zero errors. There are no
+positive reflected views in this level, so that rejection remains unit-covered.
+
+The combined run also passes1677 attachment publications per arm,3356 arm
+submissions with3354 matching previous-palette histories, and6724 watch
+submissions with6720 target/history checks. All upload/binding/draw/metadata/
+identity/duplicate checks pass. Clear-space collision admits1679 left and1680
+gun frames with no correction or retained offset. This does not replace NG38's
+positive contact coverage or establish equipment visual/headset acceptance.
+NG41 is installed and pinned to the experimental launcher; public profiles and
+normal runtime selection remain intact. The preceding NG40 run's delayed exit
+audit passes all66 protected originals. Equipment instance/material/action
+integration and the previously listed feature gaps remain work.
