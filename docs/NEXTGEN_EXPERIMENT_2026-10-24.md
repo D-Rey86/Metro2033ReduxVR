@@ -2064,3 +2064,25 @@ stored model. Preserve the approved geometry and calibrated mount; port its
 rendering contract without substituting the first-person assembly. A native
 charger action76 control is rejected without changing its initial off state;
 its prerequisite/availability path still needs tracing before any admission.
+
+### Next-Gen equipment route qualification
+
+`NextGenVisualRoutes.h` extends the existing validated routes by retaining
+references to the native RG16Float motion and A8 alpha views. It reuses common
+G-buffer, color, normal and depth validation/binding, and requires the exact
+4/2/1 output identities. Missing/wrong targets, stale generations, cross-eye
+aliasing and failed acquisition invalidate the route. Descriptor work occurs
+only at configuration; per-pass matching compares cached pointers. The Legacy
+route implementation is unchanged. No render surface is created by this adapter.
+
+The new C++ GPU program passes226 checks on both WARP and this machine's hardware
+device, covering independent textures and shared stereo arrays, actual motion
+and alpha slice writes, phase isolation and invalidation. The separate live
+probe `ng40-arm-equipment-03/nextgen-routes-01` collects actual common arm and
+watch phase bindings, uses the existing `StereoTwin` view lookup and configures
+once. It observes3060 qualified native passes:1019 opaque,1019 transparent and
+1020 normal matches after readiness. Both-eye output/depth identity and stale
+generation controls pass; cross-eye alpha acquisition is rejected. There are
+zero failures and no native state changes or extra GPU reads/draws. This
+qualifies routing, not a complete equipment draw or visual acceptance. The
+installed NG40 binary is unchanged; instance/camera/material integration remains.
