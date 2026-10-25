@@ -44,5 +44,32 @@ int main(){
     float shear[12]={1,0,1,0,0,1,0,0,0,0,1,0};
     assert(!NextGenWeaponAim::RenderedBasis(shear,identity,f,r));
     float zero[12]={};assert(!NextGenWeaponAim::RenderedBasis(zero,identity,f,r));
+    // Independently place native and rendered cameras in world space. Include
+    // pitch/roll, asymmetric 3-axis eye offsets and large absolute positions.
+    // Their known central-camera displacement must survive every orientation.
+    const float eye[3]={-.032f,.003f,-.004f};
+    for(unsigned n=0;n<30;++n){
+        const float a=float(n)*.07f,c=std::cos(a),s=std::sin(a);
+        const float pitch[12]={1,0,0,0,0,c,-s,0,0,s,c,0};
+        const float yaw[12]={c,0,s,0,0,1,0,0,-s,0,c,0};
+        const float roll[12]={c,-s,0,0,s,c,0,0,0,0,1,0};
+        float rotation[12],world[12];NativeVisualReplay::MountMultiply(yaw,pitch,rotation);
+        NativeVisualReplay::MountMultiply(rotation,roll,world);
+        const float displacement[3]={.2f*std::sin(a),-.15f*std::cos(a),.12f};
+        float native[12];std::memcpy(native,pitch,48);
+        native[3]=415.75f;native[7]=2.26f;native[11]=-178.4f;
+        for(unsigned row=0;row<3;++row){
+            world[row*4+3]=native[row*4+3]+displacement[row];
+            for(unsigned k=0;k<3;++k)world[row*4+3]+=world[row*4+k]*eye[k];
+        }
+        float renderedView[12],correction[12],actual[3];
+        assert(NativeVisualReplay::MountInverse(world,renderedView));
+        NativeVisualReplay::MountMultiply(renderedView,native,correction);
+        assert(NextGenWeaponAim::RenderedTranslation(renderedView,correction,eye,actual));
+        for(unsigned row=0;row<3;++row)assert(std::fabs(actual[row]-displacement[row])<.00015f);
+    }
+    float delta[3];assert(!NextGenWeaponAim::RenderedTranslation(bad,identity,eye,delta));
+    assert(!NextGenWeaponAim::RenderedTranslation(identity,identity,nullptr,delta));
+    assert(!NextGenWeaponAim::RenderedTranslation(identity,identity,eye,nullptr));
     puts("NextGen weapon aim basis checks passed");
 }

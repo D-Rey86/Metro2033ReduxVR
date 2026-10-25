@@ -955,3 +955,64 @@ active role while its raw pose remains valid. The first origin run stopped
 before firing on that failed role preflight. A bounded head-motion fixture
 changed activity3->1 and restored the role map; arm every measurement only
 after checking that positive control. No native gameplay state is forced.
+
+## NG26: match the rendered central-camera translation at firing
+
+The known-good Legacy implementation adds measured camera translation to normal
+firearm origins while retaining their native weapon/pellet offsets. It treats
+Helsing separately. Next-Gen's producer was traced through294830, the concrete
+player's488 virtual (1E1460),261700/478 (261680) and480 (2615A0). The ordinary
+pre-fire input at2A9330 matched the native camera record FC1170 exactly in the
+four observed local calls. Other weapon receivers used different origins.
+Native spread subsequently supplied distinct per-pellet offsets.
+
+NG25 head-motion baseline evidence in `ng25-head-origin-baseline-01` showed
+36 local pellets retaining unshifted origins while the rendered camera moved
+up to.23452 game units. The fresh typed control in
+`ng25-head-origin-control-02/typed-head-control` counted36 local and12 NPC calls;
+all NPC arguments/vectors were unchanged. The initial probe mistakenly compared
+unused upper padding in32-bit x64 arguments and reported changes. Its typed
+comparison was corrected before making a preservation claim. No product fix
+was made for that instrumentation error.
+
+NG26 reuses the existing completed-render snapshot and lock. With
+`C = V_rendered * inverse(V_native)`, the native camera point is C.translation
+in rendered-eye space, and the central rendered camera is -eyeOffset there.
+The world translation is `transpose(R_rendered) * (-eyeOffset - C.translation)`.
+This avoids subtracting large world coordinates, excludes the eye offset, and
+keeps the same camera/frame as the admitted mounted weapon. It adds only that
+translation to local native origins, retaining homogeneous lanes, native
+weapon/pellet offsets, dispersion/ownership arguments and the game's subsequent
+projectile/collision/effect/damage processing. Current tracking, camera epoch,
+one-frame snapshot age and existing gameplay/menu/script guards still admit
+or reject the entire change together. No extra pose/device query, physics query,
+GPU resource, allocation or release diagnostic is added. The three-vector
+calculation runs once with the existing render snapshot; firing adds three
+scalars. This is scoped to the exact experimental build; C25 is not replaced.
+
+Normal/experimental Release builds, both44-name audits and all70 C++ suites
+pass. Added tests independently place native/rendered cameras in world space
+with translation, pitch/yaw/roll, asymmetric three-axis eye offsets and large
+absolute coordinates. These tests supplement runtime evidence.
+
+Candidate SHA256: `2083AF6BFA715252AE858364058265DB353DA98AA682946DC06920777A84DD0D`.
+In `ng26-head-origin-candidate-02/typed-head-candidate`,36 local pellets match
+the computed translation with maximum component error1.46141e-5 game units;
+all36 retain typed non-pose arguments and homogeneous lanes, and native
+projectile creation consumes each adjusted origin exactly. All eight observed
+NPC calls remain unchanged. In `displaced-head-tracking-loss`, the runtime
+positively observed an invalid right pose while the head stayed displaced. All
+nine captured local pellets retained native origin/direction/right vectors,
+even though the rendered camera displacement exceeded.19 units. Both recovered
+tracking eye captures were inspected. The18-second fallback observation ended
+before the probe's20-second aggregate timer; its nine detailed paired records
+and native creation records are the evidence, not an aggregate census.
+
+The first DLL copy hit a Windows teardown lock. Its subsequent run was still
+NG25 and is explicitly invalidated as candidate evidence. After waiting for the
+owned process to exit, the copy and actual launch hash were verified. Launch
+receipts now include the actual DLL hash and reuse the checked startup hashes.
+NG25/config/launcher backups remain in `ng26-preinstall`; the desktop Next-Gen
+launcher now accepts the verified NG26 hash. Steam Remote Storage's recovered
+28 payloads remain unchanged during these tests. This is origin/ownership and
+simulator rendering acceptance, not a complete port or headset-quality claim.

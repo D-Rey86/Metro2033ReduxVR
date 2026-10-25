@@ -104,9 +104,11 @@ def run_locked(config_path):
 
     game = Path(config["gameDirectory"]).resolve()
     exe = game / "metro.exe"
-    if sha256(exe).lower() != config["exeSha256"].lower():
+    exe_hash = sha256(exe)
+    if exe_hash.lower() != config["exeSha256"].lower():
         raise RuntimeError("Game version differs from this experimental launcher's verified executable.")
-    if config.get("modSha256") and sha256(game / "d3d11.dll").lower() != config["modSha256"].lower():
+    mod_hash = sha256(game / "d3d11.dll")
+    if config.get("modSha256") and mod_hash.lower() != config["modSha256"].lower():
         raise RuntimeError("Mod build differs from this launcher's verified candidate.")
     profile = Path(config["profileDirectory"]).resolve()
     if profile == game or game in profile.parents:
@@ -175,7 +177,8 @@ def run_locked(config_path):
             if not script.exports_sync.ready() or failed.is_set():
                 raise RuntimeError("Profile isolation failed before launch; the child was closed.")
             (logs / "launch.json").write_text(json.dumps({"pid": pid, "game": str(game),
-                "profile": str(profile), "exeSha256": sha256(exe), "runtimeRegistry": env.get("VR_PATHREG_OVERRIDE"),
+                "profile": str(profile), "exeSha256": exe_hash, "modSha256": mod_hash,
+                "runtimeRegistry": env.get("VR_PATHREG_OVERRIDE"),
                 "timeUtc": stamp}, indent=2), encoding="utf-8")
             device.resume(pid)
             ended.wait()

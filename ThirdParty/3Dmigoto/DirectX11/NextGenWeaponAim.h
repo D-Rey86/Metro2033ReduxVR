@@ -2,6 +2,22 @@
 #include "ControllerGripPose.h"
 
 namespace NextGenWeaponAim {
+// C = V_rendered * inverse(V_native). The native camera point is therefore
+// C.translation in rendered-eye space. The central rendered camera is -eye
+// in that space. Rotate their DIFFERENCE into world space; do not subtract
+// large world positions or add the eye offset to a projectile origin.
+inline bool RenderedTranslation(const float view[12],const float correction[12],
+    const float eye[3],float out[3]) {
+    if(!out||!view||!correction||!eye||!ControllerGripPose::Rigid(view)
+        ||!NativeVisualReplay::MountFinite(correction,12)
+        ||!NativeVisualReplay::MountFinite(eye,3))return false;
+    float relative[3],result[3]={};
+    for(unsigned k=0;k<3;++k)relative[k]=-eye[k]-correction[k*4+3];
+    for(unsigned c=0;c<3;++c)for(unsigned k=0;k<3;++k)
+        result[c]+=view[k*4+c]*relative[k];
+    if(!NativeVisualReplay::MountFinite(result,3))return false;
+    std::memcpy(out,result,sizeof(result));return true;
+}
 inline bool Normalize(float v[3]) {
     const float length=std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
     if(!std::isfinite(length)||length<1.e-6f)return false;
