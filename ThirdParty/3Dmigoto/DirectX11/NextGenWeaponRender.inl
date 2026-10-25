@@ -31,7 +31,7 @@ static unsigned frame=~0u;
 static LONG generation=0;
 static uint64_t cameraEpoch=0;
 static float affine[12]={};
-static bool mounted=false, preHandDraw=false, exhausted=false;
+static bool mounted=false, preHandDraw=false, exhausted=false, aimPublished=false;
 
 static void ClearHistories() {
     for(const auto &entry:histories) {
@@ -68,7 +68,8 @@ public:
         if(generation!=gen) { ClearHistories(); generation=gen; frame=~0u; }
         owner=ctx;
         if(frame!=G->frame_no) {
-            frame=G->frame_no; mounted=false; preHandDraw=false; cameraEpoch=0;
+            frame=G->frame_no; mounted=false; preHandDraw=false; cameraEpoch=0; aimPublished=false;
+            VRPose::NoteNextGenWeaponMounted(false,0);
             ObserveNextGenNativeHandPacket(ctx,count,start,base);
             const auto &reference=sNextGenNativeHandReference;
             if(reference.owner==ctx && reference.frame==frame && reference.generation==uint64_t(gen)) {
@@ -115,6 +116,9 @@ public:
         // Native dynamic buffers and palettes are never modified. One small
         // private VB serves both inline eye draws; no staging or GPU readback.
         ctx->UpdateSubresource(instanceBuffer,0,nullptr,&submitted,0,0);
+        if(mounted && !aimPublished && !memcmp(submitted.current,current,48)) {
+            VRPose::NoteNextGenWeaponMounted(true,cameraEpoch,affine);aimPublished=true;
+        }
         const UINT stride=112,offset=0;
         ctx->IASetVertexBuffers(1,1,&instanceBuffer,&stride,&offset);
         context=ctx;

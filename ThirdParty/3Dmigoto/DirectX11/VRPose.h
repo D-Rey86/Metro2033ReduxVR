@@ -445,6 +445,7 @@ namespace VRPose {
     bool GetControllerWeaponAffine(float out[12],float meshScale);
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
     bool GetNextGenControllerWeaponAffine(const float nativePalm[12], float out[12], uint64_t *epoch);
+    void NoteNextGenWeaponMounted(bool mounted, uint64_t epoch, const float *affine=nullptr);
     const void *GetNextGenNativeCommandPacket();
     bool GetNextGenNativeCommandShaders(uint64_t effect, unsigned variant, void **vs, void **ps);
 #endif

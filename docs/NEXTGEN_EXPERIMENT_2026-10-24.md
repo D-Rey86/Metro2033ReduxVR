@@ -637,3 +637,81 @@ both roles correctly. No controller-role override or game-state bypass was added
 All original save/config/mod hashes still match; only normal Steam app metadata
 has changed. Rendering remains experimental: firing/aim, equipment, collision,
 independent hands and other outfit/shader families are still pending.
+
+## NG21b — normal-firearm aim at the native dispersion boundary
+
+Read-only Next-Gen traces establish `278F40` as the normal firearm's native
+spread producer (caller `2A991D`). Its twelve arguments include forward/right
+float4 vectors, float spread in argument5, and managed player/weapon references
+in arguments8/9. It constructs the random spread basis and calls `279250`, which
+forwards to projectile creation `3C3990`. That constructor calls `3C23D0`, stores
+the player reference at shot+100 and weapon reference at shot+108, and later
+calls native fire wrapper `4E0720`. LIVE ordinary player shots identify the player
+by creation argument6; RCX is the projectile manager, not the player. The old
+trigger-window/RCX ownership policy is deliberately not carried over.
+
+The new experimental-only installer verifies the exact executable and entry
+signature. It changes the admitted local player's forward/right input to the
+native spread function. Native origin, homogeneous lanes, spread, parameters,
+references and three trailing integers pass through unchanged. Metro still
+performs random dispersion, projectile construction, native collision, damage
+and hit effects. No hit-point relocation, damage call or legacy fire installer
+is enabled. The camera-only resolver remains scoped; the global legacy resolver
+is still inert on Next-Gen. Three live ownership checks accept the player and
+reject the actual weapon reference and null. An actual NPC firefight is not yet
+part of this checkpoint.
+
+NG21 initially mixed a newly sampled head-relative aim with the previous
+completed rendered view. A simultaneous head/controller trace measured up to
+0.0032594 component disagreement with the completed rendered gun (about0.19deg).
+That candidate was stopped and NG20c immediately restored. NG21b instead publishes
+one six-float world basis from the exact corrected rig affine and camera actually
+submitted for rendering. Publication occurs only after an instance current matrix
+matches the mounted result; cold/native history frames cannot authorize aim.
+The snapshot includes frame and native-camera epoch under a small SRW lock. Fire
+accepts only the current/immediately preceding render frame and matching epoch,
+and separately validates current cached controller tracking. It does not mix a
+new head sample with an old camera or poll the runtime again.
+
+NG21b SHA256:
+`5B7ECAC0C210574EA66BD940E503C93209466990369585C1B221878FF644940B`.
+In `ng21b-native-aim-01/aim-motion-01`, six shots during bounded head yaw/pitch and
+controller XYZ/yaw/pitch/roll changes all receive the completed rendered basis;
+maximum component error1.493e-7. Every preserved argument/float4 lane matches.
+All six native projectiles reach the native wrapper; creation-to-consumer ray
+error is at most float roundoff, and target-axis error is7.64e-7. The native spread
+remains visible as deviation from the incoming controller basis. All29,554 camera
+credit queries return ALtrue, and660 temporary head poses return to neutral.
+`aim-tracking-loss-01` records three native shots during a700ms leased loss: zero
+redirects, identical forward/right and all other inputs, with native hits retained.
+
+`submission-proof` independently retains2,640/2,640 metadata/current uploads,
+2,629/2,629 eligible previous transforms,5,280 eye draws,2,640 eye pairs/restores
+and exact112-byte GPU instance payload. Bone header+108 used rows match; only
+unused palette tail bytes differ. All70 C++ suites pass, including independent
+chart/rotation/world-scale checks and invalid basis cases. Both normal and
+experimental builds and44-name binary audits pass. External process-only CPU
+sampling observes600 native frames/10seconds and11.120ms processCPU/nativeframe;
+this is not a controlled headset/GPU performance comparison.
+
+The earlier simulator readiness inference is refined: SteamVR logs prove that
+stationary controllers enter standby after about five minutes and lose their
+hand roles despite connected/valid raw poses. A bounded physical-pose sweep
+restores the right role; a larger bounded left/right sweep restores both. Button
+pulses alone did not wake them. No game role fallback or ownership latch was
+changed. This explains the discarded initial zero-shot trigger observations.
+One later ownership probe also produced no shots with the magazine nearly empty;
+a native left-A reload followed by the same proof produced three positive calls.
+
+Native flashlight controls were attempted through the ordinary modifier/D-pad
+and F key. Both-eye captures still show a dark tunnel and cannot establish a lit
+visual acceptance result. The copied profile currently says gamepad_preset0;
+the old input comments refer to preset3, but no new preset or control remap has
+been imposed on that unverified basis. A speculative read of player+640 using
+legacy camera-vector offsets produced non-camera values and was discarded.
+
+Remaining: tracked hand/muzzle origin and parallax, reticle/aim/effect alignment,
+other firearm families (including Helsing), equipment/flashlight controls and
+physical equipment, world collision, independent hands, other outfits/shader
+quality families, and broad visual/headset acceptance. NG21b is a scoped aiming
+checkpoint, not a claim of a complete C25 feature port.

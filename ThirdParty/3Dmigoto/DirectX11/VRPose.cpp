@@ -24,6 +24,7 @@
 #include "NativeCameraCommandCredits.h"
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
 #include "NativeCameraIdentityPackets.h"
+#include "NextGenWeaponAim.h"
 #endif
 #include "NativeBodyTurnIntent.h"
 #include "NativeVisibilityCoverage.h"
@@ -2053,6 +2054,9 @@ namespace VRPose {
 	static void InstallUpstreamCameraBasisProbe();
 	static const bool kNativeStateFollowEnabled = true;
 	static void InstallNativeStateFollow();
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    static void InstallNextGenWeaponAim();
+#endif
 	static float NativeFollowYawError(float headYaw);
 	static void CreditNativeFollowYaw(float applied);
 	static void SeedNativeFollowHistory();
@@ -2525,6 +2529,9 @@ namespace VRPose {
 
 	void UpdateVRPose()
 	{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        InstallNextGenWeaponAim();
+#endif
 		InstallDirectCameraConstructionProbe();
 		if (kNativeStateFollowEnabled)
 			InstallNativeStateFollow();
@@ -23245,6 +23252,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
 static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],unsigned long long generation,const float* bounds);
 #include "NativeWeaponPoseRuntime.inl"
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+#include "NextGenWeaponAimRuntime.inl"
+#endif
 #include "NativeWeaponLocomotion.inl"
 #include "WorldCollisionRuntime.inl"
 #endif
