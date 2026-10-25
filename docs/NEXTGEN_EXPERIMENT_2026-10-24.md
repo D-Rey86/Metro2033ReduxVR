@@ -1797,3 +1797,80 @@ initializes the matrix at+C0 and pointers at+100/+110. This is a strong CStatic
 mapping lead grounded in observed objects and constructor stores, not yet
 admission of visual/name/resource layouts. The disk executable text is packed;
 offline code analysis uses the existing identified live mapped snapshots.
+
+The scenery reader's remaining native contracts are now measured: visual slot1
+is `8AFB0` and returns visual+70; the interned name/reference layout is unchanged.
+Native resource callers load manager `FBD8A0`, cache+108, then call `7714F0` with
+an output pointer and visual-name interface. Retain/release is resource+C and
+`8BCF0`. Live lookup returns two cooked resources for three eligible nearby
+props; the resource-less trash visual is allowed. Each resource has two mesh
+parts. Loader `76FBC0` establishes resource+18 and part+18; triangle mesh table
+Common+147C60 slot12 (`32970`) copies its six local bounds from+C0. Mesh geometry
+uses flags+20 and mesh+28. Native `PxMeshQuery::getTriangle` supplies the control
+vertices, so tests do not guess index width or reconstruct mesh transforms.
+
+The scoped private cache and then the product-header reader both pass eight
+positive front/back sweeps across these four mesh parts and an empty-region
+control, within four queries per cache call. Resources/names are released after
+the borrowed scene scope. The product `NextGenStaticNative::Cache` inherits
+Legacy value storage and its exact query/culling/selection/budget implementation;
+only the native reader and resource-lifetime entry points are separately selected.
+It uses one shared local spatial result for both hands, gun and both eyes, reads
+bounds only on new resource bindings, and adds no render resources, vertex scans
+or release diagnostics. The normal reader is unchanged.
+
+NG38 private DLL is SHA256
+`EB09B845586B69011B12316E3F87B36F449A5633666FC84A58799476BD454D72`.
+Both Release builds, both44-check boundary audits and all72 C++ programs pass.
+Seventeen affected normal functions, including cache and contact functions,
+are byte-identical to NG37; the Next-Gen static reader is absent there. NG37 and
+settings are backed up before this trial. Run `ng38-static-cache-01` initializes
+the actual product cache successfully (three candidates/four mesh parts).
+An independent native `findOverlapTriangleMesh` checker passes four positive
+triangle-centroid controls and four empty-space controls, with intact canaries.
+Expected overflow on two one-result positive controls still establishes overlap;
+an overflow without a returned face cannot establish clearance.
+
+The initial live six-pose rig sequence passes1679 valid gun frames and1678 valid
+left frames without corrections or render/history errors. All70 sampled solved
+and desired poses are independently clear of both scene bodies and cached mesh
+faces; all overlap inspections are valid. Arm history1676 and watch history6720
+checks pass. Continuous positive contact/withdrawal and matched runtime cost
+remain in progress. Steam C25, original profiles and the public NG31 pin remain
+unchanged; the prior trial's delayed exit audit passes all66 originals.
+
+NG38 continuous Armory acceptance adds `near-wall-composite-withdrawal-01`:
+1679 valid corrected gun frames, all70 sampled solved poses clear of both
+scene bodies and cooked mesh faces. All70 requested poses overlap;18 include
+supplementary scenery. No overlap inspection is invalid. Left-hand and gun
+query counts stay within32; render/current-previous/history checks pass.
+Independent Armory forearm/watch reconstruction passes240 samples during
+positive left contact, maximum position error1.91e-7 and rotation1.39e-6.
+
+`left-wall-composite-01` independently checks70 actual left-hand solves:67
+overlapping targets,68 corrections, all solved poses clear with valid scene
+and mesh checks. Left-hand query maximum is8 across the full trace. Watch
+reconstruction again passes240 samples (position2.31e-7, rotation1.67e-6),
+including changed left contact. `wall-release-composite-01` then yields1679
+valid gun frames,339 corrections and70 clear sampled solutions. All57
+independently clear targets equal their solved pose exactly, without a retained
+correction. Arm and watch history checks pass in every combined sequence.
+
+The first NG38 CPU trace uses the same five native observer points reserved
+for the comparison baseline:601 calls each, gun-contact mean27.26 us /p9538.9 us.
+A separate attribution trace reports cache gather3.10 us mean /p957.3 us across
+1202 calls, and cache query0.248 us mean /p950.5 us across1524 calls. These
+subpaths are included in their parent timings and must not be added twice.
+The separate723-sample frame capture has no native timing observer attached.
+These initial traces are from the moved wall-test position and are not the
+matched baseline/candidate comparison; that comparison starts fresh from the
+same immutable isolated seed, with no native walk/turn input between load and
+the benchmark.
+
+Whole normal `.text` comparison finds exactly four changed bytes in3,362,816:
+four source line-number constants passed to `_EnterCriticalSectionPretty`,
+in three functions. The increment comes from the added include line. All other
+normal `.text` bytes are identical, in addition to the17 exact affected-function
+checks; this is not a whole-PE identity claim. No Legacy gameplay edit was made.
+The functional Armory NG38 checkpoint, symbols and settings are preserved in
+`ng38-verified-armory-baseline` before switching back to NG37 for measurement.

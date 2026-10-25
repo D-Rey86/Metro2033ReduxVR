@@ -11,6 +11,7 @@
 #include "NextGenConvexContact.h"
 #endif
 #include "WorldStaticNative.h"
+#include "NextGenStaticNative.h"
 #if defined(METRO_PHYSICAL_THROWABLES)
 #include "PhysicalThrowables.h"
 #include "PhysicalThrowableSpace.h"

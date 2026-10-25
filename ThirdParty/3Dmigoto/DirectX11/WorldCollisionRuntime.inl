@@ -6,6 +6,9 @@ static WeaponCollisionGeometry::Catalogue catalogue;
 static WorldCollisionNative::GunBinding gun;
 static WorldCollisionNative::Context native;
 static WorldStaticNative::Cache staticGeometry;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+static NextGenStaticNative::Cache nextGenStaticGeometry;
+#endif
 static WorldCollisionRig::History histories[3]; // free left, free right, gun rig
 static WorldStaticContact::Bounds roleRegions[3];
 static unsigned roleRegionFrames[3]={~0u,~0u,~0u};
@@ -88,7 +91,7 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
     // collision path that already protects walls, dynamic props and characters.
     const bool haveStaticGeometry=
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
-        !native.nextGen&&
+        native.nextGen?nextGenStaticGeometry.GatherGuarded(native,G->frame_no,region,key.scale):
 #endif
         staticGeometry.GatherGuarded(native,G->frame_no,region,key.scale);
     native.filter.knifeRig=role<2&&count==3;
@@ -104,7 +107,11 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
             WorldCollisionQuery::Query(native.scene,native.filter,proxy.geometry,pose,direction,distance,inflation,hit,blocked,limits.queries-queries);
         queries+=sceneAnswer.cost;
         if(!sceneAnswer||!haveStaticGeometry)return sceneAnswer;
-        auto answer=staticGeometry.Query(pose,proxy.geometry,direction,distance,inflation,hit,blocked,queries,limits.queries);
+        auto answer=
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+            native.nextGen?nextGenStaticGeometry.Query(pose,proxy.geometry,direction,distance,inflation,hit,blocked,queries,limits.queries):
+#endif
+            staticGeometry.Query(pose,proxy.geometry,direction,distance,inflation,hit,blocked,queries,limits.queries);
         answer.cost+=sceneAnswer.cost;return answer;
     };
     auto run=[&](){return history.Solve(G->frame_no,key,desired,proxies,count,oracle,limits);};
