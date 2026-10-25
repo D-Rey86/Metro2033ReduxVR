@@ -81,6 +81,18 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
         float modelPalm[12],wrist[12],clavicle[3];
         NativeVisualReplay::MountMultiply(current[0]+(row+1)*4,bind->palmBind[side].m,modelPalm);
         NativeVisualReplay::MountMultiply(submittedParent,modelPalm,wrist);
+        if(side==0){
+            // Constrain the free left hand before IK so its cuff and watch
+            // follow the same wrist. The gun/right-hand rig needs its own
+            // audited bounds before it can share a collision correction.
+            float bounds[6],contactParent[12],delta[12];
+            memcpy(contactParent,submittedParent,48);
+            if(VRPose::GetWorldHandBounds(unsigned(family),true,current[0],964,bounds)
+                &&VRPose::ConstrainWorldHandInEyeChart(true,contactParent,bounds,modelPalm,unsigned(family),delta)){
+                float constrained[12];NativeVisualReplay::MountMultiply(delta,wrist,constrained);
+                memcpy(wrist,constrained,48);
+            }
+        }
         for(unsigned axis=0;axis<3;++axis){const auto* b=ArmGeometry06::bodyView;
             const auto* rest=ArmGeometry06::shouldersBody[side];const auto* d=ArmGeometry06::clavicleToRestShoulder[side];
             clavicle[axis]=b[axis*4]*(rest[0]-d[0])+b[axis*4+1]*(rest[1]-d[1])+b[axis*4+2]*(rest[2]-d[2])+b[axis*4+3];

@@ -1,6 +1,7 @@
 #pragma once
 #include "WeaponCollisionGeometry.h"
 #include "WorldCollisionRig.h"
+#include "NextGenPhysicsBuild.h"
 
 // Target-specific reads stay here. The pure solver/rig code never retains or
 // dereferences engine objects. All offsets are supported-executable contracts.
@@ -43,9 +44,63 @@ struct Context {
     const unsigned char* game=nullptr;const unsigned char* physics=nullptr;
     const unsigned char* player=nullptr;void* controller=nullptr;void* capsule=nullptr;
     WorldCollisionQuery::Scene scene;WorldCollisionQuery::Filter filter;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    bool nextGen=false;
+#endif
 };
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+inline bool ReadNextGen(Context& out,const unsigned char* game,const unsigned char* physics){
+    if(!NextGenPhysicsBuild::Supported())return false;
+    __try {
+        // The camera weak reference, CCT ownership, scene and shape interfaces
+        // were traced independently of Legacy. +E0 is a rigid actor, not a shape.
+        static const unsigned char capsuleScene[]={0x4c,0x89,0x81,0xf8,0,0,0};
+        static const unsigned char readScene[]={0x48,0x8b,0x93,0xf8,0,0,0};
+        static const unsigned char bodyType[]={0x48,0x8d,0x41,0xf8,0xc3};
+        if(std::memcmp(game+0x8e3130,capsuleScene,sizeof(capsuleScene))
+            ||std::memcmp(game+0x8e34a8,readScene,sizeof(readScene))
+            ||std::memcmp(game+0x9eca0,bodyType,sizeof(bodyType))
+            ||*reinterpret_cast<const void*const*>(game+0xe49f60+3*sizeof(void*))!=game+0x9eca0)return false;
+        const auto root=*reinterpret_cast<const unsigned char*const*>(game+0xfbd820);if(!root)return false;
+        const auto holder=*reinterpret_cast<const unsigned char*const*>(root+0x38);if(!holder)return false;
+        const auto ref=*reinterpret_cast<const unsigned char*const*>(holder+0xa0);if(!ref)return false;
+        const auto object=*reinterpret_cast<const unsigned char*const*>(ref);if(!object)return false;
+        const auto player=object-0xa0;
+        if(*reinterpret_cast<const void*const*>(player+0xa0)!=ref)return false;
+        const auto wrapper=*reinterpret_cast<const unsigned char*const*>(player+0x4f8);if(!wrapper)return false;
+        auto controller=*reinterpret_cast<unsigned char*const*>(wrapper+8);if(!controller)return false;
+        if(*reinterpret_cast<const void*const*>(controller)!=game+0xe49448
+            ||*reinterpret_cast<const void*const*>(controller+0x80)!=ref)return false;
+        auto capsule=*reinterpret_cast<unsigned char*const*>(controller+0xc8);if(!capsule)return false;
+        if(*reinterpret_cast<const void*const*>(capsule)!=game+0xe5cbe0)return false;
+        const auto actor=*reinterpret_cast<const unsigned char*const*>(capsule+0xe0);if(!actor)return false;
+        if(*reinterpret_cast<const void*const*>(actor)!=physics+0x1cb860
+            ||*reinterpret_cast<const unsigned short*>(actor+0x30)!=1)return false;
+        auto shape=*reinterpret_cast<void*const*>(actor+0x28);if(!shape)return false;
+        if(*reinterpret_cast<const void*const*>(shape)!=physics+0x1ce540
+            ||*reinterpret_cast<const void*const*>(static_cast<const unsigned char*>(shape)+16)!=controller)return false;
+        Context value;value.game=game;value.physics=physics;value.player=player;value.nextGen=true;
+        value.controller=controller;value.capsule=capsule;
+        value.scene.object=*reinterpret_cast<void*const*>(capsule+0xf8);
+        value.scene.sweep=reinterpret_cast<WorldCollisionQuery::Sweep>(const_cast<unsigned char*>(physics)+0x54030);
+        value.scene.lock=reinterpret_cast<WorldCollisionQuery::Lock>(const_cast<unsigned char*>(physics)+0x4aba0);
+        value.scene.unlock=reinterpret_cast<WorldCollisionQuery::Unlock>(const_cast<unsigned char*>(physics)+0x4ac20);
+        if(!value.scene.Valid())return false;
+        value.filter.controller=controller;value.filter.playerShape=shape;
+        value.filter.controllerVtable=game+0xe49448;value.filter.playerReference=ref;
+        value.filter.shapeFlags=reinterpret_cast<WorldCollisionQuery::ShapeFlags>(const_cast<unsigned char*>(physics)+0x5cb10);
+        value.filter.shapeFilter=reinterpret_cast<WorldCollisionQuery::ShapeFilter>(const_cast<unsigned char*>(physics)+0x5bd90);
+        value.filter.bodyVtable=game+0xe49f60;value.filter.bodyReference=BodyReference;
+        value.filter.characterOwner=Character;value.filter.characterReference=CharacterReference;
+        out=value;return true;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+#endif
 inline bool Read(Context& out,const unsigned char* game,const unsigned char* physics){
     if(!game||!physics)return false;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    if(NativeGameBuild::ExperimentalNextGen())return ReadNextGen(out,game,physics);
+#endif
     __try {
         static const unsigned char rootSignature[]={0x48,0x89,0x5c,0x24,0x20,0x55,0x48,0x83,0xec,0x40};
         static const unsigned char capsuleSignature[]={0x4c,0x89,0x81,0xf8,0,0,0};

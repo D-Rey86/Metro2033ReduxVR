@@ -86,7 +86,11 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
     // Spatial/resource locks must never nest inside the PhysX scene read lock.
     // A missing/overflowed supplementary cache must not disable the native
     // collision path that already protects walls, dynamic props and characters.
-    const bool haveStaticGeometry=staticGeometry.GatherGuarded(native,G->frame_no,region,key.scale);
+    const bool haveStaticGeometry=
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        !native.nextGen&&
+#endif
+        staticGeometry.GatherGuarded(native,G->frame_no,region,key.scale);
     native.filter.knifeRig=role<2&&count==3;
     unsigned queries=0;
     auto oracle=[&](const WorldCollisionQuery::Transform& pose,const Proxy& proxy,Vec direction,float distance,float inflation,

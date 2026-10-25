@@ -33,16 +33,23 @@ static bool SweepTriangle(unsigned count,const float* triangle,const float* caps
 static bool Install(){
     auto common=reinterpret_cast<unsigned char*>(GetModuleHandleA("PhysX3Common_x64.dll"));
     if(!common)return false;
+    unsigned offset=0x41ce0,stamp=0x5374c05c,size=0x1db000;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    if(NativeGameBuild::ExperimentalNextGen()){
+        if(!NextGenPhysicsBuild::Supported())return false;
+        offset=0x37790;stamp=0x69510a8f;size=0x17d000;
+    }
+#endif
     static const unsigned char signature[]={0x4c,0x89,0x44,0x24,0x18,0x48,0x89,0x54,0x24,0x10,
         0x89,0x4c,0x24,0x08,0x55,0x57,0x41,0x55,0x41,0x56,0x41,0x57};
     __try {
         const auto dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(common);
         const auto pe=reinterpret_cast<const IMAGE_NT_HEADERS64*>(common+dos->e_lfanew);
         if(dos->e_magic!=IMAGE_DOS_SIGNATURE||pe->Signature!=IMAGE_NT_SIGNATURE
-            ||pe->FileHeader.TimeDateStamp!=0x5374c05c||pe->OptionalHeader.SizeOfImage!=0x1db000
-            ||memcmp(common+0x41ce0,signature,sizeof(signature)))return false;
+            ||pe->FileHeader.TimeDateStamp!=stamp||pe->OptionalHeader.SizeOfImage!=size
+            ||memcmp(common+offset,signature,offset==0x41ce0?sizeof(signature):14))return false;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
     SIZE_T id=0;
-    return !cHookMgr.Hook(&id,reinterpret_cast<void**>(&original),common+0x41ce0,SweepTriangle);
+    return !cHookMgr.Hook(&id,reinterpret_cast<void**>(&original),common+offset,SweepTriangle);
 }
 }

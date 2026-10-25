@@ -1438,3 +1438,73 @@ must remain closed until native ABI and ownership are audited. Static
 RTTI names for NpScene/NpShape and the exact exported geometry-query sweep
 signature are present. No collision implementation is changed or enabled
 from this initial inventory.
+
+
+NG33 collision audit (2026-10-25): the live weak-player/CCT chain retains
+actor+4F8 -> wrapper+8 -> controller+C8 -> capsule. Controller type E49448,
+capsule E5CBE0 and scene F8 were observed in the native menu and gameplay.
+Capsule+E0 is PxRigidDynamic (PhysX table1CB860), not PxShape. Its one shape
+is actor+28 (count actor+30), type1CE540, with userData equal to the current
+controller and a positive controller+80 managed-reference roundtrip.
+Scene slots87/97/98 resolve to54030/4ABA0/4AC20; shape slots19/33 resolve to
+5BD90/5CB10. The concrete type-name methods and complete native call sites
+were used for the ABI audit; SDK version strings were insufficient.
+
+Private ng33-collision-audit-01: six guarded scene sweeps returned valid
+results with intact buffer canaries and no filter faults. Eight clear versus
+embedded zero-distance controls all passed, with finite signed penetration
+and normals. The product adapter (including full executable and both PhysX
+file hashes) independently repeated all14 controls successfully. Static body
+interface E49F60 slot3 is9ECA0; its managed reference at interface+20 is the
+same retained-reference field written at79EB40 (complete object+28).
+
+The exact Common capsule/triangle leaf is37790, reached through the exported
+PxMeshQuery sweep's capsule branch1381A0 ->13838A. Its14 arguments match the
+measured Legacy leaf. A64-case synthetic plane/capsule matrix tested both
+windings, both sides, two capsule axes and four gaps: the unmodified leaf
+missed8/32 cases; the existing scoped triangle-orientation correction passed
+all32/32 with maximum travel error1.20e-7. No mesh or native actor is modified.
+
+All four captured Next-Gen outfit streams have byte-identical position,
+skin-weight and index data to the admitted Legacy collision assets. Ranger's
+42 changed byte15 values remain outside these fields. This admits reuse of
+the measured hand envelopes and compact palette maps, without adding scans,
+render resources or per-frame geometry extraction.
+
+The NG33 candidate adds a separately hashed Next-Gen collision adapter and
+uses it for the free left wrist before IK, so cuff/watch follow the same
+contact. The right-hand/gun rig and supplemental static-resource cache are
+still pending; the Legacy resource/cache adapter is explicitly skipped for
+Next-Gen. Existing Legacy guards and its full mesh-leaf signature are retained.
+Both Release configurations,44 release-boundary checks per DLL and71 C++ tests
+passed. Private trial ng33-left-contact-01 uses DLL SHA256
+52E9B5D5EC4C3307F312EBABB77CDA75BFDB4F0C025FDB0D21870CEB7FD6E571;
+runtime/visual acceptance is pending. Public launcher remains pinned NG31,
+with its exact DLL/settings backup in ng33-preinstall. This is not a release
+claim, physical-headset acceptance or complete collision parity.
+
+Original-config correction: the first NG33 trial was stopped before gameplay
+when the original-file audit found a graphics-config difference. The file
+timestamps and NVIDIA App backend log establish the earlier stock-control
+copy's first exit as the trigger: at07:53:23 local NVIDIA recorded "optimizing
+on game exit" for NextGenStockControl, then "Automatic OPS apply succeeded"
+at07:53:24.884. Both original user.cfg files were changed at12:53:25 UTC.
+This external optimizer operates outside the game's process-local profile
+isolation. The native game tests are not evidence of a new file-I/O escape.
+
+Both changed configs and Steam metadata were preserved privately in
+ng33-original-config-drift. The original AppData config was restored to
+B4021CA444519A0A503BB93BC288201C906C188E82C022BA4115DC96AD8DD721.
+A separately guarded Steam SDK repair wrote only user.cfg (no saves), verified
+its readback atF6856E5AA7ABEDEDFB7082520D16EE94A891FFCF4F7338852D33F71BB737E2A4,
+and Steam confirmed successful upload of4496 bytes, change12. All28 recovered
+Steam payloads and38 protected original files now match; only normal Steam
+LastPlayed metadata differs. Earlier post-stock unchanged-config claims are
+superseded by this explicit correction. NG31 was restored during diagnosis.
+
+The private research launcher now checks all66 protected-file expectations
+before launching and again30 seconds after exit. Continue trials through the
+existing NextGen path, which NVIDIA already records as tried for optimization;
+do not introduce another new game copy without accounting for automatic OPS.
+This check detects external configuration changes; it does not claim to
+sandbox NVIDIA App or change its global settings.
