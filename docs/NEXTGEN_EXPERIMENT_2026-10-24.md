@@ -2174,3 +2174,34 @@ the first-person assembly's parameters; they must not be silently substituted.
 Existing approved geometry, texture selection and calibration remain in charge
 of the stored model. Routing, payload and cache qualification alone do not
 establish a rendered equipment feature or physical-headset acceptance.
+
+### User-requested pause — October 25, 2026
+
+Work is paused at the committed NG42 checkpoint, source `33df93f` on
+`codex/nextgen-experimental`. The installed experimental DLL and public launcher
+pin both match the NG42 hash above. All66 protected-original checks pass again
+at pause. Legacy C25 and the separate Legacy launcher remain preserved.
+No candidate changes are pending after this checkpoint.
+
+The next implementation is the stored gas-mask renderer: use the approved
+stored mesh/material/calibration with the measured NextGen native shaders and
+state. Before implementation, finish tracing the existing equipment viewport,
+depth and coordinator ordering. Reuse the existing stereo targets, temporal
+camera packets and completed arm publications. The native glass color and
+normal passes must be accounted for; any immutable geometry/material sharing
+must have explicit validation and preserve ordinary builds. No such sharing
+API or renderer has been implemented yet.
+
+Remaining work includes native equipment state/actions, physical equipment and
+knife integration, the parked analog watch/Survival coverage, Helsing/full UI
+parity, and physical-headset acceptance. Existing collision evidence and NG42
+camera/arm/watch regression evidence remain recorded above; do not replay the
+campaign to obtain outfits or present these checks as equipment visual proof.
+
+The owned private simulator game session is left intact at pause:
+`ng42-temporal-replay-01`, PID55740, private HMD registry
+`Builds/nextgen-experimental-20261024/headset-runtime-01/openvrpaths.vrpath`.
+No probe is active. Resume by checking actual process/runtime state; do not
+assume the recorded PID still exists. Normal public launchers retain the user's
+selected runtime. No further testing or desktop operation is scheduled while
+paused.
