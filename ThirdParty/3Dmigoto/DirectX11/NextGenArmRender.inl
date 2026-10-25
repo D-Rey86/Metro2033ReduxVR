@@ -5,6 +5,7 @@ namespace NextGenArmRender {
 static NextGenArmPalette::History<108> handHistory;
 static NextGenArmPalette::History<24> sleeveHistory;
 static NextGenArmPalette::History<138> rangerHistory;
+static NextGenArmPalette::History<120> armoryHistory;
 static NativeVisualReplay::ComPtr<ID3D11Buffer> previousBuffer;
 static ID3D11Buffer* currentBuffer=nullptr;
 static ID3D11DeviceContext1* owner=nullptr;
@@ -23,7 +24,7 @@ static HandArmRetarget::Vector watchStretchAxis={};
 static double watchStretchFactor=1;
 static bool watchReady=false;
 static float nativeCurrent[2][964]={},current[2][964]={},previous[2][552]={};
-static void Invalidate(){prepared=historyReady=solved=watchReady=false;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();twistValid=false;}
+static void Invalidate(){prepared=historyReady=solved=watchReady=false;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();armoryHistory.Reset();twistValid=false;}
 static void Reset(){Invalidate();previousBuffer.Reset();currentBuffer=nullptr;owner=nullptr;resourceGeneration=0;frame=~0u;}
 static bool CopyPacket(const void* packet,const NextGenViewmodelPacket::Rig& source,const NextGenHandFamily::Profile& profile) {
     __try {
@@ -101,7 +102,7 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
         HandFingerPose::Multiply(A(nativeCurrent[0]+(layout.twists[0][1]+1)*4),bind->jointBind[1]));
     if(!HandArmAttachment::Correction(forearm,A(targets[1]),watchCorrection))return false;
     watchPivot=A(targets[1]);watchStretchAxis=stretchAxes[0][1];watchStretchFactor=stretchFactors[0][1];
-    // Ranger's casing can be in a later command packet. Derive its target at
+    // Combined-outfit casings can be in a later command packet. Derive the target at
     // that actual native draw, using this frame's solved forearm and stretch.
     if(family==HandArmFamily::Kind::Normal&&!PrepareWatch(nativeWatch))return false;
     memcpy(twist,next,sizeof(twist));twistValid=true;
@@ -156,6 +157,8 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
     if(family==HandArmFamily::Kind::Normal)
         historyReady=handHistory.Previous(previous[0],reference.instance.previous,frame,epoch,gen,recenter,retained[0])
             &&sleeveHistory.Previous(previous[1],reference.instance.previous,frame,epoch,gen,recenter,retained[1]);
+    else if(family==HandArmFamily::Kind::Armory)
+        historyReady=armoryHistory.Previous(previous[0],reference.instance.previous,frame,epoch,gen,recenter,retained[0]);
     else historyReady=rangerHistory.Previous(previous[0],reference.instance.previous,frame,epoch,gen,recenter,retained[0]);
     memcpy(current,nativeCurrent,sizeof(current));
     if(!frequency.QuadPart)QueryPerformanceFrequency(&frequency);
@@ -173,7 +176,9 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
     if(family==HandArmFamily::Kind::Normal){
         handHistory.Store(nativeCurrent[0]+4,current[0]+4,reference.instance.current,frame,epoch,gen,recenter);
         sleeveHistory.Store(nativeCurrent[1]+4,current[1]+4,reference.instance.current,frame,epoch,gen,recenter);
-    }else rangerHistory.Store(nativeCurrent[0]+4,current[0]+4,reference.instance.current,frame,epoch,gen,recenter);
+    }else if(family==HandArmFamily::Kind::Armory)
+        armoryHistory.Store(nativeCurrent[0]+4,current[0]+4,reference.instance.current,frame,epoch,gen,recenter);
+    else rangerHistory.Store(nativeCurrent[0]+4,current[0]+4,reference.instance.current,frame,epoch,gen,recenter);
     prepared=true;
 }
 // The casing and its two face geometries are a single native rigid assembly.
@@ -182,7 +187,7 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
 static bool MountWatch(ID3D11DeviceContext1* ctx,UINT count,UINT start,INT base,UINT64 vs,UINT64 ps,
     const NextGenInstanceFormat::Payload& native,float out[12]) {
     if(!solved||!prepared||frame!=G->frame_no||owner!=ctx)return false;
-    if(family==HandArmFamily::Kind::Late&&!watchReady){
+    if(family!=HandArmFamily::Kind::Normal&&!watchReady){
         if(count!=6108||vs!=0xB9ECCDBF5CCE75E3ull||ps!=0x65D3F6EB63837894ull
             ||!MatchesIKHandFamilyGeometry(ctx,start,base,count,0x407AE531C15FB3E2ull)
             ||!MatchesNextGenWatchPacket({count,start,UINT(base),sIAOffsets[1]},rig)

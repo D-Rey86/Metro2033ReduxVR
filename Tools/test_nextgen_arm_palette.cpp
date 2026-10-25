@@ -3,23 +3,23 @@
 #include <cstdio>
 #include <limits>
 static const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
-static void Ranger(){
-    float native[964]={};for(unsigned i=0;i<46;++i)std::memcpy(native+4+i*12,identity,48);
-    for(unsigned i=556;i<964;++i)native[i]=float(i);
+template<unsigned Rows,unsigned Bones> static void Combined(){
+    float native[964]={};for(unsigned i=0;i<Rows/3;++i)std::memcpy(native+4+i*12,identity,48);
+    for(unsigned i=4+Rows*4;i<964;++i)native[i]=float(i);
     for(unsigned n=0;n<40;++n){
         const float a=float(n)*.13f,c=std::cos(a),s=std::sin(a);
         const float parent[12]={c,0,s,.3f,0,1,0,-.2f,-s,0,c,.1f};
         const float target[12]={1,0,0,-.4f,0,c,-s,.15f,0,s,c,.2f};
         float palette[964];std::memcpy(palette,native,sizeof(palette));
-        assert(NextGenArmPalette::Left(palette,parent,target,23));
-        for(unsigned bone=0;bone<23;++bone)for(unsigned r=0;r<3;++r)for(unsigned col=0;col<4;++col){
+        assert(NextGenArmPalette::Left(palette,parent,target,Bones));
+        for(unsigned bone=0;bone<Bones;++bone)for(unsigned r=0;r<3;++r)for(unsigned col=0;col<4;++col){
             double actual=col==3?parent[r*4+3]:0.;
             for(unsigned k=0;k<3;++k)actual+=double(parent[r*4+k])*palette[4+bone*12+k*4+col];
             assert(std::fabs(actual-target[r*4+col])<.000001);
         }
         assert(!std::memcmp(palette,native,16));
-        assert(!std::memcmp(palette+280,native+280,(964-280)*4));
-        NextGenArmPalette::History<138> history;float prior[552]={};
+        assert(!std::memcmp(palette+4+Bones*12,native+4+Bones*12,(960-Bones*12)*4));
+        NextGenArmPalette::History<Rows> history;float prior[Rows*4]={};
         history.Store(native+4,palette+4,identity,8,2,3,4);
         assert(history.Previous(native+4,identity,9,2,3,4,prior));
         assert(!std::memcmp(prior,palette+4,sizeof(prior)));
@@ -29,14 +29,14 @@ static void Ranger(){
         assert(!std::memcmp(prior,native+4,sizeof(prior)));
     }
     float saved[964];std::memcpy(saved,native,sizeof(saved));
-    assert(!NextGenArmPalette::Left(native,identity,identity,22));
+    assert(!NextGenArmPalette::Left(native,identity,identity,Bones-1));
     assert(!std::memcmp(saved,native,sizeof(saved)));
-    native[4+22*12]=std::numeric_limits<float>::quiet_NaN();std::memcpy(saved,native,sizeof(saved));
-    assert(!NextGenArmPalette::Left(native,identity,identity,23));
+    native[4+(Bones-1)*12]=std::numeric_limits<float>::quiet_NaN();std::memcpy(saved,native,sizeof(saved));
+    assert(!NextGenArmPalette::Left(native,identity,identity,Bones));
     assert(!std::memcmp(saved,native,sizeof(saved)));
 }
 int main(){
-    Ranger();
+    Combined<138,23>();Combined<120,20>();
     float native[964]={};for(unsigned i=0;i<36;++i)std::memcpy(native+4+i*12,identity,48);
     for(unsigned i=436;i<964;++i)native[i]=float(i);
     float moved[964];std::memcpy(moved,native,sizeof(native));

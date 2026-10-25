@@ -1296,3 +1296,63 @@ All28 recovered Steam payloads still match;38/39 protected originals match, with
 Steam LastPlayed metadata the sole difference. Original C25 DLL and VR settings
 retain their accepted hashes. The next experiments must preserve this baseline.
 Physical-headset acceptance and the remaining port features are still pending.
+
+
+### NG30 Armory outfit trial (2026-10-25)
+
+NG29b DLL/settings/public pin are preserved in ng30-preinstall. The private
+normal-regression run selected Front Line through the native Chapters menu,
+overwriting only its cloned profile. Early and ready-state censuses both show
+21762 indices,4193 vertices,120 compact rows, VS B9ECCDBF5CCE75E3 and
+PS DF7E9CD75C1D1DF0. Every vertex and index byte matches the Legacy stealth_suit
+asset, including all positions/skin data; fingerprint C6FF578B96246D37 remains
+unchanged. The compiled ARM1 validator accepts both native arms with palm rows
+51/111. A byte-level180-frame trace, with native palettes changing in every
+consecutive frame, verifies all179 current/previous palette and parent pairs.
+
+A300-frame wrist census has one Armory hand, one digital casing, two750-index
+passes and one2628-index pass per frame. The captured casing and hand camera63,
+projection22, viewport and geometry bindings are byte-identical. Ready-state
+casing geometry remains407AE531C15FB3E2. The standalone packet validator passes
+using the actual casing tuple from its capture receipt. Its initial invocation
+used the earlier census's1680-byte instance offset; this later packet uses1904.
+Correcting that private test input required no product change. The actual draw
+path reads the current offset and never reuses either captured value.
+
+NG30 adds only the measured Armory profile,20-bone left island and dedicated
+120-row history, using the accepted combined-clothing/wrist implementation.
+The Legacy geometry table and other family transforms remain unchanged. Both
+release builds, both44-name audits, all71 C++ checks and actual-packet checks
+pass. Trial DLL623FBBBC70B4D31EE479E6F21F35C2AE28EF1C9399ED48E2133869A11788C40C.
+First left-motion proof:1080 solves,2160 eye draws,1080 restores,1079 exact
+history transitions, zero errors; max left-palm component error2.69e-7. Further
+runtime/visual qualification is pending; public launcher remains pinned NG29b.
+
+
+NG30 Armory acceptance: left/right motion each1080 solves,2160 eye draws,
+1080 restores and1079 exact palette-history transitions, zero errors. Actual
+3856/3888-byte GPU arm buffers match expected full bytes. The watch sweep
+qualifies3600 submissions/7200 eye draws/3596 history transitions, zero errors;
+independent oracle position<=1.78e-7, rotation<=1.86e-6. Casing and three active
+face passes retain exact GPU instance data and native palette bindings. The
+60-index visibility pass is absent in this scene, so no acceptance is claimed
+for its Armory rendering.
+
+Combined arm/wrist loss probes share the existing single diagnostic session.
+Each controller's raw invalid control is positive; arm history is exact across
+389 pairs on each side. Left wrist3596 submissions/3592 history transitions;
+right wrist3600/3596; zero errors including recovery and native fallback.
+Extended/raised captures reach forearm scale1.45682,3597 submissions/7194 views
+and zero errors; maximum oracle position component error3.22e-7. Both-eye raised
+wrist and extended-arm images were inspected. Loading three full BMP images in
+one tool response exceeded its IPC size; the saved evidence was unchanged and
+was inspected in smaller batches.
+
+NG30 is accepted, installed and pinned to the public experimental launcher.
+Normal/Ranger transformation branches and Legacy geometry identities are
+unchanged by this profile extension; their existing cases remain covered by the
+passing71-test suite. This is not a new physical-headset acceptance. All28
+recovered Steam payloads still match, with38/39 protected originals matching
+and only Steam LastPlayed metadata differing. NG29b remains in ng30-preinstall;
+the accepted NG30 DLL/settings/pin are preserved in ng31-preinstall before the
+opening-outfit investigation. No public save profile has been reseeded.
