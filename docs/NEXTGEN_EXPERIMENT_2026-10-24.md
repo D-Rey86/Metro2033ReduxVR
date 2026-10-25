@@ -1415,3 +1415,26 @@ unchanged.28/28 recovered Steam payloads still match; protected originals38/39
 with only Steam LastPlayed metadata differing. All four audited clothing
 families are now admitted; Survival analog watch, other missing features and
 physical-headset qualification remain pending.
+
+
+NG32 analog-watch candidate is preserved separately at commit6b4ac25 on
+codex/nextgen-analog-watch-wip. It has positive opening Survival and digital
+regression evidence, but later Survival outfit coverage remains pending.
+The installed DLL has been restored to accepted NG31 and verified against
+the unchanged public launcher hash pin. Existing chapter saves work and
+remain the fixtures for the main port. Their restored Spartan state does
+not provide an analog watch; the user may obtain Survival saves later.
+The campaign playthrough for this narrow coverage stopped at the user's
+correction. No jump or movement code changed. The WIP branch records the
+private input-wake diagnosis and matching-checkpoint stock/VR jump controls.
+
+Collision port investigation: both Next-Gen PhysX modules report3.3.1.0 but
+are different binaries. Next-Gen PhysX3_x64.dll SHA256
+ADA727A288FB03796688AD556771043D76C1D705C97C96AD5CDF49DB29DA0EFB
+(timestamp69510A91,size22D000); Common SHA256
+5387104AA55517AA6CAEAA11EC3E3EA6F50601C9FB87D18939671E0155DC5319
+(timestamp69510A8F,size17D000). Existing Legacy scene/type/function guards
+must remain closed until native ABI and ownership are audited. Static
+RTTI names for NpScene/NpShape and the exact exported geometry-query sweep
+signature are present. No collision implementation is changed or enabled
+from this initial inventory.
