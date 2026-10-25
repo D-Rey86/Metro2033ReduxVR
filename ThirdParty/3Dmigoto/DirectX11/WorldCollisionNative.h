@@ -199,6 +199,9 @@ inline bool HudBounds(const Context& context,const WeaponCollisionGeometry::Cata
 }
 struct GunBinding {
     ModelBinding models[17];std::uintptr_t identity=0;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    const void* weaponReference=nullptr;
+#endif
 };
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
 inline bool GunBoundsNextGen(const Context& context,const WeaponCollisionGeometry::Catalogue& catalogue,
@@ -243,7 +246,7 @@ inline bool GunBoundsNextGen(const Context& context,const WeaponCollisionGeometr
             minimum={(std::min)(minimum.x,low.x),(std::min)(minimum.y,low.y),(std::min)(minimum.z,low.z)};
             maximum={(std::max)(maximum.x,high.x),(std::max)(maximum.y,high.y),(std::max)(maximum.z,high.z)};
         }
-        cache.identity=std::uintptr_t(identity);return true;
+        cache.identity=std::uintptr_t(identity);cache.weaponReference=reference;return true;
     }__except(1){cache=GunBinding{};return false;}
 }
 #endif

@@ -446,6 +446,9 @@ namespace VRPose {
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
     bool GetNextGenControllerWeaponAffine(const float nativePalm[12], float out[12], uint64_t *epoch);
     void NoteNextGenWeaponMounted(bool mounted, uint64_t epoch, const float *affine=nullptr);
+    void ConstrainNextGenWorldWeapon(float affine[12],const float palm[12],uint64_t generation,const float bounds[6]);
+    bool GetNextGenWorldWeaponContact(unsigned frame,uint64_t cameraEpoch,float out[12],const void** weaponReference);
+    bool GetNextGenWorldHandBounds(unsigned family,const float* rows,unsigned bones,const float parent[12],float out[6]);
     const void *GetNextGenNativeCommandPacket();
     bool CopyNextGenNativeBoneConstants(void *current,void *previous,unsigned rows);
     bool GetNextGenNativeCommandShaders(uint64_t effect, unsigned variant, void **vs, void **ps);

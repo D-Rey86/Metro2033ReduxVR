@@ -71,5 +71,30 @@ int main(){
     float delta[3];assert(!NextGenWeaponAim::RenderedTranslation(bad,identity,eye,delta));
     assert(!NextGenWeaponAim::RenderedTranslation(identity,identity,nullptr,delta));
     assert(!NextGenWeaponAim::RenderedTranslation(identity,identity,eye,nullptr));
-    puts("NextGen weapon aim basis checks passed");
+    // Independent desired/blocked world frames. The same local muzzle point
+    // must land in the blocked frame, including noncommuting rotations and
+    // world positions large enough to expose accidental camera subtraction.
+    for(unsigned n=0;n<40;++n){
+        const float angle=float(n)*.11f,c=std::cos(angle),s=std::sin(angle);
+        const float desired[12]={c,-s,0,214.5f,s,c,0,-12.25f,0,0,1,-150.75f};
+        const float blocked[12]={1,0,0,214.3f,0,c,-s,-12.1f,0,s,c,-150.4f};
+        float inverse[12],contact[12];assert(NativeVisualReplay::MountInverse(desired,inverse));
+        NativeVisualReplay::MountMultiply(blocked,inverse,contact);
+        const double local[3]={.08+double(n)*.002,-.12,.6};
+        float origin[4]={},actual[4],alias[4];double expected[3]={};
+        const unsigned fourth=0x7fc01234u;std::memcpy(origin+3,&fourth,4);
+        for(unsigned row=0;row<3;++row){double world=desired[row*4+3];expected[row]=blocked[row*4+3];
+            for(unsigned k=0;k<3;++k){world+=desired[row*4+k]*local[k];expected[row]+=blocked[row*4+k]*local[k];}
+            origin[row]=float(world);
+        }
+        assert(NextGenWeaponAim::ContactOrigin(origin,contact,actual));
+        for(unsigned row=0;row<3;++row)assert(std::fabs(actual[row]-expected[row])<.00012);
+        assert(!std::memcmp(actual+3,&fourth,4));std::memcpy(alias,origin,sizeof(alias));
+        assert(NextGenWeaponAim::ContactOrigin(alias,contact,alias));assert(!std::memcmp(alias,actual,sizeof(alias)));
+        const float sentinel[4]={11,22,33,44};std::memcpy(actual,sentinel,sizeof(actual));
+        assert(!NextGenWeaponAim::ContactOrigin(origin,shear,actual));assert(!std::memcmp(actual,sentinel,sizeof(actual)));
+        assert(!NextGenWeaponAim::ContactOrigin(nullptr,contact,actual));
+        assert(!NextGenWeaponAim::ContactOrigin(origin,contact,nullptr));
+    }
+    puts("NextGen weapon aim and matching world-contact checks passed");
 }

@@ -2,6 +2,17 @@
 #include "ControllerGripPose.h"
 
 namespace NextGenWeaponAim {
+// Apply only the matching completed render's world contact. Native float4's
+// fourth lane is opaque and is preserved, including when input/output alias.
+inline bool ContactOrigin(const float origin[4],const float correction[12],float out[4]){
+    if(!origin||!out||!ControllerGripPose::Rigid(correction)
+        ||!NativeVisualReplay::MountFinite(origin,3))return false;
+    float result[4];std::memcpy(result,origin,sizeof(result));
+    for(unsigned r=0;r<3;++r)result[r]=correction[r*4]*origin[0]+correction[r*4+1]*origin[1]
+        +correction[r*4+2]*origin[2]+correction[r*4+3];
+    if(!NativeVisualReplay::MountFinite(result,3))return false;
+    std::memcpy(out,result,sizeof(result));return true;
+}
 // C = V_rendered * inverse(V_native). The native camera point is therefore
 // C.translation in rendered-eye space. The central rendered camera is -eye
 // in that space. Rotate their DIFFERENCE into world space; do not subtract

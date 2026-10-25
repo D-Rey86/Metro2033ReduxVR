@@ -1546,7 +1546,7 @@ The contact watch observation passed4503 instances/9006 eye draws with zero
 metadata, history, target or child-part errors. An independent240-sample
 native-to-solved-forearm attachment oracle measured maximum position error
 2.11e-7 and rotation component error1.21e-6. GPU readback matched both complete
-arm constant buffers and all six digital-watch instance passes exactly; watch
+arm constant buffers and all five qualified digital-watch instance passes exactly; watch
 draws retained native palette bindings. Explicit positive tracking-loss controls
 confirmed invalid tracked poses for each side. Both loss observations passed390
 arm frames/389 identity transitions with no history mismatch, plus4500 watch
@@ -1558,6 +1558,47 @@ HMD. Other outfit contact runtime coverage, gun/right contact, supplementary
 static resources and physical-headset/performance acceptance remain pending.
 The public launcher stays pinned to NG31 while that work continues. No added
 query, render resource or scene scan was needed for the whole-island correction.
+The earlier six-key watch GPU observation also included the collimator's60-index
+reticle; it is extra coverage, not a sixth watch pass. The qualified watch
+observer distinguishes the font shader from that reticle.
+
+NG35 withdrawal rejection (2026-10-25): the private shared-gun candidate
+SHA256 591A35B651CB211069365EFF2C3D9916F2657E3AB706EFA380529BAD52315DC8
+passed opening-outfit clear, held-wall/rotation, rendered-shot, GPU instance,
+arm/watch history, and both tracking-loss controls. It is **not accepted**:
+a continuous nine-second pullback left the solved gun pose stationary after
+the requested pose became clear. Independent native zero-distance queries in
+all six directions confirmed that clear target. The original 32-query solver
+used only two queries per affected frame, so budget exhaustion does not explain
+this failure. The failed binary, source patch and traces remain private under
+`Builds/nextgen-experimental-20261024`; NG33b was restored immediately and its
+exact DLL hash verified. All 66 protected-original checks pass. An unchanged
+NG35 reproduction is collecting the exact native sweep/hit tuple before any
+further product change. Public launcher pin remains NG31; Legacy/C25 is intact.
+
+NG35 withdrawal root cause: replaying the captured held poses inside the native
+scene read lock reproduces the stall for31/31 inputs. A dynamic convex shape,
+not the static triangle wall, supplies zero-depth initial hits with normal
+equal to minus the requested direction. Native `PxGeometryQuery::overlap` and
+`computePenetration`, using the audited shape geometry/local pose and rigid
+actor global pose, independently report approximately5.7 mm of actual overlap.
+Therefore the earlier six-direction zero-distance sweep checks cannot prove
+convex clearance: this runtime can return a zero-depth overlap or omit it from
+the scene sweep. The native capsule/convex leaf is Common+138A20; the exported
+penetration function is Common+115700. Both are separately fingerprinted.
+
+A private read-only local-solver experiment scopes a correction exclusively to
+its own queries: when the convex leaf returns a zero-depth initial MTD hit,
+reuse the exact current capsule/pose and the leaf's convex geometry/pose to ask
+the native penetration function for its depth/normal. No guessed margin, mesh,
+actor or transform change is used. All31 exact inputs were run disabled,
+enabled, then disabled again within one held scene lock per case. Both disabled
+results are exactly identical in31/31 cases. The enabled run recovers out of
+the overlap and reaches the clear withdrawal targets; the native hook bytes
+were restored exactly after the experiment. Evidence is
+`ng35-withdrawal-trace-01/replay-old-aba-02`. No product correction is installed
+yet; NG33b has been restored again after tracing. The product adaptation still
+needs explicit query-budget accounting, release checks and runtime coverage.
 
 NG34 gun-bounds audit in progress (2026-10-25): read-only tracing found the
 native HUD update254DE0 (shared child253DA0), with the new third transform at
@@ -1593,3 +1634,57 @@ reader is not yet wired to the Next-Gen render mount or firing origin, and no
 new functional collision build has been installed. The next step is one shared
 rig correction with matching render/shot history and independent-left regression
 coverage; normal/experimental Release builds will be checked for that candidate.
+
+NG36b convex-contact checkpoint (2026-10-25; acceptance in progress): the
+experimental DLL is SHA256
+`F81312D65F9809976E67276B0D5B65455166DC5C328D158F23A58CF2E2577AB2`.
+The shared gun/right-hand envelope now uses the separately audited Next-Gen
+bounds reader before eye-chart conversion. One world correction supplies the
+gun, attachments, right arm and matching rendered-shot snapshot. The left
+island retains independent contact and forearm-derived watch transport.
+
+The convex refinement calls the original native leaf once, then asks native
+penetration only for a scoped zero-depth initial MTD result. Every attempted
+penetration query, including misses, counts against the same 32-query solve
+budget. Its TLS stack pointer is restored with `__finally` for native faults.
+Ordinary game queries and the Legacy path do not acquire this scope. Both
+normal and experimental Release builds and their 44 boundary checks pass;
+all 72 C++ programs pass, including 140 new convex/budget checks. Twelve
+affected normal-build functions are byte-identical to the prior normal build;
+this is not a whole-binary identity claim.
+
+The first candidate trial was stopped after a private diagnostic crash. That
+diagnostic had used the wrong scene-overlap callback ABI. Native disassembly
+and passive game calls establish 32-byte overlap hits, a 64-byte native buffer
+prefix, six scene-call arguments and touch classification. Corrected positive
+and negative controls on unchanged NG33b both pass with intact canaries. The
+candidate was restored only after those controls. This crash is not accepted
+as evidence against, or in favor of, product collision behavior.
+
+Run `ng36b-convex-contact-02` then passed actual product-adapter replay of all
+31 captured failure inputs. Independent scene overlap reports no hit at all
+31 solved poses; total cost is at most six queries, without budget limitation.
+Continuous rotation, neutral contact and withdrawal yielded 1681 valid gun
+frames, 1491 corrected frames, no duplicates or publication errors, and a
+maximum of 32 queries. All 71 independently sampled solved poses were clear;
+all eight sampled clear targets equal the desired pose exactly. Opening arm
+palettes, bindings and 1560 previous/current history pairs passed that run.
+
+Eight held-contact shots each dispatched one original firing call, preserved
+the native tuple and opaque fourth lanes, matched rendered basis exactly, and
+matched the contact-corrected origin within 1.69e-5 world units. A clear-space
+sequence passed 1201 valid gun frames with no correction or byte changes.
+GPU readbacks match all 12 qualified gun/attachment passes, opening arm CB8
+and CB13, and all five proper watch passes exactly. Both raw controller-loss
+controls pass 390 arm-history pairs and 4500 watch-history checks without
+error. These are private-HMD results, not physical-headset acceptance.
+
+Performance remains unaccepted: the first native timing observer crashed on
+the NG33b baseline before returning measurements. Its local CModule owners
+were not retained by the timer closure. A disposable native target reproduces
+termination without retained owners and completes with retained owners under
+the same explicit garbage-collection control. The timing observer now retains
+compiled callbacks for its full script lifetime; matched measurements remain
+to be collected. All 66 protected-original checks passed after the baseline
+diagnostic exit. Public launcher remains pinned to NG31 and Steam C25 remains
+unchanged. No release assets or original saves were modified.

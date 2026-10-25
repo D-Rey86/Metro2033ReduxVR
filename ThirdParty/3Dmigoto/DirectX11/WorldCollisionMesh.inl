@@ -13,6 +13,40 @@ struct Scope {
     Scope():previous(active){active=true;}
     ~Scope(){active=previous;}
 };
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+using ConvexSweep=bool(*)(const void*,const WorldCollisionQuery::Transform*,const float*,
+    const WorldContact::Vec*,float,WorldCollisionQuery::Hit*,const unsigned short*,float);
+using Penetration=bool(*)(WorldContact::Vec*,float*,const void*,const WorldCollisionQuery::Transform*,
+    const void*,const WorldCollisionQuery::Transform*);
+static ConvexSweep originalConvex=nullptr;
+static Penetration convexPenetration=nullptr;
+static __declspec(thread) NextGenConvexContact::Query* convexQuery=nullptr;
+static bool SweepConvex(const void* geometry,const WorldCollisionQuery::Transform* pose,const float* capsule,
+    const WorldContact::Vec* direction,float distance,WorldCollisionQuery::Hit* hit,const unsigned short* flags,float inflation){
+    const bool result=originalConvex(geometry,pose,capsule,direction,distance,hit,flags,inflation);
+    auto* query=convexQuery;
+    if(result&&active&&query&&flags&&(*flags&0x200)&&hit&&hit->distance==0&&inflation==0
+        &&geometry&&*static_cast<const unsigned*>(geometry)==4&&pose&&capsule
+        &&capsule[6]==query->capsule.radius){
+        auto penetration=[&](WorldContact::Vec& normal,float& depth){
+            return convexPenetration(&normal,&depth,&query->capsule,&query->pose,geometry,pose);
+        };
+        query->Refine(*hit,penetration);
+    }
+    return result;
+}
+static WorldCollisionQuery::Answer QueryNextGen(const WorldCollisionQuery::Scene& scene,WorldCollisionQuery::Filter& filter,
+    const WorldCollisionQuery::Capsule& capsule,const WorldCollisionQuery::Transform& pose,WorldContact::Vec direction,
+    float distance,float inflation,WorldCollisionQuery::Hit& hit,bool& blocked,unsigned budget){
+    NextGenConvexContact::Query query(capsule,pose,budget);
+    auto* previous=convexQuery;convexQuery=&query;
+    // The enclosing native adapter catches access faults. /EHsc does not
+    // unwind C++ guards for SEH: clear this stack pointer explicitly on faults.
+    __try {
+        return query.Complete(WorldCollisionQuery::Query(scene,filter,capsule,pose,direction,distance,inflation,hit,blocked,budget));
+    }__finally {convexQuery=previous;}
+}
+#endif
 static bool SweepTriangle(unsigned count,const float* triangle,const float* capsule,
     const float* direction,float distance,const unsigned* cached,unsigned short* outFlags,
     float* hitDistance,float* normal,float* position,unsigned* index,
@@ -49,6 +83,22 @@ static bool Install(){
             ||pe->FileHeader.TimeDateStamp!=stamp||pe->OptionalHeader.SizeOfImage!=size
             ||memcmp(common+offset,signature,offset==0x41ce0?sizeof(signature):14))return false;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    if(offset==0x37790){
+        static const unsigned char convexSignature[]={0x48,0x8b,0xc4,0x55,0x53,0x56,0x57,0x41,0x55,0x41,0x56,0x41,0x57};
+        if(memcmp(common+0x138a20,convexSignature,sizeof(convexSignature))
+            ||GetProcAddress(reinterpret_cast<HMODULE>(common),"?computePenetration@PxGeometryQuery@physx@@SA_NAEAVPxVec3@2@AEAMAEBVPxGeometry@2@AEBVPxTransform@2@23@Z")
+                !=reinterpret_cast<FARPROC>(common+0x115700))return false;
+        convexPenetration=reinterpret_cast<Penetration>(common+0x115700);
+        SIZE_T id=0;
+        if(cHookMgr.Hook(&id,reinterpret_cast<void**>(&original),common+offset,SweepTriangle))return false;
+        SIZE_T convexId=0;
+        if(cHookMgr.Hook(&convexId,reinterpret_cast<void**>(&originalConvex),common+0x138a20,SweepConvex)){
+            cHookMgr.Unhook(id);original=nullptr;return false;
+        }
+        return true;
+    }
+#endif
     SIZE_T id=0;
     return !cHookMgr.Hook(&id,reinterpret_cast<void**>(&original),common+offset,SweepTriangle);
 }

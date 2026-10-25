@@ -1,6 +1,9 @@
 // Exact Next-Gen normal-firearm seam. No legacy installer/resolver is enabled.
 static SRWLOCK sNextGenAimLock=SRWLOCK_INIT;
-struct NextGenAimSnapshot {unsigned frame=~0u;uint64_t epoch=0;float forward[3]={},right[3]={},translation[3]={};};
+struct NextGenAimSnapshot {
+    unsigned frame=~0u;uint64_t epoch=0;float forward[3]={},right[3]={},translation[3]={};
+    float worldContact[12]={};const void* weaponReference=nullptr;bool contact=false;
+};
 static NextGenAimSnapshot sNextGenAim;
 void NoteNextGenWeaponMounted(bool mounted,uint64_t epoch,const float *affine) {
     NextGenAimSnapshot next;
@@ -11,12 +14,12 @@ void NoteNextGenWeaponMounted(bool mounted,uint64_t epoch,const float *affine) {
             && NextGenWeaponAim::RenderedTranslation(G->vrCachedView3x4,G->vrViewCorrection3x4,
                 G->vrEyeOffsetView[0],next.translation)) {
             next.frame=G->frame_no;next.epoch=epoch;
+            next.contact=GetNextGenWorldWeaponContact(next.frame,epoch,next.worldContact,&next.weaponReference);
         }
     }
     AcquireSRWLockExclusive(&sNextGenAimLock);sNextGenAim=next;ReleaseSRWLockExclusive(&sNextGenAimLock);
 }
-static bool NextGenAimBasis(float forward[3],float right[3],float translation[3]) {
-    NextGenAimSnapshot snapshot;
+static bool NextGenAimForShot(NextGenAimSnapshot& snapshot) {
     AcquireSRWLockShared(&sNextGenAimLock);snapshot=sNextGenAim;ReleaseSRWLockShared(&sNextGenAimLock);
     if (!NativeGameBuild::ExperimentalNextGen() || !G->vrCachedViewValid
         || snapshot.frame>G->frame_no || G->frame_no-snapshot.frame>1
@@ -29,8 +32,12 @@ static bool NextGenAimBasis(float forward[3],float right[3],float translation[3]
     // matching camera/aim snapshot. Mixing a newer head sample with an older
     // view introduces a head-velocity-dependent steering error.
     float tracked[12];if(!ReadWeaponBarrelPose(tracked))return false;
-    std::memcpy(forward,snapshot.forward,12);std::memcpy(right,snapshot.right,12);
-    std::memcpy(translation,snapshot.translation,12);return true;
+    return true;
+}
+static bool NextGenShotWeapon(const void* reference,const void* anchor){
+    if(!reference||!anchor)return false;
+    __try{return *static_cast<const void*const*>(reference)==anchor;}
+    __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 static bool NextGenLocalShot(const void *reference) {
     void *player=nullptr;
@@ -51,15 +58,19 @@ static void __fastcall NextGenSpread(void *handler,const float *origin,const flo
     const float *right,float spread,void *parameters,void *modifier,void *player,
     void *weapon,unsigned a10,unsigned a11,unsigned a12) {
     __declspec(align(16)) float forwardVR[4]={},rightVR[4]={},originVR[4]={};
-    float translation[3];
+    NextGenAimSnapshot snapshot;
     if (direction && right && origin && NativeVisualReplay::MountFinite(origin,3)
-        && NextGenLocalShot(player) && NextGenAimBasis(forwardVR,rightVR,translation)) {
+        &&NextGenLocalShot(player)&&NextGenAimForShot(snapshot)
+        &&(!snapshot.contact||NextGenShotWeapon(weapon,snapshot.weaponReference))) {
         // Preserve the native firearm/pellet offset and homogeneous lanes.
-        // Add only the matching render's central-camera translation, as in
-        // Legacy. Native spread, effects, collision and damage keep ownership.
+        // Add the matching render's central-camera translation, then its
+        // admitted world contact, as in Legacy. Native spread, effects,
+        // collision and damage keep ownership.
         std::memcpy(originVR,origin,sizeof(originVR));
-        for(unsigned i=0;i<3;++i)originVR[i]+=translation[i];
-        if(NativeVisualReplay::MountFinite(originVR,3)) {
+        for(unsigned i=0;i<3;++i)originVR[i]+=snapshot.translation[i];
+        if(NativeVisualReplay::MountFinite(originVR,3)
+            &&(!snapshot.contact||NextGenWeaponAim::ContactOrigin(originVR,snapshot.worldContact,originVR))) {
+            std::memcpy(forwardVR,snapshot.forward,12);std::memcpy(rightVR,snapshot.right,12);
             forwardVR[3]=direction[3]; rightVR[3]=right[3];
             origin=originVR;direction=forwardVR;right=rightVR;
         }

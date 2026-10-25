@@ -97,7 +97,11 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
         WorldCollisionQuery::Hit& hit,bool& blocked){
         native.filter.blade=proxy.blade;
         if(queries==limits.queries)return WorldCollisionQuery::Answer(false,false,0,true);
-        const auto sceneAnswer=WorldCollisionQuery::Query(native.scene,native.filter,proxy.geometry,pose,direction,distance,inflation,hit,blocked,limits.queries-queries);
+        const auto sceneAnswer=
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+            native.nextGen?WorldCollisionMesh::QueryNextGen(native.scene,native.filter,proxy.geometry,pose,direction,distance,inflation,hit,blocked,limits.queries-queries):
+#endif
+            WorldCollisionQuery::Query(native.scene,native.filter,proxy.geometry,pose,direction,distance,inflation,hit,blocked,limits.queries-queries);
         queries+=sceneAnswer.cost;
         if(!sceneAnswer||!haveStaticGeometry)return sceneAnswer;
         auto answer=staticGeometry.Query(pose,proxy.geometry,direction,distance,inflation,hit,blocked,queries,limits.queries);
@@ -167,6 +171,39 @@ void SetWorldCollisionWeaponScale(float scale){
 static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],unsigned long long generation,const float* bounds){
     WorldCollisionRuntime::Weapon(affine,palm,generation,bounds);
 }
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+void ConstrainNextGenWorldWeapon(float affine[12],const float palm[12],uint64_t generation,const float bounds[6]){
+    if(NativeGameBuild::ExperimentalNextGen()&&affine&&palm&&bounds)
+        WorldCollisionRuntime::Weapon(affine,palm,generation,bounds);
+}
+bool GetNextGenWorldWeaponContact(unsigned frame,uint64_t cameraEpoch,float out[12],const void** weaponReference){
+    using namespace WorldCollisionRuntime;
+    if(!out||!weaponReference||!NativeGameBuild::ExperimentalNextGen()||frame!=G->frame_no
+        ||!cameraEpoch||cameraEpoch!=uint64_t(CameraCreditAdapter::Epoch()))return false;
+    EquipmentSnapshot snapshot;if(!GetEquipmentSnapshot(snapshot))return false;
+    bool valid=false;AcquireSRWLockShared(&lock);
+    const auto& history=histories[2];WorldCollisionRig::Identity key;
+    if(contextFrame==frame&&contextValid&&native.nextGen&&gun.weaponReference
+        &&history.valid&&history.changed&&history.frame==frame
+        &&Key(2,gun.identity,snapshot,key)&&history.identity==key){
+        memcpy(out,history.correction.m,48);*weaponReference=gun.weaponReference;valid=true;
+    }
+    ReleaseSRWLockShared(&lock);return valid;
+}
+bool GetNextGenWorldHandBounds(unsigned family,const float* rows,unsigned bones,const float parent[12],float out[6]){
+    using namespace WorldCollisionRuntime;
+    if(!NativeGameBuild::ExperimentalNextGen()||family>=4||!rows||!bones||bones>128||!parent||!out)return false;
+    Affine transform;memcpy(transform.m,parent,48);if(!HandFingerPose::Finite(transform))return false;
+    bool valid=false;AcquireSRWLockExclusive(&lock);
+    __try {if(Allowed()&&Initialize()){
+        const auto* asset=handAssets[family][1];Vec lo,hi;const std::uint32_t visible[]={~0u,~0u,~0u,~0u};
+        if(asset&&WeaponCollisionGeometry::Bounds(*asset,rows,bones,12,visible,transform,lo,hi)){
+            const float bounds[]={lo.x,lo.y,lo.z,hi.x,hi.y,hi.z};memcpy(out,bounds,sizeof(bounds));valid=true;
+        }
+    }}__finally {ReleaseSRWLockExclusive(&lock);}
+    return valid;
+}
+#endif
 static void ConstrainWorldWeaponPoint(float point[3]){
     using namespace WorldCollisionRuntime;
     if(!point||!Allowed())return;

@@ -34,6 +34,17 @@ static uint64_t cameraEpoch=0;
 static float affine[12]={};
 static bool mounted=false, preHandDraw=false, exhausted=false, aimPublished=false;
 
+static bool RightBounds(const NextGenNativeHandReference& reference,float out[6]){
+    const auto* profile=NextGenHandFamily::Get(reference.hand.family);if(!profile)return false;
+    const auto& p=reference.rig.hands;
+    if(p.rows!=profile->rows||!p.current||p.current>32768-p.rows*16)return false;
+    __try {
+        const auto* packet=static_cast<const BYTE*>(VRPose::GetNextGenNativeCommandPacket());
+        return packet&&VRPose::GetNextGenWorldHandBounds(unsigned(reference.hand.family),
+            reinterpret_cast<const float*>(packet+p.current),p.rows/3,reference.instance.current,out);
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+
 static void ClearHistories() {
     for(const auto &entry:histories) {
         entry.first.vertices->Release(); entry.first.indices->Release(); entry.first.layout->Release();
@@ -76,9 +87,13 @@ public:
             const auto &reference=sNextGenNativeHandReference;
             if(reference.owner==ctx && reference.frame==frame && reference.generation==uint64_t(gen)) {
                 float head[12],inverseView[12];
-                mounted=VRPose::GetNextGenControllerWeaponAffine(reference.palm,head,&cameraEpoch)
-                    && ControllerWeaponMount::InFirstEyeChart(head,G->vrEyeOffsetView[0],head)
-                    && NativeVisualReplay::MountInverse(G->vrViewCorrection3x4,inverseView);
+                mounted=VRPose::GetNextGenControllerWeaponAffine(reference.palm,head,&cameraEpoch);
+                if(mounted){
+                    float bounds[6];if(RightBounds(reference,bounds))
+                        VRPose::ConstrainNextGenWorldWeapon(head,reference.palm,reference.generation,bounds);
+                    mounted=ControllerWeaponMount::InFirstEyeChart(head,G->vrEyeOffsetView[0],head)
+                        &&NativeVisualReplay::MountInverse(G->vrViewCorrection3x4,inverseView);
+                }
                 if(mounted) NativeVisualReplay::MountMultiply(inverseView,head,affine);
             } else preHandDraw=true;
             if(!preHandDraw&&cameraEpoch)NextGenArmRender::Begin(ctx,device,reference,affine,cameraEpoch,mounted);
