@@ -1986,3 +1986,81 @@ not visual equipment acceptance. NG39 is installed and pinned in the public
 experimental launcher; profiles and selected runtime are retained. The previous
 NG38 run's delayed exit audit passes all66 protected originals. Physical equipment,
 knife, other outstanding features and physical-headset acceptance remain work.
+
+### NG40 arm attachment publication and native equipment render audit
+
+The normal-outfit NG39 control observes660 completed arm solves,660 valid body
+snapshots and660 matching body epochs, but zero calls publishing arm equipment.
+The Next-Gen arm path omitted the publication made by the accepted Legacy path.
+NG40 supplies both completed arm frames to the existing equipment store. As in
+Legacy, rigid attachment frames are retained before sleeve pronation, while
+positions and deformation use the completed IK stretch. Publication occurs only
+after both skins and the required watch attachment succeed. Existing frame,
+recenter, body epoch, reference and view generation checks remain authoritative.
+There are no additional device queries, physics queries, hierarchy searches,
+render surfaces, logging or per-frame allocations. This does not enable native
+equipment actions or the still-unported cached equipment renderer.
+
+Both Release configurations and their44-check development boundaries pass.
+The entire3,362,816-byte normal `.text` section is byte-identical to NG39.
+Existing arm equipment mount, wrist-pronation and equipment attachment programs
+pass73,091,23,509 and102,217 checks respectively. The wrist program requires the
+shipped arm rig in its working directory; its initial invocation without that
+fixture fails at the asset-presence check and is not a product failure.
+
+NG40 DLL SHA256 is
+`80AA38B338FB311487CF5A4C2D95C9AF9F15F61DB895953FE8450072AAEE9CBE`;
+PDB SHA256 is
+`9297A03D3C2BAA2F7491F595F32C97217169202A92EB8E159B1630FBCA4CA43D`.
+`ng40-preinstall` retains NG39 DLL/PDB/settings and the public launcher/notes.
+The publication observer checks841 frames per arm with exact rigid/deformed
+frame agreement, maximum endpoint error9.47e-8 native units and no identity or
+store errors. A second combined run checks1379 frames per arm with endpoint
+error below8.15e-8. Neither observation alone establishes rendered equipment.
+
+The initial broad regression invocation used an opening-outfit observer on a
+normal-outfit save: its21252-index and126-row qualifications cannot describe
+the12132-index/108-row hands and6576-index/24-row sleeves. NG39 was restored
+immediately while that mismatch was diagnosed. A subsequent diagnostic attempt
+contained a stale decimal function address in its embedded metadata. Its native
+argument read failed; it supplies no regression coverage. NG39 was restored
+again. The diagnostic generator now checks and relocates that complete metadata
+record from PDB symbols as well as the hexadecimal addresses. These were probe
+repairs; the NG40 product binary has not changed between attempts.
+
+The corrected `ng40-arm-equipment-03/publication-regression-03` run passes:
+1677 valid publications per arm,3356 arm submissions /6712 eye draws with3354
+matching history samples, and6724 watch submissions /13448 eye draws with6720
+history and target checks. All upload, binding, draw, metadata, frame identity,
+duplicate and publication checks report zero errors. Maximum endpoint error is
+9.16e-8 and independent left-palm error2.09e-7 native units. Clear-space contact
+controls admit1679 left and1680 gun frames without corrections or retained
+offsets. This run does not add positive wall-contact coverage to NG38's recorded
+matrix. NG40 is installed and pinned in the experimental public launcher with
+public profiles and normal runtime selection preserved; Legacy remains C25.
+
+Native mask equip/restore controls and draw packet captures are retained under
+`ng39-camera-prefix-01/mask-native-packets-01` and `mask-native-pipeline-01`.
+Action42 executes on the existing input thread and the native animation returns
+the mask from off255 through worn1 and back to off255. All controls restore the
+initial off state. The common body program is VS`b9eccdbf5cce75e3` with
+PS`65d3f6eb63837894`; glass uses VS`bebbea70bf2257a3` /
+PS`6e736252fb926920`, and glass-normal uses VS`19bc4a0421227e92` /
+PS`234ec9ea682cec26`. Archived bytecode hashes match the live shader hashes.
+
+Measured opaque outputs have formats10,31,29,34, adding an RG16Float motion
+target. Glass writes formats10,65, adding an A8 alpha target; glass-normal
+retains format31 and samples the existing depth input. The native instance
+stride is112, the current/previous skin buffers are3856/3888 bytes, and the
+camera is512 bytes. Exact native pipeline recipes and view descriptors have
+been exported without drawing or changing native bindings. Generic body
+snapshots are current in all1022 sampled frames, with both hands valid.
+
+The approved stored mask is the selected `att_gasmask_01` archive model:
+1821 body vertices /5706 indices and76 glass vertices /216 indices. The native
+first-person equip animation uses a different9720-index assembly, including
+hands. Their differing geometry is expected and is not evidence of a changed
+stored model. Preserve the approved geometry and calibrated mount; port its
+rendering contract without substituting the first-person assembly. A native
+charger action76 control is rejected without changing its initial off state;
+its prerequisite/availability path still needs tracing before any admission.

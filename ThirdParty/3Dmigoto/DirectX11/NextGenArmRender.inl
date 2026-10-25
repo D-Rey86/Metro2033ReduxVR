@@ -59,6 +59,28 @@ static bool PrepareWatch(const NextGenInstanceFormat::Payload& source) {
     if(!HandFingerPose::Rigid(mounted))return false;
     nativeWatch=source;memcpy(watchTarget,mounted.m,48);watchReady=true;return true;
 }
+#if defined(METRO_SHARED_BODY_GRAB)
+static void PublishEquipment(unsigned side,unsigned recenter,const float (&targets)[8][12],
+    const float (&equipment)[2][2][12]) {
+    using namespace ArmGeometryCore06;
+    ArmEquipment::Frame sample;sample.frame=frame;sample.recenter=recenter;sample.epoch=bodyEpoch;
+    sample.reference=ArmReference21::serial;sample.generation=resourceGeneration;
+    const auto lower=TargetHinge(side,1,A(targets[side*4]));
+    const auto upper=TargetHinge(side,0,A(targets[side*4+2]));
+    const auto wrist=FitAttachment(side,1,lower,HandFingerPose::Multiply(lower,Rig().palmFromLower[side]));
+    const Vector ends[3]={P(upper),P(lower),P(wrist)};
+    for(unsigned segment=0;segment<2;++segment){
+        auto& output=sample.segments[segment];output.rigid=A(equipment[side][segment]);
+        if(!HandArmRetarget::StretchAtPivot(output.rigid,stretchAxes[side][segment],
+            stretchFactors[side][segment],output.deformed))return;
+        for(unsigned r=0;r<3;++r){
+            output.start[r]=float(r==0?ends[segment].x:r==1?ends[segment].y:ends[segment].z);
+            output.end[r]=float(r==0?ends[segment+1].x:r==1?ends[segment+1].y:ends[segment+1].z);
+        }
+    }
+    VRPose::PublishArmEquipmentFrame(side,sample);
+}
+#endif
 static bool Solve(const float submittedParent[12],unsigned recenter,double seconds) {
     using namespace ArmGeometryCore06;
     const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
@@ -75,6 +97,9 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
             G->vrEyeOffsetView[0],identity,leftParent)
         ||!NextGenArmPalette::Left(current[0],submittedParent,leftParent,profile->leftBones)) return false;
     float targets[8][12]={};double next[2]={};
+#if defined(METRO_SHARED_BODY_GRAB)
+    float equipment[2][2][12]={};
+#endif
     const auto* bind=Bindings();if(!bind)return false;
     for(unsigned side=0;side<2;++side){
         const unsigned row=layout.palms[side];
@@ -99,9 +124,15 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
         }
         bool adjusted=false,held=false;
         if(!SolveSide(side,wrist,ArmGeometry06::shouldersView[side],ArmGeometry06::bodyView,
-            clavicle,targets+side*4,&adjusted)
-            ||!ArmForearmTwist06::ApplySide(side,targets+side*4,wrist,twistValid?twist+side:nullptr,
-                seconds,next+side,&held))return false;
+            clavicle,targets+side*4,&adjusted))return false;
+#if defined(METRO_SHARED_BODY_GRAB)
+        // Match the accepted attachment contract: position-driven arm frames
+        // precede sleeve pronation; stretches are the completed IK results.
+        memcpy(equipment[side][ArmEquipment::Upper],targets[side*4+3],48);
+        memcpy(equipment[side][ArmEquipment::Forearm],targets[side*4+1],48);
+#endif
+        if(!ArmForearmTwist06::ApplySide(side,targets+side*4,wrist,twistValid?twist+side:nullptr,
+            seconds,next+side,&held))return false;
     }
     if(family==HandArmFamily::Kind::Normal){
         if(!Skin(targets,submittedParent,false,true,1,current[0])
@@ -119,6 +150,9 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
     // that actual native draw, using this frame's solved forearm and stretch.
     if(family==HandArmFamily::Kind::Normal&&!PrepareWatch(nativeWatch))return false;
     memcpy(twist,next,sizeof(twist));twistValid=true;
+#if defined(METRO_SHARED_BODY_GRAB)
+    for(unsigned side=0;side<2;++side)PublishEquipment(side,recenter,targets,equipment);
+#endif
     (void)recenter;return true;
 }
 static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
