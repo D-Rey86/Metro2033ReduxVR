@@ -1688,3 +1688,112 @@ compiled callbacks for its full script lifetime; matched measurements remain
 to be collected. All 66 protected-original checks passed after the baseline
 diagnostic exit. Public launcher remains pinned to NG31 and Steam C25 remains
 unchanged. No release assets or original saves were modified.
+
+NG36b additional-outfit rejection: the cloned `ng29b-normal-regression-01`
+profile actually continues Front Line with Armory geometry (family1), so the
+new run's directory name `ng36b-normal-contact-01` must not be mistaken for
+normal-outfit coverage. Armory clear-space rendering/history passed. Initial
+stationary wall tests were still out of reach and produced no contact; they
+are not positive coverage. After a 960 ms native turn and 900 ms native walk
+toward the adjacent wall, both hands and the gun produce corrections. However,
+independent scene overlap reports box geometry (type3) at 65 of71 sampled solved
+gun poses during the combined rotation/withdrawal sequence. The candidate is
+therefore not accepted, despite valid solver status and passing render checks.
+Exact native penetration depth still needs measurement; overlap alone does not
+establish how deep these intersections are. Later neutral-pose captures are
+clear and must not be represented as the original failing frames.
+
+NG33b was restored immediately after preserving observations and its exact
+SHA256 verified. Evidence is `armory-near-wall-withdrawal-01` and
+`failed-near-wall-capture-01` under the run above. No nearby product adjustment
+has been made; commit901faea remains an experimental checkpoint, not an accepted
+release. A new isolated baseline run will investigate the box case before
+another candidate trial. Public launcher stays on NG31 and Steam C25 is intact.
+
+The corrected CPU observer measured NG36b gun contact at32.25 us mean /44.7 us
+p95 in clear space and358.93 us mean /539.9 us p95 during the deep opening-wall
+sweep. Each trace contains601 calls. The separately measured arm/submission
+paths remain small. The private-HMD clear-space GPU traces contain723 candidate
+and726 baseline samples: total-render GPU mean11.50 versus11.17 ms, p9512.82
+versus12.28 ms. This single pair does not establish a GPU regression or parity;
+both show synthetic-runtime presentation limits and lack physical-headset
+acceptance. The first baseline CSV overlapped an offline host scan and is
+excluded; `baseline-clear-timing-02.csv` is the uncontaminated sample. The run
+named `ng36b-cost-baseline-02` contains the candidate, as its launch/hash receipt
+shows; a file lock prevented that attempted baseline copy, so candidate data was
+kept under explicit candidate labels. The true baseline is `ng36b-cost-baseline-03`.
+
+Direct Legacy/Next-Gen comparison (2026-10-25): disposable native processes
+loaded each copy's original PhysXCommon DLL by absolute path and resolved the
+same exported geometry-query entry points. Analytical positive/negative
+penetration controls agree. The same measured capsule and box inputs report
+0.0049624145 m penetration in both libraries; all14 direct sweep results
+(seven directions, zero and nonzero travel) are identical, including zero hit
+distance despite the penetration. Normal differences in the separate MTD call
+are small. Evidence is `compare-native-geometry-{Legacy,NextGen}.jsonl` and its
+summary under the private experiment directory. These are direct geometry API
+results, not a comparison of complete scene queries or gameplay. The zero-depth
+box behavior cannot be described as a proven Next-Gen-only regression.
+
+Known-good source/history inspection confirms C25 already requests two-sided
+MTD for every scene sweep (`0x287`). The earlier C18 retry addressed one-sided
+triangle meshes and was consolidated into that flag during C25 cleanup. C25
+has no separate box/convex penetration refinement. Its supplementary static
+triangle cache is still intentionally skipped in Next-Gen until its native
+interfaces are admitted. Neither fact proves that cache would fix this box case.
+
+NG37 private candidate is SHA256
+`D49749FC805077002E05DA4CE8CF7BB0282620542E8647D879D59123108F5A86`.
+Before deployment, a scoped private box-leaf correction passed32 controlled
+before/enabled/after input combinations: all disabled before/after results
+match exactly, all enabled solved poses have no box overlap, and the original
+24 hook bytes are restored exactly. These include new controlled combinations
+of measured poses/proxies, not exact replays of earlier failing live frames.
+The product candidate shares the existing bounded native MTD state with the
+box leaf, validates the exact dispatch entries/prologues, and rolls back owned
+hooks on install failure. Both Release configurations, all72 C++ programs and
+both44-check binary boundary audits pass;12 affected normal-build functions
+remain byte-identical and its experimental adapters are absent. Runtime
+acceptance of NG37 remains pending. Public launcher stays on NG31; C25 and
+the saved NG33b baseline remain preserved.
+
+NG37 Armory runtime results (`ng37-armory-contact-01`): actual product-adapter
+replay passes all32 controlled box inputs, with no solved box overlap. Five
+cases retain a checked clear pose at the32-query limit. The continuous near-wall
+rotation/withdrawal sequence then passes1681 valid gun frames and1679 valid
+left-hand frames. All70 exact same-frame gun samples have overlapping desired
+poses and clear solved poses; maximum sampled cost is27. Every sample records
+the proxy bytes, both identity keys, previous/current frames and actual solver
+initial pose, confirming continuous histories rather than assuming them.
+
+A350 ms native backward walk establishes a release test region. Its subsequent
+continuous sequence passes1680 valid gun frames,230 corrected; all71 sampled
+solved poses are clear, including9 overlapping targets and62 clear targets.
+All62 clear targets are returned exactly, without retained corrections. Armory
+arm uploads/bindings and1677 prior/current pairs pass with no errors. The digital
+watch retains metadata and passes6724 history/current-target checks and5046
+child checks with no error. This is not yet an independent Armory forearm
+reconstruction or physical-headset acceptance. The earlier combined observer
+ended on the gun completion event before the watch observer finalized; the new
+combined run waits for the full observer interval and contains every final event.
+An independent watch-only check also passes3600 history/current-target checks.
+The original66 protected save/configuration checks still pass, and installed
+Steam C25 retains its exact DLL hash. No product changes were needed after the
+previous NG37 build/static checks.
+
+An Armory-specific independent forearm reconstruction now passes240 watch
+samples during free left-hand motion: maximum position component error1.63e-7
+and rotation component error1.99e-6. That run has no positive left contact and
+does not establish this oracle under contact. NG37, its installed settings and
+hash receipt are preserved in `ng37-verified-armory-baseline` before any further
+experiment. The private branch checkpoint is separate from the public launcher.
+
+Supplementary scenery investigation is read-only so far. Native spatial-query
+controls return zero candidates in the far-negative region and27 around the
+measured player position, without fault or overflow. Twenty-one share concrete
+whole-object/spatial tables `B16420/E2DB90`. Constructor `1A146C` allocates200 hex
+bytes, calls `6DCBC0`, and installs these tables at object0 and+10; its base
+initializes the matrix at+C0 and pointers at+100/+110. This is a strong CStatic
+mapping lead grounded in observed objects and constructor stores, not yet
+admission of visual/name/resource layouts. The disk executable text is packed;
+offline code analysis uses the existing identified live mapped snapshots.

@@ -2,6 +2,8 @@
 #include "WorldCollisionQuery.h"
 
 namespace NextGenConvexContact {
+// The measured native capsule sweeps can omit the MTD for both box primitives
+// and convex meshes. Their scoped leaf adapters share this value-only state.
 // One scene sweep is already reserved. Count every attempted native MTD,
 // including misses, against the caller's remaining solve budget.
 struct Query {
