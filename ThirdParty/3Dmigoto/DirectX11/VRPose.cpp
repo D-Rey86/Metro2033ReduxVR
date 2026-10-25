@@ -9098,6 +9098,11 @@ namespace VRPose {
 #endif
 	static void DispatchPendingNativeFlashlightAction()
 	{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_GAS_MASK_VISUAL)
+        if(NativeGameBuild::ExperimentalNextGen()) {
+            DispatchPendingNightVisionAction();return;
+        }
+#endif
 #if defined(METRO_PHYSICAL_THROWABLES)
         if(HeadAimedNativeReleaseEnabled())DispatchPhysicalNative(true);
 #endif
@@ -9736,7 +9741,12 @@ namespace VRPose {
         void* player=nullptr;
         if(!IsGameplayModeActive()||VRMenu::IsOpen()||IsPauseMenuExpected()
             ||IsEquipmentCalibrationActive()||GetTickCount64()-sNightVisionRequestedAt>500
-            ||!ResolveMetroPlayer(&player)||player!=requested)return;
+            ||!ResolveCameraPlayer(&player)||player!=requested)return;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(NativeGameBuild::ExperimentalNextGen()) {
+            NextGenNativeEquipment::DispatchNightVision(player);return;
+        }
+#endif
         const BYTE* base=(const BYTE*)GetModuleHandleW(nullptr);
         __try {
             BYTE* equipment=*(BYTE**)((BYTE*)player+0xB70);

@@ -3,6 +3,25 @@
 
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
 namespace NextGenNativeEquipment {
+inline bool DispatchNightVision(void *player) {
+    if(!player || !NativeGameBuild::ExperimentalNextGen())return false;
+    const auto base=reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+    __try {
+        const auto equipment=*reinterpret_cast<unsigned char *const *>(
+            static_cast<const unsigned char *>(player)+0xB70);
+        if(!equipment || !*reinterpret_cast<const unsigned *>(equipment+0xE8))return false;
+        const auto table=*reinterpret_cast<const unsigned char *const *const *>(equipment);
+        const unsigned char signature[]={0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x6C,0x24,0x10,
+            0x48,0x89,0x74,0x24,0x18,0x57,0x41,0x56,0x41,0x57,0x48,0x83,0xEC,0x40};
+        if(table!=reinterpret_cast<const unsigned char *const *>(base+0xB2D218)
+            ||table[0x48/8]!=base+0x4E5B00
+            ||std::memcmp(base+0x4E5B00,signature,sizeof(signature)))return false;
+        // Native action43 retains inventory, current animation and transition
+        // guards. Dispatch only at the existing XInput consumer boundary.
+        return reinterpret_cast<bool (__fastcall *)(void *,int,int)>(
+            const_cast<unsigned char *>(base+0x4E5B00))(equipment,43,1);
+    } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
 inline bool ToggleVerifiedFlashlight(const unsigned char *base,void *player) {
     __try {
         const auto reference=*reinterpret_cast<const unsigned char *const *>(

@@ -769,3 +769,48 @@ tracked muzzle origin remain open.
 while the observed native pause menu is open. An earlier instantaneous Escape
 press did not open that menu and was excluded; the real simulator pause chord
 did. The subsequent test armed its observer before issuing the bounded input.
+
+## NG23: native night vision (2026-10-24 evening)
+
+The registered Next-Gen equipment action43 enters `4E5B00` through the live
+equipment vtable B2D218 slot48. Static tracing established its three-argument
+ABI and native inventory, animation, permission-stack and transition guards.
+It changes the requested mode only after those guards; native updates perform
+the actual transition. NG23 calls that exact, signature-checked boundary from
+the existing XInput consumer, draining the existing bounded pending request.
+It reuses the scoped camera-player identity and existing gesture/tracking/menu
+policy. No equipment flags, health, camera ownership or inventory are forced.
+Legacy dispatch remains on its existing path.
+
+SHA256: `06B048CD3A5C5F23304E082AC80677EE74B401AF5A06F24BE600D4BED1B12B30`.
+`ng23-nightvision-01/lost-tunnels-double` observed one real gesture dispatch
+and native availability rejection (mode255). D6 accepted the action, but the
+player died before sustained captures; its death-menu images are excluded
+from visual acceptance. These outcomes did not justify bypassing native guards.
+
+In `ng23-layer-nv-01`, Polis provided sustained positive evidence. The probe
+folder named `polis-script-suppression` actually records an ACCEPTED action:
+camera script ownership does not prohibit native equipment use in the railcar.
+One double-tap produced one action43/pressed1 on the input-consumer thread,
+zero flashlight calls, requested mode4->1 and entry4->2->1. Both
+`polis-nv-on-left.bmp` and `polis-nv-on-right.bmp` were visually inspected and
+show the native green night-vision image. `polis-double-off` observed one action,
+mode1->4, entry1->3->4, and both `polis-nv-off-*.bmp` show the normal image again.
+No diagnostic hook overwrites the verified first24 native bytes.
+
+`polis-pause-suppression` armed before a double-tap and tracking-loss input in
+the observed native pause menu: zero pending/equipment/flashlight calls.
+After resuming, `polis-tracking-loss-double` sent both grip edges inside a700ms
+leased tracking loss, then an away-from-head tap: zero dispatches and mode4
+remained unchanged. These use expiring simulator input, not direct native calls.
+Normal/experimental Release builds, both44-name release audits and all70 C++
+suites pass. The original-file audit still matches saves/config/mod/runtime;
+only normal Steam appmanifest metadata differs.
+
+The desktop mirror omits the separate SteamVR UI layer. A read-only OpenVR
+overlay capture of `metro2033reduxvr.ui_layer` proved the chapter autosave
+warning text is present there. The isolated stock comparison also displayed
+the native warning. No speculative dialog visibility fix was made. The VR-layer
+capture lacks controller A/B glyphs and the opaque plate; that narrower routing
+question remains to be traced. The private RenderDoc startup injection failed
+before launch and supplied no frame-capture evidence.
