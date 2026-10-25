@@ -152,13 +152,30 @@ inline bool HudBounds(const Context& context,const WeaponCollisionGeometry::Cata
     const Affine& nativeView,Vec& low,Vec& high){
     __try {
         const auto game=context.game;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(context.nextGen){
+            // NextGen inserts a third matrix at +100. The constructor and
+            // component binding move the owner/callback block by +40.
+            if(!hud||!owner||(*reinterpret_cast<const void*const*const*>(hud))[3]!=game+0x253da0
+                ||*reinterpret_cast<const void*const*>(hud+0x150)!=owner+8)return false;
+            const auto component=*reinterpret_cast<const unsigned char*const*>(hud+0x158);
+            if((component!=owner+0x5b0&&component!=owner+0x4f0)
+                ||*reinterpret_cast<const void*const*>(component+8)!=hud)return false;
+        }else
+#endif
         if(!hud||!owner||(*reinterpret_cast<const void* const* const*>(hud))[3]!=game+0x26a140
             ||*reinterpret_cast<const void* const*>(hud+0x110)!=owner+8)return false;
         const auto ref=*reinterpret_cast<const unsigned char* const*>(hud+8);if(!ref)return false;
         const auto model=*reinterpret_cast<const unsigned char* const*>(ref);if(!model)return false;
-        if((*reinterpret_cast<const void* const* const*>(model))[1]!=game+0xb6270)return false;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        const auto modelMethod=game+(context.nextGen?0xcece0:0xb6270);
+        const auto resourceMethod=game+(context.nextGen?0x7b66a0:0x77b730);
+#else
+        const auto modelMethod=game+0xb6270,resourceMethod=game+0x77b730;
+#endif
+        if((*reinterpret_cast<const void* const* const*>(model))[1]!=modelMethod)return false;
         const auto resource=*reinterpret_cast<const unsigned char* const*>(model+8);if(!resource)return false;
-        if((*reinterpret_cast<const void* const* const*>(resource))[8]!=game+0x77b730)return false;
+        if((*reinterpret_cast<const void* const* const*>(resource))[8]!=resourceMethod)return false;
         const auto visual=*reinterpret_cast<const unsigned char* const*>(resource+0x40);if(!visual)return false;
         if(cache.hud!=hud||cache.model!=model||cache.resource!=resource||cache.visual!=visual){
             ModelBinding next;next.hud=hud;next.model=model;next.resource=resource;next.visual=visual;
@@ -183,8 +200,58 @@ inline bool HudBounds(const Context& context,const WeaponCollisionGeometry::Cata
 struct GunBinding {
     ModelBinding models[17];std::uintptr_t identity=0;
 };
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+inline bool GunBoundsNextGen(const Context& context,const WeaponCollisionGeometry::Catalogue& catalogue,
+    const Affine& nativeView,GunBinding& cache,Vec& minimum,Vec& maximum){
+    __try {
+        const auto game=context.game;
+        const auto equipment=*reinterpret_cast<const unsigned char*const*>(context.player+0xb70);
+        if(!equipment||*reinterpret_cast<const void*const*>(equipment)!=game+0xb2d218
+            ||*reinterpret_cast<const unsigned*>(equipment+0xe8)!=1
+            ||(*reinterpret_cast<const void*const*const*>(equipment))[0xc8/8]!=game+0x4e3b80)return false;
+        const unsigned slot=*reinterpret_cast<const unsigned short*>(equipment+0x6a0);if(!slot||slot>3)return false;
+        const unsigned kind=*reinterpret_cast<const unsigned short*>(equipment+(slot-1)*0x1e0+0x100);if(kind>3)return false;
+        static const unsigned types[]={1,2,16,6};
+        const auto item=*reinterpret_cast<const unsigned char*const*>(equipment+0x38+8*types[kind]);
+        if(!item||item[0xaa]!=types[kind])return false;
+        // The item constructor receives the complete object's managed anchor.
+        // Its getter is an exact -430 adjustor, independent of gun subclass.
+        static const unsigned char adjust[]={0x48,0x81,0xe9,0x30,0x04,0,0};
+        const auto method=(*reinterpret_cast<const unsigned char*const*const*>(item))[2];
+        if(std::memcmp(method,adjust,sizeof(adjust)))return false;
+        const auto weapon=item-0x430;
+        const auto reference=*reinterpret_cast<const unsigned char*const*>(weapon+0xa0);
+        if(!reference||*reinterpret_cast<const void*const*>(item+0x98)!=reference
+            ||*reinterpret_cast<const void*const*>(reference)!=weapon+0xa0)return false;
+        const auto component=weapon+0x5b0;
+        if((*reinterpret_cast<const void*const*const*>(component))[0x80/8]!=game+0x1c2a24)return false;
+        const auto hud=*reinterpret_cast<const unsigned char*const*>(component+8);
+        if(!HudBounds(context,catalogue,hud,weapon,cache.models[0],nativeView,minimum,maximum))return false;
+        const unsigned count=*reinterpret_cast<const unsigned short*>(weapon+0xb92);
+        const unsigned capacity=*reinterpret_cast<const unsigned short*>(weapon+0xb90);
+        if(count>16||count>capacity)return false;
+        const auto attachments=*reinterpret_cast<const unsigned char*const*const*>(weapon+0xb88);
+        if(count&&!attachments)return false;
+        std::uint64_t identity=14695981039346656037ull;
+        const auto mix=[&](const void* p){identity^=reinterpret_cast<std::uintptr_t>(p);identity*=1099511628211ull;};
+        mix(weapon);mix(hud);mix(cache.models[0].resource);
+        for(unsigned i=0;i<count;++i){const auto member=attachments[i];if(!member)return false;
+            const auto child=*reinterpret_cast<const unsigned char*const*>(member+0x4f8);
+            mix(member);mix(child);if(!child)continue;
+            Vec low,high;if(!HudBounds(context,catalogue,child,member,cache.models[i+1],nativeView,low,high))return false;
+            mix(cache.models[i+1].resource);
+            minimum={(std::min)(minimum.x,low.x),(std::min)(minimum.y,low.y),(std::min)(minimum.z,low.z)};
+            maximum={(std::max)(maximum.x,high.x),(std::max)(maximum.y,high.y),(std::max)(maximum.z,high.z)};
+        }
+        cache.identity=std::uintptr_t(identity);return true;
+    }__except(1){cache=GunBinding{};return false;}
+}
+#endif
 inline bool GunBounds(const Context& context,const WeaponCollisionGeometry::Catalogue& catalogue,
     const unsigned char* hud,const Affine& nativeView,GunBinding& cache,Vec& minimum,Vec& maximum){
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    if(context.nextGen)return GunBoundsNextGen(context,catalogue,nativeView,cache,minimum,maximum);
+#endif
     __try {
         const auto game=context.game;
         const auto equipment=*reinterpret_cast<const unsigned char* const*>(context.player+0xb70);

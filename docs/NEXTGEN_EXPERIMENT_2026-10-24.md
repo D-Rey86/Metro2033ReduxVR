@@ -1558,3 +1558,38 @@ HMD. Other outfit contact runtime coverage, gun/right contact, supplementary
 static resources and physical-headset/performance acceptance remain pending.
 The public launcher stays pinned to NG31 while that work continues. No added
 query, render resource or scene scan was needed for the whole-island correction.
+
+NG34 gun-bounds audit in progress (2026-10-25): read-only tracing found the
+native HUD update254DE0 (shared child253DA0), with the new third transform at
+100 and the owner/callback block at150/158. The selected gun retains the
+inventory B70/B2D218, slot6A0 and item430 layout, including its managed-reference
+roundtrip. Its HUD component is5B0 (getter1C2A24), HUD at5B8; attachment HUD
+components remain4F0 (getter1C2A0C), with reciprocal HUD owner/component links.
+The gun's attachment vector isB88, capacityB90/countB92. Both current children
+match the native sight/laser draws. No Legacy resolver was opened globally.
+
+The active catalogue's165 weapon model/mesh files were extracted read-only to
+private evidence. Of129 collision models,127 and all linked meshes are byte
+identical to the admitted Legacy source. The changed flamethrower and metal-box
+files retain identical packed positions, weights, compact/global bone maps,
+indices, influence bounds, weight patterns and visibility edges. All129 entries
+therefore have measured collision-data parity, despite four differing files.
+
+Live resource/model guards are CECE0/7B66A0. Bone count89, skin50 with current
+matrix at48 in each144-byte record, visibility10, visual40 and HUD matrix80
+were measured against actual draws. The rifle's24 sampled compact palettes
+matched the native global bone records byte for byte. Rigid gun pieces use the
+native single bone in their instance transform; the sight and laser retain
+identity local bones. Reconstructed native instances differ by at most2.45e-5
+in these world-to-view controls, where the native positions are around200 units.
+
+The new separately selected bounds-reader path passed in a private probe DLL,
+using the actual product header and complete executable/PhysX admission. It
+resolved all three models, rejected a wrong owner and the Legacy route, and
+returned finite bounds. An independent full weighted-vertex replay covered
+12200 visible indexed vertices across all19 explicit LOD parts; maximum excess
+was1.13e-5 (float reconstruction tolerance5e-5). All71 C++ tests passed. This
+reader is not yet wired to the Next-Gen render mount or firing origin, and no
+new functional collision build has been installed. The next step is one shared
+rig correction with matching render/shot history and independent-left regression
+coverage; normal/experimental Release builds will be checked for that candidate.
