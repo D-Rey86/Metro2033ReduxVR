@@ -39,6 +39,13 @@ static bool ReadWeaponNative(void* player,WeaponNativeSnapshot* out){
         BYTE* base=sWeaponHolsterNativeBase;
         BYTE* e=*(BYTE**)((BYTE*)player+0xB70);
         void** vt=e?*(void***)e:NULL;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        const bool nextGen=NativeGameBuild::ExperimentalNextGen();
+        if(nextGen){
+            if(!base||!vt||vt[0x48/8]!=base+0x4E5B00||vt[0xC8/8]!=base+0x4E3B80
+                ||vt[0x230/8]!=base+0x4EC070||*(DWORD*)(e+0xE8)!=1)return false;
+        }else
+#endif
         if(!base||!vt||vt[0x48/8]!=base+0x4F8D30||vt[0xC8/8]!=base+0x4F70D0
             ||vt[0x230/8]!=base+0x4FE470||*(DWORD*)(e+0xE8)!=1)return false;
         const WORD slot=*(WORD*)(e+0x6A0);
@@ -48,9 +55,16 @@ static bool ReadWeaponNative(void* player,WeaponNativeSnapshot* out){
         // Authored inventory restrictions take precedence, including towns.
         next.quiet=*(WORD*)((BYTE*)player+0x15D2)==0&&*(LONG*)((BYTE*)player+0x15DC)==0
             &&*(WORD*)(record+0x12)==0&&*(WORD*)(e+0x6C2)==0&&*(void**)(e+0x6E0)==NULL;
-        BYTE* manager=*(BYTE**)(base+0xD01E50);
-        BYTE* menu=manager?*(BYTE**)(manager+8):NULL;
-        next.quiet=next.quiet&&menu&&*(DWORD*)(menu+0x128)==0;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(nextGen){int mode=-1,previous=-1;
+            next.quiet=next.quiet&&ReadNativeMenuMode(&mode,&previous)&&mode==0;
+        }else
+#endif
+        {
+            BYTE* manager=*(BYTE**)(base+0xD01E50);
+            BYTE* menu=manager?*(BYTE**)(manager+8):NULL;
+            next.quiet=next.quiet&&menu&&*(DWORD*)(menu+0x128)==0;
+        }
         for(unsigned i=0x1A;i<=0x21;++i)
             if(i==0x1A?(record[i]!=0xFF||e[0x6B0+i]!=0xFF):(record[i]!=0||e[0x6B0+i]!=0))next.quiet=false;
         if(e!=*(BYTE**)((BYTE*)player+0xB70)||slot!=*(WORD*)(e+0x6A0))return false;
@@ -78,6 +92,22 @@ static void InstallWeaponHolsterNative(){
     BYTE* base=(BYTE*)GetModuleHandleA(NULL);
     if(!base)return;
     sWeaponHolsterNativeBase=base;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    if(NativeGameBuild::ExperimentalNextGen()){
+        // Traced request normalizer +4EB786 is the sole direct fallback caller.
+        // The measured commit retains the native ready/permission guards and
+        // dispatches the unchanged pending record through equipment slot230.
+        attempted=true;
+        static const BYTE pick[]={0x40,0x53,0x57,0x41,0x54,0x41,0x55,0x48,0x83,0xEC,0x28,0x48,0x8B,0x81,0xE0,0x06,0,0};
+        static const BYTE commit[]={0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x6C,0x24,0x10,0x48,0x89,0x74,0x24,0x18};
+        if(memcmp(base+0x4E4E90,pick,sizeof(pick))||memcmp(base+0x4F5AB0,commit,sizeof(commit)))return;
+        SIZE_T id=0;
+        const DWORD error=cHookMgr.Hook(&id,(LPVOID*)&sWeaponPrimaryFallback,base+0x4E4E90,HookedWeaponPrimaryFallback);
+        if(!error&&sWeaponPrimaryFallback)sWeaponEquipmentCommit=(tWeaponEquipmentCommit)(base+0x4F5AB0);
+        LogInfo("VRPose NextGen weapon holster: native request adapter ready=%u error=%u\n",sWeaponEquipmentCommit?1u:0u,(unsigned)error);
+        return;
+    }
+#endif
     static const BYTE pick[]={0x44,0x89,0x44,0x24,0x18,0x53,0x57,0x41,0x55,0x48,0x83,0xEC,0x40};
     static const BYTE commit[]={0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x6C,0x24,0x10,0x48,0x89,0x74,0x24,0x18};
     if(memcmp(base+0x4F82F0,pick,sizeof(pick))||memcmp(base+0x502E00,commit,sizeof(commit)))return;
@@ -90,7 +120,7 @@ static void DispatchWeaponHolsterLocked(){
     if(!InterlockedExchange(&sWeaponHolsterPending,0)||!sWeaponEquipmentCommit)return;
     if(VRMenu::IsOpen()||IsPauseMenuExpected()||IsNativeMainMenuActive()||IsJournalPresented())return;
     void* player=NULL;WeaponNativeSnapshot native={};
-    if(!ResolveMetroPlayer(&player)||!ReadWeaponNative(player,&native)||!native.quiet
+    if(!ResolveCameraPlayer(&player)||!ReadWeaponNative(player,&native)||!native.quiet
         ||native.equipment!=InterlockedCompareExchangePointer(&sWeaponHolsterEquipment,NULL,NULL))return;
     const bool draw=WeaponHolsterSuppressFire();
     const unsigned savedKind=(unsigned)InterlockedCompareExchange(&sWeaponHolsterSavedKind,0,0);
@@ -126,7 +156,7 @@ static void UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
     EquipmentSnapshot pose={};void* player=NULL;WeaponNativeSnapshot native={};
     const bool context=!VRMenu::GetSettings().gamepadMode&&IsGameplayModeActive()&&!IsNativeMainMenuActive()
         &&!ScriptedHandPerformanceActive()
-        &&ResolveMetroPlayer(&player)&&ReadWeaponNative(player,&native);
+        &&ResolveCameraPlayer(&player)&&ReadWeaponNative(player,&native);
     if(!context){ResetWeaponHolster();sWeaponShoulderPress.Update(false,true,~0u,0,grip,{},{});
         sWeaponShoulderFeedback.Update(false,0);return;}
     if(native.equipment!=InterlockedCompareExchangePointer(&sWeaponHolsterEquipment,NULL,NULL)){

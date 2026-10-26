@@ -2,6 +2,20 @@
 
 ## NG53 lighter checkpoint — October 26
 
+NG54 investigation adds a local native-holster adapter checkpoint. It is not
+promoted over the NG53 public launcher pin while free-right-hand parity remains
+open. The traced Next-Gen request normalizer calls fallback `4E4E90`; commit
+`4F5AB0` retains native permission checks and dispatches equipment slot `230`.
+An unfiltered empty request triggered 13 automatic gun fallbacks. The same
+bounded ownership filter used by C25 held `FFFF/FF` for 47 samples with one
+filtered fallback, then restored the original selected gun. Two physical
+shoulder cycles each made exactly two commits and finished ready with ownership
+cleared. Holding/repressing in the shoulder region did not retrigger. Native
+hand submissions and the arm solve continue while empty; right body-contact
+publication remains missing. The affected Armory core regression passes, and
+normal `.text` is byte-identical to NG53. Evidence:
+`Builds/nextgen-experimental-20261024/ng54-holster-summary.json`.
+
 The isolated candidate restores the stored lighter, left chest pickup and body
 stowing while a primary gun is equipped. Native action 66 owns the opening,
 flame and closing animation. Measured Next-Gen fields replace the Legacy
