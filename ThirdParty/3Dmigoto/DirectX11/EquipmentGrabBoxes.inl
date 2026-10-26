@@ -27,8 +27,8 @@ unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity){
         &&NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller)){
         NativeVisualReplay::MountMultiply(controller,contact.controllerFromModel,model);
         for(unsigned r=0;r<3;++r)model[r*4+3]+=G->vrEyeOffsetView[0][r];
-        auto& b=boxes[count];NativeVisualReplay::MountMultiply(model,ChargerHandleGrab::ModelFromContactBox(contact.prologue),b.mount);
-        const auto h=ChargerHandleGrab::ContactHalfSize(contact.prologue);
+        auto& b=boxes[count];NativeVisualReplay::MountMultiply(model,METRO_CONTACT_BOX(contact),b.mount);
+        const auto h=METRO_CONTACT_HALF(contact);
         b.low[0]=-h.x;b.low[1]=-h.y;b.low[2]=-h.z;b.high[0]=h.x;b.high[1]=h.y;b.high[2]=h.z;
         b.item=EquipmentGrab::HandBoxItem;b.selected=false;++count;
     }

@@ -37,8 +37,8 @@ static int FindMeleePickupUncached(const EquipmentSnapshot& snapshot,unsigned h,
         if(!contact.valid||snapshot.frame-contact.frame>1||contact.epoch!=snapshot.body.epoch||contact.recenter!=snapshot.recenter
             ||contact.device!=sChargerInputLeftIndex||!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller)
             ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
-            ||!ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue))return -1;
-        half=ChargerHandleGrab::ContactHalfSize(contact.prologue);
+            ||!METRO_CONTACT_IN_HANDLE(contact,controller,mount,G->vrEyeOffsetView[0],relative))return -1;
+        half=METRO_CONTACT_HALF(contact);
     }
     if(!EquipmentGrabHit(EquipmentLayout::MeleeKnife,relative,half))return -1;
     if(distance){const auto b=EquipmentGrab::Base(EquipmentLayout::MeleeKnife,scale);*distance=0;

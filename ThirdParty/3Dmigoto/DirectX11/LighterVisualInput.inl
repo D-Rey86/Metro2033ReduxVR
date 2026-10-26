@@ -96,8 +96,8 @@ static bool TouchesVisibleLighter(const EquipmentSnapshot& snapshot){
         &&NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller)
         &&EquipmentMount(EquipmentLayout::Lighter,snapshot.body,LighterVisual::Anchor(),item)
         &&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount)
-        &&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue)){
-        return EquipmentGrabHit(EquipmentLayout::Lighter,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
+        &&METRO_CONTACT_IN_HANDLE(contact,controller,mount,G->vrEyeOffsetView[0],relative)){
+        return EquipmentGrabHit(EquipmentLayout::Lighter,relative,METRO_CONTACT_HALF(contact));
     }
     return false;
 }

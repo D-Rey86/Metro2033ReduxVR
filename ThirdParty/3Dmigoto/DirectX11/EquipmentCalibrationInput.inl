@@ -179,10 +179,10 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
                 float item[12],mount[12],relative[12];
                 if(EquipmentMount(i,snapshot.body,EquipmentLayout::Anchor(i),item)
                     &&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
-                    &&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue)){
+                    &&METRO_CONTACT_IN_HANDLE(contact,controller,mount,G->vrEyeOffsetView[0],relative)){
 #if METRO_SHARED_BODY_GRAB
                     if(i>=EquipmentLayout::Knife){
-                        if(sizing){if(!EquipmentGrabHit(i,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue)))continue;}
+                        if(sizing){if(!EquipmentGrabHit(i,relative,METRO_CONTACT_HALF(contact)))continue;}
                         else if(!BodyThrowableGeometry::Near({relative[3]/scale,relative[7]/scale,relative[11]/scale},{},false))continue;
                     }
 #endif

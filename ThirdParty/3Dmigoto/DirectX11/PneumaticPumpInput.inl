@@ -107,28 +107,28 @@ static bool UpdatePneumaticPumpInput(bool grip,bool blocked){
         MountMultiply(right,sPump.controllerFromRoot,root);
         MountMultiply(left,contact.controllerFromModel,model);
         for(unsigned r=0;r<3;++r)model[r*4+3]+=G->vrEyeOffsetView[0][r];
-        MountMultiply(model,ChargerHandleGrab::ModelFromContactBox(contact.prologue),box);
+        MountMultiply(model,METRO_CONTACT_BOX(contact),box);
         if(MountInverse(root,inverse)){
             MountMultiply(inverse,box,relative);
             if(native.helsing){
                 measured=HelsingPump::Measure(relative[11]);positionValid=std::isfinite(measured);
-                touching=HelsingPump::Touches(relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
+                touching=HelsingPump::Touches(relative,METRO_CONTACT_HALF(contact));
                 if(sPump.stroke.held){const float angle=(std::max)(0.f,(std::min)(PneumaticPump::MaximumAngle,measured-sPump.stroke.initial));
-                    positionValid=positionValid&&HelsingPump::Touches(relative,ChargerHandleGrab::ContactHalfSize(contact.prologue),HelsingPump::Distance(angle));}
+                    positionValid=positionValid&&HelsingPump::Touches(relative,METRO_CONTACT_HALF(contact),HelsingPump::Distance(angle));}
             }else{
             const auto h=PneumaticPump::Hinge();const float y=relative[7]-h[1],z=relative[11]-h[2];
             measured=atan2f(-y,z);positionValid=std::isfinite(measured)&&hypotf(y,z)>.03f;
             float handleInverse[12],handleRelative[12];
             if(MountInverse(PneumaticPump::ClosedHandle(),handleInverse)){
                 MountMultiply(handleInverse,relative,handleRelative);
-                touching=PneumaticPump::Touches(handleRelative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
+                touching=PneumaticPump::Touches(handleRelative,METRO_CONTACT_HALF(contact));
             }
             if(sPump.stroke.held){
                 float lever[12],handle[12];const float angle=(std::max)(0.f,(std::min)(PneumaticPump::MaximumAngle,measured-sPump.stroke.initial));
                 PneumaticPump::Lever(angle,lever);MountMultiply(lever,PneumaticPump::ClosedHandle(),handle);
                 if(MountInverse(handle,handleInverse)){
                     MountMultiply(handleInverse,relative,handleRelative);
-                    positionValid=positionValid&&PneumaticPump::Touches(handleRelative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
+                    positionValid=positionValid&&PneumaticPump::Touches(handleRelative,METRO_CONTACT_HALF(contact));
                 }else positionValid=false;
             }
             }

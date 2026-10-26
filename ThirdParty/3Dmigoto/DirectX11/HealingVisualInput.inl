@@ -202,8 +202,8 @@ static int FindHealingPickup(const EquipmentSnapshot& snapshot,unsigned count)
         float item[12],mount[12],relative[12];
         if(!EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(i),item)
             ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount)
-            ||!ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue))continue;
-        if(!EquipmentGrabHit(EquipmentLayout::Syringes,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue)))continue;
+            ||!METRO_CONTACT_IN_HANDLE(contact,controller,mount,G->vrEyeOffsetView[0],relative))continue;
+        if(!EquipmentGrabHit(EquipmentLayout::Syringes,relative,METRO_CONTACT_HALF(contact)))continue;
         const float d=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
         if(d<distance){distance=d;best=int(i);}
     }

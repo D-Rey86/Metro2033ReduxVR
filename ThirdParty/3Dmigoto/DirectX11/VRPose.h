@@ -506,6 +506,9 @@ namespace VRPose {
 #if defined(METRO_PHYSICAL_THROWABLES)
         ,const float* submittedParent=nullptr
 #endif
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        ,unsigned nextGenShape=0
+#endif
     );
 	void RecordChargerHandleContactHand(const float desired[12],const float wrist[3],
 		const float centre[3],const float offset[3],unsigned skeleton);

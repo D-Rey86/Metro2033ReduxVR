@@ -56,8 +56,8 @@ static bool TouchesVisibleGasMask(const EquipmentSnapshot& snapshot,bool rightHa
         ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount))return false;
     // Exact selected body's half extents (packed native units * 3/8192),
     // plus 2.5 cm palm-contact tolerance. Same centre as the rendered model.
-    return ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue)
-        &&EquipmentGrabHit(EquipmentLayout::Mask,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
+    return METRO_CONTACT_IN_HANDLE(contact,controller,mount,G->vrEyeOffsetView[0],relative)
+        &&EquipmentGrabHit(EquipmentLayout::Mask,relative,METRO_CONTACT_HALF(contact));
 }
 static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts& chest,bool rightHand=false)
 {

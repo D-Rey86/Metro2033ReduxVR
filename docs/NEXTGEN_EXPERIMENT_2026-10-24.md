@@ -3,6 +3,42 @@
 Work in progress on `codex/nextgen-experimental`, forked from `e615f7b`.
 This is not a release or a completed Next-Gen port. Nothing has been published.
 
+## Completion checklist — fixed C25 feature scope, October 26
+
+The endpoint is a usable experimental Next-Gen port of the existing C25 mod,
+installed with reversible recovery and easy Legacy switching. This is a finite
+port, not an open-ended investigation. Missing features remain explicitly open;
+passing a subset does not complete the port. Optional improvements are separate.
+
+- [x] Separate experimental branch, game copies, profiles, backups and Legacy
+  switching. Regular Steam C25 remains unchanged.
+- [ ] Stereo/head tracking and the existing UI/settings flows. Core rendering
+  passes; remaining UI parity still needs its specific acceptance checks.
+- [ ] Existing firearm families: tracked placement, firing origin/aim, collision,
+  transitions and weapon behavior. Normal-firearm paths pass; Helsing remains.
+- [ ] Normal, Armory, Ranger and opening hands/clothing/watch, including collision
+  and withdrawal. NG50 rendering/contact publication passes all four; positive
+  frozen-hand positive contact and withdrawal now pass all four measured paths.
+  Final integrated regression and physical-headset acceptance remain open.
+- [x] Native flashlight and night-vision gesture controls in the measured saves.
+- [ ] Existing holster/either-free-hand rules, equipment placement and physical
+  mask/filter, healing syringe, lighter, charger and pneumatic pump. NG50 mask
+  pickup/equip/removal passes all four outfits; other equipment remains open.
+- [ ] Native head-aimed throwing, inventory/counts, preparation, fuse/lighter
+  ignition, release, return and cancellation behavior.
+- [ ] Physical melee knife, native damage, scenery/NPC filtering and accepted
+  gesture/re-arm/withdrawal behavior from C25.
+- [ ] Existing analog-watch/Survival behavior. The measured prototype is parked;
+  use suitable saves when available rather than campaign progression.
+- [ ] Final regression/performance checks, clean runtime handoff, installed build
+  and launcher agreement, local source checkpoint and concise recovery notes.
+
+Validation uses the available saved scenes, relevant ownership/cancellation
+controls and specific measured regression cases. Repeat checks only to resolve
+a failure, changed implementation or material uncertainty. Report unsupported
+or unavailable coverage explicitly; do not present simulator checks as headset
+acceptance. Once the checklist passes, hand over the result and stop this task.
+
 ## Isolation and recovery
 
 - Regular Steam directory: `H:/Games/Steam/steamapps/common/Metro 2033 Redux`.
@@ -2497,3 +2533,122 @@ This extends the normal-outfit simulator checkpoint to intact and all measured
 damage selections. It does not establish physical-headset acceptance, other
 outfit mask pickup, Survival coverage, or full equipment/knife/Helsing/analog/UI
 parity. No new frame-time comparison is claimed for this allowlist-only change.
+
+NG50 outfit contact investigation (2026-10-26, private trial; not yet promoted):
+the Legacy authored free-hand pose/map also applies to Armory and Ranger, and
+the opening outfit has its own embedded nineteen-transform pose. The native
+Armory geometry matches Legacy exactly; Ranger positions, weights and indices
+match while42 material bytes differ. Neither gloved hand fits the normal
+contact box exactly. Offline measurements isolate each disconnected hand,
+apply the existing Legacy wrist plane, and bound1198 Armory/1085 Ranger
+vertices. `Tools/audit_nextgen_hand_contact.py` independently checks the exact
+geometry fingerprints, bone maps, rigid frames and tight float32 bounds.
+Opening retains its existing calibrated box. No padded equipment targets are
+introduced. The existing contact descriptor carries an experimental-only
+shape selector; consumers reuse it without another physics query or scene scan.
+
+The trial preserves all native right-hand finger/palm payloads. Its1783 pose
+checks and both Release builds pass; the entire normal build `.text` section
+(3,362,816 bytes) is byte-identical to NG49. These checks do not establish
+runtime or headset acceptance. Candidate DLL is
+`E4F54732D3F50E631A387EEC3E990E325534AD8B42A53FDC2EA7045578E5A60E`;
+`ng50-preinstall` preserves NG49 and the public launcher remains pinned to NG49.
+
+Normal core checks pass. Armory also passes arm/contact, mask replacement,
+qualified native suppression and native equip/removal checks. Its eight watch
+history discontinuities occur on two unsolved native animation frames and are
+reproduced exactly by the restored NG49 native-action control. They remain a
+known baseline limitation. Armory clear-space collision probes do not yet
+provide positive wall coverage for the newly frozen, smaller hand shape.
+
+The first Ranger trial passes arm palettes/history, clear-hand solves and mask
+render/suppression/actions, but the watch observer reports96 target mismatches
+on a60-index draw during native mask animation. NG49 is immediately restored
+and source preserved in stash `d41e13e7c7e867a631857766fd7dbf4d685ac112`.
+`ng49-ranger-watch-control-01/native-mask-investigation-01` reproduces103 such
+target mismatches. Saved transforms prove that the animated draw differs from
+the native casing, so it does not meet the renderer's existing assembly
+ownership qualification. The observer incorrectly required the watch target
+for this draw. The corrected diagnostic checks assembly ownership after the
+completed submission, retains binding/history/metadata checks for every draw,
+and independently checks unowned draws against generic affine transport. The
+unchanged NG50 trial is resumed only after this evidence; Ranger and opening
+acceptance, positive gloved-hand collision, and timing remain pending.
+
+Ranger repeat `ng50-ranger-contact-02/ranger-core-01` passes549 camera frames,
+1631 arm publications per side,1631 stereo arm submissions/1630 matching
+history pairs, and1632 unchanged right-hand payloads. All8175 watch records
+(16350 eye draws) pass;95 unowned60-index animation draws also pass generic
+affine transport. Mask parts each render478 frames/956 eye draws with no
+draw/history errors. Every96 body/95 detail/380 glass native entry qualifies,
+with zero corresponding indexed GPU calls and positive hand/watch controls.
+Both native mask actions succeed and the mask ends known, unworn and unheld.
+There are259 fresh Ranger shape2 contact samples and1632 clear-hand solves.
+
+`known-wall-reference-01` independently locates the same native box collider as
+the earlier Ranger positive test. `movement-map-02` measures controller/world
+translation on all three axes; `movement-map-01` used the mask path by mistake
+and is excluded. The measured wall path uses the actual capsule support and
+native box face. `measured-wall-contact-01` records70 valid independent overlap
+samples:10 overlapping requested targets,10 corrected poses, zero solved
+overlaps or invalid inspections, and at most2 solver queries. All51 samples
+after withdrawal are clear, return the requested pose exactly and retain no
+correction. No player teleport, scene edit or product transform is used.
+
+Opening repeat `ng50-opening-contact-02/opening-core-01` passes429 camera
+frames,1510 arm publications per side,1510 stereo arm submissions/1509 matching
+history pairs,1511 unchanged right payloads,7570 watch records/15140 eye draws
+without errors, and1511 clear-hand solves. There are259 fresh prologue contact
+samples. Native mask actions both succeed and end known/unworn/unheld. All
+84 body/84 detail/336 glass native entries qualify with zero corresponding GPU
+draws; replacement parts render423/422/422 frames with two draws each and no
+draw/history errors.83 unowned animated60-index draws pass generic transport.
+
+The first opening attempt was conservatively rejected by the diagnostic for
+additional120-index native entries. NG49 and source were restored before
+investigation (source stash19229e921a1c2ced31706fca31ff849d2a757f92).
+`ng49-opening-census-01/native-fp-census-01` independently measures1200 idle
+calls of the distinct shader pair `AA846F816529254D/DAD587CAB2EEB6B5`, strides
+32/112 and FP viewport0..0.04, with no identity mismatch or overflow. This is
+separately counted in the revised observer; the disposable preflight covers
+both measured unrelated pairs. The unchanged product candidate is then resumed.
+
+The first NG49/NG50 opening timing pair uses the same immutable save seed,
+runtime/settings and controller sequence, with726 frames per12-second capture
+and no timing hooks in the game. Camera samples differ3.84mm/0.0061degrees,
+so this is a close scene/input comparison, not identical native animation state.
+Mean GPU time is10.7394/11.0924ms; p95 is11.8479/12.3459ms. Mean compositor
+cadence is16.66594/16.66703ms. The candidate's higher GPU sample remains an
+explicit follow-up; no performance parity, regression attribution, allocation
+pressure or physical-headset acceptance is claimed from this single pair.
+Receipts and complete distributions are in `ng50-performance-comparison.json`.
+
+The unchanged candidate's second726-frame capture averages10.2865ms GPU,
+p95 10.8200ms. Within-build variation exceeds the initial0.353ms build delta;
+the first pair cannot attribute a regression. This does not establish final
+integrated performance acceptance. See `ng50-repeat-timing-summary.json`.
+
+Opening `measured-contact-01` replays a retained native contact centre using
+the measured controller/world Jacobian. The native scene independently reports
+five overlapping shapes there (four triangle meshes and one convex). All70
+runtime samples are valid,8 overlapping requested targets are corrected, every
+solved pose is clear, and the solver uses at most4 queries. All51 withdrawal
+samples return the clear requested pose exactly without retained correction.
+
+Armory `ng50-armory-contact-03` measures the same native box and controller
+Jacobian. The saved start is outside bounded controller reach, so a single
+400ms native strafe moves closer. The first path remains clear because its
+immediate post-walk reference differs29.5mm from the settled baseline captured
+in that path; it provides no positive-contact acceptance. The next path reuses
+the independently observed settled baseline with unchanged heading/Jacobian.
+`settled-wall-contact-01` passes71 valid samples,10 overlapping/corrected targets,
+zero solved overlaps/invalid inspections, and at most4 queries. All52 withdrawal
+samples return the clear requested pose exactly, with no retained correction.
+These are fixture inputs and read-only native inspections; no product collision
+adjustment, expanded bounds or player teleport is introduced during these tests.
+
+NG50 now completes the current canonical hand/contact/mask simulator checkpoint
+across normal, Armory, Ranger and opening saved scenes. The known eight Armory
+watch discontinuities at native animation ownership transitions remain disclosed.
+Full C25 feature parity and final integrated/headset acceptance remain open;
+continue with the finite checklist at the beginning of this document.

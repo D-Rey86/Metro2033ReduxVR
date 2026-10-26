@@ -50,8 +50,8 @@ static bool TouchesVisibleFilter(const EquipmentSnapshot& snapshot,bool rightHan
         ||!EquipmentMount(EquipmentLayout::Filter,snapshot.body,{kFilterAnchor[0],kFilterAnchor[1],kFilterAnchor[2]},item)
         ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount))return false;
     // Aggregate original submesh bounds * native VS scale 3/8192, plus palm tolerance.
-    return ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue)
-        &&EquipmentGrabHit(EquipmentLayout::Filter,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
+    return METRO_CONTACT_IN_HANDLE(contact,controller,mount,G->vrEyeOffsetView[0],relative)
+        &&EquipmentGrabHit(EquipmentLayout::Filter,relative,METRO_CONTACT_HALF(contact));
 }
 static bool UpdateFilterVisualInput(bool grip,bool blocked,int pickup=-1,bool rightHand=false)
 {

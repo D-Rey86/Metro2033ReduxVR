@@ -4292,6 +4292,9 @@ namespace VRPose {
 #endif
 #include "SharedBodyHandContact.inl"
 #endif
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+#include "NextGenHandContact.h"
+#endif
 	struct HandContactDescriptor {
         bool prologue=false;
 		float controllerFromModel[12]={};
@@ -4299,17 +4302,60 @@ namespace VRPose {
 		unsigned long long epoch=0;
 		vr::TrackedDeviceIndex_t device=vr::k_unTrackedDeviceIndexInvalid;
 		bool valid=false;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        unsigned nextGenShape=0;
+        const float* ModelFromBox()const{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+            if(nextGenShape)return NextGenHandContact::ModelFromBox(nextGenShape);
+#endif
+            return ChargerHandleGrab::ModelFromContactBox(prologue);
+        }
+        EquipmentBody::Point HalfSize()const{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+            if(nextGenShape)return NextGenHandContact::HalfSize(nextGenShape);
+#endif
+            return ChargerHandleGrab::ContactHalfSize(prologue);
+        }
+        bool InHandle(const float controller[12],const float mount[12],const float eyeOffset[3],float out[12])const{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+            if(nextGenShape)return NextGenHandContact::ContactInHandle(nextGenShape,controller,controllerFromModel,mount,eyeOffset,out);
+#endif
+            return ChargerHandleGrab::ContactInHandle(controller,controllerFromModel,mount,eyeOffset,out,prologue);
+        }
+#endif
 	};
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+#define METRO_CONTACT_BOX(contact) (contact).ModelFromBox()
+#define METRO_CONTACT_HALF(contact) (contact).HalfSize()
+#define METRO_CONTACT_IN_HANDLE(contact,controller,mount,eye,out) (contact).InHandle(controller,mount,eye,out)
+#define METRO_CONTACT_NORMAL_HALF(contact) (contact).HalfSize()
+#define METRO_CONTACT_NORMAL_IN_HANDLE(contact,controller,mount,eye,out) (contact).InHandle(controller,mount,eye,out)
+#else
+// Retain the exact Legacy expressions, including the explicitly normal-only
+// throwable route, rather than introducing another call/inlining boundary.
+#define METRO_CONTACT_BOX(contact) ChargerHandleGrab::ModelFromContactBox((contact).prologue)
+#define METRO_CONTACT_HALF(contact) ChargerHandleGrab::ContactHalfSize((contact).prologue)
+#define METRO_CONTACT_IN_HANDLE(contact,controller,mount,eye,out) ChargerHandleGrab::ContactInHandle(controller,(contact).controllerFromModel,mount,eye,out,(contact).prologue)
+#define METRO_CONTACT_NORMAL_HALF(contact) ChargerHandleGrab::ContactHalfSize()
+#define METRO_CONTACT_NORMAL_IN_HANDLE(contact,controller,mount,eye,out) ChargerHandleGrab::ContactInHandle(controller,(contact).controllerFromModel,mount,eye,out)
+#endif
 	static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
 	static HandContactDescriptor sRenderedContact;
 	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue
 #if defined(METRO_PHYSICAL_THROWABLES)
         ,const float* submittedParent
 #endif
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        ,unsigned nextGenShape
+#endif
     )
 	{
 		if(!IsChargerAttachmentPreviewEnabled())return;
 		HandContactDescriptor contact;contact.prologue=prologue;EquipmentSnapshot snapshot;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(nextGenShape>2||(nextGenShape&&prologue))supportedPose=false;
+        contact.nextGenShape=nextGenShape;
+#endif
 		if(supportedPose&&GetEquipmentSnapshot(snapshot)&&snapshot.leftValid){
 #if defined(METRO_PHYSICAL_THROWABLES)
             if(submittedParent&&!prologue)StorePhysicalThrowableHand(snapshot,false,submittedParent,HealingVisual::ModelFromGrip());
@@ -4340,8 +4386,8 @@ namespace VRPose {
 			||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),handle))return false;
 		// The rendered hand pre-cancels C0 only; equipment additionally subtracts
 		// eye0. Put both in actual head-centred visual space before testing contact.
-		return ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,handle,G->vrEyeOffsetView[0],relative,contact.prologue)
-			&&EquipmentGrabHit(EquipmentLayout::Charger,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
+		return METRO_CONTACT_IN_HANDLE(contact,controller,handle,G->vrEyeOffsetView[0],relative)
+			&&EquipmentGrabHit(EquipmentLayout::Charger,relative,METRO_CONTACT_HALF(contact));
 	}
 	static SRWLOCK sHandleContactLock = SRWLOCK_INIT;
 	static ChargerContactTrace::Gate sHandleContactGate;

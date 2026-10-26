@@ -100,10 +100,13 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
     const auto* profile=NextGenHandFamily::Get(family);if(!profile)return false;
     const auto& layout=HandArmFamily::Get(family);
     contactReady=false;
-    if(family==HandArmFamily::Kind::Normal){
-        if(!freeLeftPose.Initialize()||!freeLeftPose.Apply(current[0],964))return false;
+    const bool frozen=family!=HandArmFamily::Kind::Opening
+        ||(VRPose::IsGameplayModeActive()&&!VRPose::ScriptedHandPerformanceActive());
+    if(frozen){
+        if(!freeLeftPose.Initialize()||!freeLeftPose.Apply(current[0],964,family))return false;
 #if defined(METRO_ARTICULATED_HANDS)
-        if(freeLeftPose.Approved())ApplyFreeHandFingerPose(true,current[0],964,true,false);
+        if(family!=HandArmFamily::Kind::Opening&&freeLeftPose.Approved())
+            ApplyFreeHandFingerPose(true,current[0],964,true,family==HandArmFamily::Kind::Late);
 #endif
     }
     if(!ControllerHandMount::ModelFromGrip(current[0],964,layout.palms[0],true,modelGrip)
@@ -171,8 +174,8 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
         NativeVisualReplay::MountMultiply(current[0]+(layout.palms[side]+1)*4,bind->palmBind[side].m,modelPalm);
         NativeVisualReplay::MountMultiply(submittedParent,modelPalm,completedPalms[side]);}
     palmRecenter=recenter;
-    contactReady=family==HandArmFamily::Kind::Normal
-        &&freeLeftPose.ContactParent(current[0],964,submittedParent,G->vrViewCorrection3x4,contactHeadParent);
+    contactReady=frozen&&freeLeftPose.ContactParent(current[0],964,submittedParent,
+        G->vrViewCorrection3x4,contactHeadParent,family);
     memcpy(twist,next,sizeof(twist));twistValid=true;
 #if defined(METRO_SHARED_BODY_GRAB)
     for(unsigned side=0;side<2;++side)PublishEquipment(side,recenter,targets,equipment);
@@ -322,10 +325,11 @@ public:
     }
     void Bind(){if(context){auto* prior=previousBuffer.Get();context->VSSetConstantBuffers(8,1,&currentBuffer);context->VSSetConstantBuffers(13,1,&prior);}if(palmsQualified){
         submittedPalmFrame=frame;
-        VRPose::PublishChargerGrabHand(contactHeadParent,contactReady,false
+        VRPose::PublishChargerGrabHand(contactHeadParent,contactReady,family==HandArmFamily::Kind::Opening
 #if defined(METRO_PHYSICAL_THROWABLES)
             ,nullptr
 #endif
+            ,family==HandArmFamily::Kind::Armory?1u:family==HandArmFamily::Kind::Late?2u:0u
         );
     }}
     ~Submission(){if(context){context->VSSetConstantBuffers(8,1,saved);context->VSSetConstantBuffers(13,1,saved+1);for(auto p:saved)p->Release();}}
