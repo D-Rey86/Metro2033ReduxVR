@@ -2,11 +2,20 @@
 // remain in charge; only the consumed bone rows are privately substituted.
 #include "NextGenArmPalette.h"
 #include "NextGenFreeHandPose.h"
+#include "NextGenFreeRightHandPose.h"
 #if defined(METRO_ARTICULATED_HANDS)
 static bool ApplyFreeHandFingerPose(bool,float*,size_t,bool,bool);
 #endif
 namespace NextGenArmRender {
 static NextGenFreeHandPose::Pose freeLeftPose;
+static NextGenFreeRightHandPose::Pose freeRightPose;
+static bool rightFree=false,rightContactReady=false;
+static float drawParent[12]={},rightPalm[3]={},rightBounds[6]={},rightGrip[12]={};
+static unsigned healingPublishedFrame=~0u;
+static bool EligibleFreeRight(HandArmFamily::Kind kind){
+    return NextGenFreeRightHandPose::Supported(kind)&&VRPose::IsNativePrimaryEmptyForFreeHand()
+        &&!VRPose::IsJournalPresented()&&!VRPose::IsChargerVisualActive();
+}
 static float contactHeadParent[12]={};
 static bool contactReady=false;
 static NextGenArmPalette::History<108> handHistory;
@@ -34,7 +43,7 @@ static bool watchReady=false;
 static float completedPalms[2][12]={};
 static unsigned submittedPalmFrame=~0u,palmRecenter=0;
 static float nativeCurrent[2][964]={},current[2][964]={},previous[2][552]={};
-static void Invalidate(){prepared=historyReady=solved=watchReady=contactReady=false;submittedPalmFrame=~0u;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();armoryHistory.Reset();openingHistory.Reset();twistValid=false;}
+static void Invalidate(){prepared=historyReady=solved=watchReady=contactReady=rightFree=rightContactReady=false;submittedPalmFrame=healingPublishedFrame=~0u;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();armoryHistory.Reset();openingHistory.Reset();twistValid=false;}
 static void Reset(){Invalidate();previousBuffer.Reset();currentBuffer=nullptr;owner=nullptr;resourceGeneration=0;frame=~0u;}
 static bool CopyPacket(const void* packet,const NextGenViewmodelPacket::Rig& source,const NextGenHandFamily::Profile& profile) {
     __try {
@@ -100,6 +109,7 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
     const auto* profile=NextGenHandFamily::Get(family);if(!profile)return false;
     const auto& layout=HandArmFamily::Get(family);
     contactReady=false;
+    rightContactReady=false;
     const bool frozen=family!=HandArmFamily::Kind::Opening
         ||(VRPose::IsGameplayModeActive()&&!VRPose::ScriptedHandPerformanceActive());
     if(frozen){
@@ -109,12 +119,28 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
             ApplyFreeHandFingerPose(true,current[0],964,true,family==HandArmFamily::Kind::Late);
 #endif
     }
+    if(rightFree){
+        if(!freeRightPose.Initialize()||!freeRightPose.Apply(current[0],964,family))return false;
+#if defined(METRO_ARTICULATED_HANDS)
+        if(freeRightPose.Approved())
+            ApplyFreeHandFingerPose(false,current[0],964,false,family==HandArmFamily::Kind::Late);
+#endif
+    }
     if(!ControllerHandMount::ModelFromGrip(current[0],964,layout.palms[0],true,modelGrip)
         ||!VRPose::GetControllerHandModelPoseHeadRelative(true,headGrip)
         ||!ControllerHandMount::HeadParent(headGrip,modelGrip,1.f,1.f,headParent)
         ||!NativeVisualReplay::ComposeHeadCenteredMount(headParent,G->vrViewCorrection3x4,
             G->vrEyeOffsetView[0],identity,leftParent)
         ||!NextGenArmPalette::Left(current[0],submittedParent,leftParent,profile->leftBones)) return false;
+    if(rightFree){
+        float rightModel[12],rightHead[12],rightTarget[12],rightTracking[12];
+        if(!ControllerHandMount::ModelFromGrip(current[0],964,layout.palms[1],false,rightModel)
+            ||!VRPose::GetControllerHandModelPoseHeadRelative(false,rightHead)
+            ||!ControllerHandMount::HeadParent(rightHead,rightModel,1.f,1.f,rightTracking)
+            ||!NativeVisualReplay::ComposeHeadCenteredMount(rightTracking,G->vrViewCorrection3x4,
+                G->vrEyeOffsetView[0],identity,rightTarget)
+            ||!NextGenArmPalette::Right(current[0],submittedParent,rightTarget,profile->leftBones))return false;
+    }
     float targets[8][12]={};double next[2]={};
 #if defined(METRO_SHARED_BODY_GRAB)
     float equipment[2][2][12]={};
@@ -125,16 +151,20 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
         float modelPalm[12],wrist[12],clavicle[3];
         NativeVisualReplay::MountMultiply(current[0]+(row+1)*4,bind->palmBind[side].m,modelPalm);
         NativeVisualReplay::MountMultiply(submittedParent,modelPalm,wrist);
-        if(side==0){
-            // Constrain the free left hand before IK so its cuff and watch
-            // follow the same wrist. The gun/right-hand rig needs its own
-            // audited bounds before it can share a collision correction.
+        if(side==0||rightFree){
+            // Transport each free island before IK so palm, cuff and wrist
+            // share the existing hand collision result. Armed right stays native.
             float bounds[6],contactParent[12],delta[12];
             memcpy(contactParent,submittedParent,48);
-            if(VRPose::GetWorldHandBounds(unsigned(family),true,current[0],964,bounds)
-                &&VRPose::ConstrainWorldHandInEyeChart(true,contactParent,bounds,modelPalm,unsigned(family),delta)){
-                if(!NextGenArmPalette::Contact(current[0],submittedParent,contactParent,
-                    modelPalm,profile->leftBones,wrist))return false;
+            if(VRPose::GetWorldHandBounds(unsigned(family),side==0,current[0],964,bounds)
+                &&VRPose::ConstrainWorldHandInEyeChart(side==0,contactParent,bounds,modelPalm,unsigned(family),delta)){
+                if(side==0){
+                    if(!NextGenArmPalette::Contact(current[0],submittedParent,contactParent,
+                        modelPalm,profile->leftBones,wrist))return false;
+                }else{
+                    if(!NextGenArmPalette::Right(current[0],submittedParent,contactParent,profile->leftBones))return false;
+                    NativeVisualReplay::MountMultiply(contactParent,modelPalm,wrist);
+                }
             }
         }
         for(unsigned axis=0;axis<3;++axis){const auto* b=ArmGeometry06::bodyView;
@@ -176,6 +206,13 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
     palmRecenter=recenter;
     contactReady=frozen&&freeLeftPose.ContactParent(current[0],964,submittedParent,
         G->vrViewCorrection3x4,contactHeadParent,family);
+    memcpy(drawParent,submittedParent,48);
+    if(rightFree){
+        const bool late=family==HandArmFamily::Kind::Late;
+        rightContactReady=NextGenFreeRightHandPose::Palm(current[0],964,family,rightPalm)
+            &&SharedHandContact::Bounds(current[0],964,late,rightBounds)
+            &&HealingVisual::RightModelGrip(current[0],964,late,rightGrip);
+    }
     memcpy(twist,next,sizeof(twist));twistValid=true;
 #if defined(METRO_SHARED_BODY_GRAB)
     for(unsigned side=0;side<2;++side)PublishEquipment(side,recenter,targets,equipment);
@@ -183,7 +220,7 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
     (void)recenter;return true;
 }
 static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
-    const NextGenNativeHandReference& reference,const float affine[12],uint64_t epoch,bool deform) {
+    const NextGenNativeHandReference& reference,const float affine[12],uint64_t epoch,bool deform,bool freeRight) {
     const auto gen=reference.generation;
     if(owner!=context||resourceGeneration!=gen||family!=reference.hand.family){
         Reset();owner=context;resourceGeneration=gen;family=reference.hand.family;}
@@ -246,8 +283,9 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
     // Tracking loss changes the current deformation, not the preceding draw.
     // Retain that actual palette for the same exact native-history identity;
     // subsequent native frames then require no private binding at all.
+    rightFree=freeRight;
     solved=deform&&historyReady&&Solve(parent,recenter,seconds);
-    if(!solved){memcpy(current,nativeCurrent,sizeof(current));twistValid=false;}
+    if(!solved){memcpy(current,nativeCurrent,sizeof(current));twistValid=rightFree=rightContactReady=false;}
     if(historyReady)memcpy(previous,retained,sizeof(previous));
     if(family==HandArmFamily::Kind::Normal){
         handHistory.Store(nativeCurrent[0]+4,current[0]+4,reference.instance.current,frame,epoch,gen,recenter);
@@ -339,6 +377,19 @@ public:
 #endif
             ,family==HandArmFamily::Kind::Armory?1u:family==HandArmFamily::Kind::Late?2u:0u
         );
+        if(healingPublishedFrame!=frame){
+            healingPublishedFrame=frame;
+#if defined(METRO_SHARED_BODY_GRAB)
+            if(rightFree&&rightContactReady
+                &&VRPose::PublishSharedBodyRightPalm(drawParent,rightPalm,rightBounds,rightGrip))
+                VRPose::NoteControllerGripHandApplied(false);
+#endif
+            if(family==HandArmFamily::Kind::Normal){
+                // Actual combined GPU palette and shared instance, including
+                // the free-right transport. Existing injection bounds/identity.
+                VRPose::PublishHealingRightHand(drawParent,current[0],964);
+            }
+        }
     }}
     ~Submission(){if(context){context->VSSetConstantBuffers(8,1,saved);context->VSSetConstantBuffers(13,1,saved+1);for(auto p:saved)p->Release();}}
 };

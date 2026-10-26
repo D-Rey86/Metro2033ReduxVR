@@ -32,6 +32,23 @@ inline bool Contact(float palette[964],const float parent[12],const float constr
     if(!ControllerGripPose::Rigid(target)||!Left(palette,parent,constrainedParent,bones))return false;
     std::memcpy(wrist,target,48);return true;
 }
+// The native combined palette stores the complete right island immediately
+// after the equally sized left island. Preserve the left, header and payload.
+inline bool Right(float palette[964],const float parent[12],const float target[12],unsigned bones){
+    if(!palette||(bones!=18&&bones!=23)||!ControllerGripPose::Rigid(parent)
+        ||!ControllerGripPose::Rigid(target))return false;
+    float inverse[12],delta[12],staged[23][12];
+    if(!NativeVisualReplay::MountInverse(parent,inverse))return false;
+    NativeVisualReplay::MountMultiply(inverse,target,delta);
+    if(!ControllerGripPose::Rigid(delta))return false;
+    for(unsigned bone=0;bone<bones;++bone){
+        const float* source=palette+4+(bones+bone)*12;
+        if(!ControllerGripPose::Rigid(source))return false;
+        NativeVisualReplay::MountMultiply(delta,source,staged[bone]);
+        if(!ControllerGripPose::Rigid(staged[bone]))return false;
+    }
+    std::memcpy(palette+4+bones*12,staged,bones*48);return true;
+}
 template<unsigned Rows> class History {
     static_assert(Rows==24||Rows==108||Rows==120||Rows==126||Rows==138,"Only audited NextGen sleeve/hand rows");
     float native_[Rows*4]={},submitted_[Rows*4]={},parent_[12]={};

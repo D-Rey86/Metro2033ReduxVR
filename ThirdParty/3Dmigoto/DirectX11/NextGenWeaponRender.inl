@@ -86,18 +86,20 @@ public:
             VRPose::NoteNextGenWeaponMounted(false,0);
             ObserveNextGenNativeHandPacket(ctx,count,start,base);
             const auto &reference=sNextGenNativeHandReference;
+            bool freeRight=false;
             if(reference.owner==ctx && reference.frame==frame && reference.generation==uint64_t(gen)) {
+                freeRight=NextGenArmRender::EligibleFreeRight(reference.hand.family);
                 float head[12],inverseView[12];
                 mounted=VRPose::GetNextGenControllerWeaponAffine(reference.palm,head,&cameraEpoch);
                 if(mounted){
-                    float bounds[6];if(RightBounds(reference,bounds))
+                    float bounds[6];if(!freeRight&&RightBounds(reference,bounds))
                         VRPose::ConstrainNextGenWorldWeapon(head,reference.palm,reference.generation,bounds);
                     mounted=ControllerWeaponMount::InFirstEyeChart(head,G->vrEyeOffsetView[0],head)
                         &&NativeVisualReplay::MountInverse(G->vrViewCorrection3x4,inverseView);
                 }
                 if(mounted) NativeVisualReplay::MountMultiply(inverseView,head,affine);
             } else preHandDraw=true;
-            if(!preHandDraw&&cameraEpoch)NextGenArmRender::Begin(ctx,device,reference,affine,cameraEpoch,mounted);
+            if(!preHandDraw&&cameraEpoch)NextGenArmRender::Begin(ctx,device,reference,affine,cameraEpoch,mounted,freeRight);
             else NextGenArmRender::Invalidate();
         }
         // An unqualified packet must leave the whole assembly native. Never
