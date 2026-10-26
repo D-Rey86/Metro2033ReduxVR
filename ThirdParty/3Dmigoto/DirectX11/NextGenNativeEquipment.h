@@ -5,7 +5,7 @@
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
 namespace NextGenNativeEquipment {
 inline bool DispatchAction(void *player,int action) {
-    if(action!=42&&action!=43)return false;
+    if(action!=42&&action!=43&&action!=66)return false;
     if(!player || !NativeGameBuild::ExperimentalNextGen())return false;
     const auto base=reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
     __try {

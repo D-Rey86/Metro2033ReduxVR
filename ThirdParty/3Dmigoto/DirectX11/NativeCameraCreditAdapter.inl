@@ -351,6 +351,22 @@ bool CopyNextGenNativeBoneConstants(void *currentBones,void *previousBones,unsig
     } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
 }
 
+bool CopyNextGenNativeLighterBones(float current[36])
+{
+    using namespace CameraCreditAdapter;
+    if(!current||!NativeGameBuild::ExperimentalNextGen()||!ready||!depth||!replayBuffer)return false;
+    // Exact nine-row lighter palette: CPU/GPU consumed prefixes compared in
+    // opening, active and closing captures. No recycled resource registration.
+    __try{
+        const BYTE*backend=*reinterpret_cast<const BYTE*const*>(module+0xFBD978);
+        if(!backend||*reinterpret_cast<const unsigned*>(backend+0xA0)!=241
+            ||*reinterpret_cast<const unsigned*>(backend+0xF0)!=243)return false;
+        const BYTE*source=*reinterpret_cast<const BYTE*const*>(backend+0x98);if(!source)return false;
+        for(unsigned lane=0;lane<4;++lane)if(reinterpret_cast<const unsigned*>(source)[lane]!=9)return false;
+        memcpy(current,source+16,144);return true;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+
 bool GetNextGenNativeCommandShaders(uint64_t effect, unsigned variant, void **vs, void **ps)
 {
     using namespace CameraCreditAdapter;

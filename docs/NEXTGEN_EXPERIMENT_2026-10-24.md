@@ -1,5 +1,49 @@
 # Next-Gen experiment — October 24, 2026
 
+## NG53 lighter checkpoint — October 26
+
+The isolated candidate restores the stored lighter, left chest pickup and body
+stowing while a primary gun is equipped. Native action 66 owns the opening,
+flame and closing animation. Measured Next-Gen fields replace the Legacy
+animation/cache addresses only inside the experimental build.
+
+The native lighter uses a rebased mesh and a nine-row animated palette. Its
+750 referenced vertices established the exact weighted centre; 40 independent
+animated poses validate that centre against direct vertex skinning. Placement
+reuses the accepted C25 centre-pivot calibration, completed left palm, existing
+112-byte instance buffer and temporal history. The original native CPU palette
+is copied through the existing camera backend; there is no GPU readback or new
+per-frame resource/query family. Only the measured flame core/glow shader
+aliases enter the existing particle profile gate; smoke and sparks stay excluded.
+
+Two simulator chest/open/stow cycles each recorded 519 qualified submissions:
+518 exact left-hand placements, one initial native fallback, and all 519 previous
+transforms and native metadata checks matched. Flame successes were 972/972 and
+973/973 across the two eyes. Stored rendering passed 839 replays/1,678 eye draws;
+838 consecutive history checks matched. Captures show the open lighter and flame
+at the left hand in both eyes. The attempted auxiliary-handler observer recorded
+no events; native acceptance is supported by actual animation, auxiliary and
+lighter-actor states, rather than that counter.
+
+The complete affected Armory regression passed 426 camera frames, 1,487 arm
+submissions/2,974 eye draws, 6,037 watch records/12,074 eye draws, 1,488 contact
+samples, three mask parts and native mask equip/remove. The known eight native
+watch history discontinuities match the accepted baseline. The first invocation
+selected an early mask-cycle completion marker and omitted later observers;
+the corrected run completed the final 30-second regression marker.
+
+Both experimental and normal Release builds pass. Normal `.text` has unchanged
+size and function layouts; a relocation/source-line audit leaves no unresolved
+instruction differences. It is not byte-identical. The original Steam C25 files,
+saves and settings pass all 66 protection checks. Physical-headset and integrated
+performance acceptance, journal placement, empty-primary use and other outfit
+lighter variants remain open. Private evidence is indexed by
+`Builds/nextgen-experimental-20261024/ng53-lighter-summary.json`.
+
+Recovery to NG52 is `Builds/nextgen-experimental-20261024/ng53-preinstall`.
+Restore its DLL, PDB, catalogue and launcher configuration with Metro closed.
+The separate Legacy shortcut remains available.
+
 Work in progress on `codex/nextgen-experimental`, forked from `e615f7b`.
 This is not a release or a completed Next-Gen port. Nothing has been published.
 
@@ -28,6 +72,9 @@ passing a subset does not complete the port. Optional improvements are separate.
   and right-hand pickup remain part of the shared-hand port; other equipment
   remains open. NG52 adds the measured left-hand filter pickup/return,
   insertion/twist, native replacement and inventory-time readout.
+  NG53 adds the stored lighter, left chest pickup, native opening/stowing,
+  measured animated centre-pivot placement and owned stereo flame. Journal and
+  empty-primary lighter use remain open with the shared-hand/holster work.
 - [ ] Native head-aimed throwing, inventory/counts, preparation, fuse/lighter
   ignition, release, return and cancellation behavior.
 - [ ] Physical melee knife, native damage, scenery/NPC filtering and accepted

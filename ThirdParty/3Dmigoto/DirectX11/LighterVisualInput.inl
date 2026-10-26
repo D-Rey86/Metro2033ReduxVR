@@ -15,18 +15,25 @@ void SetLighterVisualReady(bool ready){InterlockedExchange(&sLighterVisualReady,
 static bool ReadLighterOut(void* player,bool* out,bool* itemAvailable=nullptr) {
     if(itemAvailable)*itemAvailable=false;
     const BYTE* base=sHealingNativeBase;if(!player||!out||!base)return false;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    const bool nextGen=NativeGameBuild::ExperimentalNextGen();
+#else
+    const bool nextGen=false;
+#endif
     __try {
         const BYTE* equipment=*(const BYTE**)((const BYTE*)player+0xB70);
         if(!equipment||!*(const unsigned*)(equipment+0xE8)
-            ||(*(const BYTE* const**)equipment)[0xC8/8]!=base+0x4F70D0)return false;
+            ||(*(const BYTE* const**)equipment)[0xC8/8]!=base+(nextGen?0x4E3B80:0x4F70D0))return false;
         const unsigned slot=*(const unsigned short*)(equipment+0x6A0);
         if(!slot||slot>3)return false;
         const BYTE* state=equipment+(slot-1)*0x1E0+0x100;
         const unsigned kind=*(const unsigned short*)state;
         static const unsigned types[4]={1,2,16,6};
         const BYTE* primary=kind<=3?*(const BYTE**)(equipment+0x38+8*types[kind]):nullptr;
-        const bool nativeOwner=primary&&primary[0xAA]==types[kind]&&primary[0x504]==0x13
-            &&(primary[0x2D8]==5||primary[0x2D8]==0x25||primary[0x2D8]==0x26);
+        const unsigned animationOffset=nextGen?0x2E8:0x2D8,auxiliaryOffset=nextGen?0x514:0x504;
+        const bool nativeOwner=primary&&primary[0xAA]==types[kind]&&primary[auxiliaryOffset]==0x13
+            &&(primary[animationOffset]==5||primary[animationOffset]==0x25||primary[animationOffset]==0x26
+                ||(nextGen&&primary[animationOffset]==0x27));
         if(nativeOwner)InterlockedCompareExchangePointer(&sStandaloneLighterEquipment,nullptr,(PVOID)equipment);
         // The engine may keep our independent lighter out while drawing a gun.
         // Keep its stow route until native animation/teardown returns it hidden.
@@ -48,8 +55,9 @@ static bool ReadLighterOut(void* player,bool* out,bool* itemAvailable=nullptr) {
         if(kind>3)return false;
         const BYTE* item=primary;
         if(!item||item[0xAA]!=types[kind])return false;
-        const unsigned animation=item[0x2D8];
-        *out=item[0x504]==0x13&&(animation==5||animation==0x25||animation==0x26);
+        const unsigned animation=item[animationOffset];
+        *out=item[auxiliaryOffset]==0x13&&(animation==5||animation==0x25||animation==0x26
+            ||(nextGen&&animation==0x27));
         if(itemAvailable)*itemAvailable=true;
         return true;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
@@ -59,7 +67,7 @@ static void DispatchPendingLighterAction(){
     if(!requested)return;
     void* player=nullptr;bool out=false,itemAvailable=false;
     if(!IsGameplayModeActive()||VRMenu::IsOpen()||IsPauseMenuExpected()
-        ||!ResolveMetroPlayer(&player)||player!=requested||!ReadLighterOut(player,&out,&itemAvailable)||!itemAvailable
+        ||!ResolveCameraPlayer(&player)||player!=requested||!ReadLighterOut(player,&out,&itemAvailable)||!itemAvailable
         ||out==(InterlockedCompareExchange(&sLighterRequestedDirection,0,0)!=0))return;
     const BYTE* base=sHealingNativeBase;
     __try {
@@ -68,6 +76,13 @@ static void DispatchPendingLighterAction(){
             if(DispatchStandaloneLighter(player,equipment,!out))NotifyLighterButton(G->frame_no);
             return;
         }
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(NativeGameBuild::ExperimentalNextGen()){
+            // This native branch returns false even after accepting event19.
+            // ReadLighterOut observes the resulting native animation state.
+            NextGenNativeEquipment::DispatchAction(player,66);NotifyLighterButton(G->frame_no);return;
+        }
+#endif
         const BYTE* target=(*(const BYTE***)equipment)[0x48/8];
         static const BYTE expected[]={0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57,0x48,0x83,0xEC,0x40};
         if(target!=base+0x4F8D30||memcmp(target,expected,sizeof(expected)))return;
@@ -107,7 +122,7 @@ static bool UpdateLighterVisualInput(bool grip,bool blocked=false){
     EquipmentSnapshot snapshot{};void* player=nullptr;bool out=false,itemAvailable=false;
     const bool known=IsGameplayModeActive()&&!VRMenu::IsOpen()&&!IsPauseMenuExpected()
         &&!VRMenu::GetSettings().gamepadMode&&GetEquipmentSnapshot(snapshot)
-        &&ResolveMetroPlayer(&player)&&ReadLighterOut(player,&out,&itemAvailable);
+        &&ResolveCameraPlayer(&player)&&ReadLighterOut(player,&out,&itemAvailable);
     const bool changed=epoch!=snapshot.body.epoch||player!=previousPlayer
         ||recenter!=snapshot.recenter||device!=sChargerInputLeftIndex;
     if(changed){input.previous=grip;input.owns=false;InterlockedExchangePointer(&sLighterRequestedPlayer,nullptr);}

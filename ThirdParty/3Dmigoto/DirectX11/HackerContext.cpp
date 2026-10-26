@@ -25487,6 +25487,14 @@ bool HackerContext::BeginLeftHandLighterParticlePivotGS(bool rightEye,
 		if (!sIAVertexBuffers[1] || sIAStrides[1] < 64)
 			return false;
 		const UINT offset = sIAOffsets[1] + startInstance * sIAStrides[1];
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(NativeGameBuild::ExperimentalNextGen()){
+            const auto*instance=ViewDynamicShadowRange(sIAVertexBuffers[1],offset,64);
+            if(!instance)return false;
+            memcpy(sLighterParticleSourceCentre[lighterVariant][layer],instance,3*sizeof(float));
+        }else
+#endif
+        {
 		unsigned char *instance = ReadBufferRange(mOrigContext1,
 			sIAVertexBuffers[1], offset, 64);
 		if (!instance)
@@ -25494,6 +25502,7 @@ bool HackerContext::BeginLeftHandLighterParticlePivotGS(bool rightEye,
 		memcpy(sLighterParticleSourceCentre[lighterVariant][layer], instance,
 			3 * sizeof(float));
 		free(instance);
+        }
 
 		const float *p = sLighterParticleSourceCentre[lighterVariant][layer];
 		float worldPoint[3] = {
@@ -26875,32 +26884,44 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		const UINT64 vsHash = vi != G->mShaders.end() ? vi->second : 0;
 		const UINT64 psHash = pi != G->mShaders.end() ? pi->second : 0;
 		const bool sustainedLighterCore = IndexCountPerInstance == 6
-			&& vsHash == 0xE1FDE311D1E35018ull
-			&& psHash == 0x252FCE3C8790BFBCull
+			&& (
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+                (NativeGameBuild::ExperimentalNextGen()
+                    &&NextGenLighterData::ParticlePixel(vsHash,psHash)==0x252FCE3C8790BFBCull)||
+#endif
+                (vsHash == 0xE1FDE311D1E35018ull&&psHash == 0x252FCE3C8790BFBCull))
 			&& IsViewmodelPass()
 			&& VRPose::IsKnownNonMatrixInputLayout(sCurrentInputLayout);
 		const bool lighterParticleBatch = IndexCountPerInstance == 6
-			&& vsHash == 0xE1FDE311D1E35018ull
-			&& (psHash == 0xC7170B0AB238E3ECull
-				|| psHash == 0xFB0FCA1B2C641F6Eull)
+			&& (
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+                (NativeGameBuild::ExperimentalNextGen()
+                    &&NextGenLighterData::ParticlePixel(vsHash,psHash)==0xFB0FCA1B2C641F6Eull)||
+#endif
+                (vsHash == 0xE1FDE311D1E35018ull&&(psHash == 0xC7170B0AB238E3ECull
+				|| psHash == 0xFB0FCA1B2C641F6Eull)))
 			&& IsViewmodelPass()
 			&& VRPose::IsKnownNonMatrixInputLayout(sCurrentInputLayout);
 		if (VRPose::IsGameplayModeActive()
 			&& (sustainedLighterCore || lighterParticleBatch)) {
+            UINT64 particleProfile=psHash;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+            if(NativeGameBuild::ExperimentalNextGen())particleProfile=NextGenLighterData::ParticlePixel(vsHash,psHash);
+#endif
 			ID3D11GeometryShader *savedGS = NULL;
 			ID3D11Buffer *savedGSCB = NULL;
 			mOrigContext1->GSGetShader(&savedGS, NULL, NULL);
 			mOrigContext1->GSGetConstantBuffers(0, 1, &savedGSCB);
 			RestoreEye0IfNeeded();
 			const bool beganLeft = BeginLeftHandLighterParticlePivotGS(false,
-				StartInstanceLocation, psHash, lighterParticleBatch);
+				StartInstanceLocation, particleProfile, lighterParticleBatch);
 			if (beganLeft) {
 				mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance,
 					InstanceCount, StartIndexLocation, BaseVertexLocation,
 					StartInstanceLocation);
 				if (BeginTwinPass(true)) {
 					const bool beganRight = BeginLeftHandLighterParticlePivotGS(true,
-						StartInstanceLocation, psHash, lighterParticleBatch);
+						StartInstanceLocation, particleProfile, lighterParticleBatch);
 					if (beganRight)
 						mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance,
 							InstanceCount, StartIndexLocation, BaseVertexLocation,

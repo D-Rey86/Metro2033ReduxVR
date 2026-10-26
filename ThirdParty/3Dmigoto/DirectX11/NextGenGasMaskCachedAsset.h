@@ -139,6 +139,19 @@ class NextGenCachedGasMask {
         return !part&&!parts_[part].ShareTemporalSurfaceConstant5(c)?E_FAIL:S_OK;
     }
 public:
+    static HRESULT LoadLighter(ID3D11Device1*d,ID3D11DeviceContext1*c,const wchar_t*geometry,
+        const wchar_t*native,std::unique_ptr<NextGenCachedGasMask>&out){
+        if(!d||!c||!geometry||!native||c->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return E_INVALIDARG;
+        ComPtr<ID3D11Device>owner,canonical;c->GetDevice(owner.GetAddressOf());
+        if(FAILED(d->QueryInterface(IID_PPV_ARGS(canonical.GetAddressOf())))||owner!=canonical)return E_INVALIDARG;
+        try{
+            std::unique_ptr<NextGenCachedGasMask>candidate(new NextGenCachedGasMask);
+            HRESULT hr=candidate->Geometry(d,geometry,0,752,2499);if(FAILED(hr))return hr;
+            hr=candidate->Textures(d,geometry,native,true);if(FAILED(hr))return hr;
+            hr=candidate->Part(d,c,0,geometry,native,2499);if(FAILED(hr))return hr;
+            candidate->ready_=true;out=std::move(candidate);return S_OK;
+        }catch(const std::bad_alloc&){return E_OUTOFMEMORY;}
+    }
     // Both accepted filter submeshes use the same opaque adapter/material.
     // Pack their unchanged streams once and retain their two draw ranges.
     static HRESULT LoadFilter(ID3D11Device1*d,ID3D11DeviceContext1*c,const wchar_t*geometry,

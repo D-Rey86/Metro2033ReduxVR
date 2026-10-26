@@ -295,6 +295,14 @@ static bool GetSubmittedPalm(unsigned side,unsigned now,unsigned long long gener
         ||resourceGeneration!=generation||bodyEpoch!=epoch||palmRecenter!=recenter)return false;
     memcpy(out,completedPalms[side],48);return true;
 }
+static bool GetSubmittedModelParent(float out[12],unsigned& variant){
+    if(!out||!prepared||!solved||!contactReady||frame!=G->frame_no
+        ||submittedPalmFrame!=frame||resourceGeneration!=static_cast<unsigned long long>(StereoTwin::gViewGeneration))return false;
+    float inverse[12];if(!NativeVisualReplay::MountInverse(G->vrViewCorrection3x4,inverse))return false;
+    NativeVisualReplay::MountMultiply(inverse,contactHeadParent,out);
+    variant=family==HandArmFamily::Kind::Opening?2u:0u;
+    return NativeVisualReplay::MountFinite(out,12);
+}
 class Submission {
     ID3D11DeviceContext1* context=nullptr;
     bool palmsQualified=false;

@@ -451,6 +451,7 @@ namespace VRPose {
     bool GetNextGenWorldHandBounds(unsigned family,const float* rows,unsigned bones,const float parent[12],float out[6]);
     const void *GetNextGenNativeCommandPacket();
     bool CopyNextGenNativeBoneConstants(void *current,void *previous,unsigned rows);
+    bool CopyNextGenNativeLighterBones(float current[36]);
     bool GetNextGenNativeCommandShaders(uint64_t effect, unsigned variant, void **vs, void **ps);
 #endif
     void SetWorldCollisionWeaponScale(float scale);

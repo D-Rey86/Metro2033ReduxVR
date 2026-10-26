@@ -1,6 +1,7 @@
 // Included after the native hand observer and the existing IA/shadow tracking.
 // This route never registers NextGen layouts in the legacy 64-byte pipeline.
 #include "NextGenArmRender.inl"
+#include "NextGenHeldLighter.inl"
 namespace NextGenWeaponRender {
 struct Key {
     ID3D11Buffer *vertices, *indices;
@@ -121,24 +122,27 @@ public:
             it=histories.emplace(key,NextGenInstanceHistory::History{}).first;
         }
         float current[12];
-        if(mounted) {
+        const int lighter=NextGenHeldLighter::Mount(ctx,count,start,base,vs,ps,current);
+        const bool applyMount=lighter>=0?lighter==1:mounted;
+        if(lighter<0&&mounted) {
             NativeVisualReplay::MountMultiply(affine,native.current,current);
             NextGenArmRender::MountWatch(ctx,count,start,base,vs,ps,native,current);
         }
-        if(mounted && !NativeVisualReplay::MountFinite(current,12)) return;
+        if(applyMount && !NativeVisualReplay::MountFinite(current,12)) return;
         ctx->IAGetVertexBuffers(1,1,&saved,&savedStride,&savedOffset);
         if(saved!=sIAVertexBuffers[1] || savedStride!=112 || savedOffset!=sIAOffsets[1]) {
             if(saved) saved->Release(); saved=nullptr;return;
         }
         const uint64_t epoch=(cameraEpoch<<32)|UINT(gen);
-        const auto submitted=it->second.Submit(native,mounted?current:nullptr,frame,epoch);
+        const auto submitted=it->second.Submit(native,applyMount?current:nullptr,frame,epoch);
+        if(lighter>=0)NextGenHeldLighter::Publish(native,submitted);
         if(!memcmp(&submitted,&native,sizeof(native))) {
             if(saved) saved->Release(); saved=nullptr;return;
         }
         // Native dynamic buffers and palettes are never modified. One small
         // private VB serves both inline eye draws; no staging or GPU readback.
         ctx->UpdateSubresource(instanceBuffer,0,nullptr,&submitted,0,0);
-        if(mounted && !aimPublished && !memcmp(submitted.current,current,48)) {
+        if(lighter<0&&mounted && !aimPublished && !memcmp(submitted.current,current,48)) {
             VRPose::NoteNextGenWeaponMounted(true,cameraEpoch,affine);aimPublished=true;
         }
         const UINT stride=112,offset=0;

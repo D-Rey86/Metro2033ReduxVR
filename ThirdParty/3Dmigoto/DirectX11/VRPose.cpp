@@ -9152,6 +9152,7 @@ namespace VRPose {
         if(NativeGameBuild::ExperimentalNextGen()) {
             if(InterlockedExchange(&sPendingNativeFilterAction,0))InvokeNativeFilterReplacement();
             DispatchPendingHealingAction();
+            DispatchPendingLighterAction();
             DispatchPendingNightVisionAction();return;
         }
 #endif
