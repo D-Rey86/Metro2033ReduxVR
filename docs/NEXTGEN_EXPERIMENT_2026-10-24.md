@@ -2301,3 +2301,66 @@ not physical hand displacement measurements. Pose/contact integration remains
 open, along with native mask suppression, complete interactions and the other
 equipment paths. NG44 is a verified intermediate checkpoint, not a complete
 Next-Gen release; public launchers remain pinned to NG42 pending promotion.
+
+## October26 continued — NG45 pose/contact and NG46 load-hook root cause
+
+The exact Legacy preferred-pose initializer now has one shared include; all216
+float32 values are unchanged (SHA256
+3e6018d6344146070e784354b92baa519a0abc382812de785f3484142c381b3a).
+The captured normal hand vertex buffers are byte-identical across executables
+(75,328 bytes). The existing geometric audit again places all1109 selected
+palm/finger vertices inside the shipped contact box. The experimental normal
+arm path now uses this pose and the existing cached finger helper before hand
+mount/collision/IK. Other outfit poses and the right-hand finger rows remain
+native. Optional differing poses do not qualify the calibrated contact box.
+Contact recovers the posed-model parent from the actual completed palm, and
+publishes only at a qualified hand submission. No added collision query,
+render surface or per-frame search/logging. The new unit passes667 checks.
+
+NG45 DLL7F699A2A8F1BAD079D72B36D7352E91A4F47A525D1EC164D268DB41924F2FE8A
+passes the combined runtime camera/arm/watch/clear-space checks in
+`ng45-free-hand-contact-01/pose-regression-01`. Its normal text differs from
+NG44 only in14 source-line diagnostic constants (-17);19 affected functions
+are identical. That launcher session disappeared with the tool-session reset;
+no product-crash claim is made for that disappearance. A later private trial's
+first pickup observation preceded active hand rendering and is inconclusive.
+
+A subsequent Continue/load exited with a native access violation. NG44 was
+restored immediately and all66 protected checks passed. The full retained dump
+at `C:/Users/Dustin/AppData/Local/CrashDumps/Metro2033ReduxVR/metro.exe.27896.dmp`
+and `ng45-load-exit-01` establish the exact root: the pre-existing unguarded
+Legacy gas-mask detour patches +288FA0, inside NextGen's seven-byte instruction
+at +288F9D. The dump's patch destination resolves exactly to the candidate PDB's
+VRPose::Hooked_MetroGasMaskPlayerAction; its changed displacement produces the
+recorded invalid write. This is not evidence against the pose mathematics.
+
+Commit4bce30a disables that Legacy installer for the already verified NextGen
+identity, which uses its independently audited equipment action42 dispatcher.
+Legacy compilation is unchanged. NG46 includes that guard and the pending pose
+work. Its normal text is fully byte-identical to NG45; both Release builds pass
+44 boundary checks. A running-game read confirms the complete native instruction
+and following call remain pristine (`native-hook-clean-01`). The private run
+successfully crosses Continue/load and reaches solved arms/contact readiness.
+DLL AB9B9729D50D7C720FCFC6C9841BD5DE43439643DD69E2BD7F3C35F7D4CFF6E0;
+PDB F5D5525869E16705A9039C98D487A90FF45550C6CA562AF1ED39CB8F9EEDFC54.
+`ng46-preinstall` retains NG44 and public launcher/settings recovery copies.
+
+`ng46-mask-hook-scope-01/pickup-01` records an off-target miss then a measured
+contact hit,38 held samples, fresh contact in all199 snapshots, and release
+back to storage. Both stereo held-mask captures are retained. The following
+`mask-cycle-01` records successful native equip and removal requests, observed
+worn/unworn transitions, retained pending ownership and final unworn/unheld
+state. These are simulator observations, not physical-headset acceptance.
+The older native render observer's phase hook targets the now-bypassed Legacy
+coordinator, so its empty draw census is inconclusive; a corrected observer
+hooks the current observed-source entry before any suppression change.
+Public NextGen launcher remains pinned NG42 during these private trials.
+The corrected `mask-cycle-02` observer receives637 native draw entries and637
+matching current-phase callbacks. Both native actions succeed again, ending
+known unworn/unheld. It captures all four native FP parts:9720-index body,
+120-index detail,216-index glass and216-index glass-normal. All use the native
+viewmodel viewport0..0.04 and32/112-byte geometry/instance strides. The body
+also submits one measured fallback shader variant. The body and both glass
+geometry fingerprints match the prior captures; this now provides evidence
+for suppressing the exact native FP assembly without depending on one material
+permutation. No NextGen suppression change has been made at this checkpoint.

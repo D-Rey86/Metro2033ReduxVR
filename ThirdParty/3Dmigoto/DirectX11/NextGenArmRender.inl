@@ -1,7 +1,14 @@
 // Audited outfit bridge. Native draw/material/geometry and both stereo targets
 // remain in charge; only the consumed bone rows are privately substituted.
 #include "NextGenArmPalette.h"
+#include "NextGenFreeHandPose.h"
+#if defined(METRO_ARTICULATED_HANDS)
+static bool ApplyFreeHandFingerPose(bool,float*,size_t,bool,bool);
+#endif
 namespace NextGenArmRender {
+static NextGenFreeHandPose::Pose freeLeftPose;
+static float contactHeadParent[12]={};
+static bool contactReady=false;
 static NextGenArmPalette::History<108> handHistory;
 static NextGenArmPalette::History<24> sleeveHistory;
 static NextGenArmPalette::History<138> rangerHistory;
@@ -27,7 +34,7 @@ static bool watchReady=false;
 static float completedPalms[2][12]={};
 static unsigned submittedPalmFrame=~0u,palmRecenter=0;
 static float nativeCurrent[2][964]={},current[2][964]={},previous[2][552]={};
-static void Invalidate(){prepared=historyReady=solved=watchReady=false;submittedPalmFrame=~0u;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();armoryHistory.Reset();openingHistory.Reset();twistValid=false;}
+static void Invalidate(){prepared=historyReady=solved=watchReady=contactReady=false;submittedPalmFrame=~0u;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();armoryHistory.Reset();openingHistory.Reset();twistValid=false;}
 static void Reset(){Invalidate();previousBuffer.Reset();currentBuffer=nullptr;owner=nullptr;resourceGeneration=0;frame=~0u;}
 static bool CopyPacket(const void* packet,const NextGenViewmodelPacket::Rig& source,const NextGenHandFamily::Profile& profile) {
     __try {
@@ -92,7 +99,14 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
     float modelGrip[12],headGrip[12],headParent[12],leftParent[12];
     const auto* profile=NextGenHandFamily::Get(family);if(!profile)return false;
     const auto& layout=HandArmFamily::Get(family);
-    if(!ControllerHandMount::ModelFromGrip(nativeCurrent[0],964,layout.palms[0],true,modelGrip)
+    contactReady=false;
+    if(family==HandArmFamily::Kind::Normal){
+        if(!freeLeftPose.Initialize()||!freeLeftPose.Apply(current[0],964))return false;
+#if defined(METRO_ARTICULATED_HANDS)
+        if(freeLeftPose.Approved())ApplyFreeHandFingerPose(true,current[0],964,true,false);
+#endif
+    }
+    if(!ControllerHandMount::ModelFromGrip(current[0],964,layout.palms[0],true,modelGrip)
         ||!VRPose::GetControllerHandModelPoseHeadRelative(true,headGrip)
         ||!ControllerHandMount::HeadParent(headGrip,modelGrip,1.f,1.f,headParent)
         ||!NativeVisualReplay::ComposeHeadCenteredMount(headParent,G->vrViewCorrection3x4,
@@ -157,6 +171,8 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
         NativeVisualReplay::MountMultiply(current[0]+(layout.palms[side]+1)*4,bind->palmBind[side].m,modelPalm);
         NativeVisualReplay::MountMultiply(submittedParent,modelPalm,completedPalms[side]);}
     palmRecenter=recenter;
+    contactReady=family==HandArmFamily::Kind::Normal
+        &&freeLeftPose.ContactParent(current[0],964,submittedParent,G->vrViewCorrection3x4,contactHeadParent);
     memcpy(twist,next,sizeof(twist));twistValid=true;
 #if defined(METRO_SHARED_BODY_GRAB)
     for(unsigned side=0;side<2;++side)PublishEquipment(side,recenter,targets,equipment);
@@ -168,7 +184,7 @@ static void Begin(ID3D11DeviceContext1* context,ID3D11Device1* device,
     const auto gen=reference.generation;
     if(owner!=context||resourceGeneration!=gen||family!=reference.hand.family){
         Reset();owner=context;resourceGeneration=gen;family=reference.hand.family;}
-    frame=G->frame_no;prepared=false;solved=false;watchReady=false;
+    frame=G->frame_no;prepared=false;solved=false;watchReady=false;contactReady=false;
     const auto* profile=NextGenHandFamily::Get(family);
     if(!profile||!ArmProbe::requested||!gen||!epoch||reference.rig.hands.rows!=profile->rows
         ||!HandArmEligibility::DefaultTrackingScale(VRPose::GetTrackingWorldScale())
@@ -304,7 +320,14 @@ public:
         ctx->UpdateSubresource(currentBuffer,0,nullptr,native,0,0);
         ctx->UpdateSubresource(previousBuffer.Get(),0,nullptr,prior,0,0);context=ctx;
     }
-    void Bind(){if(context){auto* prior=previousBuffer.Get();context->VSSetConstantBuffers(8,1,&currentBuffer);context->VSSetConstantBuffers(13,1,&prior);}if(palmsQualified)submittedPalmFrame=frame;}
+    void Bind(){if(context){auto* prior=previousBuffer.Get();context->VSSetConstantBuffers(8,1,&currentBuffer);context->VSSetConstantBuffers(13,1,&prior);}if(palmsQualified){
+        submittedPalmFrame=frame;
+        VRPose::PublishChargerGrabHand(contactHeadParent,contactReady,false
+#if defined(METRO_PHYSICAL_THROWABLES)
+            ,nullptr
+#endif
+        );
+    }}
     ~Submission(){if(context){context->VSSetConstantBuffers(8,1,saved);context->VSSetConstantBuffers(13,1,saved+1);for(auto p:saved)p->Release();}}
 };
 }

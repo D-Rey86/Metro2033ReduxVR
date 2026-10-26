@@ -1,12 +1,18 @@
 """Offline measurement of the native normal left-hand contact mesh."""
 from pathlib import Path
+import argparse
 import re
 import struct
 import numpy as np
 
 root = Path(__file__).resolve().parents[1]
 source = (root/'ThirdParty/3Dmigoto/DirectX11/HackerContext.cpp').read_text()
-folder = Path('C:/Projects/Metro2033ReduxVR/Builds/normal-hand-reference')
+source = source.replace('#include "PreferredLeftHandPoseRows.inl"',
+    (root/'ThirdParty/3Dmigoto/DirectX11/PreferredLeftHandPoseRows.inl').read_text())
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--reference-folder', type=Path,
+    default=Path('C:/Projects/Metro2033ReduxVR/Builds/normal-hand-reference'))
+folder = parser.parse_args().reference_folder
 data = (folder/'vertices.bin').read_bytes()
 positions = np.array([struct.unpack_from('<3h', data, i) for i in range(0,len(data),32)])*(12/32768)
 print('Bind bounds:', positions.min(0), positions.max(0))
