@@ -1,10 +1,38 @@
 # Next-Gen experiment — October 24, 2026
 
-## NG53 lighter checkpoint — October 26
+## NG55 empty-primary lighter checkpoint - October 26
 
-NG54 investigation adds a local native-holster adapter checkpoint. It is not
-promoted over the NG53 public launcher pin while free-right-hand parity remains
-open. The traced Next-Gen request normalizer calls fallback `4E4E90`; commit
+NG55 restores the same independent native lighter path used by C25 when the
+primary gun is holstered. The measured type-19 owner and vtable, native
+permission method and open/close entries are guarded for the exact Next-Gen
+build. Native draw/stow/flick restrictions and animation remain authoritative.
+There are no new render resources, searches, physics queries or recurring
+logging. Normal `.text` is byte-identical to NG54.
+
+A physical chest/open/body-stow cycle stayed in the completed empty primary
+throughout, accepted both native requests and cleared lighter ownership on
+closure. A second cycle drew the original gun while the lighter remained out,
+then successfully stowed it through its retained standalone ownership. The
+cycles passed 518 and 522 actual GPU submissions respectively: one initial
+native fallback each, all later desired left poses exact, and all previous
+transforms and native metadata matched. Owned flame rendering succeeded
+1,006/1,006 and 1,013/1,013 times across the two eyes. Captures show the flame at
+the left hand in both eyes with the gun holstered. Native state 3 is idle; its
+state label alone did not prove flame visibility, which the later render and
+eye captures establish. Journal lighter and free-right-hand parity remain open.
+
+Private receipt:
+`Builds/nextgen-experimental-20261024/ng55-empty-lighter-summary.json`.
+Recovery to the public NG53 checkpoint is
+`Builds/nextgen-experimental-20261024/ng54-baseline`: restore its DLL, PDB,
+catalogue and launcher configuration with Metro closed. The NG55 preinstall
+folder contains a private NG54 DLL with the earlier NG53 launcher pin, so it is
+not a matching public-launcher recovery bundle.
+
+## NG54 native holster checkpoint - October 26
+
+NG54 is the local native-holster adapter checkpoint included by NG55.
+Free-right-hand pose/contact parity remains open. The traced Next-Gen request normalizer calls fallback `4E4E90`; commit
 `4F5AB0` retains native permission checks and dispatches equipment slot `230`.
 An unfiltered empty request triggered 13 automatic gun fallbacks. The same
 bounded ownership filter used by C25 held `FFFF/FF` for 47 samples with one
@@ -15,6 +43,8 @@ hand submissions and the arm solve continue while empty; right body-contact
 publication remains missing. The affected Armory core regression passes, and
 normal `.text` is byte-identical to NG53. Evidence:
 `Builds/nextgen-experimental-20261024/ng54-holster-summary.json`.
+
+## NG53 lighter checkpoint - October 26
 
 The isolated candidate restores the stored lighter, left chest pickup and body
 stowing while a primary gun is equipped. Native action 66 owns the opening,
@@ -87,8 +117,8 @@ passing a subset does not complete the port. Optional improvements are separate.
   remains open. NG52 adds the measured left-hand filter pickup/return,
   insertion/twist, native replacement and inventory-time readout.
   NG53 adds the stored lighter, left chest pickup, native opening/stowing,
-  measured animated centre-pivot placement and owned stereo flame. Journal and
-  empty-primary lighter use remain open with the shared-hand/holster work.
+  measured animated centre-pivot placement and owned stereo flame. NG55 also verifies empty-primary use and drawing a gun with the lighter
+  retained. Journal and free-right-hand parity remain open.
 - [ ] Native head-aimed throwing, inventory/counts, preparation, fuse/lighter
   ignition, release, return and cancellation behavior.
 - [ ] Physical melee knife, native damage, scenery/NPC filtering and accepted
