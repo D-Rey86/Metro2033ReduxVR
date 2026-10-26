@@ -9269,6 +9269,10 @@ namespace VRPose {
 	static bool QueryNativeGasMaskWorn(void *player, bool *wornOut,
 		unsigned *equipmentStateOut)
 	{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(NativeGameBuild::ExperimentalNextGen())
+            return NextGenNativeEquipment::QueryGasMaskWorn(player,wornOut,equipmentStateOut);
+#endif
 		if (wornOut) *wornOut = false;
 		if (equipmentStateOut) *equipmentStateOut = 0;
 		if (!player || !wornOut)
@@ -10360,6 +10364,13 @@ namespace VRPose {
 
 	static bool InvokeNativeGasMaskPlayerAction(const char *gesturePhase)
 	{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(NativeGameBuild::ExperimentalNextGen()){
+            void*player=nullptr;
+            return NativeGameBuild::ResolveExperimentalCameraPlayer(&player)
+                &&NextGenNativeEquipment::DispatchAction(player,42);
+        }
+#endif
 		void *playerActions = InterlockedCompareExchangePointer(
 			&sMetroPlayerActions, NULL, NULL);
 		void *player = playerActions ? (BYTE *)playerActions - 0xE20 : NULL;

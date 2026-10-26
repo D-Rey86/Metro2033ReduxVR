@@ -3,7 +3,8 @@
 
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
 namespace NextGenNativeEquipment {
-inline bool DispatchNightVision(void *player) {
+inline bool DispatchAction(void *player,int action) {
+    if(action!=42&&action!=43)return false;
     if(!player || !NativeGameBuild::ExperimentalNextGen())return false;
     const auto base=reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
     __try {
@@ -16,11 +17,30 @@ inline bool DispatchNightVision(void *player) {
         if(table!=reinterpret_cast<const unsigned char *const *>(base+0xB2D218)
             ||table[0x48/8]!=base+0x4E5B00
             ||std::memcmp(base+0x4E5B00,signature,sizeof(signature)))return false;
-        // Native action43 retains inventory, current animation and transition
+        // Native actions42/43 retain inventory, current animation and transition
         // guards. Dispatch only at the existing XInput consumer boundary.
         return reinterpret_cast<bool (__fastcall *)(void *,int,int)>(
-            const_cast<unsigned char *>(base+0x4E5B00))(equipment,43,1);
+            const_cast<unsigned char *>(base+0x4E5B00))(equipment,action,1);
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+inline bool DispatchNightVision(void*player){return DispatchAction(player,43);}
+inline bool QueryGasMaskWorn(void*player,bool*worn,unsigned*state){
+    if(worn)*worn=false;if(state)*state=0;
+    if(!player||!worn||!NativeGameBuild::ExperimentalNextGen())return false;
+    const auto base=reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    __try{
+        const auto equipment=*reinterpret_cast<const unsigned char*const*>(
+            static_cast<const unsigned char*>(player)+0xB70);
+        if(!equipment||!*reinterpret_cast<const unsigned*>(equipment+0xE8))return false;
+        const auto table=*reinterpret_cast<const unsigned char*const*const*>(equipment);
+        if(table!=reinterpret_cast<const unsigned char*const*>(base+0xB2D218)
+            ||table[0x48/8]!=base+0x4E5B00||table[0xC8/8]!=base+0x4E3B80)return false;
+        const unsigned slot=*reinterpret_cast<const unsigned short*>(equipment+0x6A0);
+        if(slot<1||slot>3)return false;
+        const unsigned value=equipment[0x118+(slot-1)*0x1E0];if(state)*state=value;
+        if(value!=1&&value!=255)return false;
+        *worn=value==1;return true;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 inline bool ToggleVerifiedFlashlight(const unsigned char *base,void *player) {
     __try {

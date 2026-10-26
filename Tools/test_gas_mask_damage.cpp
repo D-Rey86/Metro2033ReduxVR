@@ -5,6 +5,14 @@
 #include <initializer_list>
 #include <Windows.h>
 #include <cstring>
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+// Exercise the scoped Next-Gen reader against the same native-layout fixture;
+// this does not claim executable-identity or live-object acceptance.
+namespace NativeGameBuild { inline bool ExperimentalNextGen(){return true;} }
+static const unsigned equipmentGetter=0x4E3B80,maskGetter=0x1C2A50;
+#else
+static const unsigned equipmentGetter=0x4F70D0,maskGetter=0x1D6440;
+#endif
 #include "../ThirdParty/3Dmigoto/DirectX11/GasMaskDamageRead.inl"
 static unsigned checks=0;
 static void check(bool ok){++checks;if(!ok){std::printf("FAIL %u\n",checks);std::exit(1);}}
@@ -42,8 +50,8 @@ int main(){
     pointer(player+0xB70,equipment);pointer(equipment,equipmentVT);
     pointer(equipment+0x58,mask+0x430);pointer(mask+0x430,itemVT);
     pointer(mask+0x1B8,descriptor+0xA8);pointer(descriptor+0x408,entries);
-    equipmentVT[0xC8/8]=sGasMaskDamageModule+0x4F70D0;
-    itemVT[0x430/8]=sGasMaskDamageModule+0x1D6440;
+    equipmentVT[0xC8/8]=sGasMaskDamageModule+equipmentGetter;
+    itemVT[0x430/8]=sGasMaskDamageModule+maskGetter;
     equipment[0xE8]=1;descriptor[0x412]=10;
     for(unsigned i=0;i<10;++i){std::memcpy(entries+i*0x48,thresholds+i,4);
         std::memcpy(names[i]+0x14,meshes[i],7);pointer(entries+i*0x48+0x18,names[i]);}
@@ -51,7 +59,7 @@ int main(){
         std::memcpy(mask+0x308,&health,4);check(ReadGasMaskCracked(player)==(health==.25f));}
     equipment[0xE8]=0;check(!ReadGasMaskCracked(player));equipment[0xE8]=1;
     itemVT[0x430/8]=nullptr;check(!ReadGasMaskCracked(player));
-    itemVT[0x430/8]=sGasMaskDamageModule+0x1D6440;
+    itemVT[0x430/8]=sGasMaskDamageModule+maskGetter;
     pointer(equipment+0x58,nullptr);check(!ReadGasMaskCracked(player));
     check(!ReadGasMaskCracked(nullptr));
     std::printf("PASS %u native damage selection and reset checks\n",checks);

@@ -53,6 +53,11 @@ struct MaterialInput {
 // Never bind these into the interrupted game state. Capture clones them into
 // private buffers; the caller may release them after acquisition.
 struct CaptureOverrides {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    // Explicit authored geometry only. Immutable buffers may be retained by
+    // several material passes; mutable native/ring buffers are always cloned.
+    bool retainImmutableGeometry = false;
+#endif
     ID3D11Buffer* vertices = nullptr;
     ID3D11Buffer* indices = nullptr;
     UINT stride = 0;
@@ -184,6 +189,9 @@ public:
             if(geometry && (!overrides->vertices || !overrides->indices || !overrides->stride
                 || (overrides->indexFormat!=DXGI_FORMAT_R16_UINT && overrides->indexFormat!=DXGI_FORMAT_R32_UINT)
                 || spec.startIndex || spec.baseVertex))return E_INVALIDARG;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+            if(overrides->retainImmutableGeometry&&!geometry)return E_INVALIDARG;
+#endif
             for(UINT i=0;i<14;++i)
                 if((overrides->vsConstants[i] && !(spec.vsConstants & (1u<<i)))
                     || (overrides->psConstants[i] && !(spec.psConstants & (1u<<i))))return E_INVALIDARG;
@@ -227,8 +235,23 @@ public:
             || !(ibDesc.BindFlags & D3D11_BIND_INDEX_BUFFER))return E_INVALIDARG;
 
         ComPtr<ID3D11Buffer> ownVB,ownIB;
-        HRESULT hr=CloneInputBuffer(device,context,vb.Get(),ownVB); if(FAILED(hr))return hr;
-        hr=CloneInputBuffer(device,context,ib.Get(),ownIB); if(FAILED(hr))return hr;
+        HRESULT hr=S_OK;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(overrides&&overrides->retainImmutableGeometry){
+            ComPtr<ID3D11Device> vertexOwner,indexOwner;
+            vb->GetDevice(vertexOwner.GetAddressOf());ib->GetDevice(indexOwner.GetAddressOf());
+            if(vertexOwner.Get()!=canonicalDevice.Get()||indexOwner.Get()!=canonicalDevice.Get()
+                ||vbDesc.Usage!=D3D11_USAGE_IMMUTABLE||ibDesc.Usage!=D3D11_USAGE_IMMUTABLE
+                ||vbDesc.CPUAccessFlags||ibDesc.CPUAccessFlags||vbDesc.MiscFlags||ibDesc.MiscFlags
+                ||vbDesc.BindFlags!=D3D11_BIND_VERTEX_BUFFER||ibDesc.BindFlags!=D3D11_BIND_INDEX_BUFFER)
+                return E_INVALIDARG;
+            ownVB=vb;ownIB=ib;
+        }else
+#endif
+        {
+            hr=CloneInputBuffer(device,context,vb.Get(),ownVB); if(FAILED(hr))return hr;
+            hr=CloneInputBuffer(device,context,ib.Get(),ownIB); if(FAILED(hr))return hr;
+        }
         D3D11_BUFFER_DESC instanceDesc={}; instanceDesc.ByteWidth=64;
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
         instanceDesc.ByteWidth=spec.instanceBytes;
@@ -254,6 +277,9 @@ public:
                 hr=CloneInputBuffer(device,context,b.Get(),vsCB_[i]); if(FAILED(hr))return hr;
                 D3D11_BUFFER_DESC d={}; b->GetDesc(&d); vsSize_[i]=d.ByteWidth;
                 vsWhole_[i]=vsFirst[i]==0&&vsCount[i]>=d.ByteWidth/16;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+                if(spec.instanceBytes==112&&i==5)sharedVSSources_[i]=b;
+#endif
             }
             if(spec.psConstants & (1u<<i)) {
                 ComPtr<ID3D11Buffer> b;
@@ -265,6 +291,9 @@ public:
                 hr=CloneInputBuffer(device,context,b.Get(),psCB_[i]); if(FAILED(hr))return hr;
                 D3D11_BUFFER_DESC d={}; b->GetDesc(&d); psSize_[i]=d.ByteWidth;
                 psWhole_[i]=psFirst[i]==0&&psCount[i]>=d.ByteWidth/16;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+                if(spec.instanceBytes==112&&i==5)sharedPSSources_[i]=b;
+#endif
             }
         }
         std::array<ComPtr<ID3D11ShaderResourceView>,16> textures,sources;
@@ -434,6 +463,25 @@ public:
         dsSources_[slot]=source;return true;
     }
     // Explicit measured normal-arm contract only. Live eye CBs never alias.
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    // Measured rigid equipment contract: native VS/PS share a whole64-byte
+    // material CB5. Keep one private copy after validating the source bindings.
+    bool ShareTemporalSurfaceConstant5(ID3D11DeviceContext1* context){
+        constexpr UINT slot=5,bit=1u<<slot;
+        if(!ready_||context!=captureContext_.Get()||spec_.instanceBytes!=112
+            ||spec_.preserveTessellation||!(spec_.vsConstants&bit)||!(spec_.psConstants&bit)
+            ||((spec_.liveVSConstants|spec_.livePSConstants)&bit)
+            ||vsSize_[slot]!=64||psSize_[slot]!=64||!vsWhole_[slot]||!psWhole_[slot])return false;
+        ComPtr<ID3D11Buffer> sources[2];UINT first[2]{},count[2]{};
+        context->VSGetConstantBuffers1(slot,1,sources[0].GetAddressOf(),first,count);
+        context->PSGetConstantBuffers1(slot,1,sources[1].GetAddressOf(),first+1,count+1);
+        if(!sources[0]||sources[0]!=sources[1]||sources[0]!=sharedVSSources_[slot]
+            ||sources[1]!=sharedPSSources_[slot]||first[0]||first[1]||count[0]<4||count[1]<4)return false;
+        Scope scope(context,state_);if(!scope.Active())return false;
+        auto* shared=vsCB_[slot].Get();context->PSSetConstantBuffers(slot,1,&shared);
+        psCB_[slot]=vsCB_[slot];return true;
+    }
+#endif
     bool ShareSurfaceConstant5(ID3D11DeviceContext1* context){
         constexpr UINT slot=5,bit=1u<<slot;
         if(!ready_||context!=captureContext_.Get()||!spec_.preserveTessellation

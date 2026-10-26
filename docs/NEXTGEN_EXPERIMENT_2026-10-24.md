@@ -2205,3 +2205,99 @@ No probe is active. Resume by checking actual process/runtime state; do not
 assume the recorded PID still exists. Normal public launchers retain the user's
 selected runtime. No further testing or desktop operation is scheduled while
 paused.
+
+### Resumed investigation — October 26, 2026, NG43 candidate
+
+Dustin explicitly resumed autonomous desktop/game/runtime work. The original
+guard initially found only SteamVR's `GpuSpeed` sample history had changed
+while paused. The current settings were preserved in a new dated private
+baseline; no runtime/headset preference was changed or restored. All66 checks
+pass against the preserved originals plus that exact resumed settings file.
+
+The native damage selector is now traced at NextGen RVA32D0E0, with actor
+consumers at32B035/32B052 and32C546/32C571. These read health+308 and descriptor
+1B8 minusA8, select48-byte entries at408 with U16 count412, and consume the
+mesh-name field+18. A bounded NG42 live proof checks14 valid health values
+against the native selector without writing actor health. All match. The ten
+thresholds and o2bone/o3bone/o4bone/o5bone names agree with the Legacy policy.
+Native action42 equip/restore again returns mask state255, preserving its
+initial off state. Evidence: `ng43-baseline-state-01/native-state-proof-01`.
+
+NG43 adds an experimental three-pass stored-mask asset, reusing the approved
+stored mesh, material parameters, texture selection and centering calibration.
+Its glass-color and glass-normal passes share explicitly supplied immutable
+geometry. Body VS/PS share one privately owned material CB5. Mutable native
+buffers keep the original snapshot policy. The complete captured glass-detail
+archive retains all ten mips. The scoped mask state/action/damage adapters leave
+other unresolved equipment paths closed. Completed skin palms are cached for
+held-mask alignment; stored rigid motion history advances only on a successful
+stereo body draw and resets on lost continuity or identity changes.
+
+Both Release builds pass44 binary-boundary checks. The ordinary3,362,816-byte
+text section differs from NG42 only in16 source-line immediates (+9), passed to
+the existing critical-section/readback helpers. All19 inspected affected
+functions remain byte-identical. WARP and hardware each pass219 replay checks,
+235 asset acquisition/state/mip checks and784 existing Legacy replay checks.
+The stored-history test passes27 checks; both Legacy and NextGen damage-reader
+fixtures pass44. These do not establish a rendered or interactive mask feature.
+
+The first live render observer failed to compile because its C environment did
+not declare memcmp; the probe host closed only its owned private game. NG42 was
+restored, with all66 originals still matching. Disposable-process preflight then
+identified that writable CModule state must live in externally allocated memory
+and that32-bit draw arguments must be checked at their declared width. The
+corrected observer passes a native entry/return/draw/history fixture before
+relaunch. No product-code adjustment was made for these observer failures.
+
+NG43 candidate DLL is
+`D578FFF4A5C747A8C730FD866FD62003BDDC8CAE3F98666A90C57A63B7A0F7B8`;
+PDB is `981858C94B2417EBBB1A380742D0EAA87CB8840D5587856DEDF5C3017C8FE6D5`.
+`ng43-preinstall` preserves NG42 DLL/PDB/settings and public launcher notes.
+The candidate is currently in private runtime verification, not accepted or
+promoted to the public launcher. Rendering, grip/contact ownership, native
+equip/removal interaction, stereo appearance and regression checks remain open.
+
+NG43 runtime follow-up: `ng43-mask-render-03/mask-regression-01` passes835
+complete three-pass stereo submissions (1670 draws per pass), with zero
+eye-binding or draw-argument errors. Camera, arm publications/rendering, watch
+history and clear-space collision all pass the existing regression observers.
+However, its rigid-mask temporal history is rejected:834 consecutive samples
+reset their key. Source tracing proves `EquipmentMountRevision()` returns
+`LeftArmEquipmentRevision()`, incremented by each successful arm-pose
+publication. It is a pose-cache invalidation counter, not mask identity. An
+earlier, incompletely qualified observer had counted one raw previous-pose
+disagreement; the expanded key observation exposed the systematic resets.
+NG42 was restored immediately after identifying that failure; all66 checks pass.
+
+NG44 corrects this experimental temporal key only. A history instance belongs
+to its one immutable mask asset and retains the actual preceding successful
+stereo submission across moving poses. It still rejects scene/body/recenter
+identity changes and missing visibility/submissions; it no longer discards
+history because another completed arm pose was published. The pose cache
+continues using the existing revision counter for its original purpose. The
+history program passes175 checks, including50 consecutive moving submissions.
+Both Release boundaries pass; the full normal text is byte-identical to NG43.
+The native observer's disposable fixture now separately exercises a changing
+pose-publication revision and an actual recenter reset. Runtime and visual
+validation of NG44 remain pending.
+
+NG44 runtime verification: `ng44-mask-history-01/mask-regression-01` passes
+834 continuous actual mask-history comparisons despite834 changing arm-pose
+revision values, with no identity resets, binding, argument or history errors.
+The combined camera/arm/watch/clear-space collision observers pass; details
+are in `ng44-regression-summary.json`. Both eye captures show the stored mask.
+These simulator observations do not establish physical-headset acceptance.
+DLL: C53D098079933EF5EACC600EFDA19E34CBC08DF3C6748E2C756685BF9772A1C5.
+PDB: 82E14CE1A6F618DEF6CBD762BB6662DD98F3E85BCD01D24F0266556F088CCE54.
+
+Read-only pickup investigation finds the rendered-hand contact descriptor
+invalid: the experimental arm path does not publish it. Its native finger
+pose also differs from the approved Legacy frozen pose, so publishing a bare
+palm against Legacy's calibrated contact box would be unjustified. The exact
+native/submitted palettes and relative finger comparisons are preserved in
+`ng44-mask-history-01/hand-pose-proof-01` and
+`ng44-hand-pose-comparison.json`. Finger deformer translation differences are
+not physical hand displacement measurements. Pose/contact integration remains
+open, along with native mask suppression, complete interactions and the other
+equipment paths. NG44 is a verified intermediate checkpoint, not a complete
+Next-Gen release; public launchers remain pinned to NG42 pending promotion.

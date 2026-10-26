@@ -103,7 +103,15 @@ static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts&
 #endif
         return nearHead()&&!IsLeftHandNearChest()&&!IsLeftHandBesideHead();
     };
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    // Scope the audited resolver to the mask; other Legacy equipment paths
+    // remain closed until their own native contracts have been established.
+    const bool resolved=stateAllowed&&(NativeGameBuild::ExperimentalNextGen()
+        ?NativeGameBuild::ResolveExperimentalCameraPlayer(&player):ResolveMetroPlayer(&player));
+    const bool known=resolved&&player&&QueryNativeGasMaskWorn(player,&worn,&nativeState);
+#else
     const bool known=stateAllowed&&ResolveMetroPlayer(&player)&&player&&QueryNativeGasMaskWorn(player,&worn,&nativeState);
+#endif
     const bool cracked=known&&ReadGasMaskCracked(player);
     // Keep presentation ownership through native transition states and grip
     // release. Native equip callbacks/protection still run normally.

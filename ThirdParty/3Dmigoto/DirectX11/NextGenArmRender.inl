@@ -24,8 +24,10 @@ static HandFingerPose::Affine watchCorrection={},watchPivot={};
 static HandArmRetarget::Vector watchStretchAxis={};
 static double watchStretchFactor=1;
 static bool watchReady=false;
+static float completedPalms[2][12]={};
+static unsigned submittedPalmFrame=~0u,palmRecenter=0;
 static float nativeCurrent[2][964]={},current[2][964]={},previous[2][552]={};
-static void Invalidate(){prepared=historyReady=solved=watchReady=false;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();armoryHistory.Reset();openingHistory.Reset();twistValid=false;}
+static void Invalidate(){prepared=historyReady=solved=watchReady=false;submittedPalmFrame=~0u;handHistory.Reset();sleeveHistory.Reset();rangerHistory.Reset();armoryHistory.Reset();openingHistory.Reset();twistValid=false;}
 static void Reset(){Invalidate();previousBuffer.Reset();currentBuffer=nullptr;owner=nullptr;resourceGeneration=0;frame=~0u;}
 static bool CopyPacket(const void* packet,const NextGenViewmodelPacket::Rig& source,const NextGenHandFamily::Profile& profile) {
     __try {
@@ -149,6 +151,12 @@ static bool Solve(const float submittedParent[12],unsigned recenter,double secon
     // Combined-outfit casings can be in a later command packet. Derive the target at
     // that actual native draw, using this frame's solved forearm and stretch.
     if(family==HandArmFamily::Kind::Normal&&!PrepareWatch(nativeWatch))return false;
+    // Retain the actual completed skin palm for held rigid equipment. The
+    // acquisition below admits it only when this hand palette reaches a draw.
+    for(unsigned side=0;side<2;++side){float modelPalm[12];
+        NativeVisualReplay::MountMultiply(current[0]+(layout.palms[side]+1)*4,bind->palmBind[side].m,modelPalm);
+        NativeVisualReplay::MountMultiply(submittedParent,modelPalm,completedPalms[side]);}
+    palmRecenter=recenter;
     memcpy(twist,next,sizeof(twist));twistValid=true;
 #if defined(METRO_SHARED_BODY_GRAB)
     for(unsigned side=0;side<2;++side)PublishEquipment(side,recenter,targets,equipment);
@@ -262,8 +270,15 @@ static bool MountWatch(ID3D11DeviceContext1* ctx,UINT count,UINT start,INT base,
     if(!MatchesIKHandFamilyGeometry(ctx,start,base,count,geometry))return false;
     memcpy(out,watchTarget,48);return true;
 }
+static bool GetSubmittedPalm(unsigned side,unsigned now,unsigned long long generation,
+    unsigned long long epoch,unsigned recenter,float out[12]){
+    if(side>1||!out||!prepared||!solved||submittedPalmFrame!=now||frame!=now
+        ||resourceGeneration!=generation||bodyEpoch!=epoch||palmRecenter!=recenter)return false;
+    memcpy(out,completedPalms[side],48);return true;
+}
 class Submission {
     ID3D11DeviceContext1* context=nullptr;
+    bool palmsQualified=false;
     ID3D11Buffer* saved[2]={};
 public:
     Submission(ID3D11DeviceContext1* ctx,UINT count,UINT instances,UINT start,INT base,UINT first) {
@@ -278,17 +293,18 @@ public:
         float native[964],prior[972];
         if(!VRPose::CopyNextGenNativeBoneConstants(native,prior,rows)
             ||memcmp(native+4,nativeCurrent[side]+4,rows*16)){Invalidate();return;}
+        palmsQualified=side==0&&solved;
         // Unchanged current/previous requires no binding work.
         if(!memcmp(native+4,current[side]+4,rows*16)
             &&(!historyReady||!memcmp(prior+12,previous[side],rows*16)))return;
         memcpy(native+4,current[side]+4,rows*16);
         if(historyReady)memcpy(prior+12,previous[side],rows*16);
         ctx->VSGetConstantBuffers(8,1,saved);ctx->VSGetConstantBuffers(13,1,saved+1);
-        if(!saved[0]||!saved[1]){for(auto p:saved)if(p)p->Release();saved[0]=saved[1]=nullptr;Invalidate();return;}
+        if(!saved[0]||!saved[1]){for(auto p:saved)if(p)p->Release();saved[0]=saved[1]=nullptr;palmsQualified=false;Invalidate();return;}
         ctx->UpdateSubresource(currentBuffer,0,nullptr,native,0,0);
         ctx->UpdateSubresource(previousBuffer.Get(),0,nullptr,prior,0,0);context=ctx;
     }
-    void Bind(){if(context){auto* prior=previousBuffer.Get();context->VSSetConstantBuffers(8,1,&currentBuffer);context->VSSetConstantBuffers(13,1,&prior);}}
+    void Bind(){if(context){auto* prior=previousBuffer.Get();context->VSSetConstantBuffers(8,1,&currentBuffer);context->VSSetConstantBuffers(13,1,&prior);}if(palmsQualified)submittedPalmFrame=frame;}
     ~Submission(){if(context){context->VSSetConstantBuffers(8,1,saved);context->VSSetConstantBuffers(13,1,saved+1);for(auto p:saved)p->Release();}}
 };
 }

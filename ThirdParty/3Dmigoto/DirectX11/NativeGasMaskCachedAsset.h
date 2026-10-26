@@ -12,6 +12,9 @@ namespace NativeVisualReplay {
 // All bindings are made inside private State/Scope. No game draw, camera,
 // lighting, output surface or animated pose is captured to construct these passes.
 class CachedGasMask {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    friend class NextGenCachedGasMask;
+#endif
     Pass parts_[2];
     ComPtr<ID3D11ShaderResourceView> glass_[2];
     // Immutable authored palette. Every animation update starts here, retaining

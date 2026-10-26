@@ -21934,6 +21934,9 @@ static bool GetEquipmentDepthRange(unsigned frame,unsigned long long generation,
 #endif
     return sEquipmentDepthRange.Get(frame,generation,lo,hi);
 }
+#if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_GAS_MASK_VISUAL)
+#include "NextGenEquipmentRender.inl"
+#endif
 #include "NativeChargerCoordinatorProbe.inl"
 #if !defined(METRO_VISUAL_EQUIPMENT)
 #include "NativeChargerStartupProbe.inl"
@@ -21944,6 +21947,12 @@ static void ObserveChargerLiveSources(ID3D11DeviceContext1* context,int slot,UIN
     ID3D11DepthStencilView* nextDepth=nullptr)
 {
     using namespace NativeVisualReplay;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_GAS_MASK_VISUAL)
+    if(NativeGameBuild::ExperimentalNextGen()){
+        NextGenEquipmentRender::Observe(context,ps,boundary,nextCount,next,nextDepth);
+        return;
+    }
+#endif
 #if !defined(METRO_VISUAL_EQUIPMENT)
     ChargerStartupProbe(slot,ps,boundary);
     if(!boundary){ChargerPipelineCheck(context,slot);ChargerPipelineTimeline(context,slot);}

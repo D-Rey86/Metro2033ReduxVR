@@ -33,8 +33,8 @@ static void Linkage(ID3DBlob* vertex,ID3DBlob* pixel){
         Check(matched);
     }
 }
-static ComPtr<ID3D11Buffer> Buffer(ID3D11Device* d,UINT bind,const void* data,UINT size){
-    D3D11_BUFFER_DESC desc={};desc.ByteWidth=size;desc.BindFlags=bind;desc.Usage=D3D11_USAGE_DEFAULT;
+static ComPtr<ID3D11Buffer> Buffer(ID3D11Device* d,UINT bind,const void* data,UINT size,bool immutable=false){
+    D3D11_BUFFER_DESC desc={};desc.ByteWidth=size;desc.BindFlags=bind;desc.Usage=immutable?D3D11_USAGE_IMMUTABLE:D3D11_USAGE_DEFAULT;
     D3D11_SUBRESOURCE_DATA initial={};initial.pSysMem=data;ComPtr<ID3D11Buffer> out;
     HR(d->CreateBuffer(&desc,&initial,out.GetAddressOf()));return out;
 }
@@ -61,12 +61,14 @@ int main(int argc,char** argv){
         nullptr,0,D3D11_SDK_VERSION,base.GetAddressOf(),nullptr,bc.GetAddressOf()));
     ComPtr<ID3D11Device1> d;ComPtr<ID3D11DeviceContext1> c;HR(base.As(&d));HR(bc.As(&c));
     const char* vsText=
+        "cbuffer Material:register(b5){float4 material[4];}"
         "struct O{float4 p:SV_Position;nointerpolation float4 a:TEXCOORD0;nointerpolation float4 b:TEXCOORD1;nointerpolation float4 m:TEXCOORD2;};"
         "O main(float2 p:POSITION,float4 a:XFORM0,float4 b:XFORM1,float4 c:XFORM2,float4 x:XFORM3,float4 y:XFORM4,float4 z:XFORM5,float4 m:XFORM6){"
-        "O o;float4 q=float4(p,0,1);o.p=float4(dot(a,q),dot(b,q),.5,1);o.a=float4(a.w,b.w,c.w,1);o.b=float4(x.w,y.w,z.w,1);o.m=m;return o;}";
+        "O o;float4 q=float4(p,0,1);o.p=float4(dot(a,q),dot(b,q),.5,1);o.a=float4(a.w,b.w,c.w,1)*material[0].x;o.b=float4(x.w,y.w,z.w,1)*material[0].x;o.m=m*material[0].x;return o;}";
     const char* psText=
+        "cbuffer Material:register(b5){float4 material[4];}"
         "struct O{float4 a:SV_Target0;float4 b:SV_Target1;float4 m:SV_Target2;float4 v:SV_Target3;};"
-        "O main(float4 position:SV_Position,nointerpolation float4 a:TEXCOORD0,nointerpolation float4 b:TEXCOORD1,nointerpolation float4 m:TEXCOORD2){O o;o.a=a;o.b=b;o.m=m;o.v=a-b;return o;}";
+        "O main(float4 position:SV_Position,nointerpolation float4 a:TEXCOORD0,nointerpolation float4 b:TEXCOORD1,nointerpolation float4 m:TEXCOORD2){O o;o.a=a+material[0].y;o.b=b+material[0].y;o.m=m+material[0].y;o.v=a-b+material[0].y;return o;}";
     auto vsCode=Shader(vsText,"vs_5_0"),psCode=Shader(psText,"ps_5_0");
     Linkage(vsCode.Get(),psCode.Get());
     ComPtr<ID3D11VertexShader> vs;ComPtr<ID3D11PixelShader> ps;ComPtr<ID3D11InputLayout> layout;
@@ -87,11 +89,41 @@ int main(int argc,char** argv){
     c->IASetVertexBuffers(0,2,buffers,strides,offsets);c->IASetIndexBuffer(ib.Get(),DXGI_FORMAT_R32_UINT,0);
     c->IASetInputLayout(layout.Get());c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     c->VSSetShader(vs.Get(),nullptr,0);c->PSSetShader(ps.Get(),nullptr,0);
+    float material[16]={1};auto cb5=Buffer(d.Get(),D3D11_BIND_CONSTANT_BUFFER,material,sizeof(material));
+    ID3D11Buffer* cb=cb5.Get();c->VSSetConstantBuffers(5,1,&cb);c->PSSetConstantBuffers(5,1,&cb);
     D3D11_RASTERIZER_DESC raster={};raster.FillMode=D3D11_FILL_SOLID;raster.CullMode=D3D11_CULL_NONE;raster.DepthClipEnable=TRUE;
     ComPtr<ID3D11RasterizerState> rs;HR(d->CreateRasterizerState(&raster,rs.GetAddressOf()));c->RSSetState(rs.Get());
-    PassSpec spec;spec.instanceBytes=112;spec.phase=1;spec.outputCount=4;spec.indexCount=3;
+    PassSpec spec;spec.instanceBytes=112;spec.phase=1;spec.outputCount=4;spec.indexCount=3;spec.vsConstants=spec.psConstants=1u<<5;
     Pass invalid;auto badSpec=spec;badSpec.instanceBytes=80;Check(invalid.Capture(d.Get(),c.Get(),badSpec)==E_INVALIDARG);
     Pass pass;HR(pass.Capture(d.Get(),c.Get(),spec));Check(!pass.NativeGeometry(c.Get()));
+    Check(pass.ShareTemporalSurfaceConstant5(c.Get()));
+    auto alternate=Buffer(d.Get(),D3D11_BIND_CONSTANT_BUFFER,material,sizeof(material));
+    cb=alternate.Get();c->PSSetConstantBuffers(5,1,&cb);
+    Check(!pass.ShareTemporalSurfaceConstant5(c.Get()));
+    c->VSSetConstantBuffers(5,1,&cb);Check(!pass.ShareTemporalSurfaceConstant5(c.Get()));
+    cb=cb5.Get();c->VSSetConstantBuffers(5,1,&cb);c->PSSetConstantBuffers(5,1,&cb);
+
+    // Reuse only explicitly supplied immutable authored geometry. Ordinary
+    // acquisition still snapshots, and mutable or incomplete overrides fail.
+    auto immutableVB=Buffer(d.Get(),D3D11_BIND_VERTEX_BUFFER,vertices,sizeof(vertices),true);
+    auto immutableIB=Buffer(d.Get(),D3D11_BIND_INDEX_BUFFER,indices,sizeof(indices),true);
+    CaptureOverrides shared;shared.retainImmutableGeometry=true;shared.vertices=immutableVB.Get();
+    shared.indices=immutableIB.Get();shared.stride=8;shared.indexFormat=DXGI_FORMAT_R32_UINT;
+    auto legacySpec=spec;legacySpec.instanceBytes=64;
+    Pass geometryA,geometryB;HR(geometryA.Capture(d.Get(),c.Get(),legacySpec,&shared));
+    HR(geometryB.Capture(d.Get(),c.Get(),legacySpec,&shared));
+    const auto* ga=geometryA.NativeGeometry(c.Get());const auto* gb=geometryB.NativeGeometry(c.Get());
+    Check(ga&&gb&&ga->vertices==immutableVB&&ga->indices==immutableIB
+        &&gb->vertices==ga->vertices&&gb->indices==ga->indices);
+    Check(!geometryA.ShareTemporalSurfaceConstant5(c.Get()));
+    shared.retainImmutableGeometry=false;Pass cloned;HR(cloned.Capture(d.Get(),c.Get(),legacySpec,&shared));
+    const auto* gc=cloned.NativeGeometry(c.Get());Check(gc&&gc->vertices!=immutableVB&&gc->indices!=immutableIB);
+    shared.retainImmutableGeometry=true;shared.vertices=vb.Get();Pass mutableGeometry;
+    Check(mutableGeometry.Capture(d.Get(),c.Get(),spec,&shared)==E_INVALIDARG);
+    shared.vertices=immutableVB.Get();shared.indices=ib.Get();Pass mixedGeometry;
+    Check(mixedGeometry.Capture(d.Get(),c.Get(),spec,&shared)==E_INVALIDARG);
+    CaptureOverrides missing;missing.retainImmutableGeometry=true;Pass missingGeometry;
+    Check(missingGeometry.Capture(d.Get(),c.Get(),spec,&missing)==E_INVALIDARG);
     EyeBindings eyes[2];ComPtr<ID3D11Texture2D> targets[2][4];ComPtr<ID3D11RenderTargetView> views[2][4];
     const float black[4]={};
     for(unsigned e=0;e<2;++e){auto& eye=eyes[e];eye.phase=1;eye.outputCount=4;eye.instanceBytes=112;
@@ -108,5 +140,17 @@ int main(int argc,char** argv){
         Pixel(d.Get(),c.Get(),targets[e][2].Get(),metadata);Pixel(d.Get(),c.Get(),targets[e][3].Get(),velocity);}
     ComPtr<ID3D11Buffer> restored;UINT stride=0,offset=0;c->IAGetVertexBuffers(1,1,restored.GetAddressOf(),&stride,&offset);
     Check(restored.Get()==nativeInstance.Get()&&stride==112&&offset==0);
+    // A single private upload must reach both shader stages while preserving
+    // the caller's native material buffer and bindings.
+    material[0]=2;material[1]=.5f;Check(pass.UploadSharedVSConstant(c.Get(),5,material,sizeof(material)));
+    Check(pass.ReplayStereo(c.Get(),eyes));
+    for(unsigned e=0;e<2;++e){const auto& p=poses[e];float metadata[4];memcpy(metadata,p.metadata,sizeof(metadata));
+        const float values[4][4]={{p.current[3],p.current[7],p.current[11],1},
+            {p.previous[3],p.previous[7],p.previous[11],1},
+            {metadata[0],metadata[1],metadata[2],metadata[3]},
+            {p.current[3]-p.previous[3],p.current[7]-p.previous[7],p.current[11]-p.previous[11],0}};
+        for(unsigned i=0;i<4;++i){float expected[4];for(unsigned j=0;j<4;++j)expected[j]=values[i][j]*2+.5f;
+            Pixel(d.Get(),c.Get(),targets[e][i].Get(),expected);}}
+    restored.Reset();c->PSGetConstantBuffers(5,1,restored.GetAddressOf());Check(restored==cb5);
     std::printf("NextGen temporal replay: %u GPU current/previous/metadata/motion and atomic extent checks passed (%s)\n",checks,hardware?"hardware":"WARP");
 }
