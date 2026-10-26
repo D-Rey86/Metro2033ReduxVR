@@ -10337,6 +10337,11 @@ namespace VRPose {
 
 	static void InstallGasMaskPlayerActionHook()
 	{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        // Legacy +288FA0 is inside a NextGen instruction at +288F9D.
+        // NextGen mask actions use its separately verified equipment dispatcher.
+        if(NativeGameBuild::ExperimentalNextGen())return;
+#endif
 		static bool installedOrFailed = false;
 		if (installedOrFailed)
 			return;
