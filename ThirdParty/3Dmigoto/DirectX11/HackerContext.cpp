@@ -26466,9 +26466,16 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
             const uint64_t geometry=IndexCountPerInstance==9720?0xCF74A4E0366EDF68ull
                 :IndexCountPerInstance==120?0x1E9B17EA168F7F0Cull:0x32063332B9D4BB4Bull;
             if(MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,BaseVertexLocation,
-                IndexCountPerInstance,geometry)
-                ||(IndexCountPerInstance==216&&MatchesIKHandFamilyGeometry(mOrigContext1,
-                    StartIndexLocation,BaseVertexLocation,IndexCountPerInstance,0x8AEFB2A863902932ull)))return;
+                IndexCountPerInstance,geometry))return;
+            if(IndexCountPerInstance==216){
+                // Captured o2/o3/o4/o5 native selector variants. Color and normal
+                // passes share each range. Comparisons reuse its cached hash.
+                static constexpr uint64_t variants[]={0x8AEFB2A863902932ull,
+                    0xEC95DE99CD73644Cull,0x85C0BB3AC4E07E92ull,0x3CC9D65944042DC6ull};
+                for(const auto variant:variants)
+                    if(MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,
+                        BaseVertexLocation,IndexCountPerInstance,variant))return;
+            }
         }
 #endif
 		const FastShaderHash vsi = FastLookupShaderHash(mCurrentVertexShaderHandle);

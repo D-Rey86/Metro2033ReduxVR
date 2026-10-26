@@ -2424,3 +2424,76 @@ One matched uninstrumented12-second simulator cycle pair has GPU mean
 hardware-parity acceptance. CSV client interval values are reported separately
 from actual compositor timestamp intervals. Damage/outfit coverage and the
 remaining equipment/knife/Helsing/analog/UI work remain open.
+
+
+## NG49 measured native mask damage variants
+
+NG48's healthy assembly qualification did not cover the additional native glass
+range selected for damage. Guarded private trials set only the verified mask
+actor's condition float, on its existing controller-input thread. The native
+selector chose o3bone at0.65, o4bone at0.35 and o5bone at0.15. Each successful
+trial restored the exact original four bytes, observed health1.0/state255 and
+returned to o2bone. Player health and protected/public profiles were not edited.
+The private profile was backed up before the trials.
+
+Each damaged selector contributes one additional216-index/76-vertex range,
+shared by its color and normal passes. Captured raw index+vertex FNV1a hashes:
+
+| Native selection | Added glass geometry |
+| --- | --- |
+| o3bone | EC95DE99CD73644C |
+| o4bone | 85C0BB3AC4E07E92 |
+| o5bone | 3CC9D65944042DC6 |
+
+Evidence: `ng48-damage-geometry-02/health-o{3,4,5}-geometry-v2` and
+`ng48-o{3,4,5}-geometry-v2-summary.json`. The healthy shared geometry, body and
+detail retain their existing qualifications. These are measured ranges, not an
+inferred geometry normalization or a broader shader/count-only suppression.
+
+The first capture's diagnostic retained a suppressed draw's TLS identity after
+return; a later unrelated callback failed its shader-ownership assertion. The
+probe host terminated only its owned game, and the next run used the saved
+intact private profile. The observer now clears TLS on draw return; a disposable
+native fixture confirms a suppressed draw cannot contaminate a later callback.
+An NG49 trial also stopped at startup because its cycle observer retained an
+NG48 hash guard; its corrected version checks all guards against the candidate
+and resolves the action observer by its exact PDB symbol. Neither diagnostic
+failure establishes a product failure or successful runtime coverage.
+
+NG49 adds only these three measured geometry fingerprints to the experimental
+FP suppression branch, retaining physical ownership, native viewport/stream
+requirements and the existing cached fingerprint comparisons. No additional
+camera, surface, physics query or shipping diagnostic is introduced. Both
+Release builds pass44 boundary checks. Across3,362,816 ordinary-build text
+bytes, seven changed bytes are six diagnostic source-line immediates(+7);
+19 affected ordinary functions remain identical to NG48.
+
+DLL85F6D8FC6707D4D938FB713C4BDED03AF9065BECF73768DD062E26E0449EFF20;
+PDB C424022561F0D217F5EA8B5B57A41E0A3E1C76D7A28AA0E3F5B27737A18A2C4B.
+`ng49-preinstall` preserves verified NG48 DLL/PDB, settings, launcher and notes.
+Diagnostic suppression and stereo-history fixtures pass before game injection.
+
+In `ng49-damaged-mask-02`, all three `health-o{3,4,5}-01` trials qualify every
+native FP submission and observe zero corresponding calls across both indexed
+APIs, with active hand/watch positive controls. Native equip/removal succeeds
+in each trial; each ends intact, known unworn and unheld. Replacement mask
+parts each render497/500/501 frames respectively, with two GPU draws per frame,
+zero draw/history errors and observed cracked state. First o3 use performs
+8 reads/119,488 bytes/7.127ms aggregate; new o4 and o5 ranges each perform just
+2 reads/2,864 bytes,4.6833ms and5.7707ms aggregate respectively. These cold
+stalls remain a physical-headset acceptance risk. `health-o5-warm-01` repeats
+complete suppression and native actions with zero reads/bytes/cost.
+
+`healthy-core-01` also qualifies all108 body,107 detail and428 glass entries,
+with zero native indexed calls and positive controls. Both actions pass. Its
+494 replacement-mask frames have988 draws per part and zero draw/history
+errors. The core observers record593 camera frames without errors,1541 valid
+arm publications per side,3084 stereo arm submissions with3078 matching
+history comparisons,6712 watch records/13424 eye draws without errors, and
+1543 valid clear-hand solves without failures or duplicate queries. Right
+finger/palm rows remain unchanged. All66 protected-original checks pass.
+
+This extends the normal-outfit simulator checkpoint to intact and all measured
+damage selections. It does not establish physical-headset acceptance, other
+outfit mask pickup, Survival coverage, or full equipment/knife/Helsing/analog/UI
+parity. No new frame-time comparison is claimed for this allowlist-only change.
