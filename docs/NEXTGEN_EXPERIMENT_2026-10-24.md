@@ -26,7 +26,8 @@ passing a subset does not complete the port. Optional improvements are separate.
   pickup/equip/removal passes all four outfits. NG51b syringe pickup/return and
   deliberate body injection pass with the left hand. Its opposite-hand target
   and right-hand pickup remain part of the shared-hand port; other equipment
-  remains open.
+  remains open. NG52 adds the measured left-hand filter pickup/return,
+  insertion/twist, native replacement and inventory-time readout.
 - [ ] Native head-aimed throwing, inventory/counts, preparation, fuse/lighter
   ignition, release, return and cancellation behavior.
 - [ ] Physical melee knife, native damage, scenery/NPC filtering and accepted
@@ -2733,3 +2734,55 @@ installation and independent Legacy copy remain protected (66 original checks).
 Opposite-hand injection, right-hand pickup and physical-headset acceptance remain
 open. These simulator results complete the measured left-hand/body syringe
 checkpoint, not the full equipment checklist or Next-Gen port.
+
+## NG52 filter checkpoint — October 26
+
+The scoped Next-Gen filter adapter reads the existing type-4 mask and type-8
+reserve cache, validates their exact vtables/getters and retains no inventory
+pointers. Equipment `+180` is now `+4E5950`; reserve getter `+1D75B0` and active
+getter `+4E59A0` retain the accepted separate rounding. The measured native
+replacement is `+32ACA0`, with the same forced argument and owner reference as
+Legacy. A private native control transfers 300 seconds from reserve to active,
+preserving the total 484. No product inventory writes or Legacy resolver change
+were introduced.
+
+The original 42-vertex/120-index rim and 391-vertex/1,308-index body, atlas and
+timer assets are byte-identical to the accepted Legacy copy. Their shared
+opaque material/palette is identical. The two unchanged mesh streams are packed
+into one immutable buffer with distinct ranges, using the already measured
+Next-Gen opaque adapter. The accepted C25 mount, grip, mouth limits, rise,
+20-degree twist, curved timer and cancellation logic are reused. Existing
+camera, lighting and stereo outputs are shared; no new camera, render surface,
+physics query or device enumeration is added. The timer updates only when its
+displayed seconds change.
+
+`ng52-filter-01/filter-render-measure-01` passes 1,682 stereo range replays /
+3,364 eye draws, with matching history/metadata and zero errors. A measured
+pickup path passes acquisition, retained grip and return without consumption or
+replacement; its 1,678 replays / 3,356 eye draws also pass. The insertion/twist
+path issues exactly one forced native replacement despite continued grip:
+reserve 184 to 84, active 200 to 300, total/readout 384 throughout. Release
+clears held/hidden/pending state. The bounded private depletion fixture restores
+the original 184 reserve / 300 active; readout returns to 484. All 1,242 replays /
+2,484 eye draws in that test pass. The existing input fixture now compiles with
+the current contact macros and passes 106 checks; timer checks pass 18.
+
+Integrated Armory core components pass 417 camera frames, 1,482 stereo arm
+submissions / 2,964 eye draws, 6,008 watch records / 12,016 eye draws, 1,483 clear
+contact solves and both mask actions. The known eight native watch transition
+discontinuities remain. All three mask parts pass 424 replays each; native
+duplicate suppression passes. The host timeout was mistakenly 29 seconds while
+the final marker is scheduled at 30: all eight required component reports were
+saved and independently asserted before the host closed its owned game.
+This is recorded as a harness completion error, not a clean host completion.
+NG51b was restored before diagnosing the bound; future core runs allow at least
+32 seconds. No product adjustment followed that harness error.
+
+NG52 DLL is `56CD39EF15F57D19BB847B7985095BE56DEB1945A73E0C94CDE92BCD00D5F9E1`.
+Both Release builds and binary-boundary/camera audits pass; all 3,362,816 bytes of
+normal Release `.text` remain identical to NG51b. Recovery to NG51b is retained
+in `Builds/nextgen-experimental-20261024/ng52-preinstall`, including the old
+launcher pin and catalogue. All 66 protected original checks pass. Right-hand
+filter pickup remains part of the shared-hand port; clear visual/headset
+acceptance and final integrated performance remain open. Continue the finite
+checklist; this checkpoint does not complete the port.

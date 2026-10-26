@@ -139,6 +139,43 @@ class NextGenCachedGasMask {
         return !part&&!parts_[part].ShareTemporalSurfaceConstant5(c)?E_FAIL:S_OK;
     }
 public:
+    // Both accepted filter submeshes use the same opaque adapter/material.
+    // Pack their unchanged streams once and retain their two draw ranges.
+    static HRESULT LoadFilter(ID3D11Device1*d,ID3D11DeviceContext1*c,const wchar_t*geometry,
+        const wchar_t*native,std::unique_ptr<NextGenCachedGasMask>&out){
+        if(!d||!c||!geometry||!native||c->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return E_INVALIDARG;
+        ComPtr<ID3D11Device>owner,canonical;c->GetDevice(owner.GetAddressOf());
+        if(FAILED(d->QueryInterface(IID_PPV_ARGS(canonical.GetAddressOf())))||owner!=canonical)return E_INVALIDARG;
+        try{
+            std::unique_ptr<NextGenCachedGasMask>candidate(new NextGenCachedGasMask);
+            std::vector<unsigned char>vertices,indices,bytes,material,palette;
+            const wchar_t*names[]={L"rim",L"body"};const UINT counts[]={42,391},draws[]={120,1308};
+            for(unsigned part=0;part<2;++part){
+                wchar_t path[MAX_PATH];if(!CachedGasMask::Path(path,geometry,names[part]))return E_INVALIDARG;
+                HRESULT hr=File(path,L"vertices.bin",bytes,counts[part]*32);if(FAILED(hr))return hr;
+                for(UINT i=0;i<counts[part];++i){const auto*v=bytes.data()+i*32;unsigned sum=0;
+                    for(unsigned j=0;j<4;++j){if(v[20+j])return E_INVALIDARG;sum+=v[24+j];}
+                    if(sum!=255)return E_INVALIDARG;
+                }
+                vertices.insert(vertices.end(),bytes.begin(),bytes.end());
+                hr=File(path,L"indices.bin",bytes,draws[part]*4);if(FAILED(hr))return hr;
+                for(UINT i=0;i<draws[part];++i){UINT index;memcpy(&index,bytes.data()+i*4,4);
+                    if(index>=counts[part])return E_INVALIDARG;index+=part?counts[0]:0;
+                    memcpy(bytes.data()+i*4,&index,4);
+                }
+                indices.insert(indices.end(),bytes.begin(),bytes.end());
+                hr=File(path,L"cb5.bin",bytes,64);if(FAILED(hr))return hr;
+                if(part&&bytes!=material)return E_INVALIDARG;material=bytes;
+                hr=File(path,L"cb8.bin",bytes,3856);if(FAILED(hr))return hr;
+                if(part&&bytes!=palette)return E_INVALIDARG;palette=bytes;
+            }
+            HRESULT hr=Buffer(d,vertices.data(),UINT(vertices.size()),D3D11_BIND_VERTEX_BUFFER,true,candidate->vertices_[0]);if(FAILED(hr))return hr;
+            hr=Buffer(d,indices.data(),UINT(indices.size()),D3D11_BIND_INDEX_BUFFER,true,candidate->indices_[0]);if(FAILED(hr))return hr;
+            hr=candidate->Textures(d,geometry,native,true);if(FAILED(hr))return hr;
+            hr=candidate->Part(d,c,0,geometry,native,1428);if(FAILED(hr))return hr;
+            candidate->ready_=true;out=std::move(candidate);return S_OK;
+        }catch(const std::bad_alloc&){return E_OUTOFMEMORY;}
+    }
     // The measured syringe uses this same native opaque VS/PS, camera,
     // material layout, samplers and identity bone palettes. Reuse that factory
     // without allocating mask glass resources or another rendering surface.

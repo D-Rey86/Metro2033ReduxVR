@@ -9150,6 +9150,7 @@ namespace VRPose {
 	{
 #if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_GAS_MASK_VISUAL)
         if(NativeGameBuild::ExperimentalNextGen()) {
+            if(InterlockedExchange(&sPendingNativeFilterAction,0))InvokeNativeFilterReplacement();
             DispatchPendingHealingAction();
             DispatchPendingNightVisionAction();return;
         }
@@ -9445,6 +9446,12 @@ namespace VRPose {
 #endif
 	static bool InvokeNativeFilterReplacement()
 	{
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        if(NativeGameBuild::ExperimentalNextGen()){
+            void*player=nullptr;
+            return ResolveCameraPlayer(&player)&&NextGenNativeFilter::Replace(player);
+        }
+#endif
 		void *player = NULL;
 		void *filterOwner = NULL;
 		if (ResolveMetroPlayer(&player) && player) {

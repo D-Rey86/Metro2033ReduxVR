@@ -1,6 +1,7 @@
 // Included after the shared equipment depth policy. Only the audited Next-Gen
 // mask and syringe use this coordinator; Legacy keeps its existing coordinator.
 #include "HealingGeometry.h"
+#include "FilterTimeTexture.h"
 #include "NextGenGasMaskCachedAsset.h"
 #include "NextGenVisualRoutes.h"
 #include "NextGenStoredInstanceHistory.h"
@@ -33,8 +34,10 @@ static NextGenStoredInstanceHistory::History history;
 static NextGenInstanceFormat::Payload instance={};
 static float parent[12]={},minimum=0,maximum=1;
 static void ResetHealingScene();
+static void ResetFilterScene();
 static void ResetScene(){
     ResetHealingScene();
+    ResetFilterScene();
     routes.Reset();ready=false;collectionFrame=~0u;collectionMask=0;cameraSource.Reset();
     for(unsigned e=0;e<2;++e){inputs[e]={};for(auto&v:colors[e])v.Reset();
         depthWrite[e].Reset();depthRead[e].Reset();depthSample[e].Reset();environment[e].Reset();}
@@ -49,6 +52,7 @@ static int Role(UINT64 ps){
     }
 }
 #include "NextGenHealingRender.inl"
+#include "NextGenFilterRender.inl"
 static void Observe(ID3D11DeviceContext1*context,UINT64 ps,bool boundary,
     UINT nextCount,ID3D11RenderTargetView*const*next,ID3D11DepthStencilView*nextDepth){
     if(!NativeGameBuild::ExperimentalNextGen()||!context)return;
@@ -103,6 +107,7 @@ static void Observe(ID3D11DeviceContext1*context,UINT64 ps,bool boundary,
         screenSeen[role]=true;screenSource[role]=b.Get();
     }
     ObserveHealing(context,boundary,nextCount,next,nextDepth);
+    ObserveFilter(context,boundary,nextCount,next,nextDepth);
     const unsigned revision=VRPose::EquipmentMountRevision();
     if(poseFrame!=frame||poseRevision!=revision){
         poseFrame=frame;poseRevision=revision;poseValid=false;

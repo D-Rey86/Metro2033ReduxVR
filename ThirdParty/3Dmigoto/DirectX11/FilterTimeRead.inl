@@ -1,6 +1,9 @@
 // Existing equipment cache, populated by Metro. Read-only; no native calls,
 // object enumeration, allocations, or retention of inventory pointers.
 static int ReadFilterInventorySeconds(void* player) {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    if(NativeGameBuild::ExperimentalNextGen())return NextGenNativeFilter::Seconds(player);
+#endif
     const BYTE*base=sGasMaskDamageModule;
     if(!base||!player)return -1;
     __try {

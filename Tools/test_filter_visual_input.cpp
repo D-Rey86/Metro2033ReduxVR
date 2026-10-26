@@ -41,9 +41,13 @@ static bool EquipmentGrabHit(unsigned id,const float relative[12],EquipmentBody:
 // provenance are tested independently in test_shared_body_grab.cpp.
 static bool SharedRightBodyContactHit(const EquipmentSnapshot&,unsigned,EquipmentBody::Point){return contactHit;}
 #define ChargerHandleGrab FilterContactFixture
+#define METRO_CONTACT_HALF(contact) ChargerHandleGrab::ContactHalfSize((contact).prologue)
+#define METRO_CONTACT_IN_HANDLE(contact,controller,mount,eye,out) ChargerHandleGrab::ContactInHandle(controller,(contact).controllerFromModel,mount,eye,out,(contact).prologue)
 bool GetFilterVisualTransform(float out[12],bool* grabbed,bool* selectedRight=nullptr);
 #include "../ThirdParty/3Dmigoto/DirectX11/FilterVisualInput.inl"
 #undef ChargerHandleGrab
+#undef METRO_CONTACT_HALF
+#undef METRO_CONTACT_IN_HANDLE
 static unsigned checks=0;
 static void check_impl(bool b,int line){++checks;if(!b){std::printf("FAIL %u line %d\n",checks,line);std::exit(1);}}
 #define check(b) check_impl((b),__LINE__)

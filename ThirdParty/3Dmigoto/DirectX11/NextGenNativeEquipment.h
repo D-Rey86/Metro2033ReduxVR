@@ -1,4 +1,5 @@
 #pragma once
+#include "NextGenNativeFilter.h"
 #include "NativeGameBuild.h"
 
 #if defined(METRO_NEXTGEN_EXPERIMENTAL)
