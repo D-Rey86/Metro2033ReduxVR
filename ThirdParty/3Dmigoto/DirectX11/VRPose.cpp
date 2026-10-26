@@ -9150,6 +9150,7 @@ namespace VRPose {
 	{
 #if defined(METRO_NEXTGEN_EXPERIMENTAL) && defined(METRO_GAS_MASK_VISUAL)
         if(NativeGameBuild::ExperimentalNextGen()) {
+            DispatchPendingHealingAction();
             DispatchPendingNightVisionAction();return;
         }
 #endif

@@ -1,8 +1,12 @@
 // Equipment cache type 7, confirmed by native count/pickup/consumption paths
 // and live inventory transitions 0x1f (five) -> 0x1b (four).
+#include "NextGenNativeHealing.h"
 static const BYTE* const sHealingNativeBase=(const BYTE*)GetModuleHandleA(NULL);
 static bool ReadHealingInventory(void* player,unsigned* bits)
 {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    if(NativeGameBuild::ExperimentalNextGen())return NextGenNativeHealing::ReadInventory(player,bits);
+#endif
     const BYTE* const base=sHealingNativeBase;
     if(!player||!bits||!base)return false;
     __try {

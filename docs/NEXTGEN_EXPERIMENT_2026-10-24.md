@@ -23,7 +23,10 @@ passing a subset does not complete the port. Optional improvements are separate.
 - [x] Native flashlight and night-vision gesture controls in the measured saves.
 - [ ] Existing holster/either-free-hand rules, equipment placement and physical
   mask/filter, healing syringe, lighter, charger and pneumatic pump. NG50 mask
-  pickup/equip/removal passes all four outfits; other equipment remains open.
+  pickup/equip/removal passes all four outfits. NG51b syringe pickup/return and
+  deliberate body injection pass with the left hand. Its opposite-hand target
+  and right-hand pickup remain part of the shared-hand port; other equipment
+  remains open.
 - [ ] Native head-aimed throwing, inventory/counts, preparation, fuse/lighter
   ignition, release, return and cancellation behavior.
 - [ ] Physical melee knife, native damage, scenery/NPC filtering and accepted
@@ -2652,3 +2655,81 @@ across normal, Armory, Ranger and opening saved scenes. The known eight Armory
 watch discontinuities at native animation ownership transitions remain disclosed.
 Full C25 feature parity and final integrated/headset acceptance remain open;
 continue with the finite checklist at the beginning of this document.
+# NG51b syringe checkpoint — October 26
+
+The next equipment port reuses the accepted C25 injector, grip and interaction
+state machine. The scoped Next-Gen inventory reader and native heal/consume/cue
+adapters have been implemented. The normal Release `.text` remains byte-identical
+to NG50 (3,362,816 bytes). No global Legacy player resolver was enabled.
+
+Measured native medkit action 44 selects a syringe, calls player healing at
+`+1E5310` (duration 3, strength 10), and changes stock from 31 to 27. The accepted
+animation-free sequence was independently exercised in the private profile:
+select the lowest available bit, native heal, native event at `+330640`, then cue
+after confirmed consumption. Stock changed 10 to 8, selected returned to 255,
+the native cue helper returned safely, and the diagnostic health fixture was
+restored to its original value. No product health write was added.
+
+The native medkit assembly contains the original rigid bone-7 injector: all 420
+vertices and 1,248 indices match the accepted stored asset exactly after the
+existing palette remap. The new opaque equipment path reuses the mask factory's
+measured Next-Gen shader, bindings, identity palettes and existing 4/2/1 outputs;
+it allocates no additional camera, output surface or physics query. Five stored
+injectors passed 4,205 stereo replays / 8,410 direct eye draws with matching
+112-byte instance metadata and per-slot previous transforms.
+
+The initial draw observer also counted nested driver calls. NG50 was restored
+before investigation; caller tracing on the unchanged candidate separated the
+driver's own calls from the mod's two direct calls per replay. No renderer
+adjustment was made for that diagnostic discrepancy. A disposable fixture checks
+all five slot identities, both eye pointers, frame history and draw ABI before
+the observer is used in Metro.
+
+A measured controller path acquired slot 0, retained its fixed grip, returned it
+on release, and cleared equipment-menu ownership without healing or consumption.
+That run also passed all 4,210 stereo replays / 8,420 direct eye draws. Inspection
+then identified the Next-Gen dispatch branch's early return before queued healing;
+NG51b adds the scoped healing call at that existing input-thread boundary.
+
+The Next-Gen catalogue originally selected the stock medkit clip despite the
+Legacy replacement archive being present. A separate prepared Next-Gen archive
+uses the accepted custom Ogg, the Next-Gen catalogue GUID and the exact original
+116,697-frame mono/44.1 kHz duration. Only its one primary catalogue entry and new
+archive record change; all 83,325 other entries and opaque catalogue bytes are
+verified preserved. The original catalogue and NG50 DLL/PDB are backed up in
+`Builds/nextgen-experimental-20261024/ng51-preinstall`.
+
+NG51b's measured left-hand body-injection sequence passed: a trigger held during
+pickup/contact did not consume stock; release/repress produced one native heal,
+one cue and stock 31 to 30. Continued holding caused no additional use. Final
+health is 1, visible count is four, held slot is -1 and input suppression clears.
+The isolated health fixture was restored. All 4,690 stereo submissions / 9,380
+direct eye draws passed metadata and per-slot history checks. The existing
+shared injection suite passes 227 sequencing/stock/refusal checks.
+
+An earlier no-heal diagnostic was caused by attaching entry hooks before the
+adapter's cached first-use code-signature check. The unchanged candidate passed
+after original code validation preceded observation. The first converted core
+observer also retained addresses in conditional/nested arithmetic expressions;
+the converter now parses and accounts for all 110 DLL-base calls. These were
+diagnostic corrections, not nearby product adjustments. NG50 was restored
+between failed trials.
+
+Integrated Armory regression passes 398 camera frames, 1,461 stereo arm
+submissions / 2,922 eye draws, unchanged right-hand payloads, 5,929 watch records
+and 1,462 valid clear-contact solves. The same eight previously recorded native
+watch transition discontinuities remain. Each mask part passes 414 stereo
+replays; native duplicate suppression and both mask actions pass. A separate
+observer at the actual draw setup confirms 841 opaque mask replays / 1,682 eye
+draws, matching history and no argument errors. Hooking the call instruction
+itself was unsupported by Frida; the preceding setup instructions were verified
+with the exact candidate machine bytes before that observation.
+
+NG51b DLL is `098376B43D79922EA6313F50961187C7A8F3A5235707B5E3CC97A8B8249E6FB0`.
+The implementation and matching normal build are saved locally. The experimental
+launcher is advanced to this checkpoint with NG50 DLL/PDB/catalogue recovery in
+`Builds/nextgen-experimental-20261024/ng51-preinstall`. The regular Steam C25
+installation and independent Legacy copy remain protected (66 original checks).
+Opposite-hand injection, right-hand pickup and physical-headset acceptance remain
+open. These simulator results complete the measured left-hand/body syringe
+checkpoint, not the full equipment checklist or Next-Gen port.

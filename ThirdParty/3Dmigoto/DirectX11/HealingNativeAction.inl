@@ -12,6 +12,9 @@ static bool HealingNativeCodeMatches(const BYTE* base)
 }
 static bool HealingPlayNativeCue(void* player)
 {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    if(NativeGameBuild::ExperimentalNextGen())return NextGenNativeHealing::PlayCue(player);
+#endif
     const BYTE* base=sHealingNativeBase;
     __try {
         HealingCrashMark(31);
@@ -49,6 +52,9 @@ static void HealingNativeConsume(void* medkit)
 }
 static unsigned HealingInvokeWithoutAnimation(void* player,unsigned bits)
 {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    if(NativeGameBuild::ExperimentalNextGen())return NextGenNativeHealing::InvokeWithoutAnimation(player,bits);
+#endif
     const BYTE* base=sHealingNativeBase;
     __try {
         HealingCrashMark(10);

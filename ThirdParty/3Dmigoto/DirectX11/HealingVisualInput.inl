@@ -129,7 +129,7 @@ static void DispatchPendingHealingAction()
     if(!requested&&!awaitingPlayer)return;
     void* player=nullptr;unsigned bits=0;
     if(!IsGameplayModeActive()||VRMenu::IsOpen()||VRMenu::GetSettings().gamepadMode
-        ||!ResolveMetroPlayer(&player)||!ReadHealingInventory(player,&bits)){
+        ||!ResolveCameraPlayer(&player)||!ReadHealingInventory(player,&bits)){
         HealingCrashMark(40);awaitingPlayer=nullptr;return;
     }
     if(awaitingPlayer){

@@ -24,8 +24,8 @@ class NextGenCachedGasMask {
         wchar_t path[MAX_PATH];if(!CachedGasMask::Path(path,root,name))return E_INVALIDARG;
         return CachedGasMask::Bytes(path,bytes,size);
     }
-    HRESULT Geometry(ID3D11Device1*d,const wchar_t*root,unsigned part){
-        const UINT count=part?76:1821,indexCount=part?216:5706;
+    HRESULT Geometry(ID3D11Device1*d,const wchar_t*root,unsigned part,UINT vertices=0,UINT indices=0){
+        const UINT count=vertices?vertices:(part?76:1821),indexCount=indices?indices:(part?216:5706);
         wchar_t path[MAX_PATH];if(!CachedGasMask::Path(path,root,part?L"glass":L"body"))return E_INVALIDARG;
         std::vector<unsigned char>bytes;HRESULT hr=File(path,L"vertices.bin",bytes,count*32);
         if(FAILED(hr))return hr;
@@ -41,9 +41,9 @@ class NextGenCachedGasMask {
         for(UINT i=0;i<indexCount;++i){UINT index;memcpy(&index,bytes.data()+i*4,4);if(index>=count)return E_INVALIDARG;}
         return Buffer(d,bytes.data(),UINT(bytes.size()),D3D11_BIND_INDEX_BUFFER,true,indices_[part]);
     }
-    HRESULT Textures(ID3D11Device1*d,const wchar_t*geometry,const wchar_t*native){
+    HRESULT Textures(ID3D11Device1*d,const wchar_t*geometry,const wchar_t*native,bool opaqueOnly=false){
         const wchar_t* names[]={L"albedo.dds",L"bump.dds",L"glass.dds",L"glass-cracked.dds"};
-        for(unsigned i=0;i<4;++i){wchar_t path[MAX_PATH];
+        for(unsigned i=0;i<(opaqueOnly?2u:4u);++i){wchar_t path[MAX_PATH];
             if(!CachedGasMask::Path(path,geometry,names[i]))return E_INVALIDARG;
             const HRESULT hr=DirectX::CreateDDSTextureFromFileEx(d,path,0,D3D11_USAGE_DEFAULT,
                 D3D11_BIND_SHADER_RESOURCE,0,0,DirectX::DDS_LOADER_DEFAULT,nullptr,
@@ -58,13 +58,14 @@ class NextGenCachedGasMask {
         D3D11_SUBRESOURCE_DATA initial={neutral,4,4};ComPtr<ID3D11Texture2D> texture;
         HRESULT hr=d->CreateTexture2D(&td,&initial,texture.GetAddressOf());if(FAILED(hr))return hr;
         hr=d->CreateShaderResourceView(texture.Get(),nullptr,body_[2].GetAddressOf());if(FAILED(hr))return hr;
+        if(opaqueOnly)return S_OK;
         wchar_t path[MAX_PATH];if(!CachedGasMask::Path(path,native,L"glass-detail.bin"))return E_INVALIDARG;
         return ReadMaterialArchive(d,path,glassDetail_)?S_OK:E_FAIL;
     }
     HRESULT Part(ID3D11Device1*d,ID3D11DeviceContext1*c,unsigned part,
-        const wchar_t*geometry,const wchar_t*native){
+        const wchar_t*geometry,const wchar_t*native,UINT rigidIndices=0){
         const wchar_t*names[]={L"body",L"glass",L"glass-normal"};
-        PassSpec spec;spec.instanceBytes=112;spec.phase=part+1;spec.indexCount=part?216:5706;
+        PassSpec spec;spec.instanceBytes=112;spec.phase=part+1;spec.indexCount=rigidIndices?rigidIndices:(part?216:5706);
         spec.outputCount=part==0?4:part==1?2:1;
         spec.vsConstants=spec.liveVSConstants=1u<<1;spec.psConstants=spec.livePSConstants=1u<<2;
         spec.liveTextures=part==0?15:part==1?7:3;
@@ -138,6 +139,22 @@ class NextGenCachedGasMask {
         return !part&&!parts_[part].ShareTemporalSurfaceConstant5(c)?E_FAIL:S_OK;
     }
 public:
+    // The measured syringe uses this same native opaque VS/PS, camera,
+    // material layout, samplers and identity bone palettes. Reuse that factory
+    // without allocating mask glass resources or another rendering surface.
+    static HRESULT LoadHealing(ID3D11Device1*d,ID3D11DeviceContext1*c,const wchar_t*geometry,
+        const wchar_t*native,std::unique_ptr<NextGenCachedGasMask>&out){
+        if(!d||!c||!geometry||!native||c->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return E_INVALIDARG;
+        ComPtr<ID3D11Device>owner,canonical;c->GetDevice(owner.GetAddressOf());
+        if(FAILED(d->QueryInterface(IID_PPV_ARGS(canonical.GetAddressOf())))||owner!=canonical)return E_INVALIDARG;
+        try{
+            std::unique_ptr<NextGenCachedGasMask>candidate(new NextGenCachedGasMask);
+            HRESULT hr=candidate->Geometry(d,geometry,0,420,1248);if(FAILED(hr))return hr;
+            hr=candidate->Textures(d,geometry,native,true);if(FAILED(hr))return hr;
+            hr=candidate->Part(d,c,0,geometry,native,1248);if(FAILED(hr))return hr;
+            candidate->ready_=true;out=std::move(candidate);return S_OK;
+        }catch(const std::bad_alloc&){return E_OUTOFMEMORY;}
+    }
     static HRESULT Load(ID3D11Device1*d,ID3D11DeviceContext1*c,const wchar_t*geometry,
         const wchar_t*native,std::unique_ptr<NextGenCachedGasMask>&out){
         if(!d||!c||!geometry||!native||c->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return E_INVALIDARG;
