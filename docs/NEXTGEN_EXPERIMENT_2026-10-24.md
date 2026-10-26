@@ -2364,3 +2364,63 @@ also submits one measured fallback shader variant. The body and both glass
 geometry fingerprints match the prior captures; this now provides evidence
 for suppressing the exact native FP assembly without depending on one material
 permutation. No NextGen suppression change has been made at this checkpoint.
+
+## NG47 rejection and NG48 complete normal-mask checkpoint
+
+NG47's first qualification trial admitted the body/detail but rejected216 glass
+comparisons. Its initial GPU observer watched only instanced calls and lacked
+adequate hand/watch controls; zero counted draws was inconclusive. NG46 DLL/PDB
+and source were restored before further implementation. All66 protected checks
+passed. The rejected patch and evidence remain in `ng47-mask-presentation-rejected.patch`,
+`ng47-rejection.json` and `ng47-suppression-summary.json`.
+
+A restored-NG46 capture keys each actual geometry range rather than only its
+material role. It finds two distinct216-index/76-vertex glass meshes, each used
+by color and normal passes. The original32063332B9D4BB4B hash qualifies one;
+8AEFB2A863902932 qualifies the other. Their positions differ, so index
+normalization does not merge them. Body CF74A4E0366EDF68 and detail
+1E9B17EA168F7F0C retain their captured identities. This is four material roles
+and six native submesh submissions, not a single glass mesh.
+
+The corrected observer follows the actual context and both indexed APIs. A
+native disposable fixture validates suppressed/passing paths, both glass hashes,
+context ownership and cold-read counters. Its NG46 control observes218 body,
+216 detail and866 glass indexed API calls, plus2162 hand,2167 watch-body and9868
+other watch calls. This establishes working positive controls before NG48.
+
+NG48 suppresses only the qualified native first-person assembly while physical
+presentation owns it. It admits both captured glass meshes and does not rely on
+one shared shader permutation. The experimental range cache retains the actual
+computed fingerprint, so a second approved comparison reuses the same readback.
+The ordinary bool cache remains its original type and semantics. Both versions
+of the cache fixture pass19 checks, including failed comparisons/acquisitions,
+range rejection, and context/generation invalidation. Both Release builds pass44
+boundaries. Across3,362,816 normal text bytes, only8 diagnostic source-line
+immediates differ;19 affected normal functions remain identical.
+
+NG48 DLL99B7EAA11E77D8663C4C08B93EEF1D6B4DCDBFD8994E80BFC0CC60EA90FD8A27;
+PDB B393BA249FA9A5D2AC9415D0E6E9FF181B53CCADD212F8C740F84EEB07B6B125.
+`ng48-preinstall` retains NG46. In `suppression-cycle-01`, all108 body,107 detail
+and428 glass native submissions qualify; zero corresponding indexed calls reach
+either API. Hand/watch controls remain active. Eight cold reads cover119,488
+bytes,8.9409ms total,4.072ms maximum observed read. First-use hitch risk is not
+physical-headset accepted. `suppression-steady-01` repeats complete suppression
+and both native actions with zero readbacks/cost. Both cycles end known,
+unworn and unheld.
+
+`stereo-regression-01` passes834 complete stereo submissions per mask part,
+833 continuous actual-history comparisons, all camera/arm/watch/clear-contact
+observers and unchanged right finger/palm rows. Native wall verification with
+the restored preferred hand pose samples70 valid frames:68 target overlaps,
+zero solved overlaps, max4 solver queries, no invalid independent inspections.
+Withdrawal samples71 valid clear targets, zero retained correction or overlaps.
+The Legacy normal/prologue contact and healing grip offline audits still pass;
+all source-reading audits expand the shared pose initializer explicitly.
+
+One matched uninstrumented12-second simulator cycle pair has GPU mean
+7.20035->7.20247ms, p95 7.93998->7.94544ms. Compositor timestamp cadence is
+16.66682->16.66711ms mean, p95 17.54612->17.47344ms and p99
+18.02139->17.78122ms. These are one simulator pair, not physical-headset or
+hardware-parity acceptance. CSV client interval values are reported separately
+from actual compositor timestamp intervals. Damage/outfit coverage and the
+remaining equipment/knife/Helsing/analog/UI work remain open.

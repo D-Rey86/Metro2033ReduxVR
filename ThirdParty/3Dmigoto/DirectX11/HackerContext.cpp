@@ -26458,6 +26458,19 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	if (InstanceCount == 1
 		&& (IndexCountPerInstance == 9720 || IndexCountPerInstance == 120 || IndexCountPerInstance == 216)
 		&& VRPose::UsesPhysicalGasMaskPresentation()) {
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        // The complete captured FP assembly has two distinct glass meshes.
+        // Require its native viewport, stream layout and complete geometry;
+        // material permutations and shared watch shaders cannot identify it.
+        if(NativeGameBuild::ExperimentalNextGen()&&IsViewmodelPass()&&sIAStrides[1]==112){
+            const uint64_t geometry=IndexCountPerInstance==9720?0xCF74A4E0366EDF68ull
+                :IndexCountPerInstance==120?0x1E9B17EA168F7F0Cull:0x32063332B9D4BB4Bull;
+            if(MatchesIKHandFamilyGeometry(mOrigContext1,StartIndexLocation,BaseVertexLocation,
+                IndexCountPerInstance,geometry)
+                ||(IndexCountPerInstance==216&&MatchesIKHandFamilyGeometry(mOrigContext1,
+                    StartIndexLocation,BaseVertexLocation,IndexCountPerInstance,0x8AEFB2A863902932ull)))return;
+        }
+#endif
 		const FastShaderHash vsi = FastLookupShaderHash(mCurrentVertexShaderHandle);
 		const FastShaderHash psi = FastLookupShaderHash(mCurrentPixelShaderHandle);
 		const UINT64 vs = vsi != G->mShaders.end() ? vsi->second : 0;

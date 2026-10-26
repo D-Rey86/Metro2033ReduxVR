@@ -10,18 +10,35 @@ static bool MatchesIKHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 
     // Preserve the qualified range fingerprint; avoid formatting or temporary
     // strings on cache hits. Invalidate on context or stereo-resource rebuild.
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    // Retain the measured bytes' fingerprint, including a rejected comparison.
+    // Multiple approved submeshes can then share one cold read of this range.
+    using Key=std::tuple<uintptr_t,uintptr_t,UINT,INT,UINT,UINT,UINT,UINT>;
+    using Cached=std::pair<bool,unsigned long long>;
+#else
     using Key=std::tuple<uintptr_t,uintptr_t,UINT,INT,UINT,UINT,UINT,UINT,unsigned long long>;
-    static std::map<Key,bool> cache;
+    using Cached=bool;
+#endif
+    static std::map<Key,Cached> cache;
+    const Cached invalid{};
     static ID3D11DeviceContext1* owner=nullptr;
     static unsigned long long generation=0;
     const auto current=StereoTwin::gViewGeneration;
     if(!current)return false;
     if(owner!=ctx||generation!=current){cache.clear();owner=ctx;generation=current;}
     const Key key{reinterpret_cast<uintptr_t>(sIAIndexBuffer),reinterpret_cast<uintptr_t>(sIAVertexBuffers[0]),
-        startIndex,baseVertex,sIAIndexOffset,sIAOffsets[0],sIAStrides[0],indexCount,expectedHash};
+        startIndex,baseVertex,sIAIndexOffset,sIAOffsets[0],sIAStrides[0],indexCount
+#if !defined(METRO_NEXTGEN_EXPERIMENTAL)
+        ,expectedHash
+#endif
+    };
 	auto cached = cache.find(key);
 	if (cached != cache.end())
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+        return cached->second.first&&cached->second.second==expectedHash;
+#else
 		return cached->second;
+#endif
 
 	const UINT indexBytes = indexCount * sizeof(unsigned short);
 	D3D11_BUFFER_DESC ibDesc = {}, vbDesc = {};
@@ -30,14 +47,14 @@ static bool MatchesIKHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 	const unsigned long long ibBegin = (unsigned long long)sIAIndexOffset
 		+ (unsigned long long)startIndex * sizeof(unsigned short);
 	if (ibBegin + indexBytes > ibDesc.ByteWidth) {
-		cache[key] = false;
+		cache[key] = invalid;
 		return false;
 	}
 
 	unsigned char *indexData = ReadBufferRange(ctx, sIAIndexBuffer,
 		(UINT)ibBegin, indexBytes);
 	if (!indexData) {
-		cache[key] = false;
+		cache[key] = invalid;
 		return false;
 	}
 	const unsigned short *indices =
@@ -58,7 +75,7 @@ static bool MatchesIKHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 	if (firstVertex < 0 || !vertexCount || vbBegin + vertexBytes > vbDesc.ByteWidth
 		|| vertexBytes > UINT_MAX) {
 		free(indexData);
-		cache[key] = false;
+		cache[key] = invalid;
 		return false;
 	}
 
@@ -66,7 +83,7 @@ static bool MatchesIKHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 		(UINT)vbBegin, (UINT)vertexBytes);
 	if (!vertexData) {
 		free(indexData);
-		cache[key] = false;
+		cache[key] = invalid;
 		return false;
 	}
 	unsigned long long hash = 14695981039346656037ull;
@@ -81,6 +98,10 @@ static bool MatchesIKHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 	free(vertexData);
 	free(indexData);
 	const bool match = hash == expectedHash;
+#if defined(METRO_NEXTGEN_EXPERIMENTAL)
+    cache[key]={true,hash};
+#else
 	cache[key] = match;
+#endif
 	return match;
 }

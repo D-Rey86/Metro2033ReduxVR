@@ -6,7 +6,9 @@ bones=np.array([struct.unpack_from('<4B',d,i+20) for i in range(0,len(d),32)]);w
 h=Path('ThirdParty/3Dmigoto/DirectX11/EmbeddedPrologueLeftHandPose.h').read_text();p=np.array([float(x) for x in re.findall(r'([-+\d.eE]+)f\b',h)]).reshape(19,3,4)
 print('bones',set(bones[ids][weights[ids]>0]),'bounds',pos[ids].min(0),pos[ids].max(0));assert set(bones[ids][weights[ids]>0])<=set(range(0,57,3))
 def skin(scale):return np.array([sum(w*(p[b//3]@np.r_[pos[v]*scale,1]) for b,w in zip(bones[v],weights[v]) if w) for v in ids])
-src=Path('ThirdParty/3Dmigoto/DirectX11/HackerContext.cpp').read_text();block=re.search(r'prologueCentreCoeffs\[\] = \{(.*?)\n\t\};',src,re.S)[1];center=np.zeros(3)
+src=Path('ThirdParty/3Dmigoto/DirectX11/HackerContext.cpp').read_text()
+src=src.replace('#include "PreferredLeftHandPoseRows.inl"',Path('ThirdParty/3Dmigoto/DirectX11/PreferredLeftHandPoseRows.inl').read_text())
+block=re.search(r'prologueCentreCoeffs\[\] = \{(.*?)\n\t\};',src,re.S)[1];center=np.zeros(3)
 for b,vals in re.findall(r'\{(\d+),\s*\{([^}]+)\}',block):center+=p[int(b)//3]@np.array([float(x.rstrip('f')) for x in vals.split(',')])
 assert np.max(np.abs(center-skin(1).mean(0)))<1e-6,(center,skin(1).mean(0))
 # Match the existing sleeve-facing wrist selection, and actual VS decode 12/32768.

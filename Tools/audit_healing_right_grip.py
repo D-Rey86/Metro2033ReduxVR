@@ -15,6 +15,8 @@ from prepare_native_hand_articulation import local_matrix
 def audit(report_path):
     root = Path(__file__).resolve().parents[1]
     source = (root / "ThirdParty/3Dmigoto/DirectX11/HackerContext.cpp").read_text()
+    source = source.replace('#include "PreferredLeftHandPoseRows.inl"',
+        (root / "ThirdParty/3Dmigoto/DirectX11/PreferredLeftHandPoseRows.inl").read_text())
     bases = list(map(int, re.findall(r"\d+", re.search(r"gameplayLeftBones\[\] = \{(.*?)\};", source, re.S)[1])))
     numbers = re.findall(r"([-+]?\d*\.\d+(?:e[-+]?\d+)?)f", re.search(
         r"kEmbeddedPreferredLeftBoneRows\[.*?= \{(.*?)\n\t\};", source, re.S)[1])

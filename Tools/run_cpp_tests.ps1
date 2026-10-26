@@ -18,6 +18,7 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_native_mesh_fingerprint_cache.cpp'; Extra = @('/DMETRO_NEXTGEN_EXPERIMENTAL') },
     @{ Source = 'test_nextgen_free_hand_pose.cpp'; Extra = @(); Isolated = $true },
     @{ Source = 'test_nextgen_arm_palette.cpp'; Extra = @() },
     @{ Source = 'test_nextgen_visual_routes.cpp'; Extra = @('d3d11.lib','d3dcompiler.lib') },
