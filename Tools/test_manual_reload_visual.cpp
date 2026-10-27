@@ -24,5 +24,27 @@ int main(){
     assert(Part(19221,0x79BA9F1ECFAF0CA1ull,0x6597099FD3B895DBull));
     assert(!Part(19221,0x79BA9F1ECFAF0CA1ull,0));
     float singular[12]={};assert(!MagazineDelta(singular,nativeMag,held,delta));
+    {
+        const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+        // World X maps to native Z. Preserve strict rotation identity while
+        // accepting the measured two-world-ULP cancellation at 225 metres.
+        float world[12];std::memcpy(world,identity,48);world[3]=225.f;
+        const float native[12]={0,0,-1,0,0,1,0,0,1,0,0,0};float tolerance[3];
+        assert(RigidJoinTolerance(world,world,native,tolerance));
+        float reused[3],inverseWorld[12];assert(MountInverse(world,inverseWorld));
+        assert(RigidJoinTolerance(world,world,native,reused,inverseWorld)&&!std::memcmp(tolerance,reused,sizeof(reused)));
+        float quantized[12];std::memcpy(quantized,identity,48);quantized[11]=.000030517578125f;
+        assert(!Near(quantized,identity,.00003f)&&RigidParentNear(quantized,identity,tolerance));
+        quantized[11]=.001f;assert(!RigidParentNear(quantized,identity,tolerance));
+        quantized[11]=0;quantized[0]+=.00004f;assert(!RigidParentNear(quantized,identity,tolerance));
+        assert(!RigidJoinTolerance(singular,world,native,tolerance));
+        const float positions[]={.001f,225.f,8192.f};
+        for(float position:positions){
+            world[3]=position;assert(RigidJoinTolerance(world,world,native,tolerance));
+            const float spacing=std::nextafter(position,std::numeric_limits<float>::infinity())-position;
+            std::memcpy(quantized,identity,48);quantized[11]=2*spacing;assert(RigidParentNear(quantized,identity,tolerance));
+            quantized[11]=1.f;assert(!RigidParentNear(quantized,identity,tolerance));
+        }
+    }
     std::puts("PASS: shared rigid/skinned magazine transform, fixed receiver and metadata preservation, hidden cartridges and singular rejection");
 }

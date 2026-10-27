@@ -35,6 +35,7 @@ struct Settings {
 	bool expandedVisibility;
 	bool gamepadMode;
 	bool manualReload;
+    float reloadPouch[3];
 	bool disableGamepadRightY;
 	bool scopeForcedADS;
 	float scopeSensitivityMeters;

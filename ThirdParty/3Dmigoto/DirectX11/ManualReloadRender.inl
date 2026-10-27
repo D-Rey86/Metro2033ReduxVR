@@ -13,17 +13,26 @@ struct Profile {
 struct Frame {
     Owner owner;unsigned frame=~0u,paletteEyes=0,rigidEyes=0,parts=0;
     float nativeGun[12]={},submittedGun[12]={},gunFromMagazine[12]={};
+    float rigidTolerance[3]={.00003f,.00003f,.00003f};
     float seatedMagazine[12]={},targetMagazine[12]={},delta[12]={};
+    float boltDelta[12]={},boltDistance=0;
+    bool boltMove=false;
     bool valid=false,modify=false,hide=false;
 };
 static SRWLOCK lock=SRWLOCK_INIT;
 static Profile profile;
 static Frame frame;
+static ManualReloadHandling::Handling handling;
+static ManualReloadHandling::Sample handlingSample;
+static unsigned handlingFrame=~0u;
 // The gun's affine is supplied by the existing C25 calculation before the
 // left-hand draw. No extra controller calculation or native query is issued.
 struct Early {
     Owner owner;unsigned affineFrame=~0u,handFrame=~0u,lateFrame=~0u;
     float affine[12]={},usedAffine[12]={},nativeGun[12]={},portEye[12]={},rawHandEye[12]={},latePortEye[12]={},lateNativeGun[12]={};
+    float receiverEye[12]={},boltEye[12]={},supplyEye[12]={},inverseCorrection[12]={};
+    ManualReloadHandling::Render handled;
+    bool supplyValid=false,boltValid=false;
     bool affineValid=false,valid=false;
 };
 static Early early;
@@ -69,6 +78,7 @@ static Profile CurrentProfile(const Owner& owner,const void* hud){
             }__except(EXCEPTION_EXECUTE_HANDLER){result.valid=false;}
         }
         AcquireSRWLockExclusive(&lock);profile=result;frame=Frame{};
+        handling.Reset();handlingSample={};handlingFrame=~0u;
 #if defined(METRO_TEST_HARNESS)
         trialHeld=false;
         trialRock=false;rockGrab.Reset();rockProjection={};rockFrame=~0u;
@@ -84,6 +94,44 @@ static bool World(const BYTE* hud,float out[12]){
         return MountFinite(out,12);
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
+static bool Supply(const float port[12],float out[12]){
+    float body[12];unsigned long long epoch=0;unsigned hands=0;
+    if(!GetArmBodyFrameHeadRelative(body,&epoch,&hands))return false;
+    const float scale=ManualReloadHandling::Scale(port),units=GetTrackingWorldScale();
+    if(!std::isfinite(scale)||scale<.25f||scale>4)return false;
+    const auto& settings=VRMenu::GetSettings();
+    const float local[12]={scale,0,0,settings.reloadPouch[0]*units,
+        0,scale,0,settings.reloadPouch[1]*units+.11f*scale,0,0,scale,settings.reloadPouch[2]*units-.035f*scale};
+    MountMultiply(body,local,out);for(unsigned r=0;r<3;++r)out[r*4+3]-=G->vrEyeOffsetView[0][r];
+    return MountFinite(out,12);
+}
+static void PublishHandlingSample(const Frame& f){
+    Early e;ManualReloadHandling::Handling state;
+    AcquireSRWLockShared(&lock);e=early;state=handling;ReleaseSRWLockShared(&lock);
+    ManualReloadHandling::Sample next;PhysicalThrowables::HandFrame hand;
+    if(!e.valid||e.owner!=f.owner||e.handFrame!=f.frame||!GetPhysicalThrowableHand(false,&hand)
+        ||hand.frame!=f.frame||!hand.referenceValid)return;
+    MountMultiply(e.rawHandEye,hand.modelFromReference,next.rawReference);
+    float visible[12];MountMultiply(hand.submittedFromModel,hand.modelFromReference,visible);
+    MountMultiply(G->vrViewCorrection3x4,visible,next.visibleReference);
+    MountMultiply(G->vrViewCorrection3x4,f.seatedMagazine,next.seat);MountMultiply(G->vrViewCorrection3x4,f.targetMagazine,next.magazine);
+    memcpy(next.supply,e.supplyEye,48);next.supplyValid=e.supplyValid;
+    memcpy(next.boltHome,e.boltEye,48);memcpy(next.receiver,e.receiverEye,48);next.boltValid=e.boltValid;
+    if(state.HasMagazine()){
+        float worldReference[12];MountMultiply(hand.worldFromModel,hand.modelFromReference,worldReference);
+        MountMultiply(worldReference,state.Attachment(),next.worldMagazine);
+    }
+    next.guideAngle=e.handled.angle;next.guidePositionError=e.handled.positionError;next.guideRotationError=e.handled.rotationError;
+    next.guideBlend=e.handled.blend;next.boltDistance=f.boltDistance;
+    float desired[12];if(state.HasMagazine()){
+        MountMultiply(e.handled.targetReference,state.Attachment(),desired);
+        next.guideVisible=e.handled.valid&&e.handled.guide&&ManualReloadHandling::NearPose(desired,next.magazine,.002f*GetTrackingWorldScale());
+    }else if(state.State()==ManualReloadHandling::Mode::Bolt){
+        next.guideVisible=e.handled.valid&&e.handled.blend>=1&&ManualReloadHandling::NearPose(e.handled.targetReference,next.visibleReference,.002f*GetTrackingWorldScale());
+    }
+    next.valid=MountFinite(next.rawReference,12)&&MountFinite(next.visibleReference,12)&&MountFinite(next.seat,12)&&MountFinite(next.magazine,12);
+    AcquireSRWLockExclusive(&lock);handlingSample=next;handlingFrame=f.frame;ReleaseSRWLockExclusive(&lock);
+}
 static bool CollisionEnvelope(const Profile& p,const float gunFromMagazine[12],unsigned count){
     if(p.collisionValid&&p.collisionCount==count)return true;
     float inverse[12],bounds[12];if(!p.valid||!p.rootAsset||!MountInverse(gunFromMagazine,inverse))return false;
@@ -91,6 +139,9 @@ static bool CollisionEnvelope(const Profile& p,const float gunFromMagazine[12],u
         const auto* skin=*reinterpret_cast<const float* const*>(p.resource+0x50);if(!skin)return false;
         const auto* visible=reinterpret_cast<const std::uint32_t*>(p.resource+0x10);
         const std::uint32_t selected[]={visible[0]&0xfffffffcu,visible[1]&0x0003ffffu,0u,0u};
+        std::uint64_t cartridges=((std::uint64_t(visible[1])<<32)|visible[0])>>2;
+        cartridges&=(1ull<<45)-1;unsigned visibleCount=0;while(cartridges){cartridges&=cartridges-1;++visibleCount;}
+        if(visibleCount!=count)return false;
         bool movingVisible=false;for(unsigned i=0;i<p.rootAsset->count;++i){const unsigned bone=p.rootAsset->influences[i].bone;
             if(selected[bone/32]&(1u<<(bone%32))){movingVisible=true;break;}}
         WorldContact::Affine parent;memcpy(parent.m,inverse,48);WorldContact::Vec low,high;
@@ -142,24 +193,60 @@ static bool BeginFrame(const Profile& p,
     if(!CollisionEnvelope(p,result.gunFromMagazine,unsigned(InterlockedCompareExchange(&ManualReloadRuntime::fastVisualCount,0,0))))return false;
     if(!MountFinite(nativeParent,12)||!MountFinite(submittedParent,12))return false;
     memcpy(result.nativeGun,nativeParent,48);memcpy(result.submittedGun,submittedParent,48);
+    if(!ManualReloadVisual::RigidJoinTolerance(gunWorld,magWorld,nativeParent,result.rigidTolerance,inverse))return false;
     MountMultiply(submittedParent,result.gunFromMagazine,result.seatedMagazine);
     memcpy(result.targetMagazine,result.seatedMagazine,48);
-    result.modify=busy;result.hide=phase==Phase::Empty;
+    result.modify=busy&&phase!=Phase::NeedsCycle;result.hide=phase==Phase::Empty;
+    Early e;ManualReloadHandling::Handling handler;
+    AcquireSRWLockShared(&lock);e=early;handler=handling;ReleaseSRWLockShared(&lock);
+    if(e.valid&&e.owner==p.owner&&e.handFrame==G->frame_no){
+        // Reuse the native magazine as a placement preview while the reload
+        // settings page owns input. No second draw, mesh, inventory item or
+        // renderer is created; normal gun presentation returns on page exit.
+        if(!busy&&VRMenu::IsOpen()&&VRMenu::CurrentTab()==5&&e.supplyValid){
+            MountMultiply(e.inverseCorrection,e.supplyEye,result.targetMagazine);result.hide=false;result.modify=true;
+        }
+        if(phase==Phase::Empty&&e.supplyValid&&InterlockedCompareExchange(&ManualReloadRuntime::fastVisualCount,0,0)>0){
+            MountMultiply(e.inverseCorrection,e.supplyEye,result.targetMagazine);result.hide=false;
+        }
+        if(handler.Identity()==p.owner&&e.handled.valid&&e.handled.magazineOverride){
+            MountMultiply(e.inverseCorrection,e.handled.magazine,result.targetMagazine);result.hide=false;result.modify=true;
+        }
+        if(handler.Identity()==p.owner&&handler.State()==ManualReloadHandling::Mode::Bolt&&e.handled.valid){
+            PhysicalThrowables::HandFrame hand;
+            if(GetPhysicalThrowableHand(false,&hand)&&hand.frame==G->frame_no&&hand.referenceValid){
+                float reference[12],visible[12];MountMultiply(hand.submittedFromModel,hand.modelFromReference,reference);
+                MountMultiply(G->vrViewCorrection3x4,reference,visible);const float scale=ManualReloadHandling::Scale(e.receiverEye);
+                float error=0;for(unsigned r=0;r<3;++r)error+=(visible[r*4+3]-e.handled.targetReference[r*4+3])*e.receiverEye[r*4+2]/(scale*scale);
+                result.boltDistance=ManualReloadGuide::Clamp(e.handled.boltDistance-error,0,ManualReloadGuide::BoltTravel);
+                __try {const auto* skin=*reinterpret_cast<const float* const*>(p.resource+0x50);float inverseRoot[12],moved[12];
+                    const float slide[12]={1,0,0,0,0,1,0,0,0,0,1,-result.boltDistance};
+                    if(skin&&MountInverse(skin+12,inverseRoot)){
+                        MountMultiply(skin+12,slide,moved);MountMultiply(moved,inverseRoot,result.boltDelta);result.boltMove=result.boltDistance>.000001f;
+                        if(result.boltMove)result.modify=true;
+                    }
+                }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+            }
+        }
+    }
     if(busy&&handHeld){
         bool held=false;float attachment[12]={};
+        if(handler.Identity()==p.owner&&handler.HasMagazine()){
+            memcpy(attachment,handler.Attachment(),48);held=true;
+        }
 #if defined(METRO_TEST_HARNESS)
-        AcquireSRWLockShared(&lock);held=trialHeld&&trialOwner==p.owner;
-        if(held)memcpy(attachment,referenceFromMagazine,48);ReleaseSRWLockShared(&lock);
+        if(!held){AcquireSRWLockShared(&lock);held=trialHeld&&trialOwner==p.owner;
+            if(held)memcpy(attachment,referenceFromMagazine,48);ReleaseSRWLockShared(&lock);}
 #endif
         if(held){PhysicalThrowables::HandFrame hand;
-            float world[16],origin[3];
             if(!GetPhysicalThrowableHand(false,&hand)||!hand.referenceValid
-                ||!hand.Matches(G->frame_no,p.owner.recenter,sChargerInputLeftIndex,p.owner.epoch,p.owner.viewGeneration)
-                ||!hand.ItemFromReference(attachment,result.targetMagazine,world,origin))return false;
+                ||!hand.Matches(G->frame_no,p.owner.recenter,sChargerInputLeftIndex,p.owner.epoch,p.owner.viewGeneration))return false;
+            float reference[12];MountMultiply(hand.submittedFromModel,hand.modelFromReference,reference);
+            MountMultiply(reference,attachment,result.targetMagazine);if(!MountFinite(result.targetMagazine,12))return false;
         }else result.hide=phase==Phase::Held||phase==Phase::AwaitUnload||phase==Phase::Inserting;
     }
     if(!ManualReloadVisual::MagazineDelta(submittedParent,result.gunFromMagazine,result.targetMagazine,result.delta))return false;
-    result.valid=true;NoteLate(result);return true;
+    result.valid=true;NoteLate(result);PublishHandlingSample(result);return true;
 }
 }
 
@@ -196,13 +283,35 @@ void NoteManualReloadHand(const float eyeFromHand[12]){
     MountMultiply(current.affine,nativeMag,current.portEye);
     if(!MountFinite(current.portEye,12)||!MountFinite(current.nativeGun,12))return;
     memcpy(current.usedAffine,current.affine,48);memcpy(current.rawHandEye,eyeFromHand,48);
+    memcpy(current.inverseCorrection,inverse,48);current.supplyValid=Supply(current.portEye,current.supplyEye);current.boltValid=false;
+    __try {const auto* skin=*reinterpret_cast<const float* const*>(p.resource+0x50);float root[12],bolt[12];
+        const float datum[12]={1,0,0,.03955078125f,0,1,0,.02105712890625f,0,0,1,-.02838134765625f};
+        if(skin){MountMultiply(current.nativeGun,skin+12,root);MountMultiply(current.affine,root,current.receiverEye);
+            MountMultiply(current.nativeGun,skin+51*36+12,bolt);MountMultiply(current.affine,bolt,root);MountMultiply(root,datum,current.boltEye);
+            current.boltValid=MountFinite(current.receiverEye,12)&&MountFinite(current.boltEye,12);}
+    }__except(EXCEPTION_EXECUTE_HANDLER){current.boltValid=false;}
+    current.handled={};
     current.handFrame=G->frame_no;current.lateFrame=~0u;current.valid=true;
     AcquireSRWLockExclusive(&lock);early=current;ReleaseSRWLockExclusive(&lock);
 }
 
 bool ConstrainManualReloadHand(float eyeFromHand[12],float eyeFromWatch[12]){
-#if defined(METRO_TEST_HARNESS)
     using namespace ManualReloadRenderRuntime;
+    Early current;ManualReloadHandling::Handling handler;
+    AcquireSRWLockShared(&lock);current=early;handler=handling;ReleaseSRWLockShared(&lock);
+    if(VRMenu::ManualReloadActive()&&current.valid&&current.handFrame==G->frame_no
+        &&handler.Identity()==current.owner&&handler.State()!=ManualReloadHandling::Mode::None){
+        float reference[12];MountMultiply(eyeFromHand,HealingVisual::ModelFromGrip(),reference);
+        auto handled=handler.Evaluate(reference,current.portEye,current.supplyEye,G->vrCachedView3x4,current.boltEye,current.receiverEye,GetTickCount64());
+        AcquireSRWLockExclusive(&lock);if(early.owner==current.owner&&early.handFrame==G->frame_no)early.handled=handled;ReleaseSRWLockExclusive(&lock);
+        if(handled.valid&&handled.hand){
+            float inverseGrip[12],inverseHand[12],desired[12],delta[12],watch[12];
+            if(!MountInverse(HealingVisual::ModelFromGrip(),inverseGrip)||!MountInverse(eyeFromHand,inverseHand))return false;
+            MountMultiply(handled.reference,inverseGrip,desired);MountMultiply(desired,inverseHand,delta);MountMultiply(delta,eyeFromWatch,watch);
+            memcpy(eyeFromHand,desired,48);memcpy(eyeFromWatch,watch,48);return true;
+        }return false;
+    }
+#if defined(METRO_TEST_HARNESS)
     if(!VRMenu::ManualReloadActive()||!MountFinite(eyeFromHand,12)||!MountFinite(eyeFromWatch,12))return false;
     ManualReloadRuntime::NativeState native;bool allowed=false;
     AcquireSRWLockShared(&ManualReloadRuntime::lock);native=ManualReloadRuntime::shared.native;
@@ -240,8 +349,9 @@ bool GetManualReloadHandCollision(float attachment[12],float bounds[12],std::uin
         ||!InterlockedCompareExchange(&ManualReloadRuntime::fastDetached,0,0))return false;
     Profile p;bool held=false;float grab[12]={};
     AcquireSRWLockShared(&lock);p=profile;
+    held=handling.Identity()==p.owner&&handling.HasMagazine();if(held)memcpy(grab,handling.Attachment(),48);
 #if defined(METRO_TEST_HARNESS)
-    held=trialHeld&&trialOwner==p.owner;if(held)memcpy(grab,referenceFromMagazine,48);
+    if(!held){held=trialHeld&&trialOwner==p.owner;if(held)memcpy(grab,referenceFromMagazine,48);}
 #endif
     ReleaseSRWLockShared(&lock);
     if(!held||!p.valid||!p.collisionValid||p.collisionCount!=unsigned(InterlockedCompareExchange(&ManualReloadRuntime::fastVisualCount,0,0))
@@ -266,7 +376,8 @@ bool PrepareManualReloadPalette(unsigned indices,unsigned eye,unsigned long long
     next.paletteEyes|=1u<<eye;next.parts|=indices==19221?1u:indices==7560?2u:4u;
     AcquireSRWLockExclusive(&lock);frame=next;ReleaseSRWLockExclusive(&lock);
     // Returning false in Ready leaves the original native CB bound, byte-for-byte.
-    return next.modify&&ManualReloadVisual::Patch(indices,palette,count,next.delta,next.hide);
+    if(phase==Phase::NeedsCycle&&indices!=19221)return false;
+    return next.modify&&ManualReloadVisual::Patch(indices,palette,count,next.delta,next.hide,next.boltMove?next.boltDelta:nullptr);
 }
 bool PrepareManualReloadRigid(unsigned indices,unsigned long long vertexShader,unsigned long long pixelShader,
     const float nativeParent[12],float submittedParent[12]){
@@ -277,7 +388,7 @@ bool PrepareManualReloadRigid(unsigned indices,unsigned long long vertexShader,u
     if(!next.valid||next.frame!=G->frame_no||!ManualReloadRuntime::FastOwner(reinterpret_cast<void*>(next.owner.weapon)))return false;
     float expected[12];NativeVisualReplay::MountMultiply(next.nativeGun,next.gunFromMagazine,expected);
     // Join the actual rigid draw to the native attachment's current parent.
-    if(!ManualReloadVisual::Near(expected,nativeParent,0.00003f))return false;
+    if(!ManualReloadVisual::RigidParentNear(expected,nativeParent,next.rigidTolerance))return false;
     if(!next.modify)return false;
     if(next.hide)memset(submittedParent,0,48);else memcpy(submittedParent,next.targetMagazine,48);
     return true;
@@ -290,16 +401,36 @@ void ObserveManualReloadRigid(unsigned indices,unsigned eye,unsigned long long v
     Frame next;AcquireSRWLockShared(&lock);next=frame;ReleaseSRWLockShared(&lock);
     if(!next.valid||next.frame!=G->frame_no)return;
     float expected[12];NativeVisualReplay::MountMultiply(next.nativeGun,next.gunFromMagazine,expected);
-    if(!ManualReloadVisual::Near(expected,nativeParent,0.00003f))return;
+    if(!ManualReloadVisual::RigidParentNear(expected,nativeParent,next.rigidTolerance))return;
     next.rigidEyes|=1u<<eye;
     AcquireSRWLockExclusive(&lock);frame=next;ReleaseSRWLockExclusive(&lock);
     const bool ready=next.paletteEyes==3&&next.rigidEyes==3&&next.parts==7;
     AcquireSRWLockExclusive(&ManualReloadRuntime::lock);
-    if(ManualReloadRuntime::shared.native.owner==next.owner)ManualReloadRuntime::shared.renderReady=ready;
+    if(ready&&ManualReloadRuntime::shared.native.owner==next.owner){
+        ManualReloadRuntime::shared.renderReady=true;ManualReloadRuntime::shared.renderOwner=next.owner;ManualReloadRuntime::shared.renderFrame=next.frame;
+    }
     ReleaseSRWLockExclusive(&ManualReloadRuntime::lock);
 }
 
 #if defined(METRO_TEST_HARNESS)
+extern "C" bool MetroManualReloadHandlingState(std::uint64_t* out,unsigned words){
+    using namespace ManualReloadRenderRuntime;if(!out||words<120)return false;
+    ManualReloadHandling::Handling h;ManualReloadHandling::Sample s;unsigned f=~0u;
+    AcquireSRWLockShared(&lock);h=handling;s=handlingSample;f=handlingFrame;ReleaseSRWLockShared(&lock);
+    memset(out,0,120*sizeof(*out));out[0]=unsigned(h.State());out[1]=h.Consumes()?1u:0u;out[2]=s.valid?1u:0u;out[3]=f;
+    AcquireSRWLockShared(&ManualReloadRuntime::lock);
+    out[4]=ManualReloadRuntime::shared.inputAllowed?1u:0u;out[5]=ManualReloadRuntime::shared.renderFrame;
+    out[6]=ManualReloadRuntime::shared.returningAttached?1u:0u;out[7]=unsigned(ManualReloadRuntime::shared.session.State());
+    out[114]=ManualReloadRuntime::shared.queuedAt;out[115]=ManualReloadRuntime::shared.revision;
+    ReleaseSRWLockShared(&ManualReloadRuntime::lock);
+    const float values[]={s.guideAngle,s.guidePositionError,s.guideRotationError,s.guideBlend,s.boltDistance};
+    for(unsigned i=0;i<5;++i){std::uint32_t bits=0;memcpy(&bits,values+i,4);out[8+i]=bits;}
+    out[13]=s.guideVisible?1u:0u;out[14]=s.supplyValid?1u:0u;out[15]=s.boltValid?1u:0u;
+    const float* arrays[]={s.rawReference,s.visibleReference,s.seat,s.magazine,s.supply,s.boltHome,s.receiver,s.worldMagazine};
+    for(unsigned a=0;a<8;++a)for(unsigned i=0;i<12;++i){std::uint32_t bits=0;memcpy(&bits,arrays[a]+i,4);out[16+a*12+i]=bits;}
+    out[112]=h.Identity().weapon;out[113]=h.Identity().epoch;out[116]=G->frame_no;
+    out[117]=unsigned(InterlockedCompareExchange(&ManualReloadRuntime::fastEligible,0,0));return true;
+}
 extern "C" bool MetroManualReloadEarlyState(std::uint64_t* out,unsigned words){
     using namespace ManualReloadRenderRuntime;if(!out||words<80)return false;
     AcquireSRWLockShared(&lock);const auto e=early;ReleaseSRWLockShared(&lock);

@@ -5669,9 +5669,15 @@ void HackerContext::DrawVRMenu()
 	quad(x0,y1-0.105f,x1,y1,0.42f,0.025f,0.035f,1.0f);
 	text("METRO 2033 REDUX VR", -0.80f, 0.855f, 0.010f, 1,0.90f,0.86f);
 	const int tab = VRMenu::CurrentTab();
-	const char *tabName[5] = {"PICTURE", "CONTROLS", "UI", "ADVANCED", "BODY"};
-	for (int i=0;i<5;++i) {
-		const float left=-0.84f+i*0.336f, right=left+0.306f;
+	const char *tabName[] = {"PICTURE", "CONTROLS", "UI", "ADVANCED", "BODY", "RELOAD"};
+#if defined(METRO_MANUAL_RELOAD)
+    const int menuTabs=6;
+#else
+    const int menuTabs=5;
+#endif
+	for (int i=0;i<menuTabs;++i) {
+        const float stride=1.68f/menuTabs;
+		const float left=-0.84f+i*stride, right=left+stride-.030f;
 		if(i==tab) quad(left,0.64f,right,0.715f,0.45f,0.03f,0.04f,1.0f);
 		const float scale=0.0062f;
 		const float width=(float)strlen(tabName[i])*6.0f*scale*0.75f;
@@ -5780,6 +5786,20 @@ void HackerContext::DrawVRMenu()
         row(-0.76f,ys[8],0.76f,0.038f); buttonAt("RESET BODY SETTINGS",-0.31f,ys[8],0.62f,false,true);
 #else
 		row(-0.76f,ys[5],0.76f,0.038f); buttonAt("RESET BODY TURNING",-0.28f,ys[5],0.56f,false,true);
+#endif
+#if defined(METRO_MANUAL_RELOAD)
+    } else if(tab==5){
+        const float ys[]={.48f,.25f,.08f,-.09f,-.47f};
+        row(-.76f,ys[0],.76f,.04f);checkAt("MANUAL RELOADING",-.66f,ys[0],ms.manualReload,true);
+        text("KALASH   OTHER WEAPONS KEEP NORMAL RELOAD",-.66f,.415f,.0042f,.70f,.52f,.52f);
+        text(VRMenu::ManualReloadChangePending()?"RESTART METRO TO APPLY":"GRIP MAGAZINE AND ROCK OUT",-.66f,.36f,.0042f,.70f,.52f,.52f);
+        const char* axes[]={"POUCH SIDE METERS","POUCH HEIGHT METERS","POUCH FORWARD METERS"};
+        for(unsigned i=0;i<3;++i){row(-.76f,ys[i+1],.76f,.05f);sliderAt(axes[i],-.66f,ys[i+1],1.22f,ms.reloadPouch[i],-1,1,true);}
+        text("POUCH PREVIEW WHILE THIS PAGE IS OPEN",-.66f,-.20f,.0042f,.58f,.60f,.64f);
+        text("RELEASED MAGAZINES RETURN TO THE POUCH",-.66f,-.27f,.0042f,.58f,.60f,.64f);
+        text("INSERT FRONT LIP THEN ROCK IN",-.66f,-.325f,.0042f,.58f,.60f,.64f);
+        text("EMPTY GUN   PULL BOLT FULLY AND RETURN",-.66f,-.38f,.0042f,.58f,.60f,.64f);
+        row(-.76f,ys[4],.76f,.038f);resetAt("RESET RELOAD",ys[4]);
 #endif
 	} else {
         bool rightGripHand=false,leftGripHand=false;

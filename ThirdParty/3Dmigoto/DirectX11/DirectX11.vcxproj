@@ -681,7 +681,7 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <Error Condition="'$(MetroControllerGripHands)'!='true' or '$(MetroWeaponHolster)'!='true' or '$(MetroPhysicalThrowables)'!='true' or '$(MetroGasMaskVisual)'!='true' or '$(MetroSharedBodyGrab)'!='true'" Text="MetroManualReload requires the existing grip hands, holster, physical throwables and shared visual-equipment paths." />
   </Target>
   <ItemDefinitionGroup Condition="'$(MetroManualReload)'=='true' and '$(MetroTestHarness)'=='true'">
-    <Link><ForceSymbolReferences>MetroManualReloadTrial;MetroManualReloadState;MetroManualReloadVisualTrial;MetroManualReloadVisualState;MetroManualReloadEarlyState;MetroManualReloadGuideState;MetroManualReloadCollisionState;%(ForceSymbolReferences)</ForceSymbolReferences></Link>
+    <Link><ForceSymbolReferences>MetroManualReloadTrial;MetroManualReloadState;MetroManualReloadVisualTrial;MetroManualReloadVisualState;MetroManualReloadEarlyState;MetroManualReloadGuideState;MetroManualReloadCollisionState;MetroManualReloadHandlingState;MetroManualReloadAbortState;%(ForceSymbolReferences)</ForceSymbolReferences></Link>
   </ItemDefinitionGroup>
   <!-- Private boundary tests retain these cold entry points before the controller
        caller is connected. No test transport or per-frame diagnostics are added. -->

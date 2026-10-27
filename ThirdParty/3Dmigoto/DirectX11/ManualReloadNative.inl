@@ -20,10 +20,17 @@ struct Shared {
     ULONGLONG observedAt=0,queuedAt=0;
     bool nativeValid=false,inputAllowed=false,renderReady=false,restoreVisual=false;
     Owner visualOwner;
+    Owner renderOwner;
+    unsigned renderFrame=~0u;
+    bool returningAttached=false;
+    std::uint64_t revision=0;
     unsigned visualCount=~0u;
 #if defined(METRO_TEST_HARNESS)
     bool trial=false;
     unsigned commands=0,automaticSuppressed=0,fireSuppressed=0;
+    std::uint64_t lastAbort[24]={};
+    std::uint64_t lastPresentation[16]={};
+    unsigned abortSequence=0;
 #endif
 };
 static Shared shared;
@@ -74,10 +81,27 @@ static bool FastOwner(void* weapon){
             &&*reinterpret_cast<void**>(w+0x1b8)==InterlockedCompareExchangePointer(&fastConfiguration,nullptr,nullptr);
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
-static void Abort(){
+#if defined(METRO_TEST_HARNESS)
+// Cold failure receipt, updated only when an active physical session ends.
+// Caller owns the existing short native-state lock. No formatting or I/O.
+static void NoteAbortLocked(unsigned reason,std::uint64_t detail=0){
+    if(!shared.session.Busy())return;
+    const auto& n=shared.native;
+    const std::uint64_t data[24]={++shared.abortSequence,G->frame_no,reason,detail,
+        unsigned(shared.session.State()),n.owner.weapon,n.owner.epoch,n.owner.viewGeneration,n.owner.recenter,
+        n.ammo.magazine,n.ammo.chamber,n.ammo.reserve,n.current,n.target,n.pending,
+        shared.renderFrame,shared.observedAt,GetTickCount64(),shared.inputAllowed,shared.nativeValid,
+        shared.returningAttached,shared.revision,shared.session.Pending().sequence,shared.commands};
+    memcpy(shared.lastAbort,data,sizeof(data));
+}
+#else
+static void NoteAbortLocked(unsigned,std::uint64_t=0){}
+#endif
+static void Abort(unsigned reason=0){
     ClearFast();AcquireSRWLockExclusive(&lock);
+    NoteAbortLocked(reason);
     if(shared.session.Busy())shared.restoreVisual=true;
-    shared.session.Abort();shared.mailbox.Clear();shared.inputAllowed=false;
+    shared.session.Abort();shared.mailbox.Clear();shared.inputAllowed=false;shared.returningAttached=false;++shared.revision;
 #if defined(METRO_TEST_HARNESS)
     shared.trial=false;
 #endif
@@ -87,14 +111,16 @@ static void PublishFast(const NativeState& native){
     bool eligible=false,busy=false,blocks=false,detached=false,valid=false;unsigned visual=0;ULONGLONG observed=0;
     AcquireSRWLockShared(&lock);
     valid=shared.nativeValid&&shared.native.owner==native.owner;observed=shared.observedAt;
-    eligible=valid&&shared.inputAllowed&&shared.renderReady;
+    busy=shared.session.Busy();
+    eligible=valid&&shared.inputAllowed&&shared.renderReady&&shared.renderOwner==native.owner
+        &&(busy||G->frame_no-shared.renderFrame<=1);
 #if defined(METRO_TEST_HARNESS)
     eligible=eligible||(valid&&shared.trial);
 #endif
-    busy=shared.session.Busy();blocks=shared.session.BlocksFire();
+    blocks=shared.session.BlocksFire();
     const auto phase=shared.session.State();
-    detached=busy&&(phase==Phase::Extracting||phase==Phase::AwaitUnload||phase==Phase::Held||phase==Phase::Empty||phase==Phase::Inserting);
-    visual=phase==Phase::Empty?0u:shared.session.Carried().stock?shared.session.Carried().amount:native.ammo.magazine;
+    detached=busy&&!shared.returningAttached&&(phase==Phase::Extracting||phase==Phase::AwaitUnload||phase==Phase::Held||phase==Phase::Empty||phase==Phase::Inserting);
+    visual=phase==Phase::Empty?(std::min)(native.ammo.capacity,native.ammo.reserve):shared.session.Carried().stock?shared.session.Carried().amount:native.ammo.magazine;
     ReleaseSRWLockShared(&lock);
     if(!valid){ClearFast();return;}
     InterlockedExchange(&fastValid,0);
@@ -128,7 +154,7 @@ static void HookRequest(void* weapon,int reason){
 #endif
         return;
     }
-    if(FastOwner(weapon)&&!automaticDepth)Abort();
+    if(FastOwner(weapon)&&!automaticDepth)Abort(0x200);
     originalRequest(weapon,reason);
 }
 static bool HookInput(void* machine,int action,int flags,int argument){
@@ -142,7 +168,7 @@ static bool HookInput(void* machine,int action,int flags,int argument){
         }
         // Use (35) always reaches Metro. Explicit native reload/type actions
         // release physical ownership before their existing eligibility logic.
-        if(action==31||action==32||action==73||action==74)Abort();
+        if(action==31||action==32||action==73||action==74)Abort(0x100+action);
     }
     return originalInput(machine,action,flags,argument);
 }
@@ -219,11 +245,12 @@ static bool TransferCommand(const Command& command,const NativeState& before,Ack
 static void Tick(void* hud){
     if(!installed)return;
     NativeState next;const auto read=Read(hud,next);if(read==ReadResult::Ignore)return;
-    if(read!=ReadResult::Valid){Abort();AcquireSRWLockExclusive(&lock);shared.nativeValid=false;ReleaseSRWLockExclusive(&lock);return;}
+    if(read!=ReadResult::Valid){Abort(0x300);AcquireSRWLockExclusive(&lock);shared.nativeValid=false;ReleaseSRWLockExclusive(&lock);return;}
     Command command;bool claimed=false;
     AcquireSRWLockExclusive(&lock);
     const bool wasBusy=shared.session.Busy();
     shared.native=next;shared.nativeValid=true;shared.observedAt=GetTickCount64();
+    if(wasBusy&&(shared.session.Identity()!=next.owner||!shared.session.NativeAmmo().SamePool(next.ammo)))NoteAbortLocked(0x500);
     shared.session.Observe(next.owner,next.ammo);
     if(wasBusy&&!shared.session.Busy())shared.restoreVisual=true;
     const auto phase=shared.session.State();
@@ -231,17 +258,18 @@ static void Tick(void* hud){
         &&(next.current==0||next.current==5||next.current==6)
         &&(next.target==0||next.target==5||next.target==6)
         &&(next.pending==0||next.pending==5||next.pending==6);
-    if(!next.quiet&&!chamberShot&&shared.session.Busy()){shared.session.Abort();shared.mailbox.Clear();shared.restoreVisual=true;}
+    if(!next.quiet&&!chamberShot&&shared.session.Busy()){NoteAbortLocked(0x501);shared.session.Abort();shared.mailbox.Clear();shared.restoreVisual=true;}
     if(shared.session.Pending().Valid()&&next.quiet){
         if(GetTickCount64()-shared.queuedAt>500){
             Ack expired;expired.owner=shared.session.Identity();expired.sequence=shared.session.Pending().sequence;
-            shared.session.Acknowledge(expired);shared.mailbox.Clear();shared.restoreVisual=true;
+            NoteAbortLocked(0x502);shared.session.Acknowledge(expired);shared.mailbox.Clear();shared.restoreVisual=true;
         }else claimed=shared.mailbox.Claim(next.owner,command);
     }
     ReleaseSRWLockExclusive(&lock);
     if(claimed){
         Ack ack;TransferCommand(command,next,ack);
         AcquireSRWLockExclusive(&lock);shared.receipt=ack;
+        if(!ack.issued||!ack.verified)NoteAbortLocked(0x503);
         const bool accepted=shared.session.Acknowledge(ack);shared.mailbox.Clear();
 #if defined(METRO_TEST_HARNESS)
         if(ack.issued)++shared.commands;
@@ -249,19 +277,19 @@ static void Tick(void* hud){
         if(!accepted||!shared.session.Busy())shared.restoreVisual=true;
         ReleaseSRWLockExclusive(&lock);
         // Re-read the authoritative result; never publish the command's old counts.
-        if(Read(hud,next)!=ReadResult::Valid){Abort();return;}
+        if(Read(hud,next)!=ReadResult::Valid){Abort(0x301);return;}
         AcquireSRWLockExclusive(&lock);shared.native=next;shared.session.Observe(next.owner,next.ammo);ReleaseSRWLockExclusive(&lock);
     }
     PublishFast(next);
     unsigned count=next.ammo.magazine;bool apply=false;
     AcquireSRWLockExclusive(&lock);
     if(shared.session.Busy()){
-        const auto phase=shared.session.State();count=phase==Phase::Empty?0u:shared.session.Carried().stock?shared.session.Carried().amount:next.ammo.magazine;
+        const auto phase=shared.session.State();count=phase==Phase::Empty?(std::min)(next.ammo.capacity,next.ammo.reserve):shared.session.Carried().stock?shared.session.Carried().amount:next.ammo.magazine;
         apply=shared.visualOwner!=next.owner||shared.visualCount!=count;
     }else apply=shared.restoreVisual;
     if(apply&&next.quiet){shared.visualOwner=next.owner;shared.visualCount=count;shared.restoreVisual=false;}else apply=false;
     ReleaseSRWLockExclusive(&lock);
-    if(apply){__try {originalFollower(reinterpret_cast<void*>(next.owner.weapon),count);originalVisibility(reinterpret_cast<void*>(next.owner.weapon),count);}__except(EXCEPTION_EXECUTE_HANDLER){Abort();}}
+    if(apply){__try {originalFollower(reinterpret_cast<void*>(next.owner.weapon),count);originalVisibility(reinterpret_cast<void*>(next.owner.weapon),count);}__except(EXCEPTION_EXECUTE_HANDLER){Abort(0x302);}}
 }
 }
 
@@ -295,6 +323,13 @@ static void InstallManualReloadNative(){
 }
 
 #if defined(METRO_TEST_HARNESS)
+extern "C" bool MetroManualReloadAbortState(std::uint64_t* out,unsigned words){
+    if(!out||words<40)return false;
+    AcquireSRWLockShared(&ManualReloadRuntime::lock);
+    memcpy(out,ManualReloadRuntime::shared.lastAbort,sizeof(ManualReloadRuntime::shared.lastAbort));
+    memcpy(out+24,ManualReloadRuntime::shared.lastPresentation,sizeof(ManualReloadRuntime::shared.lastPresentation));
+    ReleaseSRWLockShared(&ManualReloadRuntime::lock);return true;
+}
 // Cold private acceptance entry points. No transport, input simulation or
 // diagnostics run unless a process-owned probe explicitly invokes one.
 extern "C" bool MetroManualReloadTrial(unsigned action){

@@ -1,5 +1,11 @@
 # Legacy native reload investigation — October 26–27, 2026
 
+Implementation follow-up: Dustin asked work to continue beyond the research
+closeout. Read [the MR09 implementation record](MANUAL_RELOADING_IMPLEMENTATION_2026-10-27.md)
+for physical Kalash transactions, final-binary draw verification, installation
+and the remaining headset-feel boundary. The C25-installed/no-feature statements
+in the investigation closeout below describe that earlier milestone.
+
 Branch: `codex/manual-reloading`, based on Legacy maintenance `ce65ed4`/C25.
 The October 26 investigation was explicitly **offline only**. On October 27,
 Dustin authorized autonomous continuation including game and SteamVR launches.

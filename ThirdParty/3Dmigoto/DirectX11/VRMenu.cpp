@@ -52,16 +52,20 @@ namespace {
 	static const unsigned kNativeSceneWidth = 3620;
 	static const unsigned kNativeSceneHeight = 2009;
 
+#if defined(METRO_MANUAL_RELOAD)
+	static const int kTabCount = 6;
+#else
 	static const int kTabCount = 5;
+#endif
 	int RowCount()
 	{
 		// Picture, Controls, UI, Advanced, Body. Display-only headings and the current
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[kTabCount] = { 8, 6, 6, 16, 9 };
+		static const int rows[] = { 8, 6, 6, 16, 9, 5 };
 #else
-		static const int rows[kTabCount] = { 8, 6, 6, 16, 6 };
+		static const int rows[] = { 8, 6, 6, 16, 6, 5 };
 #endif
 		return rows[sCurrentTab];
 	}
@@ -79,6 +83,9 @@ namespace {
 				sSelectedRow == 4;
 		if (sCurrentTab == 1)
 			return sSelectedRow == 4;
+#if defined(METRO_MANUAL_RELOAD)
+        if(sCurrentTab==5)return sSelectedRow>=1&&sSelectedRow<=3;
+#endif
 		if (sCurrentTab == 2)
 			return sSelectedRow >= 1 && sSelectedRow <= 3;
 		if (sCurrentTab == 4)
@@ -183,6 +190,14 @@ namespace {
 			else if (sSelectedRow == 5) ResetCurrentCategory();
 #endif
 			break;
+#if defined(METRO_MANUAL_RELOAD)
+        case 5:
+            if(sSelectedRow==0)s.manualReload=!s.manualReload;
+            else if(sSelectedRow>=1&&sSelectedRow<=3){const unsigned axis=sSelectedRow-1;
+                s.reloadPouch[axis]=max(-1.f,min(1.f,s.reloadPouch[axis]+direction*.01f));}
+            else if(sSelectedRow==4)ResetCurrentCategory();
+            break;
+#endif
 		}
 		// Advanced offsets preview live and persist only through their explicit
 		// Apply buttons. Other categories retain immediate persistence.
@@ -204,6 +219,7 @@ namespace {
 		s.brightnessCorrection = true;
 		s.expandedVisibility = true;
 		s.disableGamepadRightY = false;
+        s.reloadPouch[0]=-.16f;s.reloadPouch[1]=-.55f;s.reloadPouch[2]=.17f;
 		s.scopeForcedADS = true;
 		s.scopeSensitivityMeters = 0.05f;
 		s.turning = TurningMode::Smooth;
@@ -290,6 +306,7 @@ void Save()
 		s.leftHandedMode ? 1 : 0,
 		s.swapAnalogSticks ? 1 : 0);
 	fprintf(f, "manual_reload=%d\n", s.manualReload ? 1 : 0);
+    fprintf(f,"reload_pouch_x=%.4f\nreload_pouch_y=%.4f\nreload_pouch_z=%.4f\n",s.reloadPouch[0],s.reloadPouch[1],s.reloadPouch[2]);
 	fprintf(f, "turning=%d\nsnap_angle=%d\nreticle_enabled=%d\nammo_counter_enabled=%d\nhud_size=%.4f\n",
 		(int)s.turning, s.snapAngle, s.reticleEnabled ? 1 : 0,
 		s.ammoCounterEnabled ? 1 : 0, s.hudSize);
@@ -378,6 +395,9 @@ void Initialize()
 		ReadBool(f, "expanded_visibility", &sSettings.expandedVisibility);
 		ReadBool(f, "gamepad_mode", &sSettings.gamepadMode);
 		ReadBool(f, "manual_reload", &sSettings.manualReload);
+        ReadFloat(f,"reload_pouch_x",sSettings.reloadPouch);ReadFloat(f,"reload_pouch_y",sSettings.reloadPouch+1);ReadFloat(f,"reload_pouch_z",sSettings.reloadPouch+2);
+        const float pouchDefaults[]={-.16f,-.55f,.17f};for(unsigned i=0;i<3;++i)
+            if(!std::isfinite(sSettings.reloadPouch[i])||fabsf(sSettings.reloadPouch[i])>1.f)sSettings.reloadPouch[i]=pouchDefaults[i];
 		ReadBool(f, "disable_gamepad_right_y", &sSettings.disableGamepadRightY);
 		ReadBool(f, "scope_forced_ads", &sSettings.scopeForcedADS);
 		ReadFloat(f, "scope_sensitivity_meters", &sSettings.scopeSensitivityMeters);
@@ -637,7 +657,6 @@ void ResetCurrentCategory()
 		break;
 	case 1:
 		sSettings.gamepadMode = defaults.gamepadMode;
-		sSettings.manualReload = defaults.manualReload;
 		sSettings.disableGamepadRightY = defaults.disableGamepadRightY;
 		sSettings.scopeForcedADS = defaults.scopeForcedADS;
 		sSettings.scopeSensitivityMeters = defaults.scopeSensitivityMeters;
@@ -664,6 +683,12 @@ void ResetCurrentCategory()
 		sSettings.ikArms = defaults.ikArms;
 		sSettings.ikShoulderHeightCm = defaults.ikShoulderHeightCm;
 		break;
+#if defined(METRO_MANUAL_RELOAD)
+    case 5:
+        sSettings.manualReload=defaults.manualReload;
+        memcpy(sSettings.reloadPouch,defaults.reloadPouch,sizeof(sSettings.reloadPouch));
+        break;
+#endif
 	}
 	Save();
 }

@@ -3,6 +3,13 @@
 Date: October 26, 2026. Branch: `codex/manual-reloading`.
 Starting revision: `ce65ed4`, the Legacy maintenance branch after C25 closeout.
 
+October 27 implementation follow-up: the research milestone below has been
+followed by the MR09 Kalash prototype, with physical simulator transactions and
+stereo draw verification. Read
+[the implementation record](MANUAL_RELOADING_IMPLEMENTATION_2026-10-27.md)
+for current build, installation and acceptance status. Physical-headset feel
+remains unaccepted; other weapon families have not been implemented.
+
 This is a research/design deliverable, not an implemented or accepted feature.
 The initial October 26 work was offline. On October 27, Dustin authorized an
 isolated Legacy C25/private-simulator investigation; ordinary native reloads

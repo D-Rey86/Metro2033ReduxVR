@@ -5,7 +5,12 @@ Dustin explicitly corrected the premature research closeout: continue through
 implementation and autonomous verification until a concrete user-only step.
 The investigation milestone is not a stopping point or a request for approval.
 
-## Current work
+Current candidate: **MR09**, a Kalash-only physical-reload prototype. The final
+build, measured transactions, limitations and installation are recorded under
+[Final Kalash prototype](#final-kalash-prototype--mr09). Intermediate checkpoints
+below remain as investigation history and do not describe the installed state.
+
+## Initial implementation checkpoint (superseded below)
 
 - `ManualReload.h` now implements the bounded interaction/acknowledgement state,
   one carried unit, transient reservations, owner invalidation and empty-load
@@ -333,3 +338,302 @@ That incomplete capture is preserved as `mr06-collision-01.jsonl`; the qualified
 02/03 observers use the retained solve symbol and actual geometry keys. The
 candidate was unchanged between these captures. Physical grip acquisition,
 insertion, charging-handle control and body supply remain to be connected.
+
+### Later instrumentation failure and controlled repeat
+
+The original MR06 process (40428) subsequently terminated during probe teardown
+at 18:51:14 UTC. Its full dump is preserved in the Metro crash-dump folder;
+SHA256 `f3f73b3ff4f7533b6c67a8b29bbcc81e1219bbb0d797223f99fc2e0485ac7816`.
+MR05 and its settings were restored immediately. The geometric observations
+above do not establish stability of that original session.
+
+The dump proves a Frida-agent fatal abort while committing interceptor removal:
+`gum_interceptor_transaction_perform_updates` called `gum_memory_patch_code_pages`
+for an unmapped generated-code page. The page address was not in the still-loaded
+mod. The saved prologue belongs to a generated trampoline. Two independently
+injected Frida agents were loaded, and earlier agents had unloaded. A cross-agent
+trampoline lifetime conflict is the working explanation; the exact peer relation
+is not proven. The relevant primary implementation is Frida Gum 17.24.3's
+[interceptor transaction](https://github.com/frida/frida-gum/blob/17.24.3/gum/guminterceptor.c)
+and [code-page patching](https://github.com/frida/frida-gum/blob/17.24.3/gum/gummemory.c).
+No mod transform or Frida binary was changed to conceal this failure.
+
+All subsequent probes share the isolated launcher's single agent. The restored
+MR05 baseline passed ten cold-script cycles and ten actual scene-solve hook
+load/stop/drain/dispose/unload cycles, with every callback completed. External
+Windows module inspection confirmed exactly one agent; Frida's own module list
+hides its agent and is unsuitable for this check.
+
+The unchanged MR06 DLL then passed the controlled repeat in
+`mr06-single-agent-audit-08.json`: 663 collision samples, zero capture errors,
+96 hand/magazine solves, 14 actual contact corrections, normal character
+blocking, and maximum 12 queries. Both the native ammo `(29,1,17)` and Ready
+phase were restored, all probe scripts unloaded, and the game remained healthy
+with one agent. This supersedes the original session's teardown evidence.
+
+Earlier repeats are retained but are incomplete controlled-motion evidence:
+Windows briefly denied response/pose file access, and one observer correctly
+rejected overlap with a previous capture. Private file readers now retry bounded
+sharing failures; the exercise rejects an early helper exit and checks its final
+neutral receipt. No runtime guard was disabled. These are private diagnostic
+harness changes, not features or costs in a release build.
+
+## MR07–MR08 physical input and pouch
+
+The opt-in Kalash profile now consumes the existing cached controller/body/hand
+snapshots. Grip edges acquire the actual visible palm at the measured magazine
+shell. Removal and insertion use the front-lip rock guide; a fresh magazine must
+approach from below before insertion can capture. No minimum motion speed is
+required. The hand and watch share assistance, followed by C25's world solve.
+Completion uses the actual submitted hand/magazine, not just controller travel.
+
+A released unit returns cosmetically to the body supply over 180 ms. Native
+unload has already put its rounds into the selected reserve pool; release does
+not refund again. This prototype uses Metro's pooled inventory and does not
+create persistent dropped magazines. Empty seating waits for the measured full
+bolt pull and return before requesting native fill. The bolt override affects
+body bone 51; the receiver and other fixed bones remain native. Haptic cues are
+connected. Independent native seat/removal audio and dedicated finger-pose
+polish are not accepted features yet.
+
+`ManualReloadHandling.h` is the pure interaction state machine;
+`ManualReloadInput.inl` commits its copied transaction under the native ownership
+lock. Existing pump, equipment, two-hand, knife and throwable routes receive the
+same support-hand exclusion. Native HUD return remains the only transfer site.
+No new camera, texture, renderer, standalone item physics, device enumeration or
+per-frame formatted logging was introduced.
+
+### Two measured failures and their separate fixes
+
+MR07b issued one correct unload but lost ownership before docking. MR07c added
+only a private cold abort receipt and reproduced the cause before extraction:
+input frame 5883 saw render receipt 5881, while native data was only 16 ms old
+and the hand sample was fresh. Only the render-completion age failed. Both
+failed trials were closed and MR06/settings restored before the next candidate.
+
+MR07d separates hard invalidation from presentation readiness. A missed draw
+suspends acquisition/progress while retaining an owned unit, collision ownership
+and native automatic-reload arbitration. Grip release still works. Tracking,
+identity, menus and native actions still cancel. All 68 C++ test programs passed,
+including missed-render acquisition/progress/release controls.
+
+An independent rigid-draw probe then identified why some completion receipts
+were missing. In 5,412 actual rigid-join samples, ten rejected samples differed
+by exactly `0.000030517578125 m` in translation against the old `0.000030 m`
+identity threshold. Rotations agree within float roundoff. This is native stored
+world-position precision and chart cancellation; it is not an incorrect hand
+calibration. MR06 was restored again before changing that gate.
+
+MR08b propagates native world-position float spacings through the actual linear
+world-to-native chart for translation identity qualification. Rotation checks
+remain strict. No output transform, guide dimension or calibration changed.
+The live repeat recorded **5,404 samples, zero rejected joins**, including 12
+previously rejected precision cases (`mr08b-rigid-join-audit-01.json`). Small and
+large coordinate tests also reject unrelated translations and rotations.
+
+### Qualified gameplay and draw evidence
+
+MR07d completed a tactical transaction, release/stow, the remaining chamber shot,
+body pickup, insertion and empty bolt cycle using ordinary simulator poses and
+buttons. MR08b repeated those paths after the precision/UI change. Probes do not
+call the cold transaction-trial entry points for these tests.
+
+- Tactical removal/fill: `(29,1,17) → (0,1,46) → (29,1,17)`, exactly two
+  adapter commands.
+- Release/stow: no second credit or transfer. Firing the remaining chamber round
+  leaves `(0,0,46)` without ordinary automatic reload.
+- Fresh body pickup reserves 30 without spending it. Empty seating leaves native
+  ammunition unchanged until full visible bolt pull/return; fill yields
+  `(29,1,16)`, exactly one round below the original total.
+- Menu interruption cancels partial extraction without a command, and held grip
+  cannot reacquire until released. Ordinary native reload takes over after
+  removal and produces Metro's normal tactical `(30,1,16)` with total 47;
+  the adapter command count increases only for its preceding unload.
+
+`mr08b-gpu-cycle-05.jsonl.audit.json` qualifies 400 actual draws, 200 per eye:
+70 rigid/material-row checks, 254 fixed-bone checks, 2,780 magazine-bone checks
+and 26 moving-bolt checks (13 per eye). Maximum palette difference from the
+native skin plus frozen delta is `1.1920928955078125e-7`. No capture/script errors
+or failed checks occurred. Helpers finish neutral and scripts unload cleanly.
+This proves shader inputs and native accounting, not headset comfort.
+
+### Reload settings and diagnostic qualifications
+
+The feature build adds a Reload page with opt-in/restart status and three pouch
+position sliders, stored separately from the accepted equipment layout. During
+that page, the existing native magazine supplies a placement preview; leaving
+the page restores its gun presentation. No extra draw or rendering resource is
+created. Ordinary controller input changed forward placement from 0.17 to 0.60
+and restored exactly 0.17. The checkbox and restart label were visually checked.
+
+`mr08b-pouch-gpu-audit-04.json` records a clean completed preview capture: 336
+draws, evenly split between eyes, 84 exact rigid/material-row checks, 336 fixed
+bone checks and 5,040 magazine-bone checks. Maximum palette difference is
+`5.960464477539063e-8`.
+
+Retain the earlier incomplete diagnostic captures without promoting them to
+acceptance. One palette getter became fully inlined, so the old observer's
+unconditional hook setup failed before installing cleanup RPCs. Another observer
+mistook the published HUD pointer for the skin resource and produced caught
+Frida read errors. Corrected capture 04 checks the actual resource (visual word
+4), qualifies its 52-bone layout and treats the inlined hook as optional. The
+real GPU binding/upload observations remain the acceptance route. Likewise,
+unmodified draws may contain GPU-written private-VB data: their last CPU upload
+is insufficient to claim a final shader-parent mismatch. The qualification note
+beside the earlier MR07d audit explicitly withdraws that interpretation.
+
+The records above describe the intermediate trials. The final build and its
+qualification are recorded below; physical-headset acceptance remains open.
+
+## Final Kalash prototype — MR09
+
+MR09 is Release x64 with `MetroManualReload=true` and
+`MetroTestHarness=false`. DLL SHA-256:
+`c16df24e67027406066fac4a39152d5b285d69feb6069cc89386d21890155d48`.
+Matching PDB SHA-256:
+`78a54a10cdbf932717b8cacacba0c3545ed185a6d0f82e2c18c744c2c46b7c5d`.
+The fresh output, dependency/source seals and evidence remain under ignored
+`Builds/manual-reload-prototype-20261027`. No manual-reload test entry points
+remain in this build's PDB. All 68 C++ test programs and the menu verification
+passed; compilation reported zero errors and 21 existing warnings.
+
+### Input ownership regression and measured correction
+
+Review exposed two related faults in cancellation. An inactive handler first
+created a grip-release gate despite never owning the hand. The first correction
+still equated an ammo session's `Busy()` state with hand ownership. A gun with
+its magazine removed, or an inserted magazine awaiting cycling, can have a free
+hand while its ammo session remains busy. Private probes reproduced both faults;
+MR06/settings were restored before each subsequent candidate.
+
+Cancellation now retains a release gate solely if the handling state already
+consumed the hand. Tests cover inactive/unsupported context, idle Empty and
+NeedsCycle sessions, and cancellation of an actual grasp. MR09 live evidence
+`mr09-idle-handoff-01.jsonl` reproduces an idle Empty session followed by both
+grips: the blocked handler consumes no grip, issues no additional transfer and
+preserves `(0,1,45)`. Ordinary reload then yields native `(30,1,15)`, conserving
+the total of 46. This is an input-ownership regression check, not proof of every
+body-item interaction or unsupported weapon.
+
+### Tests of the actual final binary
+
+A private PDB-derived observer reads cached native/handling fields under their
+existing shared locks and passively counts adapter-origin transfers. It does
+not call trial entry points or write game ammunition. Before using it on MR09,
+100 gameplay samples on MR08d matched the cold native and handling getters,
+including all hand/magazine matrices; volatile frame/revision and unavailable
+diagnostic counters were explicitly excluded. Additional probes share the
+launcher's single Frida agent. They are not part of the installed mod.
+
+MR09 completed ordinary simulator input tests:
+
+- `mr09-tactical-02.jsonl`: `(29,1,17) → (0,1,46) → (29,1,17)`, one unload and
+  one fill.
+- `mr09-interruptions-01.jsonl`: menu interruption cancels partial extraction
+  without an ammo command; held grip requires release. Native reload after
+  removal takes over and yields `(30,1,16)` without an adapter fill.
+- `mr09-stow-01.jsonl`: releasing the removed unit returns it to the body once,
+  without a second refund. The remaining chamber shot leaves `(0,0,46)`.
+- `mr09-empty-cycle-01.jsonl`: a fresh 30-round unit leaves stock unchanged at
+  pickup and seating. The full visible bolt pull/return causes the sole fill,
+  yielding `(29,1,16)`.
+
+Actual upload/binding/draw captures also qualify the final binary. Tactical
+capture 02 has 560 draws, 280 per eye, 58 rigid/material-row checks, 232 fixed
+bone checks and 3,480 magazine-bone checks. Empty capture 01 has another 560
+draws, 68 rigid/material checks, 248 fixed bone checks, 2,776 magazine-bone
+checks and 24 moving-bolt checks, 12 per eye. Maximum palette error is
+`1.1920928955078125e-7`; both captures have zero failed checks and zero observer
+errors. Their state is read through the final PDB layout, without cold exports
+or GPU readback. Helpers end neutral and observers stop/unload.
+
+`mr09-disabled-native-path.json` verifies a fresh MR09 launch with
+`manual_reload=0`: the adapter stays uninstalled, the original automatic routine
+keeps its measured native entry bytes, and ordinary fire/reload gives
+`(29,1,17) → (28,1,17) → (30,1,15)`. The total drops only for the fired round.
+The enabled setting is restored for the headset trial.
+
+The first MR09 observer launch failed before attaching because its private
+Python wrapper still loaded an unused intermediate symbol file. That dependency
+was removed; capture 02 and the following tests are the qualified repeats.
+
+### Performance scope and remaining acceptance
+
+The new frequent paths copy bounded structs, reuse cached controller/body and
+collision state, and freeze the render result for both eyes. The rigid join
+reuses the frame's existing inverse; a pure test confirms identical output to
+recomputing it. No new camera, render texture, independent item physics,
+device enumeration, hierarchy scan, heap-backed collection or formatted
+per-frame logging was added. Diagnostic receipts are compiled out of MR09.
+The rendering change uses the existing D3D11 resources and has no new GPU-vendor
+extension dependency. AMD and other headset hardware have not been tested.
+
+`mr09-c25-frame-comparison.json` retains matched fixture measurements: same
+fresh Defense save, executable, settings, private Null/touch driver and neutral
+controller poses. Each pass warms the poses for 20 seconds, then records two
+20-second intervals without additional Frida diagnostic scripts. C25 was
+repeated in a later settled interval; ambient timing variation remains.
+MR09's median GPU time is 6.759–6.768 ms versus 6.705–6.768 ms across the four
+C25 intervals. GPU p99 is 7.525–7.632 ms versus 7.406–7.517 ms. Client-interval
+p99 is 5.861–5.994 ms versus 5.621–6.131 ms; process CPU usage ranges overlap.
+MR09 private bytes are unchanged in one interval and grow 0.5 MiB in the other;
+the later C25 repeat is flat. These measurements show no clear idle regression
+in this fixture. Private bytes are not an allocation counter. Synthetic Null
+pacing/reprojection and these short samples cannot establish headset frame-time
+behavior or exclude smaller costs.
+
+Simulator draw and accounting acceptance cannot establish headset comfort,
+pouch reach or grip feel. This remains a first Kalash prototype. Other weapons
+retain normal reload behavior; separate reload audio and dedicated magazine
+finger articulation are not accepted features. Physical feel should be checked
+before broadening the weapon set or treating its guide tuning as final.
+
+The final enabled launch also completed `mr09-final-carry-01.jsonl`. After
+physical extraction, the observer was unloaded while the existing pose helper
+kept the actual grasp and grip unchanged. A 20-second compositor measurement
+collected 1,140 samples; reattaching the read-only observer confirmed Held/Carry
+and `(0,1,46)` were retained. Release stowed once. Median GPU time was 6.747 ms,
+GPU p99 7.418 ms and client-interval p99 6.091 ms. This is an active-carry smoke
+measurement, not an exactly matched C25 comparison or a headset benchmark.
+
+### Installed state and recovery
+
+MR09 DLL/PDB are installed in `D:/Metro2033VR-Experiments/Legacy`, with
+`manual_reload=1` and default pouch coordinates `(-0.16,-0.55,0.17)` metres.
+The public `D:/Metro2033VR-Experiments/legacy-launcher.json` pins the final DLL.
+Only that pin changed in the launcher; it retains the original Legacy profile.
+Compared with the original C25 menu settings, only the manual-reload setting
+and three new pouch values differ. Existing equipment placement remains intact.
+
+Verified C25 recovery files are in
+`D:/Metro2033VR-Experiments/Backups/Legacy-C25-before-manual-reload-MR09-2026-10-27`:
+the sealed DLL/PDB, original pre-investigation menu settings, original launcher
+pin and a receipt. With Metro closed, preserve MR09 before copying the recovery
+DLL/PDB/settings into the Legacy game folder and its launcher JSON into the
+parent experiments folder. Disabling Manual Reloading and restarting also
+leaves the adapter uninstalled, as verified above.
+
+Ignored `MR09-installed.json` records the installed hashes and setting changes;
+`final-preservation.json` verifies all 32 original profile files, unchanged
+executable/OpenVR/INI/config files, normal runtime settings and source-to-build
+hashes. The test game, all controller helpers and the private SteamVR session
+are closed. No new crash dump appeared during final qualification. No push,
+publication or Next-Gen deployment occurred.
+
+### Next user-only step
+
+The implementation and autonomous accounting/draw/input checks for this first
+Kalash interaction are complete. A physical headset comfort check now determines
+whether the measured guide and body-pouch placement feel natural. A simulated
+head/hand trajectory cannot supply that feedback; further tuning before it
+would be speculative. Broader weapon families, final audio/finger polish and
+release acceptance remain future scope.
+
+When Dustin explicitly says he is available, use the existing Legacy shortcut
+and a Kalash. Grip its magazine with the support hand and rock it out. Keeping
+grip retains that unit; releasing it returns it to the pouch. Grip at the left
+waist pouch to take a fresh unit, enter the front lip and rock it into the gun.
+An empty chamber requires a full bolt pull and return. The Reload page has
+separate pouch sliders and a placement preview; changing the feature checkbox
+requires a restart. Check grasp comfort, docking resistance, bolt reach and
+pouch reach. Preserve his active session after handoff and await feedback.

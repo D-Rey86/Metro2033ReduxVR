@@ -1,5 +1,13 @@
 # Legacy active; Next-Gen parked — October 26, 2026
 
+October 27 follow-up: Dustin requested manual reloading on
+`codex/manual-reloading`, authorized autonomous game/SteamVR work while away,
+and corrected a premature investigation-only stopping point. The current
+Kalash prototype, verification and installed-state receipt are recorded in
+[the implementation handoff](MANUAL_RELOADING_IMPLEMENTATION_2026-10-27.md).
+The parking/recovery instructions below remain applicable; their original
+"wait for the next task" and installed-C25 descriptions are historical.
+
 ## User decision and mandatory starting point
 
 Dustin explicitly asked to park Next-Gen indefinitely, preserve everything, and

@@ -1,4 +1,4 @@
-# Current project state — October 26, 2026
+# Current project state — October 27, 2026
 
 Dustin's permanent global AGENTS.md rules apply in full.
 
@@ -6,26 +6,29 @@ Read `docs/HANDOFF_LEGACY_ACTIVE_NEXTGEN_PARKED_2026-10-26.md` first, then the
 Legacy C25 release handoff it links. This is the current task direction and
 supersedes older requests in investigation notes to continue Next-Gen.
 
-- Active baseline is Legacy C25 on `codex/legacy-maintenance`, based on the
-  completed `main` release. Manual-reloading research/investigation is now on
-  `codex/manual-reloading`. Read `docs/MANUAL_RELOADING_PLAN_2026-10-26.md` and
-  `docs/NATIVE_RELOAD_INVESTIGATION_2026-10-26.md` for that task. On October 27
-  Dustin authorized continuing autonomously, including game and SteamVR launches.
-  Dustin also confirmed he is away from the computer and explicitly authorized
-  closing any existing SteamVR session to use the private simulator. Continue
-  autonomously until a concrete user-only action is required.
-  No manual-reload runtime implementation is accepted yet.
-  The October 27 initial native-foundation investigation is complete for a
-  scoped Kalash prototype: idle transfers, ammo-type reconciliation and native
-  magazine/skin joins are measured. Research hooks are removed and the owned
-  game/private SteamVR sessions are closed. C25 and original profiles/settings
-  passed preservation checks; see the investigation's closeout and ignored
-  `Builds/native-reload-20261027/final-preservation-20261027.json` receipt.
-  Dustin then explicitly corrected that premature stopping point. Continue
-  implementation and autonomous verification; read
-  `docs/MANUAL_RELOADING_IMPLEMENTATION_2026-10-27.md`. A separate private
-  controller fixture and Defense clone are in progress. C25 is still installed;
-  do not mistake the research closeout for a current stopped-session claim.
+- Accepted release baseline remains Legacy C25 on `main` / its continuation
+  branch `codex/legacy-maintenance`. Manual-reload work is on
+  `codex/manual-reloading`. Read `docs/MANUAL_RELOADING_PLAN_2026-10-26.md`,
+  `docs/NATIVE_RELOAD_INVESTIGATION_2026-10-26.md` and the current
+  `docs/MANUAL_RELOADING_IMPLEMENTATION_2026-10-27.md`.
+- MR09 is a simulator-qualified **Kalash-only prototype**, installed and enabled
+  in `D:/Metro2033VR-Experiments/Legacy`; the public Legacy launcher now pins its
+  DLL `c16df24e67027406066fac4a39152d5b285d69feb6069cc89386d21890155d48`.
+  This is a Release build without the test harness. Physical-headset feel is
+  unaccepted. Other weapon families retain native reload. The next user-only
+  step is a grip/pouch/bolt comfort check before treating guide tuning as final.
+  Do not substitute simulator proof for that acceptance.
+- Dustin authorized autonomous game/SteamVR work while away and explicitly
+  corrected a premature research-only stopping point. MR09 accounting, draw,
+  interruption, idle-grip, feature-off and timing checks are now complete for
+  this first prototype. Game, helpers and task-owned private SteamVR were closed
+  at handoff. Read ignored `Builds/manual-reload-prototype-20261027/MR09-installed.json`
+  and `final-preservation.json` before operating the installed copy. The original
+  32-file Legacy profile and normal SteamVR settings match their baselines.
+  C25 DLL/PDB, original menu settings and launcher pin are preserved in
+  `D:/Metro2033VR-Experiments/Backups/Legacy-C25-before-manual-reload-MR09-2026-10-27`.
+  Preserve any subsequent user testing session. Earlier research closeouts that
+  say C25 is installed describe an older state.
 - Next-Gen is parked indefinitely at Dustin's request. Do not resume it without
   his explicit instruction. Preserve its branch, archive tag, stashes, ignored
   Builds evidence, standalone launchers, profiles and installed copies.

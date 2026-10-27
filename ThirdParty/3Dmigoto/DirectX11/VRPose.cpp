@@ -8,6 +8,7 @@
 #include "ManualReload.h"
 #include "ManualReloadVisual.h"
 #include "ManualReloadGuide.h"
+#include "ManualReloadHandling.h"
 #endif
 #include "ControllerMenuAxes.h"
 #include "SharedWeaponCalibration.h"
@@ -11236,6 +11237,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_MANUAL_RELOAD)
     static void InstallManualReloadNative();
     static void ManualReloadNativeHudUpdate(void* hud);
+    static bool UpdateManualReloadInput(bool grip,bool trigger,bool blocked);
+    static void RevokeManualReloadInput();
 #endif
 	void UpdateControllerInput()
 	{
@@ -11246,8 +11249,12 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		// an unconsumed turn request. They must not leave a deferred body turn.
 		NativeBodyTurnInputScope nativeBodyTurnInput;
 		static const bool kControllerInputEnabled = true;
-		if (!kControllerInputEnabled || !sVRSystem)
+		if (!kControllerInputEnabled || !sVRSystem){
+#if defined(METRO_MANUAL_RELOAD)
+            RevokeManualReloadInput();
+#endif
 			return;
+        }
 		ProcessOpenVRRecenterEvents();
 		InstallNativeCameraOwnershipObserver();
 		InstallNativeFlashlightActionHook();
@@ -11282,6 +11289,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #endif
 		const bool gamepadMode = VRMenu::GetSettings().gamepadMode;
 		if (!haveLeft && !haveRight && !gamepadMode) {
+#if defined(METRO_MANUAL_RELOAD)
+            RevokeManualReloadInput();
+#endif
 #if defined(METRO_WEAPON_HOLSTER)
             UpdateWeaponShoulder(false,false,true);
 #endif
@@ -11357,13 +11367,31 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         const bool sharedLeftBlocked=false;
 #endif
 #if defined(METRO_GAS_MASK_VISUAL)
-        const bool pumpGripConsumed=UpdatePneumaticPumpInput(leftGrip,calibrationOwnsInput
+        bool manualReloadConsumed=false;
+#if defined(METRO_MANUAL_RELOAD)
+        bool reloadGrip=leftGrip;
+#if defined(METRO_ARTICULATED_HANDS)
+        const auto& reloadGripSource=sFingerGripSources[0];
+        reloadGrip=haveLeft&&WeaponHolster::GripButton(leftGrip,
+            (left.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_Axis2))!=0,
+            reloadGripSource.analog&&reloadGripSource.device==sFingerControllerIndices[0]);
+#endif
+        manualReloadConsumed=UpdateManualReloadInput(reloadGrip,haveRight&&right.rAxis[1].x>.1f,
+            !haveLeft||!haveRight||gamepadMode||calibrationOwnsInput||sharedLeftBlocked||rightGrip
+            ||SharedBodyRightOwns()||IsPneumaticPumpActive()||MeleeOwnsHand(0)
+            ||sGasMaskVisualHeld||sFilterVisualHeld||sHealingHeld>=0||sLighterVisualOut||sChargerAttachedSession
+            ||(haveLeft&&(left.ulButtonPressed&(vr::ButtonMaskFromId(vr::k_EButton_A)|vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)))));
+#endif
+        // Share mechanism exclusion with the existing consumers, while still
+        // updating their edge/cancellation state on every input frame.
+        const bool nativePumpConsumed=UpdatePneumaticPumpInput(leftGrip,calibrationOwnsInput||manualReloadConsumed
             ||sharedLeftBlocked
 #if defined(METRO_WEAPON_HOLSTER)
             ||WeaponHolsterSuppressFire()
 #endif
             ||(haveLeft&&(left.rAxis[1].x>.5f||(left.ulButtonPressed&(vr::ButtonMaskFromId(vr::k_EButton_A)|vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)))))
             ||rightGrip);
+        const bool pumpGripConsumed=manualReloadConsumed||nativePumpConsumed;
 #else
         const bool pumpGripConsumed=false;
 #endif
@@ -23204,6 +23232,7 @@ static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],uns
 #if defined(METRO_MANUAL_RELOAD)
 #include "ManualReloadNative.inl"
 #include "ManualReloadRender.inl"
+#include "ManualReloadInput.inl"
 #endif
 #endif
 

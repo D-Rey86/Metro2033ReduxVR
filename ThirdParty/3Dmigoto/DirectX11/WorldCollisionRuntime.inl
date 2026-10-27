@@ -233,9 +233,12 @@ bool ConstrainWorldHandInEyeChart(bool left,float parent[12],const float bounds[
             if(magazine){
                 if(knife)geometry=false;
                 Affine item;NativeVisualReplay::MountMultiply(reference,magazineAttachment,item.m);
+                const float itemScale=std::sqrt(item.m[0]*item.m[0]+item.m[4]*item.m[4]+item.m[8]*item.m[8]);
+                if(!std::isfinite(itemScale)||itemScale<.25f||itemScale>4)geometry=false;
+                if(geometry)for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)item.m[r*4+c]/=itemScale;
                 for(unsigned r=0;r<3;++r)item.m[r*4+3]=(item.m[r*4+3]-reference[r*4+3])*scale;
                 for(unsigned part=0;part<2&&geometry;++part){const auto* b=magazineBounds+part*6;auto& p=proxies[1+part];
-                    geometry=FromBounds(Mul({b[0],b[1],b[2]},scale),Mul({b[3],b[4],b[5]},scale),p);p.local=Product(item,p.local);
+                    geometry=FromBounds(Mul({b[0],b[1],b[2]},scale*itemScale),Mul({b[3],b[4],b[5]},scale*itemScale),p);p.local=Product(item,p.local);
                 }count=3;
             }
             if(!geometry){history.Reset();}

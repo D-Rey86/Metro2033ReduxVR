@@ -1,6 +1,9 @@
 #pragma once
 #include "NativeVisualMount.h"
 #include <cstdint>
+#include <cmath>
+#include <limits>
+#include <algorithm>
 
 namespace ManualReloadVisual {
 using namespace NativeVisualReplay;
@@ -18,6 +21,39 @@ inline unsigned Global(unsigned indices,unsigned local){
 inline bool Near(const float* a,const float* b,float tolerance=0.000002f){
     if(!MountFinite(a,12)||!MountFinite(b,12))return false;
     for(unsigned i=0;i<12;++i)if(std::abs(a[i]-b[i])>tolerance)return false;return true;
+}
+// Native HUD world positions and the separate draw instances have already been
+// rounded to floats. Subtraction and view conversion can differ by stored-world
+// spacings even when they describe the same attachment (measured: 30.517578125
+// micrometres at the Defense checkpoint). Propagate those spacings through the
+// actual linear world-to-native chart. This qualifies identity only; it never
+// changes a rendered matrix or relaxes the rotation comparison.
+inline bool RigidJoinTolerance(const float gunWorld[12],const float magazineWorld[12],
+    const float nativeGun[12],float out[3],const float* inverseWorld=nullptr){
+    float inverse[12],chart[12];
+    if(!out||!MountFinite(gunWorld,12)||!MountFinite(magazineWorld,12)||!MountFinite(nativeGun,12))return false;
+    if(!inverseWorld){if(!MountInverse(gunWorld,inverse))return false;inverseWorld=inverse;}
+    if(!MountFinite(inverseWorld,12))return false;
+    MountMultiply(nativeGun,inverseWorld,chart);
+    double spacing[3]={};
+    for(unsigned j=0;j<3;++j){
+        const float g=std::abs(gunWorld[j*4+3]),m=std::abs(magazineWorld[j*4+3]);
+        spacing[j]=double(std::nextafter(g,std::numeric_limits<float>::infinity())-g)
+            +double(std::nextafter(m,std::numeric_limits<float>::infinity())-m);
+    }
+    for(unsigned r=0;r<3;++r){
+        double bound=0;for(unsigned j=0;j<3;++j)bound+=2.0*std::abs(double(chart[r*4+j]))*spacing[j];
+        out[r]=(std::max)(.00003f,float(bound));if(!std::isfinite(out[r]))return false;
+    }
+    return true;
+}
+inline bool RigidParentNear(const float a[12],const float b[12],const float translationTolerance[3]){
+    if(!translationTolerance||!MountFinite(a,12)||!MountFinite(b,12))return false;
+    for(unsigned i=0;i<12;++i){
+        const float tolerance=i%4==3?translationTolerance[i/4]:.00003f;
+        if(!std::isfinite(tolerance)||tolerance<.00003f||std::abs(a[i]-b[i])>tolerance)return false;
+    }
+    return true;
 }
 inline bool Zero(const float* m){for(unsigned i=0;i<12;++i)if(m[i]!=0)return false;return true;}
 inline bool MagazineDelta(const float submittedGun[12],const float nativeGunFromMagazine[12],
