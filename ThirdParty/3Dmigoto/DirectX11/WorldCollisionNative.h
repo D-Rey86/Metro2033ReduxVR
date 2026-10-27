@@ -94,7 +94,7 @@ struct ModelBinding {
 // adjustment and is intentionally not a source for visible collision bounds.
 inline bool HudBounds(const Context& context,const WeaponCollisionGeometry::Catalogue& catalogue,
     const unsigned char* hud,const unsigned char* owner,ModelBinding& cache,
-    const Affine& nativeView,Vec& low,Vec& high){
+    const Affine& nativeView,Vec& low,Vec& high,const std::uint32_t* excludedBones=nullptr){
     __try {
         const auto game=context.game;
         if(!hud||!owner||(*reinterpret_cast<const void* const* const*>(hud))[3]!=game+0x26a140
@@ -119,17 +119,19 @@ inline bool HudBounds(const Context& context,const WeaponCollisionGeometry::Cata
         const unsigned bones=resource[0x89];
         const auto skin=*reinterpret_cast<const float* const*>(resource+0x50);if(!skin)return false;
         const auto visible=reinterpret_cast<const std::uint32_t*>(resource+0x10);
+        std::uint32_t selected[4];if(excludedBones)for(unsigned i=0;i<4;++i)selected[i]=visible[i]&~excludedBones[i];
         Affine world;const auto matrix=reinterpret_cast<const float*>(hud+0x80);
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)world.m[r*4+c]=matrix[c*4+r];
         const auto parent=Product(nativeView,world);
-        return WeaponCollisionGeometry::Bounds(*cache.asset,skin+12,bones,36,visible,parent,low,high,&cache.visibility);
+        return WeaponCollisionGeometry::Bounds(*cache.asset,skin+12,bones,36,excludedBones?selected:visible,parent,low,high,&cache.visibility);
     }__except(1){cache=ModelBinding{};return false;}
 }
 struct GunBinding {
     ModelBinding models[17];std::uintptr_t identity=0;
 };
 inline bool GunBounds(const Context& context,const WeaponCollisionGeometry::Catalogue& catalogue,
-    const unsigned char* hud,const Affine& nativeView,GunBinding& cache,Vec& minimum,Vec& maximum){
+    const unsigned char* hud,const Affine& nativeView,GunBinding& cache,Vec& minimum,Vec& maximum,
+    const void* excludedAttachment=nullptr,const std::uint32_t* excludedRootBones=nullptr){
     __try {
         const auto game=context.game;
         const auto equipment=*reinterpret_cast<const unsigned char* const*>(context.player+0xb70);
@@ -143,7 +145,7 @@ inline bool GunBounds(const Context& context,const WeaponCollisionGeometry::Cata
         const auto can=(*reinterpret_cast<const void* const* const*>(item))[0x2b0/8];
         if(can!=game+0x1ce8c0&&can!=game+0x1d659c)return false;
         const auto weapon=item-0x430;
-        if(!HudBounds(context,catalogue,hud,weapon,cache.models[0],nativeView,minimum,maximum))return false;
+        if(!HudBounds(context,catalogue,hud,weapon,cache.models[0],nativeView,minimum,maximum,excludedRootBones))return false;
         const unsigned count=*reinterpret_cast<const unsigned short*>(weapon+0xb82);
         const unsigned capacity=*reinterpret_cast<const unsigned short*>(weapon+0xb80);
         if(count>16||count>capacity)return false;
@@ -158,6 +160,7 @@ inline bool GunBounds(const Context& context,const WeaponCollisionGeometry::Cata
             mix(member);mix(child);if(!child)continue;
             Vec low,high;if(!HudBounds(context,catalogue,child,member,cache.models[i+1],nativeView,low,high))return false;
             mix(cache.models[i+1].resource);
+            if(child==excludedAttachment)continue;
             minimum={(std::min)(minimum.x,low.x),(std::min)(minimum.y,low.y),(std::min)(minimum.z,low.z)};
             maximum={(std::max)(maximum.x,high.x),(std::max)(maximum.y,high.y),(std::max)(maximum.z,high.z)};
         }

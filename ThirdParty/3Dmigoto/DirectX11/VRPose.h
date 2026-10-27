@@ -763,6 +763,8 @@ namespace VRPose {
     void NoteManualReloadGunAffine(const float firstEyeAffine[12]);
     void NoteManualReloadHand(const float eyeFromHand[12]);
     bool ConstrainManualReloadHand(float eyeFromHand[12],float eyeFromWatch[12]);
+    bool GetManualReloadGunCollision(const void* hud,const void** excludedAttachment,std::uint32_t excludedBones[4]);
+    bool GetManualReloadHandCollision(float referenceFromMagazine[12],float bounds[12],std::uintptr_t* identity);
     bool PrepareManualReloadPalette(unsigned indices,unsigned eye,unsigned long long vertexShader,unsigned long long pixelShader,
         float* palette,unsigned count,const float nativeParent[12],const float submittedParent[12]);
     bool PrepareManualReloadRigid(unsigned indices,unsigned long long vertexShader,unsigned long long pixelShader,

@@ -21,6 +21,7 @@ $tests = @(
     @{ Source = 'test_manual_reload.cpp'; Extra = @() },
     @{ Source = 'test_manual_reload_visual.cpp'; Extra = @() },
     @{ Source = 'test_manual_reload_guide.cpp'; Extra = @() },
+    @{ Source = 'test_manual_reload_collision.cpp'; Extra = @() },
     @{ Source = 'test_world_contact.cpp'; Extra = @() },
     @{ Source = 'test_world_static_contact.cpp'; Extra = @() },
     @{ Source = 'test_world_collision_query.cpp'; Extra = @() },

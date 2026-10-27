@@ -11,6 +11,22 @@ using namespace NativeVisualReplay;
 constexpr float PivotY=-.0084228515625f,PivotZ=.044677734375f;
 constexpr float ClearAngle=.29653809742639275f;
 constexpr float BoltTravel=.074679645f;
+// Boxes cover all 728 native shell triangles, partitioned by triangle overlap
+// at Y=-.095. Add the current spring/cartridge envelope on each side so blended
+// influences remain covered. Both pieces join the existing hand solve/budget.
+inline bool CollisionBoxes(const float moving[6],float out[12]){
+    if(!out||(moving&&!MountFinite(moving,6)))return false;
+    if(moving)for(unsigned r=0;r<3;++r)if(moving[r]>moving[3+r])return false;
+    const float shell[12]={-.0142822265625f,-.1904296875f,-.005126953125f,.013916015625f,-.0743408203125f,.0970458984375f,
+        -.012451171875f,-.11865234375f,-.0281982421875f,.0120849609375f,-.0018310546875f,.073974609375f};
+    std::memcpy(out,shell,sizeof(shell));constexpr float split=-.095f;
+    if(!moving)return true;
+    for(unsigned part=0;part<2;++part){float low[3]={moving[0],moving[1],moving[2]},high[3]={moving[3],moving[4],moving[5]};
+        if(part==0)high[1]=(std::min)(high[1],split);else low[1]=(std::max)(low[1],split);
+        if(low[1]>high[1])continue;
+        for(unsigned r=0;r<3;++r){out[part*6+r]=(std::min)(out[part*6+r],low[r]);out[part*6+3+r]=(std::max)(out[part*6+3+r],high[r]);}
+    }return true;
+}
 // Side silhouette of att_magazin_1.model (SHA256 d3ca3c2a047f169e...):
 // exact piecewise-linear compression of the 77 native mesh cross sections.
 // The feed lips and floor plate are deliberately excluded from palm acquisition.

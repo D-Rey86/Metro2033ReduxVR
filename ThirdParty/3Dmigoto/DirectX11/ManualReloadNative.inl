@@ -31,6 +31,7 @@ static BYTE* base=nullptr;
 static bool installed=false,attempted=false;
 static volatile PVOID fastWeapon=nullptr,fastPlayer=nullptr,fastEquipment=nullptr,fastConfiguration=nullptr;
 static volatile LONG fastValid=0,fastEligible=0,fastBlocksFire=0,fastVisual=0,fastVisualCount=0;
+static volatile LONG fastDetached=0;
 static volatile LONG64 fastTick=0;
 static thread_local unsigned automaticDepth=0;
 using Auto=void(*)(void*);
@@ -49,6 +50,7 @@ static Capacity capacity=nullptr;
 static void ClearFast(){
     InterlockedExchange(&fastEligible,0);InterlockedExchange(&fastBlocksFire,0);
     InterlockedExchange(&fastVisual,0);InterlockedExchange(&fastValid,0);
+    InterlockedExchange(&fastDetached,0);
 }
 static bool FastOwner(void* weapon){
     if(!installed||!weapon||!InterlockedCompareExchange(&fastValid,0,0)
@@ -82,24 +84,28 @@ static void Abort(){
     ReleaseSRWLockExclusive(&lock);
 }
 static void PublishFast(const NativeState& native){
-    bool eligible=false,busy=false,blocks=false;unsigned visual=0;
+    bool eligible=false,busy=false,blocks=false,detached=false,valid=false;unsigned visual=0;ULONGLONG observed=0;
     AcquireSRWLockShared(&lock);
-    eligible=shared.nativeValid&&shared.inputAllowed&&shared.renderReady;
+    valid=shared.nativeValid&&shared.native.owner==native.owner;observed=shared.observedAt;
+    eligible=valid&&shared.inputAllowed&&shared.renderReady;
 #if defined(METRO_TEST_HARNESS)
-    eligible=eligible||(shared.nativeValid&&shared.trial);
+    eligible=eligible||(valid&&shared.trial);
 #endif
     busy=shared.session.Busy();blocks=shared.session.BlocksFire();
     const auto phase=shared.session.State();
+    detached=busy&&(phase==Phase::Extracting||phase==Phase::AwaitUnload||phase==Phase::Held||phase==Phase::Empty||phase==Phase::Inserting);
     visual=phase==Phase::Empty?0u:shared.session.Carried().stock?shared.session.Carried().amount:native.ammo.magazine;
     ReleaseSRWLockShared(&lock);
+    if(!valid){ClearFast();return;}
     InterlockedExchange(&fastValid,0);
     InterlockedExchangePointer(&fastWeapon,reinterpret_cast<void*>(native.owner.weapon));
     InterlockedExchangePointer(&fastPlayer,reinterpret_cast<void*>(native.owner.player));
     InterlockedExchangePointer(&fastEquipment,reinterpret_cast<void*>(native.owner.equipment));
     InterlockedExchangePointer(&fastConfiguration,reinterpret_cast<void*>(native.owner.configuration));
-    InterlockedExchange64(&fastTick,LONG64(GetTickCount64()));
+    InterlockedExchange64(&fastTick,LONG64(observed));
     InterlockedExchange(&fastVisualCount,LONG(visual));InterlockedExchange(&fastVisual,busy?1:0);
     InterlockedExchange(&fastBlocksFire,blocks?1:0);InterlockedExchange(&fastEligible,eligible?1:0);
+    InterlockedExchange(&fastDetached,detached?1:0);
     InterlockedExchange(&fastValid,1);
 }
 static void HookAuto(void* weapon){

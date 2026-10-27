@@ -5,6 +5,9 @@ struct Profile {
     Owner owner;std::uintptr_t identity=0;
     const BYTE* hud=nullptr;const BYTE* resource=nullptr;
     const BYTE* magazineHud=nullptr;const BYTE* magazineResource=nullptr;
+    const WeaponCollisionGeometry::Asset* rootAsset=nullptr;
+    float collisionBounds[12]={};unsigned collisionCount=~0u;
+    bool collisionValid=false;
     bool valid=false;
 };
 struct Frame {
@@ -59,6 +62,7 @@ static Profile CurrentProfile(const Owner& owner,const void* hud){
                         }
                     }
                     result.hud=static_cast<const BYTE*>(root.hud);result.resource=static_cast<const BYTE*>(root.resource);
+                    result.rootAsset=root.asset;
                     result.valid=matches==1&&result.resource&&result.magazineResource
                         &&result.resource[0x89]==52&&result.magazineResource[0x89]==1;
                 }
@@ -79,6 +83,27 @@ static bool World(const BYTE* hud,float out[12]){
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)out[r*4+c]=m[c*4+r];
         return MountFinite(out,12);
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+static bool CollisionEnvelope(const Profile& p,const float gunFromMagazine[12],unsigned count){
+    if(p.collisionValid&&p.collisionCount==count)return true;
+    float inverse[12],bounds[12];if(!p.valid||!p.rootAsset||!MountInverse(gunFromMagazine,inverse))return false;
+    __try {
+        const auto* skin=*reinterpret_cast<const float* const*>(p.resource+0x50);if(!skin)return false;
+        const auto* visible=reinterpret_cast<const std::uint32_t*>(p.resource+0x10);
+        const std::uint32_t selected[]={visible[0]&0xfffffffcu,visible[1]&0x0003ffffu,0u,0u};
+        bool movingVisible=false;for(unsigned i=0;i<p.rootAsset->count;++i){const unsigned bone=p.rootAsset->influences[i].bone;
+            if(selected[bone/32]&(1u<<(bone%32))){movingVisible=true;break;}}
+        WorldContact::Affine parent;memcpy(parent.m,inverse,48);WorldContact::Vec low,high;
+        if(movingVisible){
+            if(!WeaponCollisionGeometry::Bounds(*p.rootAsset,skin+12,52,36,selected,parent,low,high))return false;
+            const float moving[]={low.x,low.y,low.z,high.x,high.y,high.z};
+            if(!ManualReloadGuide::CollisionBoxes(moving,bounds))return false;
+        }else if(!ManualReloadGuide::CollisionBoxes(nullptr,bounds))return false;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+    bool accepted=false;AcquireSRWLockExclusive(&lock);
+    if(profile.valid&&profile.owner==p.owner&&profile.identity==p.identity){
+        memcpy(profile.collisionBounds,bounds,sizeof(bounds));profile.collisionCount=count;profile.collisionValid=true;accepted=true;
+    }ReleaseSRWLockExclusive(&lock);return accepted;
 }
 static void NoteLate(const Frame& next){
     float port[12];MountMultiply(G->vrViewCorrection3x4,next.seatedMagazine,port);
@@ -114,6 +139,7 @@ static bool BeginFrame(const Profile& p,
     float gunWorld[12],magWorld[12],inverse[12];
     if(!World(p.hud,gunWorld)||!World(p.magazineHud,magWorld)||!MountInverse(gunWorld,inverse))return false;
     MountMultiply(inverse,magWorld,result.gunFromMagazine);
+    if(!CollisionEnvelope(p,result.gunFromMagazine,unsigned(InterlockedCompareExchange(&ManualReloadRuntime::fastVisualCount,0,0))))return false;
     if(!MountFinite(nativeParent,12)||!MountFinite(submittedParent,12))return false;
     memcpy(result.nativeGun,nativeParent,48);memcpy(result.submittedGun,submittedParent,48);
     MountMultiply(submittedParent,result.gunFromMagazine,result.seatedMagazine);
@@ -198,6 +224,30 @@ bool ConstrainManualReloadHand(float eyeFromHand[12],float eyeFromWatch[12]){
 #else
     (void)eyeFromHand;(void)eyeFromWatch;return false;
 #endif
+}
+
+bool GetManualReloadGunCollision(const void* hud,const void** excludedAttachment,std::uint32_t excludedBones[4]){
+    using namespace ManualReloadRenderRuntime;
+    if(!excludedAttachment||!excludedBones||!VRMenu::ManualReloadActive()
+        ||!InterlockedCompareExchange(&ManualReloadRuntime::fastDetached,0,0))return false;
+    Profile p;AcquireSRWLockShared(&lock);p=profile;ReleaseSRWLockShared(&lock);
+    if(!p.valid||!p.collisionValid||p.hud!=hud||!ManualReloadRuntime::FastOwner(reinterpret_cast<void*>(p.owner.weapon)))return false;
+    *excludedAttachment=p.magazineHud;excludedBones[0]=0xfffffffcu;excludedBones[1]=0x0003ffffu;excludedBones[2]=excludedBones[3]=0;return true;
+}
+bool GetManualReloadHandCollision(float attachment[12],float bounds[12],std::uintptr_t* identity){
+    using namespace ManualReloadRenderRuntime;
+    if(!attachment||!bounds||!identity||!VRMenu::ManualReloadActive()
+        ||!InterlockedCompareExchange(&ManualReloadRuntime::fastDetached,0,0))return false;
+    Profile p;bool held=false;float grab[12]={};
+    AcquireSRWLockShared(&lock);p=profile;
+#if defined(METRO_TEST_HARNESS)
+    held=trialHeld&&trialOwner==p.owner;if(held)memcpy(grab,referenceFromMagazine,48);
+#endif
+    ReleaseSRWLockShared(&lock);
+    if(!held||!p.valid||!p.collisionValid||p.collisionCount!=unsigned(InterlockedCompareExchange(&ManualReloadRuntime::fastVisualCount,0,0))
+        ||!ManualReloadRuntime::FastOwner(reinterpret_cast<void*>(p.owner.weapon)))return false;
+    memcpy(attachment,grab,48);memcpy(bounds,p.collisionBounds,48);
+    *identity=p.identity^p.owner.weapon^(std::uintptr_t(p.collisionCount+1)*1099511628211ull);return true;
 }
 
 bool PrepareManualReloadPalette(unsigned indices,unsigned eye,unsigned long long vertexShader,unsigned long long pixelShader,
@@ -293,6 +343,17 @@ extern "C" bool MetroManualReloadGuideState(std::uint64_t* out,unsigned words){
     const float scalars[]={p.angle,p.positionError,p.rotationError};
     for(unsigned i=0;i<3;++i){std::uint32_t bits=0;memcpy(&bits,scalars+i,4);out[3+i]=bits;}
     for(unsigned i=0;i<12;++i){std::uint32_t bits=0;memcpy(&bits,p.magazine+i,4);out[6+i]=bits;memcpy(&bits,p.reference+i,4);out[18+i]=bits;}
+    return true;
+}
+extern "C" bool MetroManualReloadCollisionState(std::uint64_t* out,unsigned words){
+    using namespace ManualReloadRenderRuntime;if(!out||words<32)return false;
+    Profile p;AcquireSRWLockShared(&lock);p=profile;ReleaseSRWLockShared(&lock);
+    memset(out,0,32*sizeof(*out));out[0]=p.collisionValid?1u:0u;out[1]=p.collisionCount;
+    out[2]=unsigned(InterlockedCompareExchange(&ManualReloadRuntime::fastDetached,0,0));
+    out[3]=unsigned(InterlockedCompareExchange(&ManualReloadRuntime::fastVisualCount,0,0));
+    for(unsigned i=0;i<12;++i){std::uint32_t bits=0;memcpy(&bits,p.collisionBounds+i,4);out[4+i]=bits;}
+    float grab[12],bounds[12];std::uintptr_t identity=0;
+    out[16]=GetManualReloadHandCollision(grab,bounds,&identity)?1u:0u;out[17]=identity;out[18]=p.owner.weapon;out[19]=p.identity;
     return true;
 }
 extern "C" bool MetroManualReloadVisualState(std::uint64_t* out,unsigned words){

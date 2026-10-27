@@ -8,6 +8,15 @@ int main(){
     const float centre[3]={0,-.11f,.035f},air[3]={0,-.16f,-.015f},outside[3]={.09f,-.11f,.035f};
     assert(MagazineDistanceSquared(centre)==0);assert(MagazineDistanceSquared(air)>.02f*.02f);
     assert(MagazineDistanceSquared(outside)>.07f*.07f);
+    const float moving[]={-.02f,-.18f,-.03f,.02f,.01f,.1f};float boxes[12];assert(CollisionBoxes(moving,boxes));
+    float emptyBoxes[12];assert(CollisionBoxes(nullptr,emptyBoxes));assert(emptyBoxes[1]==-.1904296875f);
+    for(unsigned y=0;y<=100;++y)for(unsigned x=0;x<=2;++x)for(unsigned z=0;z<=2;++z){
+        const float p[]={moving[0]+(moving[3]-moving[0])*float(x)/2,moving[1]+(moving[4]-moving[1])*float(y)/100,
+            moving[2]+(moving[5]-moving[2])*float(z)/2};bool inside=false;
+        for(unsigned part=0;part<2;++part){bool contained=true;for(unsigned r=0;r<3;++r)
+            contained=contained&&p[r]>=boxes[part*6+r]-.000001f&&p[r]<=boxes[part*6+3+r]+.000001f;inside=inside||contained;}
+        assert(inside);
+    }
     float reference[12];std::memcpy(reference,identity,48);reference[7]=centre[1];reference[11]=centre[2];
     assert(Touches(identity,reference,.025f));RockGrab grab;assert(grab.Capture(reference,identity));
     auto initial=grab.Project(identity,reference);assert(initial.valid&&initial.angle<.000001f&&initial.positionError<.000001f);

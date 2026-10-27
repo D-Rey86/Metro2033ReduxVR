@@ -274,8 +274,8 @@ still disabled in this trial.
 All **66 C++ tests** passed. Bounded simulator sweeps move to the magazine and
 through the entire extraction arc and back using ordinary private driver pose
 leases. They end with neutral input, clear both trial owners and preserve
-`(29,1,17)` ammunition. `mr05-guide-draw-audit-04.json` records 128 modified
-magazine draws (64 per eye), 32 exact rigid transforms/material-row checks,
+`(29,1,17)` ammunition. `mr05-guide-draw-audit-04.json` records 134 modified
+magazine draws (67 per eye), 34 exact rigid transforms/material-row checks,
 unchanged fixed/hidden bones, and palette agreement within float roundoff.
 It also records 100 actual left-hand uploads and 72 guided left-hand draws
 across both stereo calls. The visible magazine agrees with the guide within
@@ -289,3 +289,47 @@ the current actual upload. The magazine upload/draw observations remain valid.
 No candidate transform or calibration was changed to address this diagnostic
 labeling error. Detached collision, supply, gameplay controls, interruption and
 matched performance/regression checks remain before a feature handoff.
+
+## MR06 collision ownership
+
+Private DLL SHA256:
+`16a1d57da180d57e66a6bb83bf11bf5861b5e159de27c1888cfe0c1e41127d1d`.
+Detached phases exclude the exact magazine attachment and root bones 2–49
+from gun bounds using a local visibility mask. Native visibility is unchanged.
+The binding identity stays stable; only the collision rig's geometry key changes
+with ownership, avoiding a profile invalidation/reacquisition loop.
+
+The left-hand rig receives two capsules derived from boxes covering all 728
+native shell triangles. Current spring/cartridge envelopes extend those boxes
+only after visual count/owner changes; this retains blended-influence coverage.
+Fully hidden moving parts use the shell alone. Existing hand physics, scene
+read lock, solver and 32-query budget are reused. There is no separate item
+solve. Knife character penetration now uses an explicit knife flag rather than
+assuming that every three-part hand rig is a knife. Existing knife callers pass
+their previous ownership state. The fast lease retains the timestamp of the
+actual native HUD observation, rather than extending it when cached state is
+republished.
+
+All **67 C++ tests** passed, including synthetic qualified native HUD/attachment
+reads that verify exclusion/restoration, fixed receiver/bolt bounds, stable
+binding identity and byte-identical native visibility. The focused guide test
+also passed after adding the fully hidden-parts case.
+
+`mr06-collision-audit-03.json` qualifies actual native scene solves: 267 sampled
+open-space solves, 266 contact-control solves, zero errors, 116 hand/magazine
+solves, and 13 actual hand contact corrections. The gun's measured capsule
+radius decreases from about 0.184 to 0.163 while detached and returns afterward.
+Geometry keys match the exact cached binding plus the detached ownership bit;
+all magazine proxies retain normal character blocking. Open-space maximum
+cost was six queries; contact maximum was 12 against the existing limit of 32.
+The controller sweeps cover right/left/down/forward motion with and without a
+held magazine. They end neutral, clear transient ownership and retain exactly
+`(29,1,17)` ammo. This is scene-query correctness evidence, not a frame-time or
+headset-feel comparison.
+
+The first passive observer tried to attach to a getter the compiler had inlined.
+Its remaining solve hook recorded data, but its completion receipt failed.
+That incomplete capture is preserved as `mr06-collision-01.jsonl`; the qualified
+02/03 observers use the retained solve symbol and actual geometry keys. The
+candidate was unchanged between these captures. Physical grip acquisition,
+insertion, charging-handle control and body supply remain to be connected.
