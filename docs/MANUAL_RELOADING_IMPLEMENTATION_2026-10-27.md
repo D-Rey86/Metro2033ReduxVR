@@ -251,3 +251,41 @@ first copy was refused; the launcher's candidate hash guard rejected that
 attempt. After the mapping released, the exact sealed MR04 hash was installed
 and independently verified before its successful isolated launch. Both prior
 DLL/settings and the failed attempt's evidence are preserved.
+
+## MR05 guided extraction projection
+
+`ManualReloadGuide.h` contains the measured magazine side silhouette, a grasp
+preserving rock guide about the front lip, and the independently measured
+bolt pull/return stroke. The 77 mesh cross sections reduce to 21 exactly linear
+sections. Contact excludes the feed lips and floor plate. The front-lip datum
+is `(0,-0.0084228515625,0.044677734375)` in magazine model space. The 17-degree
+clearance arc, 2.5 mm feed-lip clearance margin, orientation weighting and escape
+tolerances are explicit new interaction design; they are not native latch data.
+
+MR05 DLL SHA256:
+`6916f67143b709baffd91026b2b002fc2227b1400c44d240347cc602a5a0a2c5`.
+The private harness acquires the actual palm reference at the magazine, projects
+the hand and watch together, then lets C25's existing world hand solve run.
+The magazine follows the final submitted hand. A separate optional raw tracking
+parent preserves physical controller motion; existing callers retain their
+previous path. Gameplay input acquisition and automatic phase progression are
+still disabled in this trial.
+
+All **66 C++ tests** passed. Bounded simulator sweeps move to the magazine and
+through the entire extraction arc and back using ordinary private driver pose
+leases. They end with neutral input, clear both trial owners and preserve
+`(29,1,17)` ammunition. `mr05-guide-draw-audit-04.json` records 128 modified
+magazine draws (64 per eye), 32 exact rigid transforms/material-row checks,
+unchanged fixed/hidden bones, and palette agreement within float roundoff.
+It also records 100 actual left-hand uploads and 72 guided left-hand draws
+across both stereo calls. The visible magazine agrees with the guide within
+float roundoff; physical tracking retains the exact same chart mapping during
+assistance. These observations verify real shader inputs, not headset comfort.
+
+Observer revisions 02/03 also labeled unrelated draws that reused the same
+private VB address after a GPU dispatch; their hand-draw labels are invalid.
+Revision 04 qualifies the native Armory left-hand subrange (7,332 indices) and
+the current actual upload. The magazine upload/draw observations remain valid.
+No candidate transform or calibration was changed to address this diagnostic
+labeling error. Detached collision, supply, gameplay controls, interruption and
+matched performance/regression checks remain before a feature handoff.

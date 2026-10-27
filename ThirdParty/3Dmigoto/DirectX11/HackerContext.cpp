@@ -23730,6 +23730,9 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 
 	float currentInstance[12];
 	float desiredInstance[12];
+#if defined(METRO_MANUAL_RELOAD)
+    float manualReloadRawHand[12]={};bool manualReloadGuided=false;
+#endif
 	float correction[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 	bool placementSolved = false;
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
@@ -24132,6 +24135,8 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
                 float bounds[6],delta[12];
 #if defined(METRO_MANUAL_RELOAD)
                 VRPose::NoteManualReloadHand(desiredInstance);
+                memcpy(manualReloadRawHand,desiredInstance,sizeof(manualReloadRawHand));
+                manualReloadGuided=VRPose::ConstrainManualReloadHand(desiredInstance,desiredWatchInstance);
 #endif
                 if(VRPose::GetWorldHandBounds(family,true,palette.data(),unsigned(palette.size()),bounds)
                     &&VRPose::ConstrainWorldHandInEyeChart(true,desiredInstance,bounds,HealingVisual::ModelFromGrip(),family,delta)){
@@ -24331,6 +24336,9 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 				VRPose::PublishChargerGrabHand(desiredInstance,contactPoseSupported,prologueContact
 #if defined(METRO_PHYSICAL_THROWABLES)
                     ,sLeftHandCompletedInstance
+#if defined(METRO_MANUAL_RELOAD)
+                    ,manualReloadGuided?manualReloadRawHand:nullptr
+#endif
 #endif
                 );
 #endif

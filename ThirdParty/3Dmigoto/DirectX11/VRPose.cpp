@@ -7,6 +7,7 @@
 #if defined(METRO_MANUAL_RELOAD)
 #include "ManualReload.h"
 #include "ManualReloadVisual.h"
+#include "ManualReloadGuide.h"
 #endif
 #include "ControllerMenuAxes.h"
 #include "SharedWeaponCalibration.h"
@@ -4245,7 +4246,8 @@ namespace VRPose {
 #endif
     static SRWLOCK sPhysicalHandFrameLock=SRWLOCK_INIT;
     static PhysicalThrowables::HandFrame sPhysicalHandFrames[2];
-    static void StorePhysicalThrowableHand(const EquipmentSnapshot& snapshot,bool right,const float parent[12],const float* reference){
+    static void StorePhysicalThrowableHand(const EquipmentSnapshot& snapshot,bool right,const float parent[12],const float* reference,
+        const float* rawTrackingEyeParent=nullptr){
         const unsigned hand=right?1:0,device=right?sHealingInputRightIndex:sChargerInputLeftIndex;
         const unsigned long long generation=unsigned(InterlockedCompareExchange(&StereoTwin::gViewGeneration,0,0));
         AcquireSRWLockShared(&sPhysicalHandFrameLock);
@@ -4256,7 +4258,8 @@ namespace VRPose {
         PhysicalThrowables::HandFrame next;
         float trackingEye[12];const float* trackingParent=nullptr;
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-        if(WorldHandTrackingEyeParent(right,snapshot,trackingEye))trackingParent=trackingEye;
+        if(rawTrackingEyeParent)trackingParent=rawTrackingEyeParent;
+        else if(WorldHandTrackingEyeParent(right,snapshot,trackingEye))trackingParent=trackingEye;
 #endif
         if(G->vrCachedViewValid&&G->vrStereoParamsValid&&(right?snapshot.rightValid:snapshot.leftValid))
             next.Store(parent,G->vrCachedView3x4,G->vrViewCorrection3x4,snapshot.head,G->vrEyeOffsetView[0],
@@ -4292,7 +4295,7 @@ namespace VRPose {
 	static HandContactDescriptor sRenderedContact;
 	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue
 #if defined(METRO_PHYSICAL_THROWABLES)
-        ,const float* submittedParent
+        ,const float* submittedParent,const float* rawTrackingEyeParent
 #endif
     )
 	{
@@ -4300,7 +4303,7 @@ namespace VRPose {
 		HandContactDescriptor contact;contact.prologue=prologue;EquipmentSnapshot snapshot;
 		if(supportedPose&&GetEquipmentSnapshot(snapshot)&&snapshot.leftValid){
 #if defined(METRO_PHYSICAL_THROWABLES)
-            if(submittedParent&&!prologue)StorePhysicalThrowableHand(snapshot,false,submittedParent,HealingVisual::ModelFromGrip());
+            if(submittedParent&&!prologue)StorePhysicalThrowableHand(snapshot,false,submittedParent,HealingVisual::ModelFromGrip(),rawTrackingEyeParent);
 #endif
 			float controller[12],inverse[12];
 			if(NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller)

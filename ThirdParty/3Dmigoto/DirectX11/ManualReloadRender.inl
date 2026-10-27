@@ -28,6 +28,10 @@ static Early early;
 static bool trialHeld=false;
 static Owner trialOwner;
 static float referenceFromMagazine[12]={};
+static bool trialRock=false;
+static ManualReloadGuide::RockGrab rockGrab;
+static ManualReloadGuide::Projection rockProjection;
+static unsigned rockFrame=~0u;
 #endif
 
 // Join the existing collision catalogue/bindings. Their native attachment walk
@@ -63,6 +67,7 @@ static Profile CurrentProfile(const Owner& owner,const void* hud){
         AcquireSRWLockExclusive(&lock);profile=result;frame=Frame{};
 #if defined(METRO_TEST_HARNESS)
         trialHeld=false;
+        trialRock=false;rockGrab.Reset();rockProjection={};rockFrame=~0u;
 #endif
         ReleaseSRWLockExclusive(&lock);
     }
@@ -169,6 +174,32 @@ void NoteManualReloadHand(const float eyeFromHand[12]){
     AcquireSRWLockExclusive(&lock);early=current;ReleaseSRWLockExclusive(&lock);
 }
 
+bool ConstrainManualReloadHand(float eyeFromHand[12],float eyeFromWatch[12]){
+#if defined(METRO_TEST_HARNESS)
+    using namespace ManualReloadRenderRuntime;
+    if(!VRMenu::ManualReloadActive()||!MountFinite(eyeFromHand,12)||!MountFinite(eyeFromWatch,12))return false;
+    ManualReloadRuntime::NativeState native;bool allowed=false;
+    AcquireSRWLockShared(&ManualReloadRuntime::lock);native=ManualReloadRuntime::shared.native;
+    allowed=ManualReloadRuntime::shared.nativeValid&&ManualReloadRuntime::shared.session.State()==Phase::Extracting;
+    ReleaseSRWLockShared(&ManualReloadRuntime::lock);
+    Early e;ManualReloadGuide::RockGrab grab;bool active=false;
+    AcquireSRWLockShared(&lock);e=early;grab=rockGrab;active=trialRock&&trialHeld&&trialOwner==native.owner;ReleaseSRWLockShared(&lock);
+    if(!allowed||!active||!e.valid||e.owner!=native.owner||e.handFrame!=G->frame_no
+        ||!ManualReloadRuntime::FastOwner(reinterpret_cast<void*>(native.owner.weapon)))return false;
+    float reference[12],inverseGrip[12],desired[12],inverseHand[12],delta[12],watch[12];
+    MountMultiply(eyeFromHand,HealingVisual::ModelFromGrip(),reference);
+    const auto projected=grab.Project(e.portEye,reference);
+    if(!projected.valid||projected.positionError>.08f||projected.rotationError>.8f
+        ||!MountInverse(HealingVisual::ModelFromGrip(),inverseGrip)||!MountInverse(eyeFromHand,inverseHand))return false;
+    MountMultiply(projected.reference,inverseGrip,desired);MountMultiply(desired,inverseHand,delta);
+    MountMultiply(delta,eyeFromWatch,watch);if(!MountFinite(desired,12)||!MountFinite(watch,12))return false;
+    memcpy(eyeFromHand,desired,48);memcpy(eyeFromWatch,watch,48);
+    AcquireSRWLockExclusive(&lock);rockProjection=projected;rockFrame=G->frame_no;ReleaseSRWLockExclusive(&lock);return true;
+#else
+    (void)eyeFromHand;(void)eyeFromWatch;return false;
+#endif
+}
+
 bool PrepareManualReloadPalette(unsigned indices,unsigned eye,unsigned long long vertexShader,unsigned long long pixelShader,
     float* palette,unsigned count,const float nativeParent[12],const float submittedParent[12]){
     using namespace ManualReloadRenderRuntime;
@@ -230,8 +261,8 @@ extern "C" bool MetroManualReloadEarlyState(std::uint64_t* out,unsigned words){
 }
 extern "C" bool MetroManualReloadVisualTrial(unsigned action){
     using namespace ManualReloadRenderRuntime;
-    if(action==1){AcquireSRWLockExclusive(&lock);trialHeld=false;ReleaseSRWLockExclusive(&lock);return true;}
-    if(action)return false;
+    if(action==1){AcquireSRWLockExclusive(&lock);trialHeld=false;trialRock=false;rockGrab.Reset();ReleaseSRWLockExclusive(&lock);return true;}
+    if(action!=0&&action!=2)return false;
     ManualReloadRuntime::NativeState native;bool allowed=false;
     AcquireSRWLockShared(&ManualReloadRuntime::lock);native=ManualReloadRuntime::shared.native;
     allowed=ManualReloadRuntime::shared.nativeValid&&ManualReloadRuntime::shared.session.State()==Phase::Extracting;
@@ -244,7 +275,25 @@ extern "C" bool MetroManualReloadVisualTrial(unsigned action){
     NativeVisualReplay::MountMultiply(hand.submittedFromModel,hand.modelFromReference,reference);
     if(!NativeVisualReplay::MountInverse(reference,inverse))return false;
     NativeVisualReplay::MountMultiply(inverse,current.seatedMagazine,attachment);
-    AcquireSRWLockExclusive(&lock);trialOwner=native.owner;memcpy(referenceFromMagazine,attachment,48);trialHeld=true;ReleaseSRWLockExclusive(&lock);return true;
+    ManualReloadGuide::RockGrab grab;
+    if(action==2){Early e;AcquireSRWLockShared(&lock);e=early;ReleaseSRWLockShared(&lock);
+        if(!e.valid||e.owner!=native.owner||G->frame_no-e.handFrame>1)return false;
+        float rawReference[12];MountMultiply(e.rawHandEye,HealingVisual::ModelFromGrip(),rawReference);
+        if(!grab.Capture(rawReference,e.portEye))return false;
+        memcpy(attachment,grab.Attachment(),48);
+    }
+    AcquireSRWLockExclusive(&lock);trialOwner=native.owner;memcpy(referenceFromMagazine,attachment,48);trialHeld=true;
+    trialRock=action==2;rockGrab=grab;rockProjection={};rockFrame=~0u;
+    ReleaseSRWLockExclusive(&lock);return true;
+}
+extern "C" bool MetroManualReloadGuideState(std::uint64_t* out,unsigned words){
+    using namespace ManualReloadRenderRuntime;if(!out||words<32)return false;
+    AcquireSRWLockShared(&lock);const auto p=rockProjection;const auto f=rockFrame;const bool active=trialRock;
+    ReleaseSRWLockShared(&lock);memset(out,0,32*sizeof(*out));out[0]=active?1u:0u;out[1]=p.valid?1u:0u;out[2]=f;
+    const float scalars[]={p.angle,p.positionError,p.rotationError};
+    for(unsigned i=0;i<3;++i){std::uint32_t bits=0;memcpy(&bits,scalars+i,4);out[3+i]=bits;}
+    for(unsigned i=0;i<12;++i){std::uint32_t bits=0;memcpy(&bits,p.magazine+i,4);out[6+i]=bits;memcpy(&bits,p.reference+i,4);out[18+i]=bits;}
+    return true;
 }
 extern "C" bool MetroManualReloadVisualState(std::uint64_t* out,unsigned words){
     using namespace ManualReloadRenderRuntime;if(!out||words<40)return false;

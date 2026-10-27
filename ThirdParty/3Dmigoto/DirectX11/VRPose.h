@@ -494,7 +494,7 @@ namespace VRPose {
 	bool WantsChargerHandleContactHand();
 	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue=false
 #if defined(METRO_PHYSICAL_THROWABLES)
-        ,const float* submittedParent=nullptr
+		,const float* submittedParent=nullptr,const float* rawTrackingEyeParent=nullptr
 #endif
     );
 	void RecordChargerHandleContactHand(const float desired[12],const float wrist[3],
@@ -762,6 +762,7 @@ namespace VRPose {
 #if defined(METRO_MANUAL_RELOAD)
     void NoteManualReloadGunAffine(const float firstEyeAffine[12]);
     void NoteManualReloadHand(const float eyeFromHand[12]);
+    bool ConstrainManualReloadHand(float eyeFromHand[12],float eyeFromWatch[12]);
     bool PrepareManualReloadPalette(unsigned indices,unsigned eye,unsigned long long vertexShader,unsigned long long pixelShader,
         float* palette,unsigned count,const float nativeParent[12],const float submittedParent[12]);
     bool PrepareManualReloadRigid(unsigned indices,unsigned long long vertexShader,unsigned long long pixelShader,
