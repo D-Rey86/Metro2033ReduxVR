@@ -6,6 +6,7 @@
 #include "VRPose.h"
 #if defined(METRO_MANUAL_RELOAD)
 #include "ManualReload.h"
+#include "ManualReloadVisual.h"
 #endif
 #include "ControllerMenuAxes.h"
 #include "SharedWeaponCalibration.h"
@@ -23199,6 +23200,7 @@ static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],uns
 #include "WorldCollisionRuntime.inl"
 #if defined(METRO_MANUAL_RELOAD)
 #include "ManualReloadNative.inl"
+#include "ManualReloadRender.inl"
 #endif
 #endif
 

@@ -17859,7 +17859,18 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                 }
             }
 #endif
-            if (!kWeaponComputeDispatch || rightHandOnly || pumpRigidReady) {
+            float manualReloadRigid[12];bool manualReloadRigidReady=false;
+#if defined(METRO_MANUAL_RELOAD)
+            if(!leftHand&&!rightHandOnly&&IsViewmodelPass()&&indexCount==2184){
+                const auto vertex=FastLookupShaderHash(mCurrentVertexShaderHandle),pixel=FastLookupShaderHash(mCurrentPixelShaderHandle);
+                const auto* component=ViewDynamicShadowRange(sPendingWeaponVB,sPendingWeaponOffset,64);
+                if(component&&vertex!=G->mShaders.end()&&pixel!=G->mShaders.end()){
+                    float live[16];memcpy(live,component,sizeof(live));
+                    manualReloadRigidReady=VRPose::PrepareManualReloadRigid(indexCount,vertex->second,pixel->second,live,manualReloadRigid);
+                }
+            }
+#endif
+            if (!kWeaponComputeDispatch || rightHandOnly || pumpRigidReady || manualReloadRigidReady) {
 				// Read only the submitted 64-byte instance into our staging buffer,
 				// run the exact compute-shader arithmetic on the CPU, then upload to
 				// the private VB. The game-owned dynamic ring buffer is never mapped
@@ -17869,11 +17880,15 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 				// same bytes from there instead of a staging copy + Map(READ),
 				// which drains the whole GPU queue. The staging path stays as the
 				// fallback (rest instance, or ring not shadowed yet).
-				unsigned char *shadowed = (!pumpRigidReady && !useRestInstance &&
+				unsigned char *shadowed = (!pumpRigidReady && !manualReloadRigidReady && !useRestInstance &&
 					box.right - box.left >= (UINT)sizeof(modernInst))
 					? ReadShadowRange(sPendingWeaponVB, box.left, (UINT)sizeof(modernInst))
 					: NULL;
-                if(pumpRigidReady){
+                if(manualReloadRigidReady){
+                    // Same existing CPU shadow; no staging readback/allocation.
+                    const auto* live=ViewDynamicShadowRange(sPendingWeaponVB,sPendingWeaponOffset,64);
+                    if(!live)return false;memcpy(modernInst,live,sizeof(modernInst));
+                }else if(pumpRigidReady){
                     // Preserve the native fourth row (material/instance metadata).
                     const auto* live=ViewDynamicShadowRange(sPendingWeaponVB,sPendingWeaponOffset,64);
                     if(!live)return false;
@@ -17992,6 +18007,9 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                         NativeVisualReplay::MountMultiply(inverse,eyeFromModel,modernInst);
                 }
 #endif
+                // This target already occupies the final shared first-eye chart.
+                // Preserve native row four and do not apply the weapon transform twice.
+                if(manualReloadRigidReady)memcpy(modernInst,manualReloadRigid,sizeof(manualReloadRigid));
                 if(rightHandOnly){memcpy(sHealingRightInstance,modernInst,sizeof(modernInst));sHealingRightInstanceFrame=G->frame_no;}
                 #if defined(METRO_IK_ARMS)
                 if(!leftHand&&(indexCount==12132||indexCount==21762||indexCount==17784||(indexCount==7161&&ArmCombined::openingRight))){memcpy(sArmRightSubmittedParent,modernInst,sizeof(modernInst));sArmRightSubmittedParentFrame=G->frame_no;}
@@ -26117,9 +26135,27 @@ bool HackerContext::BeginPneumaticPumpHandPalette(UINT indexCount)
 #endif
 }
 
-bool HackerContext::BeginPneumaticPumpPalette(UINT indexCount)
+bool HackerContext::BeginPneumaticPumpPalette(UINT indexCount,unsigned eye)
 {
 #if defined(METRO_GAS_MASK_VISUAL)
+    bool manualPart=false;
+#if defined(METRO_MANUAL_RELOAD)
+    unsigned long long manualVertex=0,manualPixel=0;
+    if(VRMenu::ManualReloadActive()&&(indexCount==19221||indexCount==7560||indexCount==810||indexCount==2184)){
+        const auto vertex=FastLookupShaderHash(mCurrentVertexShaderHandle),pixel=FastLookupShaderHash(mCurrentPixelShaderHandle);
+        if(vertex!=G->mShaders.end()&&pixel!=G->mShaders.end()){
+            manualVertex=vertex->second;manualPixel=pixel->second;
+            manualPart=((indexCount==19221||indexCount==7560)&&manualVertex==0x79BA9F1ECFAF0CA1ull&&manualPixel==0x6597099FD3B895DBull)
+                ||(indexCount==810&&manualVertex==0x03065006306540D5ull&&manualPixel==0xC60F5D5B4F618297ull);
+        }
+        if(indexCount==2184&&IsViewmodelPass()&&sPendingWeaponVB){
+            const auto* native=ViewDynamicShadowRange(sPendingWeaponVB,sPendingWeaponOffset,64);
+            if(native){float live[16];memcpy(live,native,sizeof(live));
+                VRPose::ObserveManualReloadRigid(indexCount,eye,manualVertex,manualPixel,live);}
+            return false;
+        }
+    }
+#endif
     // The Helsing's 18-index colored strip skins only to body rows 0/3.
     // Captures prove the same native parent and b8 root as the body (zero
     // difference in all 266 samples); it needs the body palette, not a rigid fix.
@@ -26128,7 +26164,7 @@ bool HackerContext::BeginPneumaticPumpPalette(UINT indexCount)
         coloredStrip=coloredShader!=G->mShaders.end()&&coloredShader->second==0x03065006306540D5ull
             &&VRPose::IsPneumaticPumpActive()&&sPendingWeaponVB==sPumpBodyInstanceSource
             &&sPumpBodyInstanceFrame==G->frame_no;}
-    if(!IsViewmodelPass()||(indexCount!=21948&&indexCount!=10926&&indexCount!=2700&&!coloredStrip&&(indexCount!=69||!VRPose::IsPneumaticPumpActive()))||!sPendingWeaponVB
+    if(!IsViewmodelPass()||(!manualPart&&indexCount!=21948&&indexCount!=10926&&indexCount!=2700&&!coloredStrip&&(indexCount!=69||!VRPose::IsPneumaticPumpActive()))||!sPendingWeaponVB
         ||sWeaponParamsFrame!=G->frame_no||mLeftHandBonesSwapped)return false;
     const auto* instance=ViewDynamicShadowRange(sPendingWeaponVB,sPendingWeaponOffset,64);
     if(!instance)return false;
@@ -26149,7 +26185,14 @@ bool HackerContext::BeginPneumaticPumpPalette(UINT indexCount)
     // it fits; never create another rendering resource or stage a GPU read.
     D3D11_BUFFER_DESC target={};if(mLeftHandBonesCB)mLeftHandBonesCB->GetDesc(&target);
     if(!mLeftHandBonesCB||target.ByteWidth<bytes||target.ByteWidth>4096){source->Release();return false;}
-    if(!VRPose::PreparePneumaticPumpPalette(indexCount,palette.data(),unsigned(palette.size()),headParent)){
+    bool prepared=false;
+#if defined(METRO_MANUAL_RELOAD)
+    if(manualPart){float live[16];memcpy(live,instance,sizeof(live));
+        prepared=VRPose::PrepareManualReloadPalette(indexCount,eye,manualVertex,manualPixel,palette.data(),unsigned(palette.size()),live,parent);
+    }else
+#endif
+    prepared=VRPose::PreparePneumaticPumpPalette(indexCount,palette.data(),unsigned(palette.size()),headParent);
+    if(!prepared){
         source->Release();return false;
     }
     float upload[1024]={};memcpy(upload,palette.data(),bytes);
@@ -27916,7 +27959,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 
 				const bool frozenEye0 = BeginADSFrozenHandPalette(IndexCountPerInstance,
 					StartIndexLocation, BaseVertexLocation);
-				const bool pumpEye0=BeginPneumaticPumpPalette(IndexCountPerInstance);
+				const bool pumpEye0=BeginPneumaticPumpPalette(IndexCountPerInstance,0);
 #if defined(METRO_IK_ARMS)
                 ID3D11Buffer *openingSaved=nullptr,*openingPalette=nullptr;
                 const bool openingBones=ArmCombined::openingRight&&IndexCountPerInstance==7161
@@ -27987,7 +28030,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 				if (BeginTwinPass(true)) {
 					const bool frozenEye1 = BeginADSFrozenHandPalette(IndexCountPerInstance,
 						StartIndexLocation, BaseVertexLocation);
-					const bool pumpEye1=BeginPneumaticPumpPalette(IndexCountPerInstance);
+					const bool pumpEye1=BeginPneumaticPumpPalette(IndexCountPerInstance,1);
 #if defined(METRO_IK_ARMS)
                     ID3D11Buffer* openingEye1Saved=nullptr;
                     if(openingBones){mOrigContext1->VSGetConstantBuffers(8,1,&openingEye1Saved);mOrigContext1->VSSetConstantBuffers(8,1,&openingPalette);}

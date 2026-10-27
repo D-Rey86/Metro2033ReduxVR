@@ -67,10 +67,10 @@ native visual-count seam without guessing spring interpolation or ammo fields.
    (607/607). Velocity was therefore not required. The uninstalled opt-in velocity
    trial was rejected and its source changes fully reverted. Retain the existing
    driver; use the qualified larger warm-up motion and verify roles before input.
-2. Wire the native queue/acknowledgement adapter into the existing owned HUD
+2. **Completed in MR01 below:** wire the native queue/acknowledgement adapter into the existing owned HUD
    callback, with native function/signature/class/eligibility guards and opt-in
    settings. Do not issue ammo transactions from a render/input callback.
-3. Add exact draw ownership and a shared magazine/subtree render delta. Reuse
+3. **Render seam verified in MR03 below; physical input remains pending:** add exact draw ownership and a shared magazine/subtree render delta. Reuse
    C25 palette resources, CPU shadows and first-eye chart; no extra camera or
    readback. Apply the native visual-count methods at action boundaries.
 4. Add guided removal/insertion, body supply, cycling and hand ownership.
@@ -132,3 +132,89 @@ do not establish physical feel or visual correctness.
 
 No physical feature candidate has been installed. Failed controls, source
 snapshots and C25/config backups remain in the ignored evidence directory.
+
+## MR03 magazine rendering — actual upload/draw verification
+
+The renderer joins the exact active native owner to the existing collision
+catalogue's cached root/attachment bindings. It validates the native 52/1-bone
+model pair, exact shader/count families, current compact skin matrices and the
+actual rigid instance's native parent. Cached attachment entries are examined
+only after the owner/catalogue identity changes. It adds no hierarchy walk,
+camera, physics query, rendering resource or GPU readback. The existing hand
+palette CB, native CPU palette shadows and private instance VB are reused.
+
+`ManualReloadVisual.h` computes one magazine delta for the rigid shell, body
+spring bones 47/48 and cartridge bones 2–46. Fixed receiver bones and native
+instance row four retain their bytes. Zero native cartridge matrices stay zero.
+One completed frame target is shared by both eye draws. Ready mode retains the
+native CB; it does not upload a replacement palette.
+
+MR02 initially used `G->vrCurrentEye` to label draw readiness. The actual C25
+viewmodel branch calls eye 0 and eye 1 explicitly while the global stays in the
+shared first-eye chart. All four draw joins qualified, but the new readiness
+guard stayed closed. No hand movement or ammo action was requested in MR02.
+The task-owned game was closed and C25 plus its settings were restored before
+the next candidate. `mr02-qualification-stop-restore.json`, the full source
+snapshot and sealed MR02 output preserve this rejected control. The correction
+passes the existing draw call's eye argument to the new guard; it does not
+change the global eye or the accepted placement/projection path.
+
+MR03 DLL SHA256:
+`3f23f568227488c9c6071bfce803137b6970e28efcfebce763105c7a76602b7e`.
+Its PDB and source seals, exact symbol/type-offset receipts, cloned Defense
+profile and reversible C25/config backup are retained alongside MR01. The public
+launcher still pins C25. This is an isolated render/transaction trial, with no
+physical grab input, pouch, guided mechanism or detached-item collision yet.
+
+`mr03-game-initial-01.jsonl` qualified all four parts in both eyes with unchanged
+`(29,1,17)` ammo. The first private hand-acquisition RPC was refused. Read-only
+cache measurements explain the refusal: all 200 hand samples had valid palm
+references and matching device/epoch/generation, but 156 external RPCs ran before
+that frame's equipment input update; the strict getter correctly refused them.
+The other 44 succeeded. No controller offset or accepted hand calibration was
+changed to compensate. A subsequent bounded private harness only proceeds when
+the existing getter accepts a completed frame, and aborts its transaction on an
+unaccepted request.
+
+`mr03-cold-render-actions-04.jsonl` acquired the hand on its first request, then
+removed/reinserted a magazine using the MR01 native adapter. The private helper
+moved the left controller independently while keeping the right controller
+stationary after warm-up. Actual hand-following displacement reached 0.02593
+native units. All gameplay buttons/triggers stayed neutral, and the helper
+ended neutral. The final native ammo was again exactly `(29,1,17)`.
+
+`mr03-actual-draw-trial-04.jsonl` observes the real D3D context's CPU uploads,
+buffer bindings and draw calls, with exact candidate/PDB qualification. Its
+audit records 83 draws, zero capture errors, 37 actual modified palette uploads
+and 14 actual rigid uploads/material-row checks across both eyes. The shared
+palette delta agrees within `1.2e-7`; 40 fixed-receiver checks and 432 hidden
+cartridge checks passed. Twelve post-completion native palette bindings prove
+restoration. The earlier no-hand control also verified a degenerate hidden
+rigid shell plus hidden magazine subtrees in both eyes while retaining material
+row four. These are actual shader-input/draw checks, not headset acceptance or
+uninstrumented performance measurements. All **65 C++ tests** passed.
+
+## Receiver-relative native motion and the physical guide
+
+`mr03-receiver-relative-mag-path-05.jsonl` adds 1,080 read-only render-phase
+samples that include root bone 0. Factoring out the receiver root, rather than
+only the HUD parent, separates authored whole-gun movement from the magazine.
+An ordinary tactical reload used native state **9**, took `(28,1,17)` through
+`(0,1,45)` to `(30,1,15)`, and conserved total ammunition.
+
+The measured seated receiver-from-magazine translation is approximately
+`(0, -0.01599, -0.05934)`. Even after removing receiver motion, the native clip
+does not provide a mechanical latch hinge: its first appreciable movement jumps
+to about 29.5 degrees, then 69.9 degrees on the next sampled frame and continues
+as a carried magazine. A fixed-pivot fit before the ammo unload has 0.265 native
+units RMS error. Do not use this authored hand carry as a physical rock-in path.
+
+The actual magazine/receiver mesh overlay is retained privately as
+`receiver-seated-magazine-side-geometry.png`. The next interaction profile must
+derive its docking/contact geometry from these assets and the measured live
+seat, while identifying capture tolerances and ergonomic assistance as new UX
+design. The charging-handle stroke remains the independently measured
+0.074679645 native units. Physical guidance, hand ownership, body supply,
+collision ownership, interruption and matched runtime/performance acceptance
+still require implementation and autonomous verification before a feature
+candidate can be handed over.
