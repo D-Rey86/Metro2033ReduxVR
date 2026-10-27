@@ -34,6 +34,7 @@ struct Settings {
 	bool brightnessCorrection;
 	bool expandedVisibility;
 	bool gamepadMode;
+	bool manualReload;
 	bool disableGamepadRightY;
 	bool scopeForcedADS;
 	float scopeSensitivityMeters;
@@ -63,6 +64,8 @@ float ResolutionScale();
 // choice is therefore latched at startup and menu changes apply next launch.
 bool ExpandedVisibilityActive();
 bool ExpandedVisibilityChangePending();
+bool ManualReloadActive();
+bool ManualReloadChangePending();
 // The scene scale is only safe to use after Metro's active SSAA canvas has
 // been identified. Before that point this returns 1.0 so an unfamiliar SSAA
 // mode falls back to a readable native image instead of applying mismatched

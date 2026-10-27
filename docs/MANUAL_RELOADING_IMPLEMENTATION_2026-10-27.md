@@ -1,0 +1,134 @@
+# Manual reload implementation — October 27, 2026
+
+Branch `codex/manual-reloading`; baseline C25 and research commit `ea8ad32`.
+Dustin explicitly corrected the premature research closeout: continue through
+implementation and autonomous verification until a concrete user-only step.
+The investigation milestone is not a stopping point or a request for approval.
+
+## Current work
+
+- `ManualReload.h` now implements the bounded interaction/acknowledgement state,
+  one carried unit, transient reservations, owner invalidation and empty-load
+  deferral until cycling. `test_manual_reload.cpp` passed the initial domain
+  checks. This component is not wired into the runtime or installed yet.
+- C25 is still installed. A separate Defense clone and private touch-component
+  runtime are under ignored `Builds/manual-reload-prototype-20261027`.
+- Native controller metadata is valid in that fixture. Active C25 readback
+  confirmed all eight named samples, the precise weapon affine and populated
+  gun collision binding. Idle synthetic roles can still expire; fixture
+  qualification must stay distinct from a mod regression.
+
+## Render contracts now measured
+
+`c25-draw-contract-01.jsonl` and `c25-draw-motion-contract-02.jsonl` join actual
+native b8 CPU uploads, shaders, instance parents and the qualified Kalash model.
+No GPU readback was added. All tested nonzero compact palette matrices match
+their native `skin+48` matrices exactly, including spring bones 47/48 and the
+cartridge parts. The rifle draw uses local bone IDs `[0,1,47,48,50,51]`;
+the two cartridge draws map local slots to global bones 2–46. The 30-round
+magazine displays bones 2–31; firing removes them from the lower end.
+
+The actual instance is a row-major 3x4 plus a native material/decode row,
+**not** a column-major world matrix. Preserve its last four floats. HUD world
+matrices remain column-major. The actual spring/cartridge delta must be shared
+with the separate 2,184-index rigid magazine draw in the final C25 gun chart.
+
+The partial native reload path has 880 render-frame samples. It includes
+authored hand movement and large rotations; do not substitute the complete
+flat animation for a physical latch path or infer a hinge from its whole arc.
+
+## Visual count is separate from authoritative ammo
+
+`c25-loaded-levels-03.jsonl` changed native magazine counts 30 → 0 → 7 → 30
+with conserved totals and returned to `(30,1,14)`. The cartridge display stayed
+at 30. This is explained by the native class wrapper: on unload it supplies the
+preview count to visual slot `0x10D0`, preparing the replacement magazine; a
+fill does not automatically update every visual channel.
+
+Actual Kalash virtual methods:
+
+- `0x10D0 -> 0x2E7300 -> 0x2C4060` drives the native cartridge/follower animation
+  channel using the native capacity and requested visual count.
+- `0x10D8 -> 0x2E72D0 -> 0x2C4220` updates configured cartridge bone visibility.
+
+Both retain native authored-state gates. A private owned-HUD-phase probe
+(`c25-visual-levels-04.jsonl`) called them with 0, 7 and 30. The actual GPU-input
+cartridge palettes showed respectively zero, seven (bones 25–31), and thirty
+(bones 2–31) visible cartridges. Authoritative ammo stayed `(30,1,14)` at every
+boundary. The final native visual count was restored to 30. This supplies a
+native visual-count seam without guessing spring interpolation or ammo fields.
+
+## Remaining implementation work — continue autonomously
+
+1. Finish robust named-pose simulator activity. The first small continuous-position
+   helper was refused by its role guard after idle; it sent no gameplay input.
+   A zero-velocity baseline scene probe then assigned the roles during larger
+   actual commanded motion (334/339 frames); a background control retained them
+   (607/607). Velocity was therefore not required. The uninstalled opt-in velocity
+   trial was rejected and its source changes fully reverted. Retain the existing
+   driver; use the qualified larger warm-up motion and verify roles before input.
+2. Wire the native queue/acknowledgement adapter into the existing owned HUD
+   callback, with native function/signature/class/eligibility guards and opt-in
+   settings. Do not issue ammo transactions from a render/input callback.
+3. Add exact draw ownership and a shared magazine/subtree render delta. Reuse
+   C25 palette resources, CPU shadows and first-eye chart; no extra camera or
+   readback. Apply the native visual-count methods at action boundaries.
+4. Add guided removal/insertion, body supply, cycling and hand ownership.
+   Keep the current free-hand and two-hand support calibration unchanged.
+5. Detached magazine geometry must leave the gun's collision envelope and join
+   the existing hand/held-item query budget. Scope this to the qualified Kalash
+   transaction; preserve knife, pumps and unsupported/native gun paths.
+6. Verify native accounting, visual/pose lifetime, interruption behavior and
+   matched regressions/performance. Seal and reversibly install a candidate
+   with its requested feature enabled. Headset handling is a later user-only
+   acceptance step; static or simulator checks cannot replace it.
+
+## MR01 compiled native adapter — live verification
+
+The opt-in adapter now consumes a fixed-capacity command mailbox on return from
+the existing owned gun HUD update. It validates the complete active identity,
+native restrictions, exact class/signatures, selected stock/type and capacity.
+It acknowledges actual before/after ammo, rather than the native transfer return
+value. Empty automatic requests are gated only inside the owned automatic call;
+ordinary input and explicit native reload retain a handoff path. The native
+visual-count methods remain separate from accounting. No physical input or
+magazine rendering is connected yet.
+
+Private MR01 DLL SHA256:
+`984c46d4270ef619a6f7c7913082461bdc8c9724b2222df6cbdaab27c5d4bf22`.
+The exact Legacy executable, a cloned Defense profile and the private touch
+simulator were used. `mr01-seal.json`, `mr01-installed.json`, and
+`pre-mr01-install` retain provenance and reversible C25/config backups under
+ignored `Builds/manual-reload-prototype-20261027`. The public launcher still pins
+C25; MR01 uses its own hash-pinned launcher. This is a protocol trial, not a
+physical feature handoff.
+
+Live receipts in that directory establish:
+
+- `mr01-tactical-01.jsonl`: `(29,1,17)` → `(0,1,46)` → `(29,1,17)`;
+  exactly two native commands, verified acknowledgements, duplicate extraction
+  and insertion commands refused.
+- `mr01-empty-cycle-02.jsonl`: the remaining chamber fired once through ordinary
+  controller input. Native automatic requests were suppressed; the held state
+  survived the firing transition. Insertion left `(0,0,46)` with no command
+  until cycling, then native fill produced `(28,1,17)`. Repeated cycle refused.
+- `mr01-fresh-supply-03.jsonl`: stow left reserve at 45, fresh pickup reserved 30
+  without changing it, and insertion produced `(30,1,15)`. Duplicate stow and
+  fresh pickup refused. No synthetic credit or ammunition field writes.
+- `mr01-native-fallback-after-04.jsonl`: after releasing manual ownership, an
+  ordinary button reload took `(0,0,45)` to `(29,1,15)` without any additional
+  manual command. No manual handoff blocked native reload.
+- `mr01-native-empty-bolt-04.jsonl`: 960 read-only owned HUD-return skin samples,
+  zero errors, native states 0/49. Relative to root bone 0, bolt bone 51 travelled
+  0.074679645 native units along negative local Z; lateral drift was below
+  0.000009 and rotation-matrix deviation below 0.000422. This is measured native
+  cycling travel, not yet a physical-hand or final draw test.
+
+The larger simulator warm-up passed its expected controller-role guard on each
+of these schedules; all schedules ended with neutral input. All **64 C++ tests**
+passed (`native-adapter-cpp-tests.out`), including the new transaction tests and
+existing hand, equipment, collision, pump and compatibility checks. These checks
+do not establish physical feel or visual correctness.
+
+No physical feature candidate has been installed. Failed controls, source
+snapshots and C25/config backups remain in the ignored evidence directory.

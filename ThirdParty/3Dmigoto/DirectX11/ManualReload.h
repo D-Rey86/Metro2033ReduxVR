@@ -1,0 +1,170 @@
+#pragma once
+#include <cstdint>
+#include <algorithm>
+
+// Interaction and transaction state only. Engine pointers are opaque identity
+// tokens here; only the qualified native HUD adapter may dereference them.
+namespace ManualReload {
+struct Owner {
+    std::uintptr_t player=0,equipment=0,weapon=0,configuration=0,inventoryReference=0;
+    std::uint64_t epoch=0;
+    std::uint64_t viewGeneration=0;
+    unsigned recenter=0;
+    bool Valid()const{return player&&equipment&&weapon&&configuration&&inventoryReference&&epoch;}
+    bool operator==(const Owner& b)const{return player==b.player&&equipment==b.equipment
+        &&weapon==b.weapon&&configuration==b.configuration&&inventoryReference==b.inventoryReference
+        &&epoch==b.epoch&&viewGeneration==b.viewGeneration&&recenter==b.recenter;}
+    bool operator!=(const Owner& b)const{return !(*this==b);}
+};
+struct Ammo {
+    std::uintptr_t stock=0;
+    unsigned magazine=0,chamber=0,reserve=0,capacity=0,type=0;
+    bool Valid()const{return stock&&capacity&&capacity<=128&&magazine<=capacity&&chamber<=1
+        &&reserve<=0x7fffffffu&&(type==0||type==3);}
+    bool SamePool(const Ammo& b)const{return stock==b.stock&&type==b.type&&capacity==b.capacity;}
+    std::uint64_t Total()const{return std::uint64_t(magazine)+chamber+reserve;}
+};
+enum class Phase { Ready, Extracting, AwaitUnload, Held, Empty, Inserting, NeedsCycle, AwaitLoad };
+enum class Action { None, Unload, Load };
+struct Command {
+    Owner owner;
+    std::uint64_t sequence=0;
+    Action action=Action::None;
+    unsigned amount=0;
+    Ammo expected;
+    bool Valid()const{return owner.Valid()&&sequence&&action!=Action::None&&expected.Valid();}
+};
+struct Ack {
+    Owner owner;
+    std::uint64_t sequence=0;
+    bool issued=false,verified=false;
+    Ammo before,after;
+};
+struct Unit {
+    std::uintptr_t stock=0;
+    unsigned amount=0,type=0;
+    bool fresh=false;
+};
+class Session {
+    Owner owner_;
+    Ammo ammo_;
+    Phase phase_=Phase::Ready;
+    Unit unit_;
+    Command pending_;
+    std::uint64_t sequence_=0;
+    bool bound_=false,handHeld_=false;
+    void Queue(Action action,unsigned amount){
+        pending_=Command{};pending_.owner=owner_;pending_.sequence=++sequence_;
+        if(!pending_.sequence)pending_.sequence=++sequence_;
+        pending_.action=action;pending_.amount=amount;pending_.expected=ammo_;
+    }
+    bool Stable(const Owner& owner,const Ammo& ammo)const{
+        return bound_&&owner==owner_&&ammo.Valid()&&ammo_.SamePool(ammo);
+    }
+public:
+    Phase State()const{return phase_;}
+    const Owner& Identity()const{return owner_;}
+    const Ammo& NativeAmmo()const{return ammo_;}
+    const Unit& Carried()const{return unit_;}
+    const Command& Pending()const{return pending_;}
+    bool Bound()const{return bound_;}
+    bool HandHeld()const{return handHeld_;}
+    bool MagazineAttached()const{return phase_==Phase::Ready||phase_==Phase::Extracting
+        ||phase_==Phase::NeedsCycle||phase_==Phase::AwaitLoad;}
+    bool Busy()const{return phase_!=Phase::Ready;}
+    bool BlocksFire()const{
+        return Busy()&&!((phase_==Phase::Held||phase_==Phase::Empty)&&ammo_.chamber!=0);
+    }
+    void Abort(){
+        // Native unload already returned rounds to stock. Cleanup never credits
+        // a second refund, issues a compensating fill, or replays a command.
+        phase_=Phase::Ready;unit_=Unit{};pending_=Command{};handHeld_=false;
+    }
+    void Invalidate(){Abort();owner_=Owner{};ammo_=Ammo{};bound_=false;}
+    bool Observe(const Owner& owner,const Ammo& ammo){
+        if(!owner.Valid()||!ammo.Valid()){Invalidate();return false;}
+        if(!bound_||owner!=owner_||!ammo_.SamePool(ammo)){
+            Abort();owner_=owner;ammo_=ammo;bound_=true;return true;
+        }
+        // A transfer awaiting acknowledgement owns its before/after boundary.
+        // Polling an intermediate native store cannot complete that command.
+        if(pending_.Valid())return true;
+        ammo_=ammo;
+        if(phase_!=Phase::Ready&&unit_.stock){
+            unit_.amount=(std::min)(unit_.amount,ammo_.reserve);
+            if(!unit_.amount&&unit_.fresh){phase_=Phase::Empty;unit_=Unit{};handHeld_=false;}
+        }
+        return true;
+    }
+    bool BeginExtraction(bool triggerDown){
+        if(!bound_||phase_!=Phase::Ready||triggerDown)return false;
+        phase_=Phase::Extracting;handHeld_=true;return true;
+    }
+    void CancelExtraction(){if(phase_==Phase::Extracting)Abort();}
+    bool FinishExtraction(){
+        if(phase_!=Phase::Extracting||pending_.Valid())return false;
+        Queue(Action::Unload,0);phase_=Phase::AwaitUnload;return true;
+    }
+    bool PickUpFresh(){
+        if(!bound_||phase_!=Phase::Empty||!ammo_.reserve||pending_.Valid())return false;
+        unit_.stock=ammo_.stock;unit_.type=ammo_.type;unit_.amount=(std::min)(ammo_.capacity,ammo_.reserve);
+        unit_.fresh=true;handHeld_=true;phase_=Phase::Held;return true;
+    }
+    bool BeginInsertion(){
+        if(phase_!=Phase::Held||!handHeld_||pending_.Valid())return false;
+        phase_=Phase::Inserting;return true;
+    }
+    bool WithdrawInsertion(){
+        if(phase_!=Phase::Inserting)return false;phase_=Phase::Held;return true;
+    }
+    bool FinishInsertion(){
+        if(phase_!=Phase::Inserting||pending_.Valid())return false;
+        handHeld_=false;
+        if(!unit_.amount){phase_=Phase::Ready;unit_=Unit{};return true;}
+        if(!ammo_.chamber){phase_=Phase::NeedsCycle;return true;}
+        Queue(Action::Load,unit_.amount);phase_=Phase::AwaitLoad;return true;
+    }
+    bool FinishCycle(){
+        if(phase_!=Phase::NeedsCycle||pending_.Valid()||!unit_.amount)return false;
+        Queue(Action::Load,unit_.amount);phase_=Phase::AwaitLoad;return true;
+    }
+    bool Stow(){
+        if(phase_!=Phase::Held&&phase_!=Phase::Inserting)return false;
+        unit_=Unit{};phase_=Phase::Empty;handHeld_=false;return true;
+    }
+    bool Acknowledge(const Ack& ack){
+        if(!pending_.Valid()||ack.owner!=pending_.owner||ack.sequence!=pending_.sequence)return false;
+        const auto command=pending_;pending_=Command{};
+        if(!ack.issued||!ack.verified||!Stable(ack.owner,ack.before)
+            ||!ack.before.Valid()||!ack.after.Valid()||!ack.before.SamePool(ack.after)
+            ||ack.before.Total()!=ack.after.Total()){
+            Abort();return false;
+        }
+        const auto before=ack.before,after=ack.after;
+        ammo_=after;
+        if(command.action==Action::Unload){
+            if(after.magazine||after.chamber!=before.chamber
+                ||std::uint64_t(after.reserve)!=std::uint64_t(before.reserve)+before.magazine){Abort();return false;}
+            unit_.stock=after.stock;unit_.type=after.type;unit_.amount=before.magazine;
+            unit_.fresh=false;phase_=Phase::Held;return true;
+        }
+        const auto loadedBefore=before.magazine+before.chamber,loadedAfter=after.magazine+after.chamber;
+        if(loadedAfter<loadedBefore||loadedAfter-loadedBefore>command.amount
+            ||before.reserve<after.reserve||before.reserve-after.reserve!=loadedAfter-loadedBefore){Abort();return false;}
+        phase_=Phase::Ready;unit_=Unit{};handHeld_=false;return true;
+    }
+};
+
+// Caller holds the runtime's short state lock. A copied command may be seen by
+// multiple HUD visits, but only the matching owner may claim it once.
+struct Mailbox {
+    Command command;
+    std::uint64_t claimed=0;
+    void Publish(const Command& value){command=value;}
+    void Clear(){command=Command{};}
+    bool Claim(const Owner& current,Command& out){
+        if(!command.Valid()||current!=command.owner||claimed==command.sequence)return false;
+        claimed=command.sequence;out=command;return true;
+    }
+};
+}

@@ -613,6 +613,7 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <MetroSharedBodyGrab Condition="'$(MetroSharedBodyGrab)'==''">true</MetroSharedBodyGrab>
     <MetroPhysicalThrowables Condition="'$(MetroPhysicalThrowables)'==''">true</MetroPhysicalThrowables>
     <MetroPhysicalNativeTrial Condition="'$(MetroPhysicalNativeTrial)'==''">false</MetroPhysicalNativeTrial>
+    <MetroManualReload Condition="'$(MetroManualReload)'==''">false</MetroManualReload>
     <MetroGasMaskCapture Condition="'$(MetroGasMaskCapture)'==''">false</MetroGasMaskCapture>
     <MetroChargerCancelTrace Condition="'$(MetroChargerCancelTrace)'==''">false</MetroChargerCancelTrace>
     <MetroHealingTrace Condition="'$(MetroHealingTrace)'==''">false</MetroHealingTrace>
@@ -672,6 +673,15 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(MetroPhysicalThrowables)'=='true'">
     <ClCompile><PreprocessorDefinitions>METRO_PHYSICAL_THROWABLES=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroManualReload)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_MANUAL_RELOAD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <Target Name="ValidateMetroManualReloadDependencies" BeforeTargets="PrepareForBuild" Condition="'$(MetroManualReload)'=='true'">
+    <Error Condition="'$(MetroControllerGripHands)'!='true' or '$(MetroWeaponHolster)'!='true' or '$(MetroPhysicalThrowables)'!='true' or '$(MetroGasMaskVisual)'!='true' or '$(MetroSharedBodyGrab)'!='true'" Text="MetroManualReload requires the existing grip hands, holster, physical throwables and shared visual-equipment paths." />
+  </Target>
+  <ItemDefinitionGroup Condition="'$(MetroManualReload)'=='true' and '$(MetroTestHarness)'=='true'">
+    <Link><ForceSymbolReferences>MetroManualReloadTrial;MetroManualReloadState;%(ForceSymbolReferences)</ForceSymbolReferences></Link>
   </ItemDefinitionGroup>
   <!-- Private boundary tests retain these cold entry points before the controller
        caller is connected. No test transport or per-frame diagnostics are added. -->

@@ -1,0 +1,68 @@
+#include "../ThirdParty/3Dmigoto/DirectX11/ManualReload.h"
+#include <cassert>
+#include <cstdio>
+using namespace ManualReload;
+static Owner OwnerOne(){Owner o;o.player=1;o.equipment=2;o.weapon=3;o.configuration=4;o.inventoryReference=5;o.epoch=6;return o;}
+static Ammo Rounds(unsigned mag,unsigned chamber,unsigned reserve){Ammo a;a.stock=7;a.magazine=mag;a.chamber=chamber;a.reserve=reserve;a.capacity=30;return a;}
+static Ack NativeAck(const Session& s,const Ammo& before,const Ammo& after){Ack a;a.owner=s.Identity();a.sequence=s.Pending().sequence;a.issued=a.verified=true;a.before=before;a.after=after;return a;}
+static void Remove(Session& s){
+    const auto before=s.NativeAmmo();assert(s.BeginExtraction(false));assert(s.BlocksFire());assert(s.FinishExtraction());
+    auto after=before;after.reserve+=after.magazine;after.magazine=0;
+    assert(s.Acknowledge(NativeAck(s,before,after)));assert(s.State()==Phase::Held);
+}
+int main(){
+    const auto owner=OwnerOne();
+    { // Actual tactical conservation and chamber preservation, including reuse.
+        Session s;assert(s.Observe(owner,Rounds(29,1,17)));assert(!s.BeginExtraction(true));Remove(s);
+        assert(s.Carried().amount==29&&!s.BlocksFire());assert(s.NativeAmmo().reserve==46);
+        assert(s.BeginInsertion());assert(s.FinishInsertion());const auto command=s.Pending();
+        assert(command.amount==29&&s.State()==Phase::AwaitLoad);
+        const auto ack=NativeAck(s,Rounds(0,1,46),Rounds(29,1,17));assert(s.Acknowledge(ack));
+        assert(!s.Acknowledge(ack));assert(!s.Busy()&&!s.HandHeld());
+    }
+    { // A remaining chamber can fire; reinsertion must then wait for cycling.
+        Session s;s.Observe(owner,Rounds(29,1,17));Remove(s);s.Observe(owner,Rounds(0,0,46));
+        assert(s.BlocksFire());assert(s.BeginInsertion()&&s.FinishInsertion());
+        assert(s.State()==Phase::NeedsCycle&&!s.Pending().Valid());assert(!s.FinishInsertion());
+        assert(s.FinishCycle());const auto command=s.Pending();assert(!s.FinishCycle());
+        assert(s.Pending().sequence==command.sequence);
+        assert(s.Acknowledge(NativeAck(s,Rounds(0,0,46),Rounds(28,1,17))));
+    }
+    { // Stowing is a visual/reservation release, never an additional refund.
+        Session s;s.Observe(owner,Rounds(7,1,5));Remove(s);assert(s.NativeAmmo().reserve==12);
+        assert(s.Stow()&&s.State()==Phase::Empty&&s.NativeAmmo().reserve==12);
+        assert(s.PickUpFresh()&&s.Carried().amount==12&&s.Carried().fresh);
+        assert(s.NativeAmmo().reserve==12);s.Abort();assert(s.NativeAmmo().reserve==12);
+    }
+    { // A native pool consumer can reduce a virtual unit; it cannot duplicate it.
+        Session s;s.Observe(owner,Rounds(0,1,9));Remove(s);s.Stow();s.PickUpFresh();
+        s.Observe(owner,Rounds(0,1,3));assert(s.Carried().amount==3);
+        s.BeginInsertion();s.FinishInsertion();assert(s.Pending().amount==3);
+        assert(s.Acknowledge(NativeAck(s,Rounds(0,1,3),Rounds(3,1,0))));
+    }
+    { // A command claims exactly once, against its complete current owner.
+        Session s;s.Observe(owner,Rounds(29,1,17));s.BeginExtraction(false);s.FinishExtraction();
+        Mailbox box;box.Publish(s.Pending());Command copy;auto other=owner;++other.epoch;
+        assert(!box.Claim(other,copy));assert(box.Claim(owner,copy));assert(!box.Claim(owner,copy));
+        const auto late=NativeAck(s,Rounds(29,1,17),Rounds(0,1,46));
+        s.Observe(other,Rounds(14,0,20));assert(!s.Acknowledge(late));assert(s.NativeAmmo().magazine==14);
+        s.BeginExtraction(false);s.FinishExtraction();box.Publish(s.Pending());assert(box.Claim(other,copy));
+    }
+    { // An unissued/expired request cannot be retried or credited as a transfer.
+        Session s;s.Observe(owner,Rounds(29,1,17));s.BeginExtraction(false);s.FinishExtraction();
+        auto ack=NativeAck(s,Rounds(29,1,17),Rounds(29,1,17));ack.issued=false;
+        assert(!s.Acknowledge(ack)&&!s.Pending().Valid()&&!s.Busy());assert(s.NativeAmmo().reserve==17);
+    }
+    { // Reject impossible acknowledgements without synthesizing a compensating write.
+        Session s;s.Observe(owner,Rounds(29,1,17));s.BeginExtraction(false);s.FinishExtraction();
+        assert(!s.Acknowledge(NativeAck(s,Rounds(29,1,17),Rounds(0,1,45))));
+        assert(!s.Pending().Valid()&&!s.Busy());
+        s.Observe(owner,Rounds(0,1,45));assert(s.NativeAmmo().reserve==45);
+    }
+    { // Type/stock replacement and tracking loss invalidate all transient ownership.
+        Session s;s.Observe(owner,Rounds(29,1,17));Remove(s);auto gold=Rounds(0,0,396);gold.type=3;gold.stock=8;
+        s.Observe(owner,gold);assert(!s.Busy()&&!s.HandHeld()&&!s.Pending().Valid());
+        s.Invalidate();assert(!s.Bound()&&!s.BeginExtraction(false));
+    }
+    std::puts("PASS: reload native acknowledgements, per-pool conservation, empty cycling, stow, stale-owner rejection and one-time command claims");
+}

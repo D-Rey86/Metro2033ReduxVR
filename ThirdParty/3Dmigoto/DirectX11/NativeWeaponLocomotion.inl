@@ -58,6 +58,9 @@ static void QuietVisualMovement(void* object) {
 static void Apply(void* hud,const void* parent,float turn) {
     if(SharedWeaponAdjustmentAllowed())QuietVisualMovement(hud);
     original(hud,parent,turn);
+#if defined(METRO_MANUAL_RELOAD)
+    ManualReloadNativeHudUpdate(hud);
+#endif
 }
 }
 

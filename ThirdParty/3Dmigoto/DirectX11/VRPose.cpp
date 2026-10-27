@@ -4,6 +4,9 @@
 #include "HealingRightGrip.h"
 #endif
 #include "VRPose.h"
+#if defined(METRO_MANUAL_RELOAD)
+#include "ManualReload.h"
+#endif
 #include "ControllerMenuAxes.h"
 #include "SharedWeaponCalibration.h"
 #include "WorldCollisionNative.h"
@@ -11226,6 +11229,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     static void InstallNativeWeaponLocomotion();
 #endif
+#if defined(METRO_MANUAL_RELOAD)
+    static void InstallManualReloadNative();
+    static void ManualReloadNativeHudUpdate(void* hud);
+#endif
 	void UpdateControllerInput()
 	{
 #if defined(METRO_ARTICULATED_HANDS)
@@ -11258,6 +11265,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         LoadGripCalibration();
         LoadSharedWeaponCalibration();
         InstallNativeWeaponLocomotion();
+#endif
+#if defined(METRO_MANUAL_RELOAD)
+        InstallManualReloadNative();
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
         PublishFingerInput(haveLeft,haveRight,left,right);
@@ -23187,6 +23197,9 @@ static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],uns
 #include "NativeWeaponPoseRuntime.inl"
 #include "NativeWeaponLocomotion.inl"
 #include "WorldCollisionRuntime.inl"
+#if defined(METRO_MANUAL_RELOAD)
+#include "ManualReloadNative.inl"
+#endif
 #endif
 
     bool GetLegacyWeaponRotationDelta(float out[9]);

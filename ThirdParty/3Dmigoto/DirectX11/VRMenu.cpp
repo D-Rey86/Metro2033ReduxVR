@@ -45,6 +45,7 @@ namespace {
 	// choice once at startup, just like resolution scale. Menu edits select the
 	// mode for the next process and never create a mixed visibility state.
 	bool sAppliedExpandedVisibility = true;
+	bool sAppliedManualReload = false;
 	// Metro's actual internal scene canvas.  The 2560x1421 value is a
 	// viewport used by some passes; the render targets and final downsample
 	// source are 3620x2009 at the native 1.00x setting.
@@ -288,6 +289,7 @@ void Save()
 		s.scopeForcedADS ? 1 : 0, s.scopeSensitivityMeters,
 		s.leftHandedMode ? 1 : 0,
 		s.swapAnalogSticks ? 1 : 0);
+	fprintf(f, "manual_reload=%d\n", s.manualReload ? 1 : 0);
 	fprintf(f, "turning=%d\nsnap_angle=%d\nreticle_enabled=%d\nammo_counter_enabled=%d\nhud_size=%.4f\n",
 		(int)s.turning, s.snapAngle, s.reticleEnabled ? 1 : 0,
 		s.ammoCounterEnabled ? 1 : 0, s.hudSize);
@@ -375,6 +377,7 @@ void Initialize()
 		ReadBool(f, "brightness_correction", &sSettings.brightnessCorrection);
 		ReadBool(f, "expanded_visibility", &sSettings.expandedVisibility);
 		ReadBool(f, "gamepad_mode", &sSettings.gamepadMode);
+		ReadBool(f, "manual_reload", &sSettings.manualReload);
 		ReadBool(f, "disable_gamepad_right_y", &sSettings.disableGamepadRightY);
 		ReadBool(f, "scope_forced_ads", &sSettings.scopeForcedADS);
 		ReadFloat(f, "scope_sensitivity_meters", &sSettings.scopeSensitivityMeters);
@@ -418,6 +421,7 @@ void Initialize()
 	LogInfo("VR resolution: startup scale latched=%.4f preset=%d\n",
 		sAppliedResolutionScale, sSettings.resolutionPreset);
 	sAppliedExpandedVisibility = sSettings.expandedVisibility;
+	sAppliedManualReload = sSettings.manualReload;
 	LogInfo("VR visibility: startup expanded mode latched=%d\n",
 		sAppliedExpandedVisibility ? 1 : 0);
 	if (retiredGamepadModeWasSaved || retiredLeftHandedModeWasSaved) {
@@ -440,6 +444,19 @@ bool ExpandedVisibilityActive()
 {
 	Initialize();
 	return sAppliedExpandedVisibility;
+}
+bool ManualReloadActive()
+{
+	Initialize();
+#if defined(METRO_MANUAL_RELOAD)
+	return sAppliedManualReload;
+#else
+	return false;
+#endif
+}
+bool ManualReloadChangePending()
+{
+	Initialize();return sSettings.manualReload != sAppliedManualReload;
 }
 bool ExpandedVisibilityChangePending()
 {
@@ -620,6 +637,7 @@ void ResetCurrentCategory()
 		break;
 	case 1:
 		sSettings.gamepadMode = defaults.gamepadMode;
+		sSettings.manualReload = defaults.manualReload;
 		sSettings.disableGamepadRightY = defaults.disableGamepadRightY;
 		sSettings.scopeForcedADS = defaults.scopeForcedADS;
 		sSettings.scopeSensitivityMeters = defaults.scopeSensitivityMeters;

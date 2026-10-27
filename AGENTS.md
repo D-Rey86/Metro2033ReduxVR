@@ -21,6 +21,11 @@ supersedes older requests in investigation notes to continue Next-Gen.
   game/private SteamVR sessions are closed. C25 and original profiles/settings
   passed preservation checks; see the investigation's closeout and ignored
   `Builds/native-reload-20261027/final-preservation-20261027.json` receipt.
+  Dustin then explicitly corrected that premature stopping point. Continue
+  implementation and autonomous verification; read
+  `docs/MANUAL_RELOADING_IMPLEMENTATION_2026-10-27.md`. A separate private
+  controller fixture and Defense clone are in progress. C25 is still installed;
+  do not mistake the research closeout for a current stopped-session claim.
 - Next-Gen is parked indefinitely at Dustin's request. Do not resume it without
   his explicit instruction. Preserve its branch, archive tag, stashes, ignored
   Builds evidence, standalone launchers, profiles and installed copies.
