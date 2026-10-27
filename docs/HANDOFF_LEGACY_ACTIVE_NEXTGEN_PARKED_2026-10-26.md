@@ -152,6 +152,22 @@ archive checksums, content/readback validation, branch/source identifiers and
 launcher/config checks. Consult that receipt rather than assuming this planned
 path alone proves a successful archive.
 
+Closeout verification completed October 26: all **139,135 files** passed archive
+readback against their source SHA256 hashes, including 1,545 hardlink aliases.
+Logical source size: 82,123,550,006 bytes. Compressed archive: 30,690,766,625 bytes
+(about 28.6 GiB). Archive SHA256:
+`D7DEBABC314B03B2F54C065095C6D62D474E5FD8562F1177D1DF8D9FA04C10F3`.
+The source bundle was independently restored into a mirror and passed Git object
+validation. Legacy runtime/source folders match C25 main; only five administrative
+documentation files differ. No new runtime acceptance is claimed by these checks.
+
+The archive preserves the pre-closeout `START HERE.txt` snapshot as evidence.
+The final parked/Legacy notes are separately saved as `metadata/START-HERE-final.txt`
+and installed at the live experiments root; use those newer notes after restoring.
+Windows pnpm directory-junction targets are preserved in
+`metadata/windows-junctions.json`; inspect the package README before restoring
+that diagnostic dependency layout from materialized archive directories.
+
 - `source-all-refs.bundle`: all local source branches/tags and pinned stashes;
   also retains the full Legacy history. No push or public upload.
 - `nextgen-preservation.tar.zst`: ignored Next-Gen Builds tree, the entire
