@@ -16,6 +16,14 @@ struct Frame {
 static SRWLOCK lock=SRWLOCK_INIT;
 static Profile profile;
 static Frame frame;
+// The gun's affine is supplied by the existing C25 calculation before the
+// left-hand draw. No extra controller calculation or native query is issued.
+struct Early {
+    Owner owner;unsigned affineFrame=~0u,handFrame=~0u,lateFrame=~0u;
+    float affine[12]={},usedAffine[12]={},nativeGun[12]={},portEye[12]={},rawHandEye[12]={},latePortEye[12]={},lateNativeGun[12]={};
+    bool affineValid=false,valid=false;
+};
+static Early early;
 #if defined(METRO_TEST_HARNESS)
 static bool trialHeld=false;
 static Owner trialOwner;
@@ -67,6 +75,14 @@ static bool World(const BYTE* hud,float out[12]){
         return MountFinite(out,12);
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
+static void NoteLate(const Frame& next){
+    float port[12];MountMultiply(G->vrViewCorrection3x4,next.seatedMagazine,port);
+    AcquireSRWLockExclusive(&lock);
+    if(early.valid&&early.owner==next.owner&&early.handFrame==next.frame){
+        early.lateFrame=next.frame;memcpy(early.latePortEye,port,48);memcpy(early.lateNativeGun,next.nativeGun,48);
+    }
+    ReleaseSRWLockExclusive(&lock);
+}
 static bool MatchPalette(const Profile& p,unsigned indices,const float* palette,unsigned count){
     const unsigned bones=ManualReloadVisual::Bones(indices);
     if(!bones||count<4+bones*12||count>1024)return false;
@@ -112,8 +128,45 @@ static bool BeginFrame(const Profile& p,
         }else result.hide=phase==Phase::Held||phase==Phase::AwaitUnload||phase==Phase::Inserting;
     }
     if(!ManualReloadVisual::MagazineDelta(submittedParent,result.gunFromMagazine,result.targetMagazine,result.delta))return false;
-    result.valid=true;return true;
+    result.valid=true;NoteLate(result);return true;
 }
+}
+
+void NoteManualReloadGunAffine(const float firstEyeAffine[12]){
+    using namespace ManualReloadRenderRuntime;
+    if(!VRMenu::ManualReloadActive()||!MountFinite(firstEyeAffine,12))return;
+    ManualReloadRuntime::NativeState native;bool valid=false;
+    AcquireSRWLockShared(&ManualReloadRuntime::lock);native=ManualReloadRuntime::shared.native;
+    valid=ManualReloadRuntime::shared.nativeValid;ReleaseSRWLockShared(&ManualReloadRuntime::lock);
+    if(!valid||!native.allowed||!ManualReloadRuntime::FastOwner(reinterpret_cast<void*>(native.owner.weapon)))return;
+    AcquireSRWLockExclusive(&lock);
+    if(early.owner!=native.owner)early=Early{};
+    early.owner=native.owner;early.affineFrame=G->frame_no;early.affineValid=true;memcpy(early.affine,firstEyeAffine,48);
+    ReleaseSRWLockExclusive(&lock);
+}
+void NoteManualReloadHand(const float eyeFromHand[12]){
+    using namespace ManualReloadRenderRuntime;
+    if(!VRMenu::ManualReloadActive()||!G->vrCachedViewValid||!MountFinite(eyeFromHand,12))return;
+    Early current;AcquireSRWLockShared(&lock);current=early;ReleaseSRWLockShared(&lock);
+    if(!current.affineValid||current.affineFrame!=G->frame_no||current.handFrame==G->frame_no)return;
+    ManualReloadRuntime::NativeState native;bool valid=false;
+    AcquireSRWLockShared(&ManualReloadRuntime::lock);native=ManualReloadRuntime::shared.native;
+    valid=ManualReloadRuntime::shared.nativeValid;ReleaseSRWLockShared(&ManualReloadRuntime::lock);
+    if(!valid||native.owner!=current.owner||!native.allowed
+        ||!ManualReloadRuntime::FastOwner(reinterpret_cast<void*>(native.owner.weapon)))return;
+    const auto p=CurrentProfile(native.owner,native.hud);if(!p.valid)return;
+    float inverse[12],view[12],gunWorld[12],magWorld[12],nativeMag[12];
+    if(!MountInverse(G->vrViewCorrection3x4,inverse)||!World(p.hud,gunWorld)||!World(p.magazineHud,magWorld))return;
+    // C25's native chart is C0^-1 * cached view. The published affine already
+    // includes the accepted mesh scale and first-eye offset. The hand and port
+    // can therefore share eye-chart coordinates without an approximate mount.
+    MountMultiply(inverse,G->vrCachedView3x4,view);
+    MountMultiply(view,gunWorld,current.nativeGun);MountMultiply(view,magWorld,nativeMag);
+    MountMultiply(current.affine,nativeMag,current.portEye);
+    if(!MountFinite(current.portEye,12)||!MountFinite(current.nativeGun,12))return;
+    memcpy(current.usedAffine,current.affine,48);memcpy(current.rawHandEye,eyeFromHand,48);
+    current.handFrame=G->frame_no;current.lateFrame=~0u;current.valid=true;
+    AcquireSRWLockExclusive(&lock);early=current;ReleaseSRWLockExclusive(&lock);
 }
 
 bool PrepareManualReloadPalette(unsigned indices,unsigned eye,unsigned long long vertexShader,unsigned long long pixelShader,
@@ -166,6 +219,15 @@ void ObserveManualReloadRigid(unsigned indices,unsigned eye,unsigned long long v
 }
 
 #if defined(METRO_TEST_HARNESS)
+extern "C" bool MetroManualReloadEarlyState(std::uint64_t* out,unsigned words){
+    using namespace ManualReloadRenderRuntime;if(!out||words<80)return false;
+    AcquireSRWLockShared(&lock);const auto e=early;ReleaseSRWLockShared(&lock);
+    memset(out,0,80*sizeof(*out));out[0]=e.valid?1u:0u;out[1]=e.handFrame;out[2]=e.affineFrame;out[3]=e.lateFrame;
+    out[4]=e.owner.weapon;out[5]=e.owner.epoch;
+    const float* arrays[]={e.usedAffine,e.portEye,e.rawHandEye,e.latePortEye,e.lateNativeGun,e.nativeGun};
+    for(unsigned a=0;a<6;++a)for(unsigned i=0;i<12;++i){std::uint32_t bits=0;memcpy(&bits,arrays[a]+i,4);out[6+a*12+i]=bits;}
+    return true;
+}
 extern "C" bool MetroManualReloadVisualTrial(unsigned action){
     using namespace ManualReloadRenderRuntime;
     if(action==1){AcquireSRWLockExclusive(&lock);trialHeld=false;ReleaseSRWLockExclusive(&lock);return true;}

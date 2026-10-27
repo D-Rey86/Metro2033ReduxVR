@@ -760,6 +760,8 @@ namespace VRPose {
     bool PreparePneumaticPumpHandPalette(unsigned indices,float* palette,unsigned count);
     bool IsPneumaticPumpActive();
 #if defined(METRO_MANUAL_RELOAD)
+    void NoteManualReloadGunAffine(const float firstEyeAffine[12]);
+    void NoteManualReloadHand(const float eyeFromHand[12]);
     bool PrepareManualReloadPalette(unsigned indices,unsigned eye,unsigned long long vertexShader,unsigned long long pixelShader,
         float* palette,unsigned count,const float nativeParent[12],const float submittedParent[12]);
     bool PrepareManualReloadRigid(unsigned indices,unsigned long long vertexShader,unsigned long long pixelShader,

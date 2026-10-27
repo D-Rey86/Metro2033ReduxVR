@@ -17716,6 +17716,11 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                     NativeVisualReplay::MountMultiply(correction,legacy,affine);mounted=true;
                 }
                 if(mounted){
+#if defined(METRO_MANUAL_RELOAD)
+                    // Publish the exact already-computed C25 result. The reload
+                    // guide must not recalculate controller placement or queries.
+                    VRPose::NoteManualReloadGunAffine(affine);
+#endif
                     float* rows[3]={p.d0,p.d1,p.d2};
                     for(unsigned r=0;r<3;++r){
                         for(unsigned c=0;c<3;++c)rows[r][c]=affine[r*4+c];
@@ -24125,6 +24130,9 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
                 const unsigned family=collisionFamily<4?collisionFamily:prologueSkeleton?3u:lateVisibleSkeleton?2u:0u;
                 float bounds[6],delta[12];
+#if defined(METRO_MANUAL_RELOAD)
+                VRPose::NoteManualReloadHand(desiredInstance);
+#endif
                 if(VRPose::GetWorldHandBounds(family,true,palette.data(),unsigned(palette.size()),bounds)
                     &&VRPose::ConstrainWorldHandInEyeChart(true,desiredInstance,bounds,HealingVisual::ModelFromGrip(),family,delta)){
                     float correctedWatch[12];NativeVisualReplay::MountMultiply(delta,desiredWatchInstance,correctedWatch);

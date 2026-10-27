@@ -218,3 +218,36 @@ design. The charging-handle stroke remains the independently measured
 collision ownership, interruption and matched runtime/performance acceptance
 still require implementation and autonomous verification before a feature
 candidate can be handed over.
+
+## MR04 early port coordinates
+
+MR04 copies C25's already calculated first-eye gun affine and records the raw
+left-hand eye-chart instance before collision. It reconstructs the early
+magazine port from the qualified native HUD transforms and existing cached
+view/correction. It does not move either hand, alter input, or issue another
+controller calculation or collision query.
+
+Private DLL SHA256:
+`6372c1053052148c74f77fbd461273ddbc5ae9f0609e5454ae337105f80085b3`.
+`mr04-early-port-01.jsonl` contains 1,000 cold cached snapshots. Of these, 998
+include a completed matching hand/gun frame. Early port versus actual later
+draw differs by at most `7.66e-6` native units; reconstructed versus actual
+native gun parent differs by at most `7.63e-6`. Rotation agrees within float
+roundoff. This is consistent with the large-world float cancellation already
+visible in the native HUD values. The coordinates are suitable for a shared
+guide; this is not physical interaction acceptance.
+
+Additional passive MR03 binding samples (`mr03-native-binding-07.jsonl`) cover
+the Defense checkpoint's Armory hand family: 900 complete records, zero errors.
+The actual native hand and gun instance parents are byte-identical. The
+attachment's joint basis includes a separate approximately 90-degree bind
+correction; do not replace the live attachment relationship with joint 49's
+first matrix or an assumed axis rotation. The earlier probe 06 recorded no
+rows because its normal-hand-only filter did not include this clothing family.
+
+The task-owned MR03 process ignored a normal close request and was closed
+before MR04 installation. Windows briefly retained its DLL mapping, so the
+first copy was refused; the launcher's candidate hash guard rejected that
+attempt. After the mapping released, the exact sealed MR04 hash was installed
+and independently verified before its successful isolated launch. Both prior
+DLL/settings and the failed attempt's evidence are preserved.
