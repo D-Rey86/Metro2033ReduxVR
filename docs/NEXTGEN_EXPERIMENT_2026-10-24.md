@@ -1,5 +1,17 @@
 # Next-Gen experiment — October 24, 2026
 
+## Parked indefinitely — user headset rendering acceptance failed, October 26
+
+Dustin asked to return to Legacy and preserve this experiment for a possible
+future return. Do not continue this checklist autonomously. Read
+[the current parking/Legacy handoff](HANDOFF_LEGACY_ACTIVE_NEXTGEN_PARKED_2026-10-26.md).
+NG55 looked blurry with substantial pop-in/out in Dustin's brief headset test.
+Rendering is incomplete. Earlier "core rendering passes" statements below mean
+specific historical simulator checks, not successful headset/culling acceptance.
+The blur's root cause is unresolved; broader Legacy visibility bypasses are not
+fully ported. Those blocking rendering issues take priority if explicitly resumed.
+NG56 right-hand work remains saved, unaccepted and not installed.
+
 ## NG55 empty-primary lighter checkpoint - October 26
 
 NG55 restores the same independent native lighter path used by C25 when the

@@ -1,3 +1,13 @@
+## Current direction — Legacy active; Next-Gen parked, 2026-10-26
+
+Start with [the Legacy continuation and Next-Gen preservation handoff](HANDOFF_LEGACY_ACTIVE_NEXTGEN_PARKED_2026-10-26.md).
+Dustin parked Next-Gen indefinitely and asked to continue Legacy. The active
+Legacy branch is `codex/legacy-maintenance`, based on the C25 `main` release.
+Next-Gen source/evidence are preserved separately; do not resume without a new
+explicit request. NG55 failed brief physical-headset rendering acceptance with
+blur and substantial pop-in/out. Earlier claims that rendering was complete
+overstated simulator evidence. Preserve the user's testing session.
+
 ## Accepted C24 / C25 weapon collision release closeout — 2026-10-24
 
 Start with [the detailed October 24 release handoff](HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md).

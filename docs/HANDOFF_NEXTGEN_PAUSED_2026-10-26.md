@@ -1,5 +1,13 @@
 # Next-Gen experiment paused — 2026-10-26
 
+**Superseded status:** Dustin subsequently tested NG55, reported blur and heavy
+world pop-in/out, and parked Next-Gen indefinitely to continue Legacy. Rendering
+acceptance failed. Read `HANDOFF_LEGACY_ACTIVE_NEXTGEN_PARKED_2026-10-26.md` first.
+The native right-hand diagnosis below remains evidence for a possible future
+return; it is no longer the active work priority. Do not resume without a new
+explicit request. Earlier "accepted" NG55 language means simulator checkpoint
+only, not Dustin's physical-headset or full rendering acceptance.
+
 Paused at Dustin's explicit request. Do not resume autonomous work until asked.
 Branch: `codex/nextgen-experimental`. Nothing published.
 
