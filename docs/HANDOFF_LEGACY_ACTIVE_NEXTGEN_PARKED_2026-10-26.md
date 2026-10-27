@@ -27,6 +27,13 @@ No Next-Gen C++ changes, shader changes, tests, or runtime hooks are merged into
 `main` itself stays at the C25 release. No new build or game deployment is needed
 for this administrative branch transition.
 
+Switching Git branches does not rebuild ignored/generated output directories.
+Those shared output folders may still contain Next-Gen trial binaries. Do not
+deploy a DLL merely because it is the newest build output after the switch.
+Use the archived C25 pair for recovery, or produce and seal a fresh Legacy build
+from this branch for a future implementation task. No new candidate is installed
+by parking; the independently installed Legacy DLL remains C25.
+
 Dustin physically accepted C24's gameplay feel; C25 retains that implementation
 and removes temporary diagnostics. C25 had build/static/native-library checks,
 not a separate physical-headset acceptance run. Its DLL is

@@ -18,6 +18,9 @@ supersedes older requests in investigation notes to continue Next-Gen.
 - Steam's own game version and the two independent desktop-shortcut copies
   are separate. Check the executable; do not infer Steam Legacy from C25's DLL.
 - `C:/Projects` is a junction to `D:/Projects`, not an independent backup.
+- Git switching does not rebuild shared ignored output folders. They may still
+  contain Next-Gen trial DLLs. Use the sealed C25 recovery pair or build/seal a
+  fresh Legacy candidate; never deploy an output based only on its timestamp.
 - Do not launch apps, close a user test session, publish, delete backups or
   change runtime settings as part of reading this handoff. Follow current user
   authorization and desktop-presence rules.
