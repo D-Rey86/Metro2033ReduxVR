@@ -17,7 +17,24 @@ static Asset* last=nullptr;
 static ComPtr<ID3D11Buffer> springIndices;
 static ID3D11Device1* preparedDevice=nullptr;
 static constexpr UINT SpringIndexCount=2418;
-static HRESULT Initialize(ID3D11Device1* device,const wchar_t* path){
+static HRESULT LoadFreshPoses(const wchar_t* path){
+    FILE* file=nullptr;if(!path||_wfopen_s(&file,path,L"rb")||!file)return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+    std::array<unsigned char,144> header{};
+    std::unique_ptr<ReloadMagazineAppearance::FreshPoses> data(new(std::nothrow) ReloadMagazineAppearance::FreshPoses);
+    if(!data){fclose(file);return E_OUTOFMEMORY;}
+    const bool complete=fread(header.data(),sizeof(header),1,file)==1
+        &&fread(data.get(),sizeof(*data),1,file)==1&&fgetc(file)==EOF;fclose(file);
+    if(!complete||memcmp(header.data(),"MRFRESH1",8)
+        ||memcmp(header.data()+16,"dbaefd7e6389920d8d4ef7e9f45cf6e8c781971ede26f8e58f2558de53a4bed8",64)
+        ||memcmp(header.data()+80,"183ef65212e351c55a2832c3f3c8b04616b153697913d33b1e27683163f14e15",64))return E_INVALIDARG;
+    std::uint64_t fingerprint=14695981039346656037ull,expected=0;memcpy(&expected,header.data()+8,8);
+    const auto* bytes=reinterpret_cast<const unsigned char*>(data.get());
+    for(unsigned i=0;i<sizeof(*data);++i){fingerprint^=bytes[i];fingerprint*=1099511628211ull;}
+    if(fingerprint!=expected)return E_INVALIDARG;
+    for(const auto& pose:data->bones)for(const auto& bone:pose)for(float value:bone)if(!std::isfinite(value))return E_INVALIDARG;
+    return VRPose::SetReloadFreshPoses(data.get())?S_OK:E_OUTOFMEMORY;
+}
+static HRESULT Initialize(ID3D11Device1* device,const wchar_t* path,const wchar_t* freshPath){
     if(preparedDevice==device&&springIndices)return S_OK;
     if(!device||!path)return E_INVALIDARG;
     FILE* file=nullptr;if(_wfopen_s(&file,path,L"rb")||!file)return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
@@ -31,7 +48,8 @@ static HRESULT Initialize(ID3D11Device1* device,const wchar_t* path){
     if(fingerprint!=0x6481503331535636ull)return E_INVALIDARG;
     D3D11_BUFFER_DESC desc{};desc.ByteWidth=sizeof(data);desc.Usage=D3D11_USAGE_IMMUTABLE;desc.BindFlags=D3D11_BIND_INDEX_BUFFER;
     D3D11_SUBRESOURCE_DATA initial{};initial.pSysMem=data.data();ComPtr<ID3D11Buffer> candidate;
-    const auto result=device->CreateBuffer(&desc,&initial,candidate.GetAddressOf());
+    auto result=device->CreateBuffer(&desc,&initial,candidate.GetAddressOf());
+    if(SUCCEEDED(result))result=LoadFreshPoses(freshPath);
     if(SUCCEEDED(result)){springIndices=candidate;preparedDevice=device;}return result;
 }
 static Asset* Find(std::uint64_t lifetime,std::uintptr_t identity){

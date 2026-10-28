@@ -26,6 +26,7 @@ static ManualReloadHandling::Handling handling;
 static ManualReloadHandling::Sample handlingSample;
 static unsigned handlingFrame=~0u;
 static ReloadMagazineAppearance::Snapshot currentAppearance,heldAppearance;
+static std::unique_ptr<ReloadMagazineAppearance::FreshPoses> freshPoses;
 static Owner appearanceOwner;
 static unsigned appearanceFrames[3]={~0u,~0u,~0u};
 static std::uint64_t contentsReadyLifetime=0;
@@ -33,7 +34,7 @@ static std::uintptr_t contentsReadyAsset=0;
 static unsigned contentsReadyMask=0;
 static bool ContentsReady(const Owner& owner){
     AcquireSRWLockShared(&lock);
-    const bool ready=appearanceOwner==owner&&currentAppearance.mask==7
+    const bool ready=freshPoses&&appearanceOwner==owner&&currentAppearance.mask==7
         &&contentsReadyMask==7&&contentsReadyLifetime==owner.lifetime&&contentsReadyAsset==currentAppearance.asset;
     ReleaseSRWLockShared(&lock);return ready;
 }
@@ -448,9 +449,27 @@ bool PrepareManualReloadPalette(unsigned indices,unsigned eye,unsigned long long
 }
 bool GetReloadContentsSnapshot(bool held,ReloadMagazineAppearance::Snapshot* out){
     using namespace ManualReloadRenderRuntime;if(!out)return false;
+    unsigned freshAmount=0;bool fresh=!held;ManualReload::Owner freshOwner;
+    if(!held){AcquireSRWLockShared(&ManualReloadRuntime::lock);
+        const auto& state=ManualReloadRuntime::shared;
+        freshAmount=(std::min)(state.native.ammo.capacity,state.native.ammo.reserve);
+        freshOwner=state.native.owner;
+        const bool valid=state.nativeValid&&state.native.ammo.capacity==30;
+        ReleaseSRWLockShared(&ManualReloadRuntime::lock);if(!valid||!freshAmount)return false;}
     AcquireSRWLockShared(&lock);const auto& source=held?heldAppearance:currentAppearance;
-    const bool valid=source.mask==7&&source.lifetime==CurrentManualReloadEngineLifetime();
-    if(valid)*out=source;ReleaseSRWLockShared(&lock);return valid;
+    bool valid=source.mask==7&&source.lifetime==CurrentManualReloadEngineLifetime()
+        &&(held||appearanceOwner==freshOwner);
+    if(held){fresh=handling.Carried().fresh;freshAmount=handling.Carried().amount;}
+    if(valid){*out=source;if(fresh)valid=freshPoses&&ReloadMagazineAppearance::ApplyFresh(*freshPoses,freshAmount,*out);}
+    ReleaseSRWLockShared(&lock);return valid;
+}
+bool SetReloadFreshPoses(const ReloadMagazineAppearance::FreshPoses* poses){
+    if(!poses)return false;
+    std::unique_ptr<ReloadMagazineAppearance::FreshPoses> copy(new(std::nothrow) ReloadMagazineAppearance::FreshPoses(*poses));
+    if(!copy)return false;
+    AcquireSRWLockExclusive(&ManualReloadRenderRuntime::lock);
+    ManualReloadRenderRuntime::freshPoses=std::move(copy);
+    ReleaseSRWLockExclusive(&ManualReloadRenderRuntime::lock);return true;
 }
 bool GetReloadContentsIdentity(unsigned slot,std::uint64_t* lifetime,std::uintptr_t* asset){
     using namespace ManualReloadRenderRuntime;if(slot>=3||!lifetime||!asset)return false;

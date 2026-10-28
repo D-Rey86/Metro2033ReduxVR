@@ -64,7 +64,7 @@
 #if defined(METRO_MANUAL_RELOAD)
     if(ready&&device&&VRMenu::ManualReloadActive()&&!attemptedPouch){
         attemptedPouch=true;
-        wchar_t geometry[MAX_PATH],shaders[MAX_PATH],recipes[MAX_PATH];
+        wchar_t geometry[MAX_PATH],shaders[MAX_PATH],recipes[MAX_PATH],fresh[MAX_PATH];
         HRESULT pouchResult=E_INVALIDARG;
         if(BuildVisualChargerPath(L"manual-reload\\pouch",geometry)
             &&BuildVisualChargerPath(L"cached-native-charger\\shaders",shaders)
@@ -73,8 +73,9 @@
                 ReloadPouchGeometry::VertexCount,ReloadPouchGeometry::IndexCount,reloadPouch);
             if(SUCCEEDED(pouchResult)&&BuildVisualChargerPath(L"manual-reload\\magazine",geometry))
                 pouchResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,676,2184,reloadMagazine);
-            if(SUCCEEDED(pouchResult)&&BuildVisualChargerPath(L"manual-reload\\contents\\spring-indices.bin",geometry))
-                pouchResult=ReloadContentsReplay::Initialize(device.Get(),geometry);
+            if(SUCCEEDED(pouchResult)&&BuildVisualChargerPath(L"manual-reload\\contents\\spring-indices.bin",geometry)
+                &&BuildVisualChargerPath(L"manual-reload\\contents\\fresh-poses.bin",fresh))
+                pouchResult=ReloadContentsReplay::Initialize(device.Get(),geometry,fresh);
         }
         VRPose::SetReloadPouchVisualReady(SUCCEEDED(pouchResult));
         LogInfo("Reload pouch visuals: asset initialization %08X\n",unsigned(pouchResult));
@@ -164,7 +165,10 @@
                     memcpy(instance,pouchParent,12*sizeof(float));
                     passed=reloadPouch->ForReplay(0)->ReplayStereo(context,eyes);
                     if(passed&&pouchFresh){memcpy(instance,pouchMagazineParent,12*sizeof(float));
-                        passed=reloadMagazine->ForReplay(0)->ReplayStereo(context,eyes);}
+                        passed=reloadMagazine->ForReplay(0)->ReplayStereo(context,eyes);
+                        ReloadMagazineAppearance::Snapshot appearance;
+                        if(passed&&VRPose::GetReloadContentsSnapshot(false,&appearance))
+                            passed=ReloadContentsReplay::Replay(context,appearance,eyes);}
                 }
                 if(passed&&reloadMagazine){
                     // Same world projection, stereo surfaces and depth result.

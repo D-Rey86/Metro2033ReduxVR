@@ -48,9 +48,11 @@ int main(){
         assert(h.State()==Mode::Carry&&s.Pending().action==Action::Unload);
         AckNative(s,AmmoValue(0,1,46));assert(s.State()==Phase::Held);
         HandAtMagazine(c,h,c.sample.seat);c.now+=100;CompleteSample(c,Evaluate(h,c));
-        assert(h.Update(c,s)==Cue::None&&s.State()==Phase::Held); // no capture while held
-        c.grip=false;assert(h.Update(c,s)==Cue::Seat);assert(s.State()==Phase::AwaitLoad);
-        AckNative(s,AmmoValue());assert(!h.Consumes());c.now+=200;c.grip=false;h.Update(c,s);assert(!h.Consumes()&&s.State()==Phase::Ready);
+        assert(h.Update(c,s)==Cue::None&&s.State()==Phase::Held); // original must clear first
+        float away[12];std::memcpy(away,c.sample.seat,48);away[3]+=.1f;HandAtMagazine(c,h,away);assert(h.Update(c,s)==Cue::None);
+        HandAtMagazine(c,h,c.sample.seat);c.sample.magazine[7]-=.05f;
+        assert(h.Update(c,s)==Cue::Seat&&c.grip);assert(s.State()==Phase::AwaitLoad);
+        AckNative(s,AmmoValue());assert(h.Consumes());c.now+=200;c.grip=false;h.Update(c,s);assert(!h.Consumes()&&s.State()==Phase::Ready);
     }
     {
         Handling h;Session s;s.Observe(OwnerValue(),AmmoValue());auto c=Initial();Grab(h,c,s);
@@ -69,8 +71,7 @@ int main(){
         auto c=Initial();std::memcpy(c.sample.rawReference,c.sample.supply,48);c.sample.rawReference[7]-=.11f;c.sample.rawReference[11]+=.035f;std::memcpy(c.sample.visibleReference,c.sample.rawReference,48);
         Grab(h,c,s);assert(s.State()==Phase::Held&&s.Carried().amount==30&&s.NativeAmmo().reserve==46&&!s.Pending().Valid());
         HandAtMagazine(c,h,c.sample.seat);c.now+=100;CompleteSample(c,Evaluate(h,c));
-        assert(h.Update(c,s)==Cue::None&&s.State()==Phase::Held);c.grip=false;
-        assert(h.Update(c,s)==Cue::Seat);assert(s.State()==Phase::NeedsCycle&&!s.Pending().Valid());
+        assert(h.Update(c,s)==Cue::Seat&&c.grip);assert(s.State()==Phase::NeedsCycle&&!s.Pending().Valid());
         c.grip=false;c.now+=200;h.Update(c,s);Identity(c.sample.boltHome);c.sample.boltHome[3]=.04f;c.sample.boltHome[7]=.02f;c.sample.boltHome[11]=-.03f;c.sample.boltValid=true;
         std::memcpy(c.sample.rawReference,c.sample.boltHome,48);std::memcpy(c.sample.visibleReference,c.sample.rawReference,48);c.grip=true;assert(h.Update(c,s)==Cue::Grab);assert(h.State()==Mode::Bolt);
         c.now+=100;c.sample.rawReference[11]-=ManualReloadGuide::BoltTravel;CompleteSample(c,Evaluate(h,c));c.sample.guideVisible=false;assert(h.Update(c,s)==Cue::None);
@@ -136,6 +137,7 @@ int main(){
         Handling h;Session s;auto c=Initial();s.Observe(c.owner,AmmoValue());Grab(h,c,s);AckNative(s,AmmoValue(0,1,46));h.Update(c,s);const auto unit=s.Carried();const auto original=c.owner;
         auto other=original;other.weapon=33;auto foreign=AmmoValue(14,1,6);foreign.stock=99;s.Observe(other,foreign);c.owner=other;c.retainedUnit=unit;c.carryEnabled=true;c.enabled=false;
         assert(h.Update(c,s)==Cue::None&&h.HasMagazine());auto returned=original;++returned.viewGeneration;s.Observe(returned,AmmoValue(0,1,46));assert(s.RestoreEmptyMagazine());c.owner=returned;c.enabled=true;
+        float clear[12];std::memcpy(clear,c.sample.seat,48);clear[3]+=.1f;HandAtMagazine(c,h,clear);assert(h.Update(c,s)==Cue::None);
         HandAtMagazine(c,h,c.sample.seat);c.grip=false;assert(h.Update(c,s)==Cue::Seat&&s.State()==Phase::AwaitLoad&&s.Pending().amount==29&&s.Pending().owner==returned);
         AckNative(s,AmmoValue());assert(s.NativeAmmo().Total()==47);
     }
@@ -157,5 +159,22 @@ int main(){
         std::memcpy(c.sample.visibleReference,c.sample.supply,48);c.sample.visibleReference[7]-=.11f;c.sample.visibleReference[11]+=.035f;std::memcpy(c.sample.rawReference,c.sample.visibleReference,48);c.now+=10;c.grip=true;
         assert(h.Update(c,s)==Cue::Grab&&h.HasMagazine()&&s.Carried().fresh);
     }
-    std::puts("PASS: grip edges, no trigger steal, free extraction in every direction, arbitrary carry rotation, one native unload, delayed acknowledgement, tactical/empty sequences, release-only socket seating, collision-gated cycling, scaled grasp and exact blend endpoints");
+    { // Approved physical snap volume, independent of palm radius and mesh scale.
+        const auto identity=HandFingerPose::Identity();
+        for(float units:{.25f,.5f,1.f,2.f,4.f})for(float meshScale:{.5f,1.f,2.f}){
+            float seat[12],magazine[12];std::memcpy(seat,identity.m,48);seat[0]=seat[5]=seat[10]=meshScale;
+            for(unsigned axis=0;axis<3;++axis)for(float direction:{-1.f,1.f}){
+                std::memcpy(magazine,seat,48);magazine[axis*4+3]=direction*.0599f*units;assert(InSocket(seat,magazine,units));
+                magazine[axis*4+3]=direction*.0601f*units;assert(!InSocket(seat,magazine,units));
+            }
+            for(float degrees:{59.9f,60.1f,180.f}){
+                const float angle=degrees*3.14159265358979323846f/180;std::memcpy(magazine,seat,48);
+                magazine[0]=magazine[10]=cosf(angle)*meshScale;magazine[2]=sinf(angle)*meshScale;magazine[8]=-sinf(angle)*meshScale;
+                constexpr float top[]={-.00018310546875f,-.0018310546875f,.00933837890625f};
+                for(unsigned r=0;r<3;++r)for(unsigned col=0;col<3;++col)magazine[r*4+3]+=(seat[r*4+col]-magazine[r*4+col])*top[col];
+                assert(InSocket(seat,magazine,units)==(degrees<60.f));
+            }
+        }
+    }
+    std::puts("PASS: grip edges, free extraction, one unload, delayed acknowledgement, tactical/empty bolt sequences, automatic 6 cm / 60 degree seating, original clearance arming, no reacquisition while grip remains held, scaled snap boundaries");
 }

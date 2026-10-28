@@ -46,6 +46,7 @@ namespace VRPose {
 unsigned GetDroppedReloadPoses(float* poses,unsigned first,unsigned capacity,ReloadMagazineAppearance::Snapshot* appearance=nullptr);
 bool GetHeldReloadPose(float out[12]);
 bool GetReloadContentsSnapshot(bool held,ReloadMagazineAppearance::Snapshot* out);
+bool SetReloadFreshPoses(const ReloadMagazineAppearance::FreshPoses* poses);
 bool GetReloadContentsIdentity(unsigned slot,std::uint64_t* lifetime,std::uintptr_t* asset);
 void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,unsigned mask);
 #endif

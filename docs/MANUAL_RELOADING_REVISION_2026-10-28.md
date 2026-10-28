@@ -4,7 +4,95 @@ Work remains on `codex/manual-reloading`; Next-Gen remains parked. MR09 failed
 Dustin's headset trial. The constrained extraction was an unapproved design,
 not a Metro requirement or a behavior established by the researched VR mods.
 
-## Current handoff: MR29 installed for Dustin's test
+## Current handoff: MR30 proximity snap and loaded fresh magazine
+
+Dustin could not seat the fresh pouch magazine in his MR29 headset trial and
+reported an empty-looking magazine. Offline execution confirms MR29's old
+socket rejects an aligned 3 cm displacement and only attempts seating on
+release. The pouch renderer submits only the rigid shell. The live input state
+of his failed attempt was not captured; no unrelated input-routing guess was
+deployed to explain it.
+
+Dustin explicitly approved these replacements:
+
+- Automatic seating while held: the magazine top is within 6 cm of its seated
+  magwell position, with at most 60 degrees of insertion-orientation error.
+- The original removed magazine must physically leave that area once before
+  its snap arms, preventing immediate reattachment on grab. A fresh pouch
+  magazine is armed immediately. Moving outside the area remains free motion.
+- Metro's native visible cartridges, showing the fresh magazine's available
+  ammo. Pouch placement and BODY calibration retain the earlier approvals.
+
+MR30 is installed and enabled through the existing Legacy shortcut. It remains
+Kalash-only; other weapons retain native reload. The launcher pins the exact
+Release x64 build with no test harness:
+
+- DLL: `88ab1707109655f8e81410186aaa67b514b2c31c0abfb2b3821d009efe9e7c67`.
+- PDB: `67018698938fc0b6ad9bc1491988db39b9ab2d3fc7f0e56b6f7509d3c712b2e3`.
+- Native fresh-pose asset SHA256:
+  `11a2f503069180f30836e79719990e7f910f64e9673509f074ac6106f34176cf`.
+- Reversible MR29 pair/settings/launcher/calibration/assets backup:
+  `Builds/manual-reload-prototype-20261028/before-mr30`.
+- Current receipts: that ignored folder's `MR30-installed.json` and
+  `MR30-final-preservation.json`. MR09 and C25 recovery remain preserved.
+
+The snap compares the same measured feed-lip point in both poses, using tracking
+world units for the physical 6 cm radius. It does not shrink the radius with
+weapon mesh scale. It snaps to Metro's existing seated pose, completes the same
+guarded transaction once, and prevents another grab while that grip remains
+held. An empty chamber still requires the approved full bolt pull/return; a
+chambered tactical reload fills through the existing native mailbox.
+
+For the loaded visual, the game has separate shell, cartridge, bullet-tip and
+spring geometry. Fresh magazines must not copy the partially loaded gun's pose.
+Dustin separately authorized a flat-screen measurement. A private Legacy copy
+without the mod loaded only system D3D11, with a separate profile and no OpenVR
+module. Its native follower/visibility methods were called on the owned HUD
+return; actual native gun draws supplied coherent CPU skin/world records for
+every count 0 through 30. Native visibility matched every requested count.
+Ammo remained `(29,1,17)` throughout; the original visual count was restored
+before observers detached. The final owned flat process was closed after the
+measurement. No SteamVR operation was performed and no personal save was used
+as the measurement profile.
+
+`prepare_reload_fresh.py` converts those exact native records into the same
+rigid-shell chart used by the runtime. It performs no curve reconstruction or
+spacing interpolation. An earlier offline animation-format study consulted
+[MetroEX's original reader](https://github.com/ShokerStlk/MetroEX/blob/master/src/metro/MetroMotion.cpp);
+that experimental decoder is not part of the deployed solution. The local
+69,936-byte pose payload stores native bones 2 through 48 for each count, with
+the native invisible cartridges zeroed. The file loader checks its schema,
+supported game/model identities, checksum, exact size and finite values once
+during existing asset initialization. No game assets or external SDK code are
+committed.
+
+Pouch and fresh-held snapshots select the corresponding native pose by reserve
+or carried-unit amount. Removed original magazines retain their own captured
+appearance, and each dropped cosmetic retains its snapshot. The same existing
+stereo outputs, camera constants, materials and cached native passes are reused.
+No render target, camera, physics query, input enumeration or per-frame logging
+was added. Pose selection copies bounded arrays without heap allocation.
+
+Verification passes: Release build (zero errors, 21 existing symbol warnings),
+all 69 C++ executable suites, automatic snap boundaries across tracking/mesh
+scales, original-magazine clearance arming, no repeated grab while still holding
+grip, delayed unload/drop semantics, ammo-pool exclusion and empty-chamber bolt
+sequence. A headless WARP check runs the actual native shaders/capture/replay,
+checks all 31 cartridge counts, and reads back all private GPU bone palettes
+byte-for-byte against the chosen native pose. This establishes those contracts,
+not final headset appearance/feel or a hardware frame-time comparison.
+
+Dustin offered to test. No further candidate gameplay acceptance run was made;
+MR30 is installed for his headset feedback. Preserve his subsequent session.
+Current branch is `codex/manual-reloading`; Next-Gen remains parked.
+
+Private evidence: `mr30-native-levels-01.jsonl`, `mr30-native-levels-01.out`,
+`native-fresh-01/fresh-poses-manifest.json`, `mr30-capture-controls-02.out`,
+`revision-tests-15.log`, `build-mr30-handling-input-result.json`,
+`mr30-native-flat-closed.json`, installed/preservation receipts and the MR30
+source seal under `Builds/manual-reload-prototype-20261028`.
+
+## Previous handoff: MR29
 
 MR29 is installed and manual reload enabled in
 `D:/Metro2033VR-Experiments/Legacy`. Use the existing Legacy shortcut. This

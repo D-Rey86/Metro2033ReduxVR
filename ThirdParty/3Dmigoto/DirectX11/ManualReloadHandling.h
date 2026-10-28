@@ -56,22 +56,27 @@ inline bool NearPose(const float a[12],const float b[12],float positionTolerance
     auto x=Affine(a),y=Affine(b);for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){x.m[r*4+c]/=sa;y.m[r*4+c]/=sb;}
     return WorldContact::RotationAngle(x,y)<=angleTolerance;
 }
-// Release-only fit of the measured upper 221 shell vertices. This is a
-// spatial socket, never a path or a held-pose constraint. Use the same palm
-// contact tolerance as acquisition; every upper-box corner must fit, so a
-// nearby side or inverted magazine cannot accidentally seat at its origin.
-inline bool InSocket(const float seat[12],const float magazine[12],float contactRadius){
-    float inverse[12],relative[12],scale=0;
-    if(!RigidScale(seat,scale)||!MountInverse(seat,inverse)||!RigidScale(magazine,scale)
-        ||!std::isfinite(contactRadius)||contactRadius<=0)return false;
-    MountMultiply(inverse,magazine,relative);
-    if(relative[5]<=0)return false;
-    constexpr float lo[]={-.012451171875f,-.03515625f,-.0281982421875f};
-    constexpr float hi[]={.0120849609375f,-.0018310546875f,.046875f};
-    for(unsigned corner=0;corner<8;++corner){const float p[]={corner&1?hi[0]:lo[0],corner&2?hi[1]:lo[1],corner&4?hi[2]:lo[2]};
-        for(unsigned r=0;r<3;++r){const float v=relative[r*4]*p[0]+relative[r*4+1]*p[1]+relative[r*4+2]*p[2]+relative[r*4+3];
-            if(v<lo[r]-contactRadius||v>hi[r]+contactRadius)return false;}}
-    return true;
+// Dustin approved a 6 cm / 60 degree automatic snap. Compare the measured
+// feed-lip top in one shared chart, independent of the palm acquisition radius.
+// Moving outside this area never constrains or cancels a held magazine.
+inline bool SocketDistance(const float seat[12],const float magazine[12],float unitsPerMetre,float& squared){
+    float sa=0,sb=0;
+    if(!RigidScale(seat,sa)||!RigidScale(magazine,sb)||std::abs(sa-sb)>.0001f
+        ||!std::isfinite(unitsPerMetre)||unitsPerMetre<.25f||unitsPerMetre>4)return false;
+    constexpr float top[]={-.00018310546875f,-.0018310546875f,.00933837890625f};
+    squared=0;
+    for(unsigned r=0;r<3;++r){float difference=magazine[r*4+3]-seat[r*4+3];
+        for(unsigned c=0;c<3;++c)difference+=(magazine[r*4+c]-seat[r*4+c])*top[c];
+        squared+=difference*difference;}
+    return std::isfinite(squared);
+}
+inline bool InSocket(const float seat[12],const float magazine[12],float unitsPerMetre){
+    float squared=0;if(!SocketDistance(seat,magazine,unitsPerMetre,squared))return false;
+    const float radius=.06f*unitsPerMetre;
+    if(squared>std::nextafter(radius*radius,(std::numeric_limits<float>::infinity)()))return false;
+    auto a=Affine(seat),b=Affine(magazine);const float sa=Scale(seat),sb=Scale(magazine);
+    for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){a.m[r*4+c]/=sa;b.m[r*4+c]/=sb;}
+    return WorldContact::RotationAngle(a,b)<=std::nextafter(1.0471975511965977f,(std::numeric_limits<float>::infinity)());
 }
 struct Render {
     float reference[12]={},magazine[12]={};
@@ -86,7 +91,7 @@ class Handling {
     ManualReloadGuide::Cycle cycle_;
     ManualReload::Unit carried_;
     bool previousGrip_=true,armed_=false,releaseGate_=false;
-    bool released_=false,seatOnRelease_=false;
+    bool released_=false,snapArmed_=false;
     std::uint64_t releasedAt_=0;
     float releasedWorld_[12]={};
     float releasedVelocity_[3]={},releasedAngular_[3]={};
@@ -125,19 +130,28 @@ public:
             if(c.retainedUnit.stock)carried_=c.retainedUnit;
             if(session.Identity()==owner_&&session.State()==Phase::Held)carried_=session.Carried();
             previousGrip_=c.grip;
+            if(!released_){
+                float squared=0;const float radius=.06f*c.unitsPerMetre;
+                // Only physical clearance arms a removed magazine. Merely
+                // twisting it in place must not undo the acquisition.
+                if(!snapArmed_&&c.enabled&&c.presentationReady
+                    &&SocketDistance(c.sample.seat,c.sample.magazine,c.unitsPerMetre,squared)
+                    &&squared>std::nextafter(radius*radius,(std::numeric_limits<float>::infinity)()))snapArmed_=true;
+                if(snapArmed_&&c.enabled&&c.presentationReady
+                    &&InSocket(c.sample.seat,c.sample.magazine,c.unitsPerMetre)&&carried_.stock
+                    &&session.AdoptHeld(c.owner,session.NativeAmmo(),carried_)
+                    &&session.BeginInsertion()&&session.FinishInsertion()){
+                    owner_=c.owner;mode_=Mode::None;grab_.Reset();releaseGate_=c.grip;armed_=!c.grip;return Cue::Seat;
+                }
+            }
             if(!c.grip&&!released_){
                 released_=true;releasedAt_=c.now;std::memcpy(releasedWorld_,c.sample.worldMagazine,48);
                 std::memcpy(releasedVelocity_,c.sample.releaseVelocity,12);std::memcpy(releasedAngular_,c.sample.releaseAngular,12);
-                seatOnRelease_=c.enabled&&c.presentationReady&&InSocket(c.sample.seat,c.sample.magazine,c.contactRadius);
             }
             if(!released_)return Cue::None;
             // A native unload already in flight retains its immutable release
             // pose until its acknowledgement. No second unload is published.
             if(session.Identity()==owner_&&session.State()==Phase::AwaitUnload)return Cue::None;
-            if(seatOnRelease_&&carried_.stock&&session.AdoptHeld(c.owner,session.NativeAmmo(),carried_)
-                &&session.BeginInsertion()&&session.FinishInsertion()){
-                owner_=c.owner;mode_=Mode::None;grab_.Reset();releaseGate_=false;armed_=true;return Cue::Seat;
-            }
             if(session.Identity()==owner_&&session.State()==Phase::Held)session.Stow();
             mode_=Mode::None;grab_.Reset();releaseGate_=false;armed_=true;return Cue::Drop;
         }
@@ -175,10 +189,10 @@ public:
                 // Grabbing detaches the unit. The existing native HUD mailbox
                 // acknowledges the single unload; hand motion never supplies
                 // an extraction path, angle, distance limit or cancellation.
-                mode_=Mode::Carry;released_=false;carried_={};since_=c.now;Offset(c);return Cue::Grab;}
+                mode_=Mode::Carry;released_=false;snapArmed_=false;carried_={};since_=c.now;Offset(c);return Cue::Grab;}
         }else if(phase==Phase::Empty&&c.sample.supplyValid&&ManualReloadGuide::Touches(c.sample.supply,c.sample.visibleReference,c.contactRadius)){
             if(grab_.Capture(c.sample.visibleReference,c.sample.supply)&&session.PickUpFresh()){
-                mode_=Mode::Carry;released_=false;carried_=session.Carried();Offset(c);return Cue::Grab;}
+                mode_=Mode::Carry;released_=false;snapArmed_=true;carried_=session.Carried();Offset(c);return Cue::Grab;}
         }else if(phase==Phase::NeedsCycle&&c.sample.boltValid){
             float local[3];if(ManualReloadGuide::ReferenceInMagazine(c.sample.boltHome,c.sample.visibleReference,local)
                 &&local[0]*local[0]+local[1]*local[1]+local[2]*local[2]<=c.contactRadius*c.contactRadius){
