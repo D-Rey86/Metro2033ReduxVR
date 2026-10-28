@@ -1,12 +1,21 @@
 static void RevokeManualReloadInput(){
     if(!VRMenu::ManualReloadActive())return;
+    AcquireSRWLockShared(&ManualReloadRenderRuntime::lock);
+    const bool held=ManualReloadRenderRuntime::handling.State()==ManualReloadHandling::Mode::Carry;
+    ReleaseSRWLockShared(&ManualReloadRenderRuntime::lock);if(held)return;
     ManualReloadRuntime::Abort(0x400);
     AcquireSRWLockExclusive(&ManualReloadRenderRuntime::lock);
     ManualReloadRenderRuntime::handling.Reset();ReleaseSRWLockExclusive(&ManualReloadRenderRuntime::lock);
 }
 static bool UpdateManualReloadInput(bool grip,bool trigger,bool blocked){
     using namespace ManualReloadRuntime;
-    if(!installed||!VRMenu::ManualReloadActive())return false;
+    static bool wasActive=false;
+    if(!installed||!VRMenu::ManualReloadActive()){
+        if(wasActive){Abort();AcquireSRWLockExclusive(&ManualReloadRenderRuntime::lock);ManualReloadRenderRuntime::handling.Reset();ReleaseSRWLockExclusive(&ManualReloadRenderRuntime::lock);ManualReloadDropsRuntime::Disable();wasActive=false;}
+        return false;
+    }
+    wasActive=true;
+    const bool liveHeldPose=RefreshManualReloadHeldSample();
     NativeState native;ManualReload::Session session;std::uint64_t revision=0;ULONGLONG observed=0;bool valid=false,rendered=false;
     AcquireSRWLockShared(&lock);native=shared.native;session=shared.session;valid=shared.nativeValid;revision=shared.revision;observed=shared.observedAt;
     rendered=shared.renderReady&&shared.renderOwner==native.owner&&G->frame_no-shared.renderFrame<=1;
@@ -24,11 +33,14 @@ static bool UpdateManualReloadInput(bool grip,bool trigger,bool blocked){
     ReleaseSRWLockShared(&ManualReloadRenderRuntime::lock);
     EquipmentSnapshot equipment;const bool body=GetEquipmentSnapshot(equipment);
     ManualReloadHandling::Context context;context.owner=native.owner;context.now=GetTickCount64();context.grip=grip;context.trigger=trigger;context.sample=sample;
+    AcquireSRWLockShared(&lock);if(shared.carriedOwner==handler.Identity())context.retainedUnit=shared.carriedUnit;ReleaseSRWLockShared(&lock);
+    context.carryEnabled=handler.Identity().lifetime==CurrentManualReloadEngineLifetime()&&!IsNativeMainMenuCached();
+    context.carrySuspended=(!liveHeldPose&&G->frame_no-sampled>1)||!body||!equipment.leftValid||VRMenu::IsOpen()||IsPauseMenuExpected()||IsInventoryMenuHeld()||IsJournalPresented();
     const auto phase=session.State();
     const bool chamberShot=native.allowed&&(phase==ManualReload::Phase::Held||phase==ManualReload::Phase::Empty)&&native.ammo.magazine==0
         &&(native.current==0||native.current==5||native.current==6);
     context.presentationReady=rendered&&G->frame_no-sampled<=1;
-    context.enabled=!blocked&&valid&&sample.valid&&visualOwner==native.owner&&context.now-observed<250
+    context.enabled=ManualReloadDropsRuntime::Available()&&ManualReloadRenderRuntime::ContentsReady(native.owner)&&!blocked&&valid&&sample.valid&&visualOwner==native.owner&&context.now-observed<250
         &&(native.quiet||chamberShot)&&body&&equipment.leftValid&&equipment.rightValid&&equipment.body.epoch==native.owner.epoch
         &&equipment.recenter==native.owner.recenter&&native.owner.viewGeneration==unsigned(InterlockedCompareExchange(&StereoTwin::gViewGeneration,0,0))
         &&IsGameplayModeActive()&&!VRMenu::IsOpen()&&!IsNativeMainMenuCached()&&!IsInventoryMenuHeld()&&!IsJournalPresented()
@@ -68,6 +80,8 @@ static bool UpdateManualReloadInput(bool grip,bool trigger,bool blocked){
 #endif
         if(phase!=ManualReload::Phase::Ready&&!session.Busy())NoteAbortLocked(0x600,rejected);
         shared.session=session;shared.inputAllowed=context.enabled;shared.returningAttached=handler.ReturningAttached();
+        if(cue==ManualReloadHandling::Cue::Grab&&handler.State()==ManualReloadHandling::Mode::Carry){shared.carriedUnit={};shared.carriedOwner={};}
+        if(cue==ManualReloadHandling::Cue::Seat){shared.magazineOwner=native.owner;shared.magazineDetached=false;shared.magazineSeated=true;shared.seatedUnit=handler.Carried();}
         if(session.Pending().Valid()){shared.mailbox.Publish(session.Pending());if(previousSequence!=session.Pending().sequence)shared.queuedAt=context.now;}
         else shared.mailbox.Clear();
         if(phase!=ManualReload::Phase::Ready&&!session.Busy())shared.restoreVisual=true;
@@ -79,6 +93,8 @@ static bool UpdateManualReloadInput(bool grip,bool trigger,bool blocked){
     if(ManualReloadRenderRuntime::profile.owner==native.owner)ManualReloadRenderRuntime::handling=handler;
     ReleaseSRWLockExclusive(&ManualReloadRenderRuntime::lock);
     PublishFast(native);
+    if(cue==ManualReloadHandling::Cue::Grab&&handler.State()==ManualReloadHandling::Mode::Carry)ManualReloadRenderRuntime::FreezeAppearance();
+    if(cue==ManualReloadHandling::Cue::Drop)ManualReloadDropsRuntime::Queue(handler);
     if(cue!=ManualReloadHandling::Cue::None&&sVRSystem&&sChargerInputLeftIndex<vr::k_unMaxTrackedDeviceCount)
         sVRSystem->TriggerHapticPulse(sChargerInputLeftIndex,0,cue==ManualReloadHandling::Cue::Grab?700:1400);
     return handler.Consumes();

@@ -23231,6 +23231,7 @@ static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],uns
 #include "WorldCollisionRuntime.inl"
 #if defined(METRO_MANUAL_RELOAD)
 #include "ManualReloadNative.inl"
+#include "ManualReloadDrops.inl"
 #include "ManualReloadRender.inl"
 #include "ManualReloadInput.inl"
 #endif

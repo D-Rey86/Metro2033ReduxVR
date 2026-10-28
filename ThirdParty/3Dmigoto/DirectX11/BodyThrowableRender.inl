@@ -10,6 +10,11 @@
     static bool throwablePoseValid=false;
     static VRPose::ThrowableHolder holders[4];
     static float throwableParent[8][12];
+#if defined(METRO_MANUAL_RELOAD)
+    static std::unique_ptr<CachedHealing> reloadPouch,reloadMagazine;
+    static bool pouchValid=false,pouchFresh=false,attemptedPouch=false;
+    static float pouchParent[12],pouchMagazineParent[12];
+#endif
 #if defined(METRO_PHYSICAL_THROWABLES)
     static bool heldThrowableValid=false,heldThrowablePrepared=false;static unsigned heldThrowableItem=0;
     static float heldThrowableParent[12];
@@ -44,6 +49,7 @@
         }
         VRPose::SetThrowableVisualReady(SUCCEEDED(result));
         LogInfo("Body throwable visuals: asset initialization %08X\n",unsigned(result));
+
 #if defined(METRO_PHYSICAL_THROWABLES)
         HRESULT meleeResult=E_INVALIDARG;
         if(BuildVisualChargerPath(L"native-melee-knife",geometry)
@@ -55,10 +61,37 @@
         LogInfo("Melee knife visual: asset initialization %08X\n",unsigned(meleeResult));
 #endif
     }
+#if defined(METRO_MANUAL_RELOAD)
+    if(ready&&device&&VRMenu::ManualReloadActive()&&!attemptedPouch){
+        attemptedPouch=true;
+        wchar_t geometry[MAX_PATH],shaders[MAX_PATH],recipes[MAX_PATH];
+        HRESULT pouchResult=E_INVALIDARG;
+        if(BuildVisualChargerPath(L"manual-reload\\pouch",geometry)
+            &&BuildVisualChargerPath(L"cached-native-charger\\shaders",shaders)
+            &&BuildVisualChargerPath(L"cached-native-charger\\pipeline",recipes)){
+            pouchResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,
+                ReloadPouchGeometry::VertexCount,ReloadPouchGeometry::IndexCount,reloadPouch);
+            if(SUCCEEDED(pouchResult)&&BuildVisualChargerPath(L"manual-reload\\magazine",geometry))
+                pouchResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,676,2184,reloadMagazine);
+            if(SUCCEEDED(pouchResult)&&BuildVisualChargerPath(L"manual-reload\\contents\\spring-indices.bin",geometry))
+                pouchResult=ReloadContentsReplay::Initialize(device.Get(),geometry);
+        }
+        VRPose::SetReloadPouchVisualReady(SUCCEEDED(pouchResult));
+        LogInfo("Reload pouch visuals: asset initialization %08X\n",unsigned(pouchResult));
+    }
+#endif
     const unsigned armRevision=VRPose::LeftArmEquipmentRevision();
     if(throwableFrame!=frame||throwableArmRevision!=armRevision){
         throwableFrame=frame;
         throwableArmRevision=armRevision;
+#if defined(METRO_MANUAL_RELOAD)
+        float pouchMount[12],magazineScale=1;const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+        pouchValid=reloadPouch&&reloadMagazine&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid
+            &&G->vrStereoParamsValid&&VRPose::GetReloadPouchPose(pouchMount,&pouchFresh,&magazineScale)
+            &&ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],identity,pouchParent);
+        if(pouchValid){float magazine[12];ReloadPouchGeometry::Magazine(magazineScale,magazine);
+            pouchValid=ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],magazine,pouchMagazineParent);}
+#endif
         throwablePoseValid=throwable[4]&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid
             &&VRPose::GetThrowableHolders(holders);
         for(unsigned i=0;i<4&&throwablePoseValid;++i){
@@ -123,6 +156,30 @@
                     memcpy(instance,meleeParent,12*sizeof(float));
                     for(auto& eye:eyes)eye.liveTextures[0]=nullptr;
                     passed=throwable[5]->ForReplay(0)->ReplayStereo(context,eyes);
+                }
+#endif
+#if defined(METRO_MANUAL_RELOAD)
+                if(passed&&pouchValid){
+                    for(auto& eye:eyes)eye.liveTextures[0]=nullptr;
+                    memcpy(instance,pouchParent,12*sizeof(float));
+                    passed=reloadPouch->ForReplay(0)->ReplayStereo(context,eyes);
+                    if(passed&&pouchFresh){memcpy(instance,pouchMagazineParent,12*sizeof(float));
+                        passed=reloadMagazine->ForReplay(0)->ReplayStereo(context,eyes);}
+                }
+                if(passed&&reloadMagazine){
+                    // Same world projection, stereo surfaces and depth result.
+                    // Each cosmetic keeps the exact native contents snapshot
+                    // of its unit. Stack storage avoids per-frame allocation.
+                    for(auto& eye:eyes){eye.liveTextures[0]=nullptr;eye.viewport.MinDepth=0;eye.viewport.MaxDepth=1;}
+                    float dropped[12];ReloadMagazineAppearance::Snapshot appearance;unsigned first=0,count=0;
+                    if(VRPose::GetHeldReloadPose(dropped)&&VRPose::GetReloadContentsSnapshot(true,&appearance)){
+                        memcpy(instance,dropped,12*sizeof(float));passed=reloadMagazine->ForReplay(0)->ReplayStereo(context,eyes)
+                            &&ReloadContentsReplay::Replay(context,appearance,eyes);}
+                    do {count=VRPose::GetDroppedReloadPoses(dropped,first,1,&appearance);
+                        if(count&&passed){memcpy(instance,dropped,12*sizeof(float));
+                            passed=reloadMagazine->ForReplay(0)->ReplayStereo(context,eyes)&&ReloadContentsReplay::Replay(context,appearance,eyes);}
+                        first+=count;
+                    }while(passed&&count==1);
                 }
 #endif
             }

@@ -63,9 +63,9 @@ namespace {
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[] = { 8, 6, 6, 16, 9, 5 };
+		static const int rows[] = { 8, 6, 6, 16, 9, 2 };
 #else
-		static const int rows[] = { 8, 6, 6, 16, 6, 5 };
+		static const int rows[] = { 8, 6, 6, 16, 6, 2 };
 #endif
 		return rows[sCurrentTab];
 	}
@@ -84,7 +84,7 @@ namespace {
 		if (sCurrentTab == 1)
 			return sSelectedRow == 4;
 #if defined(METRO_MANUAL_RELOAD)
-        if(sCurrentTab==5)return sSelectedRow>=1&&sSelectedRow<=3;
+        if(sCurrentTab==5)return false;
 #endif
 		if (sCurrentTab == 2)
 			return sSelectedRow >= 1 && sSelectedRow <= 3;
@@ -193,9 +193,7 @@ namespace {
 #if defined(METRO_MANUAL_RELOAD)
         case 5:
             if(sSelectedRow==0)s.manualReload=!s.manualReload;
-            else if(sSelectedRow>=1&&sSelectedRow<=3){const unsigned axis=sSelectedRow-1;
-                s.reloadPouch[axis]=max(-1.f,min(1.f,s.reloadPouch[axis]+direction*.01f));}
-            else if(sSelectedRow==4)ResetCurrentCategory();
+            else if(sSelectedRow==1)ResetCurrentCategory();
             break;
 #endif
 		}

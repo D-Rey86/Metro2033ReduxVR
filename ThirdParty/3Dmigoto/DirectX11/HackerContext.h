@@ -196,7 +196,7 @@ private:
 	// is visual-only: the game's ADS input and therefore its recoil/spread
 	// suppression remain enabled.
 	bool BeginADSFrozenHandPalette(UINT indexCount, UINT startIndex, INT baseVertex);
-    bool BeginPneumaticPumpPalette(UINT indexCount,unsigned eye);
+	bool BeginPneumaticPumpPalette(UINT indexCount,unsigned eye,UINT startIndex=0,INT baseVertex=0,UINT startInstance=0);
     bool BeginPneumaticPumpHandPalette(UINT indexCount);
 	void EndADSFrozenHandPalette();
 	ID3D11Buffer *mADSFrozenHandsCB;

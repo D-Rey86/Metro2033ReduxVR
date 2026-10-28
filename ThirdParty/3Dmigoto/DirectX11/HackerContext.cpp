@@ -5789,17 +5789,16 @@ void HackerContext::DrawVRMenu()
 #endif
 #if defined(METRO_MANUAL_RELOAD)
     } else if(tab==5){
-        const float ys[]={.48f,.25f,.08f,-.09f,-.47f};
+        const float ys[]={.48f,-.47f};
         row(-.76f,ys[0],.76f,.04f);checkAt("MANUAL RELOADING",-.66f,ys[0],ms.manualReload,true);
         text("KALASH   OTHER WEAPONS KEEP NORMAL RELOAD",-.66f,.415f,.0042f,.70f,.52f,.52f);
-        text(VRMenu::ManualReloadChangePending()?"RESTART METRO TO APPLY":"GRIP MAGAZINE AND ROCK OUT",-.66f,.36f,.0042f,.70f,.52f,.52f);
-        const char* axes[]={"POUCH SIDE METERS","POUCH HEIGHT METERS","POUCH FORWARD METERS"};
-        for(unsigned i=0;i<3;++i){row(-.76f,ys[i+1],.76f,.05f);sliderAt(axes[i],-.66f,ys[i+1],1.22f,ms.reloadPouch[i],-1,1,true);}
-        text("POUCH PREVIEW WHILE THIS PAGE IS OPEN",-.66f,-.20f,.0042f,.58f,.60f,.64f);
-        text("RELEASED MAGAZINES RETURN TO THE POUCH",-.66f,-.27f,.0042f,.58f,.60f,.64f);
-        text("INSERT FRONT LIP THEN ROCK IN",-.66f,-.325f,.0042f,.58f,.60f,.64f);
+        text(VRMenu::ManualReloadChangePending()?"RESTART METRO TO APPLY":"GRAB MAGAZINE AND PULL IT FREE",-.66f,.36f,.0042f,.70f,.52f,.52f);
+        text("MOVE POUCH: BODY > EQUIPMENT PLACEMENT",-.66f,.20f,.0042f,.58f,.60f,.64f);
+        text("RELEASE TO DROP   UNUSED ROUNDS STAY IN RESERVE",-.66f,.08f,.0042f,.58f,.60f,.64f);
+        text("PLACE IN MAGWELL AND RELEASE TO SEAT",-.66f,-.09f,.0042f,.58f,.60f,.64f);
+        text("DROPPED MAGAZINES DISAPPEAR AFTER FIVE SECONDS",-.66f,-.27f,.0042f,.58f,.60f,.64f);
         text("EMPTY GUN   PULL BOLT FULLY AND RETURN",-.66f,-.38f,.0042f,.58f,.60f,.64f);
-        row(-.76f,ys[4],.76f,.038f);resetAt("RESET RELOAD",ys[4]);
+        row(-.76f,ys[1],.76f,.038f);resetAt("RESET RELOAD",ys[1]);
 #endif
 	} else {
         bool rightGripHand=false,leftGripHand=false;
@@ -26171,7 +26170,7 @@ bool HackerContext::BeginPneumaticPumpHandPalette(UINT indexCount)
 #endif
 }
 
-bool HackerContext::BeginPneumaticPumpPalette(UINT indexCount,unsigned eye)
+bool HackerContext::BeginPneumaticPumpPalette(UINT indexCount,unsigned eye,UINT startIndex,INT baseVertex,UINT startInstance)
 {
 #if defined(METRO_GAS_MASK_VISUAL)
     bool manualPart=false;
@@ -26225,6 +26224,7 @@ bool HackerContext::BeginPneumaticPumpPalette(UINT indexCount,unsigned eye)
 #if defined(METRO_MANUAL_RELOAD)
     if(manualPart){float live[16];memcpy(live,instance,sizeof(live));
         prepared=VRPose::PrepareManualReloadPalette(indexCount,eye,manualVertex,manualPixel,palette.data(),unsigned(palette.size()),live,parent);
+        ReloadContentsReplay::Capture(mOrigContext1,indexCount,eye,startIndex,baseVertex,startInstance);
     }else
 #endif
     prepared=VRPose::PreparePneumaticPumpPalette(indexCount,palette.data(),unsigned(palette.size()),headParent);
@@ -27995,7 +27995,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 
 				const bool frozenEye0 = BeginADSFrozenHandPalette(IndexCountPerInstance,
 					StartIndexLocation, BaseVertexLocation);
-				const bool pumpEye0=BeginPneumaticPumpPalette(IndexCountPerInstance,0);
+				const bool pumpEye0=BeginPneumaticPumpPalette(IndexCountPerInstance,0,StartIndexLocation,BaseVertexLocation,StartInstanceLocation);
 #if defined(METRO_IK_ARMS)
                 ID3D11Buffer *openingSaved=nullptr,*openingPalette=nullptr;
                 const bool openingBones=ArmCombined::openingRight&&IndexCountPerInstance==7161
@@ -28066,7 +28066,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 				if (BeginTwinPass(true)) {
 					const bool frozenEye1 = BeginADSFrozenHandPalette(IndexCountPerInstance,
 						StartIndexLocation, BaseVertexLocation);
-					const bool pumpEye1=BeginPneumaticPumpPalette(IndexCountPerInstance,1);
+					const bool pumpEye1=BeginPneumaticPumpPalette(IndexCountPerInstance,1,StartIndexLocation,BaseVertexLocation,StartInstanceLocation);
 #if defined(METRO_IK_ARMS)
                     ID3D11Buffer* openingEye1Saved=nullptr;
                     if(openingBones){mOrigContext1->VSGetConstantBuffers(8,1,&openingEye1Saved);mOrigContext1->VSSetConstantBuffers(8,1,&openingPalette);}

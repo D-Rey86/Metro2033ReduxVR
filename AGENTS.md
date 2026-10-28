@@ -1,8 +1,8 @@
-# Current project state — October 27, 2026
+# Current project state â€” October 28, 2026
 
 Dustin's permanent global AGENTS.md rules apply in full.
 
-## Design approval — mandatory
+## Design approval â€” mandatory
 
 - No design decision may be chosen, used, implemented or deployed without
   Dustin's explicit approval. Present proposals first. General instructions to
@@ -15,15 +15,28 @@ Dustin's permanent global AGENTS.md rules apply in full.
   move it freely in any direction and orientation while holding it, and release
   it to drop it before taking another. Do not require a rock-out arc or cancel
   the grab because it leaves a predetermined path or distance envelope.
-- Do not infer approval for what happens after a drop, the visible ammo-pouch
-  design/placement or other reload mechanics from that interaction requirement.
-  MR09's automatic return-to-pouch behavior and invisible supply point are not
-  newly approved by this clarification.
+- October 28 explicit approvals: unused rounds remain in reserve; released
+  magazines are harmless cosmetic props, inherit hand release motion, fall
+  against world surfaces, rest without further simulation and disappear after
+  five seconds. They cannot be picked up. Place a magazine into the magwell and
+  release to seat it, with no rock-in sequence. A chambered tactical reload
+  needs no bolt action; an empty chamber requires a full bolt pull and return.
+- The approved supply is a plain olive canvas open-top pouch at the current
+  left waist, with a fresh magazine visible when reserve ammo exists and no
+  floating label. Move/rotate it through the existing BODY equipment placement
+  calibration. These approvals supersede MR09's invisible supply and automatic
+  return-to-pouch behavior. Do not ask for these approvals again.
+- Dustin subsequently approved both remaining proposals: drops collide with
+  level geometry and ordinary props, passing through characters and other
+  dropped magazines. Held magazines remain held until release across weapon
+  switching/holstering; menus and brief tracking loss suspend interaction without
+  discarding them. Do not ask for these approvals again.
 - MR09's constrained extraction failed Dustin's headset trial. The failure was
   reproduced offline with a held direct pull: ReturnSeat occurs at 90 mm of
   pull because guide error exceeds 80 mm. The constraint was an unapproved new
   design, not a requirement established by Metro or the researched VR mods.
-  No mod-code or installed-build change has been made during this follow-up.
+  Revision work and its exact verification/install state are recorded in
+  `docs/MANUAL_RELOADING_REVISION_2026-10-28.md`.
 
 Read `docs/HANDOFF_LEGACY_ACTIVE_NEXTGEN_PARKED_2026-10-26.md` first, then the
 Legacy C25 release handoff it links. This is the current task direction and
@@ -34,29 +47,37 @@ supersedes older requests in investigation notes to continue Next-Gen.
   `codex/manual-reloading`. Read `docs/MANUAL_RELOADING_PLAN_2026-10-26.md`,
   `docs/NATIVE_RELOAD_INVESTIGATION_2026-10-26.md` and the current
   `docs/MANUAL_RELOADING_IMPLEMENTATION_2026-10-27.md`.
-- MR09 is a simulator-qualified **Kalash-only prototype**, installed and enabled
-  in `D:/Metro2033VR-Experiments/Legacy`; the public Legacy launcher now pins its
-  DLL `c16df24e67027406066fac4a39152d5b285d69feb6069cc89386d21890155d48`.
-  This is a Release build without the test harness. Dustin rejected its forced
-  extraction path in the headset trial; the approved replacement interaction
-  is stated above. Other weapon families retain native reload. Accounting and
-  draw checks do not establish acceptance of the interaction design. No updated
-  mod code or replacement build has been installed during this follow-up.
+- MR29 is the current **Kalash-only headset-test candidate**, installed and
+  enabled in `D:/Metro2033VR-Experiments/Legacy`. Its public launcher pins DLL
+  `fa3fc14454347d65b6d1b5d2a8dcadf4bf09e5ba3d9eaeaf5b21537b51f1fb56`.
+  Release x64 excludes the test harness. It implements the approved free carry,
+  SDK cosmetic drops, visible BODY-calibrated pouch and release-only seating.
+  Other weapon families retain native reload. MR26 native interaction/accounting,
+  drop and menu/tracking suspension checks passed. MR27 failed geometry acquisition
+  and was withdrawn before the rendering fix. MR29 passes all 69 C++ suites and
+  exact native-shader capture/stereo-binding headless controls; its final rendering,
+  feel, switch-away recovery and performance are not physically accepted.
+  Dustin offered to test; preserve his next session and wait for feedback after
+  handoff. Do not continue gameplay acceptance testing meanwhile. Read the October
+  28 revision document and ignored `MR29-installed.json` under
+  `Builds/manual-reload-prototype-20261028`. Reversible MR09 recovery, including
+  launcher/settings/assets, is in that folder's `before-mr29-install`; the original
+  `baseline-mr09` is also preserved. MR18's custom drop solver remains withdrawn.
 - Dustin authorized autonomous game/SteamVR work while away and explicitly
   corrected a premature research-only stopping point. MR09 accounting, draw,
   interruption, idle-grip, feature-off and timing checks are now complete for
   this first prototype. Game, helpers and task-owned private SteamVR were closed
-  at handoff. Read ignored `Builds/manual-reload-prototype-20261027/MR09-installed.json`
-  and `final-preservation.json` before operating the installed copy. The original
+  at the MR29 handoff. Older MR09 receipts describe the earlier installation; use
+  October 28's `MR29-installed.json` and `MR29-final-preservation.json` now. The original
   32-file Legacy profile and normal SteamVR settings match their baselines.
   C25 DLL/PDB, original menu settings and launcher pin are preserved in
   `D:/Metro2033VR-Experiments/Backups/Legacy-C25-before-manual-reload-MR09-2026-10-27`.
   Preserve any subsequent user testing session. Earlier research closeouts that
   say C25 is installed describe an older state.
-- The latest supplied project instructions restrict native investigation to
-  offline work. Historical launch permission is not permission for another
-  launch, live attach or desktop-control session. Do not operate Dustin's
-  desktop or testing session without current explicit permission.
+- Dustin subsequently explicitly authorized game/SteamVR launches and autonomous
+  work until his action is required, including closing SteamVR while he is away.
+  This supersedes the earlier offline-only restriction for this task. Preserve
+  any subsequent user testing session; normal desktop-presence rules still apply.
 - Next-Gen is parked indefinitely at Dustin's request. Do not resume it without
   his explicit instruction. Preserve its branch, archive tag, stashes, ignored
   Builds evidence, standalone launchers, profiles and installed copies.

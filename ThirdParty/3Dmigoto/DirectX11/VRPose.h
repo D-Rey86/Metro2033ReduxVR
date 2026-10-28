@@ -1,5 +1,8 @@
 #pragma once
 #include <cstdint>
+#if defined(METRO_MANUAL_RELOAD)
+#include "ReloadMagazineAppearance.h"
+#endif
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "ArmEquipmentMount.h"
 #include "ArmEquipmentSpace.h"
@@ -37,6 +40,15 @@ struct ID3D11Texture2D;
 struct ID3D11RenderTargetView;
 
 namespace VRPose {
+#if defined(METRO_MANUAL_RELOAD)
+    void SetReloadPouchVisualReady(bool ready);
+    bool GetReloadPouchPose(float mount[12],bool* fresh,float* magazineScale);
+unsigned GetDroppedReloadPoses(float* poses,unsigned first,unsigned capacity,ReloadMagazineAppearance::Snapshot* appearance=nullptr);
+bool GetHeldReloadPose(float out[12]);
+bool GetReloadContentsSnapshot(bool held,ReloadMagazineAppearance::Snapshot* out);
+bool GetReloadContentsIdentity(unsigned slot,std::uint64_t* lifetime,std::uintptr_t* asset);
+void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,unsigned mask);
+#endif
 #if defined(METRO_PHYSICAL_THROWABLES)
     bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out);
     void PublishLighterIgnitionQuad(const float eyeQuad[4][3],unsigned variant);

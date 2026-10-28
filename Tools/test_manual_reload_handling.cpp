@@ -36,7 +36,7 @@ int main(){
         h.Update(c,s);assert(!h.Consumes()); // another tool/unsupported gun owns grip
         s.Observe(OwnerValue(),AmmoValue());h.Update(c,s);assert(!h.Consumes());
         c.enabled=true;h.Update(c,s);assert(!h.Consumes()&&s.State()==Phase::Ready);
-        Grab(h,c,s);assert(h.Consumes()&&s.State()==Phase::Extracting);
+        Grab(h,c,s);assert(h.Consumes()&&s.State()==Phase::AwaitUnload);
         c.enabled=false;h.Update(c,s);assert(h.Consumes()&&s.State()==Phase::Ready&&!s.Pending().Valid());
         c.grip=false;h.Update(c,s);assert(!h.Consumes());
         c.grip=true;h.Update(c,s);assert(!h.Consumes());
@@ -44,26 +44,33 @@ int main(){
     {
         Handling h;Session s;s.Observe(OwnerValue(),AmmoValue());auto c=Initial();c.grip=true;assert(h.Update(c,s)==Cue::None);assert(s.State()==Phase::Ready);
         c.grip=false;h.Update(c,s);c.grip=true;c.trigger=true;assert(h.Update(c,s)==Cue::None);assert(s.State()==Phase::Ready);
-        c.trigger=false;assert(h.Update(c,s)==Cue::None);Grab(h,c,s);assert(s.State()==Phase::Extracting&&h.HasMagazine());
-        float rock[12];assert(ManualReloadGuide::RockPose(c.sample.seat,ManualReloadGuide::ClearAngle,rock));HandAtMagazine(c,h,rock);c.now+=100;
-        CompleteSample(c,Evaluate(h,c));assert(h.Update(c,s)==Cue::Removed);assert(s.State()==Phase::AwaitUnload);
+        c.trigger=false;assert(h.Update(c,s)==Cue::None);Grab(h,c,s);assert(s.State()==Phase::AwaitUnload&&h.HasMagazine());
+        assert(h.State()==Mode::Carry&&s.Pending().action==Action::Unload);
         AckNative(s,AmmoValue(0,1,46));assert(s.State()==Phase::Held);
-        rock[7]-=.03f;HandAtMagazine(c,h,rock);h.Update(c,s);assert(s.State()==Phase::Held);
-        rock[7]+=.027f;HandAtMagazine(c,h,rock);assert(h.Update(c,s)==Cue::Grab);assert(s.State()==Phase::Inserting);
-        HandAtMagazine(c,h,c.sample.seat);c.now+=100;CompleteSample(c,Evaluate(h,c));assert(h.Update(c,s)==Cue::Seat);assert(s.State()==Phase::AwaitLoad);
-        AckNative(s,AmmoValue());assert(h.Consumes());c.now+=200;c.grip=false;h.Update(c,s);assert(!h.Consumes()&&s.State()==Phase::Ready);
+        HandAtMagazine(c,h,c.sample.seat);c.now+=100;CompleteSample(c,Evaluate(h,c));
+        assert(h.Update(c,s)==Cue::None&&s.State()==Phase::Held); // no capture while held
+        c.grip=false;assert(h.Update(c,s)==Cue::Seat);assert(s.State()==Phase::AwaitLoad);
+        AckNative(s,AmmoValue());assert(!h.Consumes());c.now+=200;c.grip=false;h.Update(c,s);assert(!h.Consumes()&&s.State()==Phase::Ready);
     }
     {
-        Handling h;Session s;s.Observe(OwnerValue(),AmmoValue());auto c=Initial();Grab(h,c,s);c.grip=false;
-        assert(h.Update(c,s)==Cue::Return&&h.ReturningAttached());assert(s.State()==Phase::Extracting&&!s.Pending().Valid());
-        c.now+=200;h.Update(c,s);assert(s.State()==Phase::Ready&&s.NativeAmmo().Total()==47&&!h.Consumes());
+        Handling h;Session s;s.Observe(OwnerValue(),AmmoValue());auto c=Initial();Grab(h,c,s);
+        const auto sequence=s.Pending().sequence;float release[12];std::memcpy(release,c.sample.seat,48);release[3]+=.3f;
+        HandAtMagazine(c,h,release);c.grip=false;h.Update(c,s);const auto releasedAt=h.ReleasedAt();
+        assert(h.State()==Mode::Carry&&s.State()==Phase::AwaitUnload&&s.Pending().sequence==sequence);
+        // Release before native acknowledgement waits for that exact receipt.
+        // It never cancels the already queued unload or invents a second refund.
+        HandAtMagazine(c,h,c.sample.seat);c.now+=100; // moving after release cannot change the drop to a seat
+        AckNative(s,AmmoValue(0,1,46));assert(h.Update(c,s)==Cue::Drop);
+        assert(h.ReleasedAt()==releasedAt&&!std::memcmp(release,h.ReleaseWorld(),48));
+        c.now+=200;h.Update(c,s);assert(s.State()==Phase::Empty&&s.NativeAmmo().Total()==47&&!h.Consumes());
     }
     {
         Handling h;Session s;s.Observe(OwnerValue(),AmmoValue(0,0,46));assert(s.BeginExtraction(false)&&s.FinishExtraction());AckNative(s,AmmoValue(0,0,46));assert(s.Stow());
         auto c=Initial();std::memcpy(c.sample.rawReference,c.sample.supply,48);c.sample.rawReference[7]-=.11f;c.sample.rawReference[11]+=.035f;std::memcpy(c.sample.visibleReference,c.sample.rawReference,48);
         Grab(h,c,s);assert(s.State()==Phase::Held&&s.Carried().amount==30&&s.NativeAmmo().reserve==46&&!s.Pending().Valid());
-        float rock[12];assert(ManualReloadGuide::RockPose(c.sample.seat,ManualReloadGuide::ClearAngle,rock));rock[7]-=.03f;HandAtMagazine(c,h,rock);h.Update(c,s);
-        rock[7]+=.027f;HandAtMagazine(c,h,rock);assert(h.Update(c,s)==Cue::Grab);HandAtMagazine(c,h,c.sample.seat);c.now+=100;CompleteSample(c,Evaluate(h,c));assert(h.Update(c,s)==Cue::Seat);assert(s.State()==Phase::NeedsCycle&&!s.Pending().Valid());
+        HandAtMagazine(c,h,c.sample.seat);c.now+=100;CompleteSample(c,Evaluate(h,c));
+        assert(h.Update(c,s)==Cue::None&&s.State()==Phase::Held);c.grip=false;
+        assert(h.Update(c,s)==Cue::Seat);assert(s.State()==Phase::NeedsCycle&&!s.Pending().Valid());
         c.grip=false;c.now+=200;h.Update(c,s);Identity(c.sample.boltHome);c.sample.boltHome[3]=.04f;c.sample.boltHome[7]=.02f;c.sample.boltHome[11]=-.03f;c.sample.boltValid=true;
         std::memcpy(c.sample.rawReference,c.sample.boltHome,48);std::memcpy(c.sample.visibleReference,c.sample.rawReference,48);c.grip=true;assert(h.Update(c,s)==Cue::Grab);assert(h.State()==Mode::Bolt);
         c.now+=100;c.sample.rawReference[11]-=ManualReloadGuide::BoltTravel;CompleteSample(c,Evaluate(h,c));c.sample.guideVisible=false;assert(h.Update(c,s)==Cue::None);
@@ -76,21 +83,36 @@ int main(){
     }
     {
         Handling h;Session s;s.Observe(OwnerValue(),AmmoValue());auto c=Initial();Grab(h,c,s);
-        c.presentationReady=false;c.sample.guideVisible=true;c.sample.guideBlend=1;c.sample.guideAngle=ManualReloadGuide::ClearAngle;
-        c.now+=500;h.Update(c,s);assert(h.State()==Mode::Extract&&s.State()==Phase::Extracting&&!s.Pending().Valid());
-        c.grip=false;assert(h.Update(c,s)==Cue::Return);c.now+=200;h.Update(c,s);assert(s.State()==Phase::Ready);
-        c.presentationReady=true;Grab(h,c,s);c.now+=100;
-        assert(h.Update(c,s)==Cue::Removed);AckNative(s,AmmoValue(0,1,46));
-        // A carried magazine retains ownership during a missed draw. Release
-        // still stows it once, without waiting for a new presentation sample.
-        h.Update(c,s);c.presentationReady=false;h.Update(c,s);assert(s.State()==Phase::Held);
-        c.grip=false;assert(h.Update(c,s)==Cue::Return&&s.State()==Phase::Empty&&!s.Pending().Valid());
+        const auto sequence=s.Pending().sequence;c.presentationReady=false;c.now+=500;h.Update(c,s);
+        assert(h.State()==Mode::Carry&&s.State()==Phase::AwaitUnload&&s.Pending().sequence==sequence);
+        AckNative(s,AmmoValue(0,1,46));h.Update(c,s);assert(s.State()==Phase::Held);
+        c.grip=false;assert(h.Update(c,s)==Cue::Drop&&s.State()==Phase::Empty&&!s.Pending().Valid());
         assert(s.NativeAmmo().Total()==47);
         c.enabled=false;h.Update(c,s);assert(s.State()==Phase::Ready&&s.NativeAmmo().Total()==47);
     }
+    for(float scale:{.5f,1.f,2.f}){
+        Handling h;Session s;s.Observe(OwnerValue(),AmmoValue());auto c=Initial();
+        for(float* m:{c.sample.seat,c.sample.rawReference,c.sample.visibleReference})
+            for(unsigned r=0;r<3;++r)for(unsigned col=0;col<4;++col)m[r*4+col]*=scale;
+        Grab(h,c,s);assert(h.State()==Mode::Carry&&s.Pending().action==Action::Unload);
+        const auto sequence=s.Pending().sequence;
+        for(unsigned i=0;i<48;++i){
+            float magazine[12];assert(ManualReloadGuide::RockPose(c.sample.seat,float(i)*.19f,magazine));
+            magazine[3]+=(i%2?1.f:-1.f)*.35f;magazine[7]-=.15f+float(i)*.02f;magazine[11]+=(i%3?1.f:-1.f)*.45f;
+            HandAtMagazine(c,h,magazine);c.now+=20;auto rendered=Evaluate(h,c);
+            assert(rendered.valid&&!rendered.guide&&NearPose(rendered.magazine,magazine,.00001f,.001f));
+            CompleteSample(c,rendered);h.Update(c,s);
+            assert(h.State()==Mode::Carry&&!h.ReturningAttached()&&s.Pending().sequence==sequence);
+        }
+        AckNative(s,AmmoValue(0,1,46));
+        for(unsigned axis=0;axis<3;++axis)for(float direction:{-1.f,1.f}){
+            float magazine[12];std::memcpy(magazine,c.sample.seat,48);magazine[axis*4+3]+=direction*.5f;
+            HandAtMagazine(c,h,magazine);c.now+=20;const auto rendered=Evaluate(h,c);CompleteSample(c,rendered);h.Update(c,s);
+            assert(rendered.valid&&!rendered.guide&&NearPose(rendered.magazine,magazine,.00001f,.001f));
+            assert(h.State()==Mode::Carry&&s.State()==Phase::Held&&!s.Pending().Valid());
+        }
+    }
     {
-        Approach a;const auto seat=HandFingerPose::Identity();float rock[12];assert(ManualReloadGuide::RockPose(seat.m,ManualReloadGuide::ClearAngle,rock));
-        assert(!a.Update(seat.m,rock));rock[3]=.03f;rock[7]-=.02f;assert(!a.Update(seat.m,rock));rock[7]+=.02f;assert(!a.Update(seat.m,rock));rock[3]=0;assert(a.Update(seat.m,rock));
         const auto i=HandFingerPose::Identity();float out[12];assert(Blend(i.m,i.m,0,out)&&!std::memcmp(out,i.m,48));
         float displaced[12];std::memcpy(displaced,i.m,48);displaced[3]=.025f;
         assert(!NearPose(i.m,displaced,.002f));assert(NearPose(i.m,i.m,.002f));
@@ -100,5 +122,40 @@ int main(){
             assert(Blend(m,rockPose,.5f,out));assert(std::abs(Scale(out)-scale)<.000001f);
         }
     }
-    std::puts("PASS: grip edges, no trigger steal, tactical/empty sequences, guided cancellation, docking approach, collision-gated cycling, scaled grasp and exact blend endpoints");
+
+    { // Menus/tracking loss preserve physical possession; switching only rebinds native state.
+        Handling h;Session s;auto c=Initial();s.Observe(c.owner,AmmoValue());Grab(h,c,s);AckNative(s,AmmoValue(0,1,46));h.Update(c,s);
+        const auto unit=s.Carried();c.carryEnabled=true;c.carrySuspended=true;c.enabled=false;c.grip=false;c.sample.valid=false;c.now+=5000;
+        assert(h.Update(c,s)==Cue::None&&h.HasMagazine()&&s.State()==Phase::Held&&s.NativeAmmo().reserve==46);
+        auto other=c.owner;other.weapon=44;other.configuration=45;auto foreign=AmmoValue(14,1,8);foreign.stock=88;s.Observe(other,foreign);c.owner=other;c.retainedUnit=unit;
+        c.carrySuspended=false;c.sample.valid=true;c.grip=true;assert(h.Update(c,s)==Cue::None&&h.HasMagazine());
+        float free[12];Identity(free);free[3]=1.2f;free[7]=-.8f;free[11]=-.5f;HandAtMagazine(c,h,free);assert(h.Update(c,s)==Cue::None&&h.HasMagazine());
+        c.grip=false;assert(h.Update(c,s)==Cue::Drop&&!h.HasMagazine());assert(s.NativeAmmo().magazine==14&&s.NativeAmmo().reserve==8&&!s.Pending().Valid());
+    }
+    { // Switching back to the emptied Kalash permits seating without a second unload/refund.
+        Handling h;Session s;auto c=Initial();s.Observe(c.owner,AmmoValue());Grab(h,c,s);AckNative(s,AmmoValue(0,1,46));h.Update(c,s);const auto unit=s.Carried();const auto original=c.owner;
+        auto other=original;other.weapon=33;auto foreign=AmmoValue(14,1,6);foreign.stock=99;s.Observe(other,foreign);c.owner=other;c.retainedUnit=unit;c.carryEnabled=true;c.enabled=false;
+        assert(h.Update(c,s)==Cue::None&&h.HasMagazine());auto returned=original;++returned.viewGeneration;s.Observe(returned,AmmoValue(0,1,46));assert(s.RestoreEmptyMagazine());c.owner=returned;c.enabled=true;
+        HandAtMagazine(c,h,c.sample.seat);c.grip=false;assert(h.Update(c,s)==Cue::Seat&&s.State()==Phase::AwaitLoad&&s.Pending().amount==29&&s.Pending().owner==returned);
+        AckNative(s,AmmoValue());assert(s.NativeAmmo().Total()==47);
+    }
+    { // A retained unit cannot seat into a loaded gun or a different ammunition pool.
+        Session s;auto owner=OwnerValue();auto ammo=AmmoValue(0,1,3);s.Observe(owner,ammo);Unit unit;unit.stock=8;unit.type=0;unit.amount=29;
+        assert(s.AdoptHeld(owner,ammo,unit)&&s.Carried().amount==3&&s.NativeAmmo().reserve==3&&!s.Pending().Valid());s.Abort();
+        ammo.magazine=2;s.Observe(owner,ammo);assert(!s.AdoptHeld(owner,ammo,unit));ammo.magazine=0;unit.stock=90;assert(!s.AdoptHeld(owner,ammo,unit));
+    }
+    { // A seated magazine survives native owner rebinding without bypassing the bolt.
+        auto owner=OwnerValue();Unit unit;unit.stock=8;unit.amount=30;unit.type=0;unit.fresh=true;Session s;auto ammo=AmmoValue(0,0,46);s.Observe(owner,ammo);
+        assert(s.RestoreSeated(owner,ammo,unit)&&s.State()==Phase::NeedsCycle&&!s.Pending().Valid());s.Invalidate();++owner.viewGeneration;s.Observe(owner,ammo);
+        assert(s.RestoreSeated(owner,ammo,unit)&&s.State()==Phase::NeedsCycle&&!s.Pending().Valid());assert(s.FinishCycle());AckNative(s,AmmoValue(29,1,16));assert(s.NativeAmmo().Total()==46);
+        s.Abort();ammo=AmmoValue(0,1,46);s.Observe(owner,ammo);assert(s.RestoreSeated(owner,ammo,unit)&&s.State()==Phase::AwaitLoad&&s.Pending().amount==30);
+    }
+
+    { // The next magazine can be acquired immediately after release, with no return-hand lockout.
+        Handling h;Session s;auto c=Initial();s.Observe(c.owner,AmmoValue());Grab(h,c,s);AckNative(s,AmmoValue(0,1,46));h.Update(c,s);
+        float release[12];Identity(release);release[3]=.6f;HandAtMagazine(c,h,release);c.grip=false;assert(h.Update(c,s)==Cue::Drop&&!h.Consumes());
+        std::memcpy(c.sample.visibleReference,c.sample.supply,48);c.sample.visibleReference[7]-=.11f;c.sample.visibleReference[11]+=.035f;std::memcpy(c.sample.rawReference,c.sample.visibleReference,48);c.now+=10;c.grip=true;
+        assert(h.Update(c,s)==Cue::Grab&&h.HasMagazine()&&s.Carried().fresh);
+    }
+    std::puts("PASS: grip edges, no trigger steal, free extraction in every direction, arbitrary carry rotation, one native unload, delayed acknowledgement, tactical/empty sequences, release-only socket seating, collision-gated cycling, scaled grasp and exact blend endpoints");
 }

@@ -27,6 +27,32 @@ static void controller(float a,float b,float m[12]){
 }
 int main(int argc,char** argv){
     Layout saved,preview;
+    // V4 body / V3 size files predate the pouch. Preserve every saved field
+    // exactly and default only the appended item; never reinterpret row counts.
+    {
+        Layout custom=saved;custom.mounts[MeleeKnife][3]+=.017f;
+        custom.targets[Filter]=RightArm;custom.arms[Filter].local.m[7]-=.011f;
+        FILE* old=nullptr;assert(!tmpfile_s(&old)&&old);fputs("METRO_BODY_LAYOUT 4\n",old);
+        for(unsigned i=0;i<MeleeLayoutCount;++i){fprintf(old,"%u",i);
+            for(float v:custom.mounts[i])fprintf(old," %.9g",v);
+            fprintf(old," %u %u",custom.targets[i],custom.arms[i].segment);
+            for(float v:custom.arms[i].local.m)fprintf(old," %.9g",v);fputs("\n",old);}
+        rewind(old);Layout migrated;assert(Read(old,migrated));fclose(old);
+        assert(!memcmp(custom.mounts,migrated.mounts,MeleeLayoutCount*12*sizeof(float)));
+        assert(!memcmp(custom.targets,migrated.targets,MeleeLayoutCount*sizeof(unsigned)));
+        assert(!memcmp(custom.arms,migrated.arms,MeleeLayoutCount*sizeof(ArmEquipment::Placement)));
+        assert(!memcmp(saved.mounts[AmmoPouch],migrated.mounts[AmmoPouch],12*sizeof(float)));
+        assert(!tmpfile_s(&old)&&old);fputs("METRO_GRAB_SIZES 3\n",old);
+        EquipmentGrab::Settings customSizes;customSizes.scale[MeleeKnife][2]=1.5f;
+        for(unsigned i=0;i<MeleeLayoutCount;++i)fprintf(old,"%u %.9g %.9g %.9g\n",i,
+            customSizes.scale[i][0],customSizes.scale[i][1],customSizes.scale[i][2]);
+        rewind(old);EquipmentGrab::Settings migratedSizes;assert(EquipmentGrab::ReadSettings(old,migratedSizes));fclose(old);
+        assert(!memcmp(&customSizes,&migratedSizes,sizeof(customSizes)));
+        const auto b=EquipmentGrab::Base(AmmoPouch,1);assert(b.low[1]<0&&b.high[1]>0);
+        float touching[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+        assert(EquipmentGrab::Hit(AmmoPouch,touching,{.02f,.02f,.02f},1,migratedSizes));
+        touching[3]=.5f;assert(!EquipmentGrab::Hit(AmmoPouch,touching,{.02f,.02f,.02f},1,migratedSizes));
+    }
     // Independent recorded calibration is the authority for embedded defaults.
     assert(argc==4);FILE* recorded=nullptr;assert(!fopen_s(&recorded,argv[1],"r")&&recorded);
     unsigned version=0;assert(fscanf_s(recorded,"METRO_BODY_LAYOUT %u",&version)==1&&version==3);
@@ -186,7 +212,7 @@ int main(int argc,char** argv){
     auto invalid=preview;invalid.mounts[Knife][0]=2;
     assert(!SaveEquipmentLayout(invalid));loaded=LoadEquipmentLayout();same(preview.mounts[0],loaded.mounts[0],Count*12);
     FILE* header=nullptr;assert(!fopen_s(&header,"vr_equipment_layout.txt","r"));
-    assert(fscanf_s(header,"METRO_BODY_LAYOUT %u",&version)==1&&version==4);fclose(header);
+    assert(fscanf_s(header,"METRO_BODY_LAYOUT %u",&version)==1&&version==5);fclose(header);
     FILE* file=nullptr;fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 1\n0 nan",file);fclose(file);
     loaded=LoadEquipmentLayout();Layout defaults;same(defaults.mounts[0],loaded.mounts[0],Count*12);
     fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 2\n",file);

@@ -1,3 +1,5 @@
+static std::uint64_t ManualReloadEngineLifetime(std::uintptr_t player);
+static std::uint64_t CurrentManualReloadEngineLifetime();
 // Native commands are consumed only on return from the owned gun's existing
 // HUD update. Input/render code publishes requests and immutable receipts.
 namespace ManualReloadRuntime {
@@ -16,6 +18,8 @@ struct Shared {
     NativeState native;
     Ack receipt;
     Owner capacityOwner;
+    Owner carriedOwner;Unit carriedUnit;
+    Owner magazineOwner;Unit seatedUnit;bool magazineDetached=false,magazineSeated=false;
     unsigned capacity=0;
     ULONGLONG observedAt=0,queuedAt=0;
     bool nativeValid=false,inputAllowed=false,renderReady=false,restoreVisual=false;
@@ -97,9 +101,12 @@ static void NoteAbortLocked(unsigned reason,std::uint64_t detail=0){
 #else
 static void NoteAbortLocked(unsigned,std::uint64_t=0){}
 #endif
+static void RememberCarriedLocked(){if(shared.session.HandHeld()&&shared.session.Carried().stock){shared.carriedOwner=shared.session.Identity();shared.carriedUnit=shared.session.Carried();}}
+static bool SameMagazineGun(const Owner& a,const Owner& b){return a.player==b.player&&a.equipment==b.equipment&&a.weapon==b.weapon&&a.configuration==b.configuration&&a.inventoryReference==b.inventoryReference&&a.lifetime==b.lifetime;}
 static void Abort(unsigned reason=0){
     ClearFast();AcquireSRWLockExclusive(&lock);
     NoteAbortLocked(reason);
+    RememberCarriedLocked();
     if(shared.session.Busy())shared.restoreVisual=true;
     shared.session.Abort();shared.mailbox.Clear();shared.inputAllowed=false;shared.returningAttached=false;++shared.revision;
 #if defined(METRO_TEST_HARNESS)
@@ -209,6 +216,7 @@ static ReadResult Read(void* hud,NativeState& out){
         Owner owner;owner.player=reinterpret_cast<std::uintptr_t>(player);owner.equipment=reinterpret_cast<std::uintptr_t>(e);
         owner.weapon=reinterpret_cast<std::uintptr_t>(weapon);owner.configuration=reinterpret_cast<std::uintptr_t>(configuration);
         owner.inventoryReference=reinterpret_cast<std::uintptr_t>(reference);
+        owner.lifetime=ManualReloadEngineLifetime(owner.player);if(!owner.lifetime)return ReadResult::Unsupported;
         AcquireSRWLockShared(&sEquipmentLock);owner.epoch=sEquipmentSnapshot.body.epoch;ReleaseSRWLockShared(&sEquipmentLock);
         owner.viewGeneration=unsigned(InterlockedCompareExchange(&StereoTwin::gViewGeneration,0,0));
         owner.recenter=GetControllerRecenterGeneration();
@@ -243,15 +251,25 @@ static bool TransferCommand(const Command& command,const NativeState& before,Ack
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 static void Tick(void* hud){
-    if(!installed)return;
+    if(!installed||!VRMenu::ManualReloadActive())return;
     NativeState next;const auto read=Read(hud,next);if(read==ReadResult::Ignore)return;
     if(read!=ReadResult::Valid){Abort(0x300);AcquireSRWLockExclusive(&lock);shared.nativeValid=false;ReleaseSRWLockExclusive(&lock);return;}
     Command command;bool claimed=false;
     AcquireSRWLockExclusive(&lock);
     const bool wasBusy=shared.session.Busy();
+    RememberCarriedLocked();
     shared.native=next;shared.nativeValid=true;shared.observedAt=GetTickCount64();
     if(wasBusy&&(shared.session.Identity()!=next.owner||!shared.session.NativeAmmo().SamePool(next.ammo)))NoteAbortLocked(0x500);
     shared.session.Observe(next.owner,next.ammo);
+    if(SameMagazineGun(shared.magazineOwner,next.owner)){
+        if(next.ammo.magazine){shared.magazineDetached=shared.magazineSeated=false;shared.seatedUnit={};}
+        else if(next.quiet&&shared.session.State()==Phase::Ready){
+            if(shared.magazineDetached)shared.session.RestoreEmptyMagazine();
+            else if(shared.magazineSeated&&shared.session.RestoreSeated(next.owner,next.ammo,shared.seatedUnit)&&shared.session.Pending().Valid()){
+                shared.mailbox.Publish(shared.session.Pending());shared.queuedAt=GetTickCount64();
+            }
+        }
+    }
     if(wasBusy&&!shared.session.Busy())shared.restoreVisual=true;
     const auto phase=shared.session.State();
     const bool chamberShot=next.allowed&&(phase==Phase::Held||phase==Phase::Empty)&&next.ammo.magazine==0
@@ -271,6 +289,9 @@ static void Tick(void* hud){
         AcquireSRWLockExclusive(&lock);shared.receipt=ack;
         if(!ack.issued||!ack.verified)NoteAbortLocked(0x503);
         const bool accepted=shared.session.Acknowledge(ack);shared.mailbox.Clear();
+        RememberCarriedLocked();
+        if(accepted&&command.action==Action::Unload){shared.magazineOwner=ack.owner;shared.magazineDetached=true;shared.magazineSeated=false;shared.seatedUnit={};}
+        if(accepted&&command.action==Action::Load){shared.magazineOwner=ack.owner;shared.magazineDetached=shared.magazineSeated=false;shared.seatedUnit={};}
 #if defined(METRO_TEST_HARNESS)
         if(ack.issued)++shared.commands;
 #endif

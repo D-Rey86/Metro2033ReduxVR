@@ -33,6 +33,9 @@ static int FindRightCalibrationPickup(const EquipmentSnapshot& snapshot,bool siz
 #if defined(METRO_PHYSICAL_THROWABLES)
     ready[EquipmentLayout::MeleeKnife]=InterlockedCompareExchange(&sMeleeVisualReady,0,0)!=0;
 #endif
+#if defined(METRO_MANUAL_RELOAD)
+    ready[EquipmentLayout::AmmoPouch]=VRMenu::ManualReloadActive()&&InterlockedCompareExchange(&sReloadPouchVisualReady,0,0)!=0;
+#endif
 #endif
     int hit=-1;float nearest=1e9f;
     for(unsigned i=0;i<EquipmentLayout::Count;++i)if(ready[i]){
@@ -44,7 +47,7 @@ static int FindRightCalibrationPickup(const EquipmentSnapshot& snapshot,bool siz
             NativeVisualReplay::MountMultiply(inverse,box,relative);
             // Same native visual units and SAT policy as right-hand syringe pickup.
             for(float& v:relative)v*=scale;
-            if(i<EquipmentLayout::Knife||sizing){if(!EquipmentGrabHit(i,relative,half))continue;}
+            if(i<EquipmentLayout::Knife||i==EquipmentLayout::AmmoPouch||sizing){if(!EquipmentGrabHit(i,relative,half))continue;}
 #if METRO_SHARED_BODY_GRAB
             else if(!BodyThrowableGeometry::Near({relative[3]/scale,relative[7]/scale,relative[11]/scale},{},false))continue;
 #endif
@@ -172,6 +175,9 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
 #if defined(METRO_PHYSICAL_THROWABLES)
         touches[EquipmentLayout::MeleeKnife]=throwableContact&&InterlockedCompareExchange(&sMeleeVisualReady,0,0)!=0;
 #endif
+#if defined(METRO_MANUAL_RELOAD)
+        touches[EquipmentLayout::AmmoPouch]=throwableContact&&VRMenu::ManualReloadActive()&&InterlockedCompareExchange(&sReloadPouchVisualReady,0,0)!=0;
+#endif
 #endif
         float controller[12];
         if(NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller))
@@ -182,7 +188,7 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
                     &&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue)){
 #if METRO_SHARED_BODY_GRAB
                     if(i>=EquipmentLayout::Knife){
-                        if(sizing){if(!EquipmentGrabHit(i,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue)))continue;}
+                        if(sizing||i==EquipmentLayout::AmmoPouch){if(!EquipmentGrabHit(i,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue)))continue;}
                         else if(!BodyThrowableGeometry::Near({relative[3]/scale,relative[7]/scale,relative[11]/scale},{},false))continue;
                     }
 #endif

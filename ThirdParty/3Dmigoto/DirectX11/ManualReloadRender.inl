@@ -25,6 +25,21 @@ static Frame frame;
 static ManualReloadHandling::Handling handling;
 static ManualReloadHandling::Sample handlingSample;
 static unsigned handlingFrame=~0u;
+static ReloadMagazineAppearance::Snapshot currentAppearance,heldAppearance;
+static Owner appearanceOwner;
+static unsigned appearanceFrames[3]={~0u,~0u,~0u};
+static std::uint64_t contentsReadyLifetime=0;
+static std::uintptr_t contentsReadyAsset=0;
+static unsigned contentsReadyMask=0;
+static bool ContentsReady(const Owner& owner){
+    AcquireSRWLockShared(&lock);
+    const bool ready=appearanceOwner==owner&&currentAppearance.mask==7
+        &&contentsReadyMask==7&&contentsReadyLifetime==owner.lifetime&&contentsReadyAsset==currentAppearance.asset;
+    ReleaseSRWLockShared(&lock);return ready;
+}
+static void FreezeAppearance(){
+    AcquireSRWLockExclusive(&lock);heldAppearance=currentAppearance;ReleaseSRWLockExclusive(&lock);
+}
 // The gun's affine is supplied by the existing C25 calculation before the
 // left-hand draw. No extra controller calculation or native query is issued.
 struct Early {
@@ -78,7 +93,7 @@ static Profile CurrentProfile(const Owner& owner,const void* hud){
             }__except(EXCEPTION_EXECUTE_HANDLER){result.valid=false;}
         }
         AcquireSRWLockExclusive(&lock);profile=result;frame=Frame{};
-        handling.Reset();handlingSample={};handlingFrame=~0u;
+        if(handling.State()!=ManualReloadHandling::Mode::Carry){handling.Reset();handlingSample={};handlingFrame=~0u;}
 #if defined(METRO_TEST_HARNESS)
         trialHeld=false;
         trialRock=false;rockGrab.Reset();rockProjection={};rockFrame=~0u;
@@ -95,14 +110,14 @@ static bool World(const BYTE* hud,float out[12]){
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 static bool Supply(const float port[12],float out[12]){
-    float body[12];unsigned long long epoch=0;unsigned hands=0;
-    if(!GetArmBodyFrameHeadRelative(body,&epoch,&hands))return false;
-    const float scale=ManualReloadHandling::Scale(port),units=GetTrackingWorldScale();
+    EquipmentSnapshot snapshot;float tracking[12],mount[12];
+    if(!GetEquipmentSnapshot(snapshot)
+        ||!EquipmentMount(EquipmentLayout::AmmoPouch,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::AmmoPouch),tracking)
+        ||!TrackingItemToHead(snapshot.head,tracking,GetTrackingWorldScale(),mount))return false;
+    const float scale=ManualReloadHandling::Scale(port);
     if(!std::isfinite(scale)||scale<.25f||scale>4)return false;
-    const auto& settings=VRMenu::GetSettings();
-    const float local[12]={scale,0,0,settings.reloadPouch[0]*units,
-        0,scale,0,settings.reloadPouch[1]*units+.11f*scale,0,0,scale,settings.reloadPouch[2]*units-.035f*scale};
-    MountMultiply(body,local,out);for(unsigned r=0;r<3;++r)out[r*4+3]-=G->vrEyeOffsetView[0][r];
+    float local[12];ReloadPouchGeometry::Magazine(scale,local);
+    MountMultiply(mount,local,out);for(unsigned r=0;r<3;++r)out[r*4+3]-=G->vrEyeOffsetView[0][r];
     return MountFinite(out,12);
 }
 static void PublishHandlingSample(const Frame& f){
@@ -120,6 +135,7 @@ static void PublishHandlingSample(const Frame& f){
     if(state.HasMagazine()){
         float worldReference[12];MountMultiply(hand.worldFromModel,hand.modelFromReference,worldReference);
         MountMultiply(worldReference,state.Attachment(),next.worldMagazine);
+        ManualReloadDropsRuntime::SampleMotion(hand,f.owner,state.Attachment(),next);
     }
     next.guideAngle=e.handled.angle;next.guidePositionError=e.handled.positionError;next.guideRotationError=e.handled.rotationError;
     next.guideBlend=e.handled.blend;next.boltDistance=f.boltDistance;
@@ -206,9 +222,8 @@ static bool BeginFrame(const Profile& p,
         if(!busy&&VRMenu::IsOpen()&&VRMenu::CurrentTab()==5&&e.supplyValid){
             MountMultiply(e.inverseCorrection,e.supplyEye,result.targetMagazine);result.hide=false;result.modify=true;
         }
-        if(phase==Phase::Empty&&e.supplyValid&&InterlockedCompareExchange(&ManualReloadRuntime::fastVisualCount,0,0)>0){
-            MountMultiply(e.inverseCorrection,e.supplyEye,result.targetMagazine);result.hide=false;
-        }
+        // Fresh supply has its own cached rigid draw. Keep the native gun
+        // magazine hidden while empty instead of moving that draw to the pouch.
         if(handler.Identity()==p.owner&&e.handled.valid&&e.handled.magazineOverride){
             MountMultiply(e.inverseCorrection,e.handled.magazine,result.targetMagazine);result.hide=false;result.modify=true;
         }
@@ -245,9 +260,41 @@ static bool BeginFrame(const Profile& p,
             MountMultiply(reference,attachment,result.targetMagazine);if(!MountFinite(result.targetMagazine,12))return false;
         }else result.hide=phase==Phase::Held||phase==Phase::AwaitUnload||phase==Phase::Inserting;
     }
+    // The shell is rendered through the existing independent item pass while
+    // held. Hide its native gun subtree so switching guns cannot own its lifetime.
+    if(handler.State()==ManualReloadHandling::Mode::Carry&&busy){result.hide=true;result.modify=true;}
     if(!ManualReloadVisual::MagazineDelta(submittedParent,result.gunFromMagazine,result.targetMagazine,result.delta))return false;
     result.valid=true;NoteLate(result);PublishHandlingSample(result);return true;
 }
+}
+
+static bool RefreshManualReloadHeldSample(){
+    using namespace ManualReloadRenderRuntime;
+    ManualReloadHandling::Handling held;ManualReloadHandling::Sample next;
+    AcquireSRWLockShared(&lock);held=handling;next=handlingSample;ReleaseSRWLockShared(&lock);
+    if(!held.HasMagazine()||!G->vrCachedViewValid)return false;
+    PhysicalThrowables::HandFrame hand;if(!GetPhysicalThrowableHand(false,&hand)||G->frame_no-hand.frame>1||!hand.referenceValid)return false;
+    // Use the completed hand's own world chart. Input can precede this frame's
+    // hand draw; mixing its prior eye matrix with a new camera would move it.
+    float reference[12];MountMultiply(hand.worldFromModel,hand.modelFromReference,reference);
+    MountMultiply(reference,held.Attachment(),next.worldMagazine);
+    MountMultiply(G->vrCachedView3x4,reference,next.visibleReference);memcpy(next.rawReference,next.visibleReference,48);
+    MountMultiply(G->vrCachedView3x4,next.worldMagazine,next.magazine);
+    if(hand.frame==G->frame_no)ManualReloadDropsRuntime::SampleMotion(hand,held.Identity(),held.Attachment(),next);
+    next.valid=MountFinite(next.worldMagazine,12)&&MountFinite(next.visibleReference,12);
+    AcquireSRWLockExclusive(&lock);
+    if(handling.Identity()==held.Identity()&&handling.HasMagazine()){handlingSample=next;handlingFrame=hand.frame;}
+    ReleaseSRWLockExclusive(&lock);return next.valid;
+}
+bool GetHeldReloadPose(float out[12]){
+    using namespace ManualReloadRenderRuntime;
+    if(!out||!VRMenu::ManualReloadActive()||!IsGameplayModeActive()||IsNativeMainMenuCached()||!G->vrCachedViewValid)return false;
+    RefreshManualReloadHeldSample();ManualReloadHandling::Handling held;ManualReloadHandling::Sample sample;
+    AcquireSRWLockShared(&lock);held=handling;sample=handlingSample;ReleaseSRWLockShared(&lock);
+    if(held.State()!=ManualReloadHandling::Mode::Carry||!sample.valid)return false;
+    float inverse[12],view[12];if(!MountInverse(G->vrViewCorrection3x4,inverse))return false;
+    MountMultiply(inverse,G->vrCachedView3x4,view);
+    MountMultiply(view,held.HandHeld()?sample.worldMagazine:held.ReleaseWorld(),out);return MountFinite(out,12);
 }
 
 void NoteManualReloadGunAffine(const float firstEyeAffine[12]){
@@ -373,11 +420,71 @@ bool PrepareManualReloadPalette(unsigned indices,unsigned eye,unsigned long long
     const auto p=CurrentProfile(native.owner,native.hud);
     if(!p.valid||!MatchPalette(p,indices,palette,count))return false;
     Frame next;if(!BeginFrame(p,phase,busy,handHeld,nativeParent,submittedParent,next))return false;
+    if(!eye){
+        const auto slot=ReloadMagazineAppearance::Slot(indices);float inverse[12];
+        if(slot<3&&MountInverse(next.gunFromMagazine,inverse)){
+            AcquireSRWLockExclusive(&lock);
+            if(appearanceOwner!=p.owner){currentAppearance={};appearanceOwner=p.owner;
+                currentAppearance.lifetime=p.owner.lifetime;currentAppearance.asset=reinterpret_cast<std::uintptr_t>(p.resource);}
+            auto* copy=currentAppearance.palette[slot];memset(copy,0,sizeof(currentAppearance.palette[slot]));
+            memcpy(copy,palette,4*sizeof(float));memcpy(currentAppearance.material[slot],nativeParent+12,4*sizeof(float));
+            for(unsigned i=0;i<ManualReloadVisual::Bones(indices);++i){const auto global=ManualReloadVisual::Global(indices,i);
+                const auto* m=palette+4+i*12;
+                if(global>=2&&global<=49&&!ManualReloadVisual::Zero(m))MountMultiply(inverse,m,copy+4+i*12);}
+            currentAppearance.mask|=1u<<slot;appearanceFrames[slot]=G->frame_no;
+            // Native unload keeps the carried count. Never overwrite a held
+            // unit with the empty gun's fresh-supply preview on weapon return.
+            if(phase==Phase::Held&&handling.Identity()==p.owner&&handling.HasMagazine()){
+                memcpy(heldAppearance.palette[slot],copy,sizeof(currentAppearance.palette[slot]));
+                memcpy(heldAppearance.material[slot],currentAppearance.material[slot],sizeof(currentAppearance.material[slot]));}
+            ReleaseSRWLockExclusive(&lock);
+        }
+    }
     next.paletteEyes|=1u<<eye;next.parts|=indices==19221?1u:indices==7560?2u:4u;
     AcquireSRWLockExclusive(&lock);frame=next;ReleaseSRWLockExclusive(&lock);
     // Returning false in Ready leaves the original native CB bound, byte-for-byte.
     if(phase==Phase::NeedsCycle&&indices!=19221)return false;
     return next.modify&&ManualReloadVisual::Patch(indices,palette,count,next.delta,next.hide,next.boltMove?next.boltDelta:nullptr);
+}
+bool GetReloadContentsSnapshot(bool held,ReloadMagazineAppearance::Snapshot* out){
+    using namespace ManualReloadRenderRuntime;if(!out)return false;
+    AcquireSRWLockShared(&lock);const auto& source=held?heldAppearance:currentAppearance;
+    const bool valid=source.mask==7&&source.lifetime==CurrentManualReloadEngineLifetime();
+    if(valid)*out=source;ReleaseSRWLockShared(&lock);return valid;
+}
+bool GetReloadContentsIdentity(unsigned slot,std::uint64_t* lifetime,std::uintptr_t* asset){
+    using namespace ManualReloadRenderRuntime;if(slot>=3||!lifetime||!asset)return false;
+    AcquireSRWLockShared(&lock);const bool valid=appearanceFrames[slot]==G->frame_no&&(currentAppearance.mask&(1u<<slot));
+    if(valid){*lifetime=currentAppearance.lifetime;*asset=currentAppearance.asset;}
+    ReleaseSRWLockShared(&lock);return valid;
+}
+void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,unsigned mask){
+    using namespace ManualReloadRenderRuntime;AcquireSRWLockExclusive(&lock);
+    contentsReadyLifetime=lifetime;contentsReadyAsset=asset;contentsReadyMask=mask;ReleaseSRWLockExclusive(&lock);
+}
+bool GetReloadPouchPose(float mount[12],bool* fresh,float* magazineScale){
+    if(!mount||!fresh||!magazineScale||!VRMenu::ManualReloadActive()||!IsGameplayModeActive()
+        ||IsNativeMainMenuCached()||IsPauseMenuExpected()||IsInventoryMenuHeld()||IsJournalPresented()
+        ||VRMenu::IsOpen()||VRMenu::GetSettings().gamepadMode)return false;
+    EquipmentSnapshot snapshot;float tracking[12];
+    if(!GetEquipmentSnapshot(snapshot)
+        ||!EquipmentMount(EquipmentLayout::AmmoPouch,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::AmmoPouch),tracking)
+        ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,tracking,GetTrackingWorldScale(),mount))return false;
+    AcquireSRWLockShared(&ManualReloadRuntime::lock);
+    const auto& shared=ManualReloadRuntime::shared;
+    *fresh=shared.nativeValid&&shared.native.owner.epoch==snapshot.body.epoch&&shared.native.ammo.reserve!=0;
+    const auto owner=shared.native.owner;
+    ReleaseSRWLockShared(&ManualReloadRuntime::lock);
+    *magazineScale=1;
+    if(*fresh){
+        AcquireSRWLockShared(&ManualReloadRenderRuntime::lock);
+        const auto& cached=ManualReloadRenderRuntime::early;
+        *fresh=cached.valid&&cached.owner==owner&&G->frame_no-cached.handFrame<=1;
+        if(*fresh)*magazineScale=ManualReloadHandling::Scale(cached.portEye);
+        ReleaseSRWLockShared(&ManualReloadRenderRuntime::lock);
+        if(!std::isfinite(*magazineScale)||*magazineScale<.25f||*magazineScale>4){*fresh=false;*magazineScale=1;}
+    }
+    return true;
 }
 bool PrepareManualReloadRigid(unsigned indices,unsigned long long vertexShader,unsigned long long pixelShader,
     const float nativeParent[12],float submittedParent[12]){

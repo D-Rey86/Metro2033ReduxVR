@@ -9,11 +9,12 @@ struct Owner {
     std::uintptr_t player=0,equipment=0,weapon=0,configuration=0,inventoryReference=0;
     std::uint64_t epoch=0;
     std::uint64_t viewGeneration=0;
+    std::uint64_t lifetime=0;
     unsigned recenter=0;
     bool Valid()const{return player&&equipment&&weapon&&configuration&&inventoryReference&&epoch;}
     bool operator==(const Owner& b)const{return player==b.player&&equipment==b.equipment
         &&weapon==b.weapon&&configuration==b.configuration&&inventoryReference==b.inventoryReference
-        &&epoch==b.epoch&&viewGeneration==b.viewGeneration&&recenter==b.recenter;}
+        &&epoch==b.epoch&&viewGeneration==b.viewGeneration&&lifetime==b.lifetime&&recenter==b.recenter;}
     bool operator!=(const Owner& b)const{return !(*this==b);}
 };
 struct Ammo {
@@ -109,6 +110,19 @@ public:
         if(!bound_||phase_!=Phase::Empty||!ammo_.reserve||pending_.Valid())return false;
         unit_.stock=ammo_.stock;unit_.type=ammo_.type;unit_.amount=(std::min)(ammo_.capacity,ammo_.reserve);
         unit_.fresh=true;handHeld_=true;phase_=Phase::Held;return true;
+    }
+    bool AdoptHeld(const Owner& owner,const Ammo& ammo,const Unit& unit){
+        // A physical magazine outlives the selected gun. Its rounds were
+        // already returned to reserve; rebinding never refunds or fills ammo.
+        if(!Stable(owner,ammo)||pending_.Valid()||ammo.magazine||!unit.stock
+            ||unit.stock!=ammo.stock||unit.type!=ammo.type)return false;
+        unit_=unit;unit_.amount=(std::min)(unit_.amount,ammo.reserve);
+        ammo_=ammo;phase_=Phase::Held;handHeld_=true;return true;
+    }
+    bool RestoreEmptyMagazine(){if(!bound_||phase_!=Phase::Ready||pending_.Valid()||ammo_.magazine)return false;phase_=Phase::Empty;return true;}
+    bool RestoreSeated(const Owner& owner,const Ammo& ammo,const Unit& unit){
+        if(phase_!=Phase::Ready||!AdoptHeld(owner,ammo,unit))return false;
+        phase_=Phase::Inserting;return FinishInsertion();
     }
     bool BeginInsertion(){
         if(phase_!=Phase::Held||!handHeld_||pending_.Valid())return false;

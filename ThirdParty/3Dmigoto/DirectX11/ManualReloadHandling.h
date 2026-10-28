@@ -9,18 +9,21 @@
 namespace ManualReloadHandling {
 using namespace NativeVisualReplay;
 using ManualReload::Phase;
-enum class Mode { None, Extract, Carry, Insert, ReturnSeat, ReturnSupply, ReturnHand, Bolt };
-enum class Cue { None, Grab, Removed, Seat, Cycle, Return };
+enum class Mode { None=0, Carry=2, ReturnHand=6, Bolt=7 };
+enum class Cue { None, Grab, Removed, Seat, Cycle, Return, Drop };
 struct Sample {
     float rawReference[12]={},visibleReference[12]={},seat[12]={},magazine[12]={},worldMagazine[12]={},supply[12]={};
     float boltHome[12]={},receiver[12]={};
     float guideAngle=0,guidePositionError=0,guideRotationError=0,guideBlend=0,boltDistance=0;
     bool valid=false,supplyValid=false,boltValid=false,guideVisible=false;
+    float releaseVelocity[3]={},releaseAngular[3]={};
 };
 struct Context {
     ManualReload::Owner owner;
+    ManualReload::Unit retainedUnit;
     std::uint64_t now=0;
     bool enabled=false,grip=false,trigger=false;
+    bool carryEnabled=false,carrySuspended=false;
     // Draw completion can briefly lag while native ownership and tracking are
     // valid. Suspend physical progress; never discard a carried unit for it.
     bool presentationReady=true;
@@ -53,23 +56,23 @@ inline bool NearPose(const float a[12],const float b[12],float positionTolerance
     auto x=Affine(a),y=Affine(b);for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){x.m[r*4+c]/=sa;y.m[r*4+c]/=sb;}
     return WorldContact::RotationAngle(x,y)<=angleTolerance;
 }
-class Approach {
-    bool below_=false;
-public:
-    void Reset(){below_=false;}
-    bool Update(const float seat[12],const float magazine[12]){
-        float inverse[12],relative[12];if(!MountInverse(seat,inverse)||!MountFinite(magazine,12)){Reset();return false;}
-        MountMultiply(inverse,magazine,relative);const float pivot[]={0,ManualReloadGuide::PivotY,ManualReloadGuide::PivotZ};
-        float delta[3];for(unsigned r=0;r<3;++r)delta[r]=relative[r*4+1]*pivot[1]+relative[r*4+2]*pivot[2]+relative[r*4+3]-pivot[r];
-        if(delta[1]<=-.012f)below_=true;
-        const float angle=std::atan2(relative[6]-relative[9],relative[5]+relative[10]);
-        const float c=std::cos(angle),s=std::sin(angle);
-        const float trace=relative[0]+c*(relative[5]+relative[10])+s*(relative[6]-relative[9]);
-        const float offAxis=std::acos(ManualReloadGuide::Clamp((trace-1)*.5f,-1,1));
-        return below_&&delta[1]>=-.008f&&delta[1]<=.012f&&std::abs(delta[0])<=.018f&&std::abs(delta[2])<=.025f
-            &&angle>=ManualReloadGuide::ClearAngle-.14f&&angle<=ManualReloadGuide::ClearAngle+.14f&&offAxis<=.30f;
-    }
-};
+// Release-only fit of the measured upper 221 shell vertices. This is a
+// spatial socket, never a path or a held-pose constraint. Use the same palm
+// contact tolerance as acquisition; every upper-box corner must fit, so a
+// nearby side or inverted magazine cannot accidentally seat at its origin.
+inline bool InSocket(const float seat[12],const float magazine[12],float contactRadius){
+    float inverse[12],relative[12],scale=0;
+    if(!RigidScale(seat,scale)||!MountInverse(seat,inverse)||!RigidScale(magazine,scale)
+        ||!std::isfinite(contactRadius)||contactRadius<=0)return false;
+    MountMultiply(inverse,magazine,relative);
+    if(relative[5]<=0)return false;
+    constexpr float lo[]={-.012451171875f,-.03515625f,-.0281982421875f};
+    constexpr float hi[]={.0120849609375f,-.0018310546875f,.046875f};
+    for(unsigned corner=0;corner<8;++corner){const float p[]={corner&1?hi[0]:lo[0],corner&2?hi[1]:lo[1],corner&4?hi[2]:lo[2]};
+        for(unsigned r=0;r<3;++r){const float v=relative[r*4]*p[0]+relative[r*4+1]*p[1]+relative[r*4+2]*p[2]+relative[r*4+3];
+            if(v<lo[r]-contactRadius||v>hi[r]+contactRadius)return false;}}
+    return true;
+}
 struct Render {
     float reference[12]={},magazine[12]={};
     float targetReference[12]={};
@@ -81,11 +84,15 @@ class Handling {
     Mode mode_=Mode::None;
     ManualReloadGuide::RockGrab grab_;
     ManualReloadGuide::Cycle cycle_;
-    Approach approach_;
+    ManualReload::Unit carried_;
     bool previousGrip_=true,armed_=false,releaseGate_=false;
+    bool released_=false,seatOnRelease_=false;
+    std::uint64_t releasedAt_=0;
+    float releasedWorld_[12]={};
+    float releasedVelocity_[3]={},releasedAngular_[3]={};
     std::uint64_t since_=0,offsetSince_=0;
     float referenceOffset_[12]={1,0,0,0,0,1,0,0,0,0,1,0};
-    float returningWorld_[12]={},boltGrab_[12]={};
+    float boltGrab_[12]={};
     float units_=1;
     static constexpr unsigned HandBlendMs=120,GuideBlendMs=90,ReturnMs=180;
     void Offset(const Context& c){
@@ -94,18 +101,46 @@ class Handling {
         }
     }
     void Return(const Context& c,Mode mode){
-        mode_=mode;since_=c.now;Offset(c);std::memcpy(returningWorld_,c.sample.worldMagazine,48);releaseGate_=c.grip;
+        mode_=mode;since_=c.now;Offset(c);releaseGate_=c.grip;
     }
 public:
     Mode State()const{return mode_;}
     const ManualReload::Owner& Identity()const{return owner_;}
     const float* Attachment()const{return grab_.Attachment();}
-    bool HandHeld()const{return mode_==Mode::Extract||mode_==Mode::Carry||mode_==Mode::Insert;}
-    bool ReturningAttached()const{return mode_==Mode::ReturnSeat;}
+    const float* ReleaseWorld()const{return releasedWorld_;}
+    std::uint64_t ReleasedAt()const{return releasedAt_;}
+    const float* ReleaseVelocity()const{return releasedVelocity_;}
+    const float* ReleaseAngular()const{return releasedAngular_;}
+    const ManualReload::Unit& Carried()const{return carried_;}
+    bool HandHeld()const{return !released_&&mode_==Mode::Carry;}
+    bool ReturningAttached()const{return false;}
     bool Consumes()const{return mode_!=Mode::None||releaseGate_;}
     bool HasMagazine()const{return HandHeld()&&grab_.Valid();}
     void Reset(){*this=Handling{};}
     Cue Update(const Context& c,ManualReload::Session& session){
+        if(mode_==Mode::Carry&&(c.carryEnabled||c.enabled)){
+            // Tracking/menu suspension is not a release edge. Preserve the
+            // attachment and last valid world pose until live input resumes.
+            if(c.carrySuspended||!c.sample.valid)return Cue::None;
+            if(c.retainedUnit.stock)carried_=c.retainedUnit;
+            if(session.Identity()==owner_&&session.State()==Phase::Held)carried_=session.Carried();
+            previousGrip_=c.grip;
+            if(!c.grip&&!released_){
+                released_=true;releasedAt_=c.now;std::memcpy(releasedWorld_,c.sample.worldMagazine,48);
+                std::memcpy(releasedVelocity_,c.sample.releaseVelocity,12);std::memcpy(releasedAngular_,c.sample.releaseAngular,12);
+                seatOnRelease_=c.enabled&&c.presentationReady&&InSocket(c.sample.seat,c.sample.magazine,c.contactRadius);
+            }
+            if(!released_)return Cue::None;
+            // A native unload already in flight retains its immutable release
+            // pose until its acknowledgement. No second unload is published.
+            if(session.Identity()==owner_&&session.State()==Phase::AwaitUnload)return Cue::None;
+            if(seatOnRelease_&&carried_.stock&&session.AdoptHeld(c.owner,session.NativeAmmo(),carried_)
+                &&session.BeginInsertion()&&session.FinishInsertion()){
+                owner_=c.owner;mode_=Mode::None;grab_.Reset();releaseGate_=false;armed_=true;return Cue::Seat;
+            }
+            if(session.Identity()==owner_&&session.State()==Phase::Held)session.Stow();
+            mode_=Mode::None;grab_.Reset();releaseGate_=false;armed_=true;return Cue::Drop;
+        }
         // Ammo-session progress can outlive hand ownership (empty gun or an
         // inserted magazine awaiting the bolt). Only a hand already claimed
         // by this handler may retain a release gate during cancellation.
@@ -114,7 +149,7 @@ public:
         if(changed){Reset();owner_=c.owner;}
         const bool edge=c.grip&&!previousGrip_;previousGrip_=c.grip;
         if(!c.enabled||!c.sample.valid||!c.owner.Valid()||session.Identity()!=c.owner){
-            session.Abort();mode_=Mode::None;grab_.Reset();cycle_.Reset();approach_.Reset();armed_=false;
+            session.Abort();mode_=Mode::None;grab_.Reset();cycle_.Reset();armed_=false;
             releaseGate_=c.grip&&previouslyOwned;return Cue::None;
         }
         if(!std::isfinite(c.unitsPerMetre)||c.unitsPerMetre<.25f||c.unitsPerMetre>4){session.Abort();Reset();return Cue::None;}
@@ -125,28 +160,7 @@ public:
         // Native reload/use, owner loss or a failed native acknowledgement owns
         // the result. Never replay a physical action or refill during cleanup.
         if(phase==Phase::Ready&&mode_!=Mode::None&&mode_!=Mode::ReturnHand){Return(c,Mode::ReturnHand);grab_.Reset();}
-        if(mode_==Mode::ReturnSeat){if(c.now>=since_&&c.now-since_>=ReturnMs){session.CancelExtraction();mode_=Mode::None;grab_.Reset();}return Cue::None;}
-        if(mode_==Mode::ReturnSupply||mode_==Mode::ReturnHand){if(c.now>=since_&&c.now-since_>=ReturnMs)mode_=Mode::None;return Cue::None;}
-        if(mode_==Mode::Extract){
-            if(!c.grip){Return(c,Mode::ReturnSeat);return Cue::Return;}
-            if(!c.presentationReady)return Cue::None;
-            if(c.sample.guidePositionError>.08f*units_||c.sample.guideRotationError>.8f){Return(c,Mode::ReturnSeat);return Cue::Return;}
-            if(c.sample.guideVisible&&c.sample.guideBlend>=1&&c.sample.guideAngle>=ManualReloadGuide::ClearAngle-.002f
-                &&session.FinishExtraction()){mode_=Mode::Carry;Offset(c);approach_.Reset();return Cue::Removed;}return Cue::None;
-        }
-        if(mode_==Mode::Carry||mode_==Mode::Insert){
-            if(!c.grip){if(session.Stow()){Return(c,Mode::ReturnSupply);grab_.Reset();return Cue::Return;}return Cue::None;}
-            if(!c.presentationReady)return Cue::None;
-            if(mode_==Mode::Carry){
-                if(phase==Phase::Held&&approach_.Update(c.sample.seat,c.sample.magazine)&&session.BeginInsertion()){
-                    mode_=Mode::Insert;since_=c.now;return Cue::Grab;}
-            }else{
-                if(c.sample.guidePositionError>.06f*units_||c.sample.guideRotationError>.65f){
-                    if(session.WithdrawInsertion()){mode_=Mode::Carry;Offset(c);approach_.Reset();}return Cue::None;}
-                if(c.sample.guideVisible&&c.sample.guideBlend>=1&&c.sample.guideAngle<=.015f&&session.FinishInsertion()){
-                    Return(c,Mode::ReturnHand);grab_.Reset();return Cue::Seat;}
-            }return Cue::None;
-        }
+        if(mode_==Mode::ReturnHand){if(c.now>=since_&&c.now-since_>=ReturnMs)mode_=Mode::None;return Cue::None;}
         if(mode_==Mode::Bolt){
             if(!c.grip){cycle_.Reset();Return(c,Mode::ReturnHand);return Cue::None;}
             if(!c.presentationReady)return Cue::None;
@@ -156,11 +170,15 @@ public:
         }
         if(!edge||releaseGate_||!c.presentationReady)return Cue::None;
         if(phase==Phase::Ready&&!c.trigger&&ManualReloadGuide::Touches(c.sample.seat,c.sample.visibleReference,c.contactRadius)){
-            if(grab_.Capture(c.sample.visibleReference,c.sample.seat)&&session.BeginExtraction(false)){
-                mode_=Mode::Extract;since_=c.now;return Cue::Grab;}
+            if(grab_.Capture(c.sample.visibleReference,c.sample.seat)&&session.BeginExtraction(false)
+                &&session.FinishExtraction()){
+                // Grabbing detaches the unit. The existing native HUD mailbox
+                // acknowledges the single unload; hand motion never supplies
+                // an extraction path, angle, distance limit or cancellation.
+                mode_=Mode::Carry;released_=false;carried_={};since_=c.now;Offset(c);return Cue::Grab;}
         }else if(phase==Phase::Empty&&c.sample.supplyValid&&ManualReloadGuide::Touches(c.sample.supply,c.sample.visibleReference,c.contactRadius)){
             if(grab_.Capture(c.sample.visibleReference,c.sample.supply)&&session.PickUpFresh()){
-                mode_=Mode::Carry;Offset(c);approach_.Reset();return Cue::Grab;}
+                mode_=Mode::Carry;released_=false;carried_=session.Carried();Offset(c);return Cue::Grab;}
         }else if(phase==Phase::NeedsCycle&&c.sample.boltValid){
             float local[3];if(ManualReloadGuide::ReferenceInMagazine(c.sample.boltHome,c.sample.visibleReference,local)
                 &&local[0]*local[0]+local[1]*local[1]+local[2]*local[2]<=c.contactRadius*c.contactRadius){
@@ -170,26 +188,18 @@ public:
             }
         }return Cue::None;
     }
-    Render Evaluate(const float rawReference[12],const float seat[12],const float supply[12],
+    Render Evaluate(const float rawReference[12],const float[12],const float[12],
         const float eyeFromWorld[12],const float boltHome[12],const float receiver[12],std::uint64_t now)const{
         Render out;if(!MountFinite(rawReference,12))return out;std::memcpy(out.reference,rawReference,48);out.valid=true;
         const float elapsed=now>=since_?float(now-since_):0;
-        if(mode_==Mode::Extract||mode_==Mode::Insert){
-            const auto p=grab_.Project(seat,rawReference);if(!p.valid){out.valid=false;return out;}
-            out.angle=p.angle;out.positionError=p.positionError;out.rotationError=p.rotationError;out.blend=Smooth(elapsed/GuideBlendMs);
-            std::memcpy(out.targetReference,p.reference,48);
-            const float escape=1-Smooth((p.positionError-.04f*units_)/(.04f*units_));
-            out.valid=Blend(rawReference,p.reference,out.blend*escape,out.reference);out.hand=out.guide=out.valid;
-        }else if(mode_==Mode::Carry||mode_==Mode::ReturnSeat||mode_==Mode::ReturnSupply||mode_==Mode::ReturnHand){
+        if(released_&&mode_==Mode::Carry){
+            if(!MountFinite(eyeFromWorld,12)){out.valid=false;return out;}
+            MountMultiply(eyeFromWorld,releasedWorld_,out.magazine);out.magazineOverride=true;
+        }else if(mode_==Mode::Carry||mode_==Mode::ReturnHand){
             const float remaining=1-Smooth((now>=offsetSince_?float(now-offsetSince_):0)/HandBlendMs);
             if(remaining>0){const auto identity=HandFingerPose::Identity();float offset[12];
                 if(!Blend(identity.m,referenceOffset_,remaining,offset)){out.valid=false;return out;}
                 MountMultiply(rawReference,offset,out.reference);out.hand=true;
-            }
-            if(mode_==Mode::ReturnSeat||mode_==Mode::ReturnSupply){
-                float source[12];if(!MountFinite(eyeFromWorld,12)){out.valid=false;return out;}
-                MountMultiply(eyeFromWorld,returningWorld_,source);
-                out.valid=Blend(source,mode_==Mode::ReturnSeat?seat:supply,Smooth(elapsed/ReturnMs),out.magazine);out.magazineOverride=out.valid;
             }
         }else if(mode_==Mode::Bolt){
             float inverse[12],raw[12],reference[12];if(!MountInverse(receiver,inverse)||!MountFinite(boltHome,12)){out.valid=false;return out;}

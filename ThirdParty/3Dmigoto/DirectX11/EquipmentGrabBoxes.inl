@@ -5,6 +5,13 @@ unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity){
     const int selected=int(InterlockedCompareExchange(&sEquipmentGrabSelected,0,0));
     const float scale=TrackingWorldScale();unsigned count=0;
     for(unsigned id=0;id<EquipmentGrab::Count;++id){
+        if(id==EquipmentLayout::AmmoPouch){
+#if defined(METRO_MANUAL_RELOAD)
+            if(!VRMenu::ManualReloadActive()||!InterlockedCompareExchange(&sReloadPouchVisualReady,0,0))continue;
+#else
+            continue;
+#endif
+        }
 #if !defined(METRO_SHARED_BODY_GRAB)
         if(id>=EquipmentLayout::Knife)continue;
 #endif
