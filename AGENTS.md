@@ -2,6 +2,29 @@
 
 Dustin's permanent global AGENTS.md rules apply in full.
 
+## Design approval — mandatory
+
+- No design decision may be chosen, used, implemented or deployed without
+  Dustin's explicit approval. Present proposals first. General instructions to
+  research, implement, fix or keep working do not approve unspecified designs.
+- This includes interaction rules, controls, gameplay behavior, UX, visuals,
+  placement and cancellation/recovery behavior. Research, documentation and
+  passing tests do not substitute for approval. Requirements Dustin directly
+  specifies count as approval within their stated scope; do not ask again.
+- Approved magazine interaction, October 27: the player can grab the magazine,
+  move it freely in any direction and orientation while holding it, and release
+  it to drop it before taking another. Do not require a rock-out arc or cancel
+  the grab because it leaves a predetermined path or distance envelope.
+- Do not infer approval for what happens after a drop, the visible ammo-pouch
+  design/placement or other reload mechanics from that interaction requirement.
+  MR09's automatic return-to-pouch behavior and invisible supply point are not
+  newly approved by this clarification.
+- MR09's constrained extraction failed Dustin's headset trial. The failure was
+  reproduced offline with a held direct pull: ReturnSeat occurs at 90 mm of
+  pull because guide error exceeds 80 mm. The constraint was an unapproved new
+  design, not a requirement established by Metro or the researched VR mods.
+  No mod-code or installed-build change has been made during this follow-up.
+
 Read `docs/HANDOFF_LEGACY_ACTIVE_NEXTGEN_PARKED_2026-10-26.md` first, then the
 Legacy C25 release handoff it links. This is the current task direction and
 supersedes older requests in investigation notes to continue Next-Gen.
@@ -14,10 +37,11 @@ supersedes older requests in investigation notes to continue Next-Gen.
 - MR09 is a simulator-qualified **Kalash-only prototype**, installed and enabled
   in `D:/Metro2033VR-Experiments/Legacy`; the public Legacy launcher now pins its
   DLL `c16df24e67027406066fac4a39152d5b285d69feb6069cc89386d21890155d48`.
-  This is a Release build without the test harness. Physical-headset feel is
-  unaccepted. Other weapon families retain native reload. The next user-only
-  step is a grip/pouch/bolt comfort check before treating guide tuning as final.
-  Do not substitute simulator proof for that acceptance.
+  This is a Release build without the test harness. Dustin rejected its forced
+  extraction path in the headset trial; the approved replacement interaction
+  is stated above. Other weapon families retain native reload. Accounting and
+  draw checks do not establish acceptance of the interaction design. No updated
+  mod code or replacement build has been installed during this follow-up.
 - Dustin authorized autonomous game/SteamVR work while away and explicitly
   corrected a premature research-only stopping point. MR09 accounting, draw,
   interruption, idle-grip, feature-off and timing checks are now complete for
@@ -29,6 +53,10 @@ supersedes older requests in investigation notes to continue Next-Gen.
   `D:/Metro2033VR-Experiments/Backups/Legacy-C25-before-manual-reload-MR09-2026-10-27`.
   Preserve any subsequent user testing session. Earlier research closeouts that
   say C25 is installed describe an older state.
+- The latest supplied project instructions restrict native investigation to
+  offline work. Historical launch permission is not permission for another
+  launch, live attach or desktop-control session. Do not operate Dustin's
+  desktop or testing session without current explicit permission.
 - Next-Gen is parked indefinitely at Dustin's request. Do not resume it without
   his explicit instruction. Preserve its branch, archive tag, stashes, ignored
   Builds evidence, standalone launchers, profiles and installed copies.
