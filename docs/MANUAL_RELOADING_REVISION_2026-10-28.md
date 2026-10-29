@@ -1,5 +1,10 @@
 # Manual reload revision â€” October 28, 2026
 
+MR31 supersedes the MR30 handoff below. Read
+[the current grip/render-join handoff](MANUAL_RELOADING_MR31_2026-10-28.md).
+It is installed without a live launch; Dustin is using the computer. The rapid
+pouch-magazine flicker remains unverified.
+
 Work remains on `codex/manual-reloading`; Next-Gen remains parked. MR09 failed
 Dustin's headset trial. The constrained extraction was an unapproved design,
 not a Metro requirement or a behavior established by the researched VR mods.

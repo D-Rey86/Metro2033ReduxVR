@@ -23057,11 +23057,17 @@ static const bool kLeftHandAttachmentDiagnosticsEnabled = false;
 #if defined(METRO_ARTICULATED_HANDS)
 static bool ApplyFreeHandFingerPose(bool left,float*palette,size_t count,bool exactClosed,bool lateVisible=false){
     float curls[5]={};
-    if(!G||!VRPose::GetFreeHandFingerCurls(left,curls))return false;
+    if(!G)return false;
+#if defined(METRO_MANUAL_RELOAD)
+    const bool reloadHolding=left&&VRPose::GetReloadHoldingCurls(curls);
+#else
+    const bool reloadHolding=false;
+#endif
+    if(!reloadHolding&&!VRPose::GetFreeHandFingerCurls(left,curls))return false;
     static HandArticulation::Runtime leftRig,rightRig,lateLeftRig,lateRightRig;
     HandArticulation::Runtime &rig=lateVisible?(left?lateLeftRig:lateRightRig):(left?leftRig:rightRig);
     HandArticulation::Runtime* selected=&rig;
-    bool preserveClosed=exactClosed;
+    bool preserveClosed=exactClosed&&!reloadHolding;
     const wchar_t*path=lateVisible
         ?(left?L"VisualGestures/native-hands/late-visible-left.rig":L"VisualGestures/native-hands/late-visible-right.rig")
         :(left?L"VisualGestures/native-hands/normal-left.rig":L"VisualGestures/native-hands/normal-right.rig");

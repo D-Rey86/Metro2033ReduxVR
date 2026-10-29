@@ -8,15 +8,17 @@ struct Profile {
     const WeaponCollisionGeometry::Asset* rootAsset=nullptr;
     float collisionBounds[12]={};unsigned collisionCount=~0u;
     bool collisionValid=false;
+    float jointFromMagazine[12]={};bool jointBound=false;
     bool valid=false;
 };
 struct Frame {
     Owner owner;unsigned frame=~0u,paletteEyes=0,rigidEyes=0,parts=0;
     float nativeGun[12]={},submittedGun[12]={},gunFromMagazine[12]={};
+    float magazineJoint[12]={};
     float rigidTolerance[3]={.00003f,.00003f,.00003f};
     float seatedMagazine[12]={},targetMagazine[12]={},delta[12]={};
     float boltDelta[12]={},boltDistance=0;
-    bool boltMove=false;
+    bool boltMove=false,jointBound=false;
     bool valid=false,modify=false,hide=false;
 };
 static SRWLOCK lock=SRWLOCK_INIT;
@@ -207,6 +209,12 @@ static bool BeginFrame(const Profile& p,
     float gunWorld[12],magWorld[12],inverse[12];
     if(!World(p.hud,gunWorld)||!World(p.magazineHud,magWorld)||!MountInverse(gunWorld,inverse))return false;
     MountMultiply(inverse,magWorld,result.gunFromMagazine);
+    __try {const auto* skin=*reinterpret_cast<const float* const*>(p.resource+0x50);
+        if(!skin||!MountFinite(skin+49*36+12,12))return false;
+        memcpy(result.magazineJoint,skin+49*36+12,48);
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+    result.jointBound=p.jointBound;
+    if(p.jointBound)MountMultiply(result.magazineJoint,p.jointFromMagazine,result.gunFromMagazine);
     if(!CollisionEnvelope(p,result.gunFromMagazine,unsigned(InterlockedCompareExchange(&ManualReloadRuntime::fastVisualCount,0,0))))return false;
     if(!MountFinite(nativeParent,12)||!MountFinite(submittedParent,12))return false;
     memcpy(result.nativeGun,nativeParent,48);memcpy(result.submittedGun,submittedParent,48);
@@ -297,6 +305,14 @@ bool GetHeldReloadPose(float out[12]){
     MountMultiply(inverse,G->vrCachedView3x4,view);
     MountMultiply(view,held.HandHeld()?sample.worldMagazine:held.ReleaseWorld(),out);return MountFinite(out,12);
 }
+bool GetReloadHoldingCurls(float out[5]){
+    if(!out||!VRMenu::ManualReloadActive()||!IsGameplayModeActive()
+        ||IsNativeMainMenuCached()||ScriptedHandPerformanceActive()||VRMenu::GetSettings().gamepadMode)return false;
+    AcquireSRWLockShared(&ManualReloadRenderRuntime::lock);
+    const bool held=ManualReloadRenderRuntime::handling.HasMagazine();
+    ReleaseSRWLockShared(&ManualReloadRenderRuntime::lock);
+    if(held)ManualReloadGrip::Curls(out);return held;
+}
 
 void NoteManualReloadGunAffine(const float firstEyeAffine[12]){
     using namespace ManualReloadRenderRuntime;
@@ -328,6 +344,13 @@ void NoteManualReloadHand(const float eyeFromHand[12]){
     // can therefore share eye-chart coordinates without an approximate mount.
     MountMultiply(inverse,G->vrCachedView3x4,view);
     MountMultiply(view,gunWorld,current.nativeGun);MountMultiply(view,magWorld,nativeMag);
+    if(p.jointBound){
+        __try {const auto* skin=*reinterpret_cast<const float* const*>(p.resource+0x50);float relative[12];
+            if(!skin||!MountFinite(skin+49*36+12,12))return;
+            MountMultiply(skin+49*36+12,p.jointFromMagazine,relative);
+            MountMultiply(current.nativeGun,relative,nativeMag);
+        }__except(EXCEPTION_EXECUTE_HANDLER){return;}
+    }
     MountMultiply(current.affine,nativeMag,current.portEye);
     if(!MountFinite(current.portEye,12)||!MountFinite(current.nativeGun,12))return;
     memcpy(current.usedAffine,current.affine,48);memcpy(current.rawHandEye,eyeFromHand,48);
@@ -515,6 +538,13 @@ bool PrepareManualReloadRigid(unsigned indices,unsigned long long vertexShader,u
     float expected[12];NativeVisualReplay::MountMultiply(next.nativeGun,next.gunFromMagazine,expected);
     // Join the actual rigid draw to the native attachment's current parent.
     if(!ManualReloadVisual::RigidParentNear(expected,nativeParent,next.rigidTolerance))return false;
+    if(!next.jointBound){AcquireSRWLockExclusive(&lock);
+        if(profile.valid&&profile.owner==next.owner&&!profile.jointBound){
+            profile.jointBound=ManualReloadVisual::JointAttachment(next.nativeGun,next.magazineJoint,nativeParent,profile.jointFromMagazine);
+            if(profile.jointBound)profile.collisionValid=false;
+        }
+        ReleaseSRWLockExclusive(&lock);
+    }
     if(!next.modify)return false;
     if(next.hide)memset(submittedParent,0,48);else memcpy(submittedParent,next.targetMagazine,48);
     return true;

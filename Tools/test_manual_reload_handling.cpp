@@ -176,5 +176,24 @@ int main(){
             }
         }
     }
-    std::puts("PASS: grip edges, free extraction, one unload, delayed acknowledgement, tactical/empty bolt sequences, automatic 6 cm / 60 degree seating, original clearance arming, no reacquisition while grip remains held, scaled snap boundaries");
+    {
+        // Approach orientation never becomes the carried orientation. Original
+        // and fresh acquisitions share one measured grasp and retain mesh scale.
+        for(bool fresh:{false,true})for(float scale:{.5f,1.f,2.f})for(float angle:{0.f,1.f,3.14159265f}){
+            Handling h;Session s;s.Observe(OwnerValue(),fresh?AmmoValue(0,1,46):AmmoValue());
+            if(fresh)assert(s.RestoreEmptyMagazine());
+            auto c=Initial();const auto identity=HandFingerPose::Identity();
+            std::memcpy(c.sample.seat,identity.m,48);std::memcpy(c.sample.supply,identity.m,48);
+            c.sample.seat[0]=c.sample.seat[5]=c.sample.seat[10]=scale;
+            c.sample.supply[0]=c.sample.supply[5]=c.sample.supply[10]=scale;
+            c.sample.visibleReference[0]=cosf(angle);c.sample.visibleReference[2]=sinf(angle);
+            c.sample.visibleReference[8]=-sinf(angle);c.sample.visibleReference[10]=cosf(angle);
+            c.sample.visibleReference[7]=-.11f*scale;c.sample.visibleReference[11]=.035f*scale;
+            std::memcpy(c.sample.rawReference,c.sample.visibleReference,48);Grab(h,c,s);
+            const auto* expected=ManualReloadGrip::ReferenceFromMagazine();
+            for(unsigned i=0;i<12;++i)assert(std::abs(h.Attachment()[i]-expected[i]*scale)<.000001f);
+        }
+        float curls[5];ManualReloadGrip::Curls(curls);for(float v:curls)assert(v>=0&&v<=1);
+    }
+    std::puts("PASS: canonical original/fresh grasp independent of pickup angle, grip edges, free extraction, one unload, delayed acknowledgement, tactical/empty bolt sequences, automatic 6 cm / 60 degree seating, original clearance arming, no reacquisition while grip remains held, scaled snap boundaries");
 }

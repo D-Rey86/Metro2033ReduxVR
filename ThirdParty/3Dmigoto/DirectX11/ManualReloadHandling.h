@@ -1,6 +1,7 @@
 #pragma once
 #include "ManualReload.h"
 #include "ManualReloadGuide.h"
+#include "ManualReloadGrip.h"
 #include "WorldContact.h"
 
 // One deliberate support-hand owner. The adapter supplies completed visible
@@ -99,6 +100,14 @@ class Handling {
     float referenceOffset_[12]={1,0,0,0,0,1,0,0,0,0,1,0};
     float boltGrab_[12]={};
     float units_=1;
+    bool CaptureMagazine(const float reference[12],const float magazine[12]){
+        float handScale=0,magazineScale=0;
+        if(!RigidScale(reference,handScale)||!RigidScale(magazine,magazineScale))return false;
+        const float relativeScale=magazineScale/handScale;
+        float attachment[12];std::memcpy(attachment,ManualReloadGrip::ReferenceFromMagazine(),48);
+        for(float& v:attachment)v*=relativeScale;
+        const auto identity=HandFingerPose::Identity();return grab_.Capture(identity.m,attachment);
+    }
     static constexpr unsigned HandBlendMs=120,GuideBlendMs=90,ReturnMs=180;
     void Offset(const Context& c){
         float inverse[12];if(MountInverse(c.sample.rawReference,inverse)){
@@ -184,14 +193,14 @@ public:
         }
         if(!edge||releaseGate_||!c.presentationReady)return Cue::None;
         if(phase==Phase::Ready&&!c.trigger&&ManualReloadGuide::Touches(c.sample.seat,c.sample.visibleReference,c.contactRadius)){
-            if(grab_.Capture(c.sample.visibleReference,c.sample.seat)&&session.BeginExtraction(false)
+            if(CaptureMagazine(c.sample.visibleReference,c.sample.seat)&&session.BeginExtraction(false)
                 &&session.FinishExtraction()){
                 // Grabbing detaches the unit. The existing native HUD mailbox
                 // acknowledges the single unload; hand motion never supplies
                 // an extraction path, angle, distance limit or cancellation.
                 mode_=Mode::Carry;released_=false;snapArmed_=false;carried_={};since_=c.now;Offset(c);return Cue::Grab;}
         }else if(phase==Phase::Empty&&c.sample.supplyValid&&ManualReloadGuide::Touches(c.sample.supply,c.sample.visibleReference,c.contactRadius)){
-            if(grab_.Capture(c.sample.visibleReference,c.sample.supply)&&session.PickUpFresh()){
+            if(CaptureMagazine(c.sample.visibleReference,c.sample.supply)&&session.PickUpFresh()){
                 mode_=Mode::Carry;released_=false;snapArmed_=true;carried_=session.Carried();Offset(c);return Cue::Grab;}
         }else if(phase==Phase::NeedsCycle&&c.sample.boltValid){
             float local[3];if(ManualReloadGuide::ReferenceInMagazine(c.sample.boltHome,c.sample.visibleReference,local)

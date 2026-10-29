@@ -55,6 +55,18 @@ inline bool RigidParentNear(const float a[12],const float b[12],const float tran
     }
     return true;
 }
+// A HUD attachment world record can still describe the preceding animation
+// update. Learn its fixed joint chart only from an already qualified rigid draw,
+// then join subsequent draws to the same render-phase skin as the gun palette.
+inline bool JointAttachment(const float nativeGun[12],const float skinJoint[12],
+    const float nativeMagazine[12],float jointFromMagazine[12]){
+    float parent[12],inverse[12];
+    if(!jointFromMagazine||!MountFinite(nativeGun,12)||!MountFinite(skinJoint,12)
+        ||!MountFinite(nativeMagazine,12))return false;
+    MountMultiply(nativeGun,skinJoint,parent);
+    if(!MountInverse(parent,inverse))return false;
+    MountMultiply(inverse,nativeMagazine,jointFromMagazine);return MountFinite(jointFromMagazine,12);
+}
 inline bool Zero(const float* m){for(unsigned i=0;i<12;++i)if(m[i]!=0)return false;return true;}
 inline bool MagazineDelta(const float submittedGun[12],const float nativeGunFromMagazine[12],
     const float submittedMagazine[12],float out[12]){

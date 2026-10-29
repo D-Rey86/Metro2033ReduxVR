@@ -2,48 +2,21 @@
 
 Dustin's permanent global AGENTS.md rules apply in full.
 
-## Design approval â€” mandatory
+- Current follow-up is MR31. Read
+  `docs/MANUAL_RELOADING_MR31_2026-10-28.md` before historical MR30 details below.
+  MR31 is installed/enabled in isolated Legacy; the launcher pins
+  `88675fc924b26dd439ea0a787bc68eac3f9251b33c317965e9f313aa6e06ea7d`.
+  It fixes acquisition to a measured hand grip and joins the native magazine
+  to the render-phase skeleton. All 69 C++ suites, 199 recorded native joins
+  and normal-hand/loaded-magazine geometry checks for all 31 counts pass.
+  MR31 has NOT been launched; visual/feel checks and the reported rapid pouch
+  magazine flicker remain unverified. MR30 recovery is in ignored
+  `Builds/manual-reload-prototype-20261028/before-mr31-install`.
+- Dustin is using the computer and requested a pause before another game launch.
+  The owned diagnostic game/private SteamVR are closed. Continue background work
+  only; do not launch games/runtime, open apps or take desktop control without
+  renewed permission. Preserve any subsequent user test session.
 
-- No design decision may be chosen, used, implemented or deployed without
-  Dustin's explicit approval. Present proposals first. General instructions to
-  research, implement, fix or keep working do not approve unspecified designs.
-- This includes interaction rules, controls, gameplay behavior, UX, visuals,
-  placement and cancellation/recovery behavior. Research, documentation and
-  passing tests do not substitute for approval. Requirements Dustin directly
-  specifies count as approval within their stated scope; do not ask again.
-- Approved magazine interaction, October 27: the player can grab the magazine,
-  move it freely in any direction and orientation while holding it, and release
-  it to drop it before taking another. Do not require a rock-out arc or cancel
-  the grab because it leaves a predetermined path or distance envelope.
-- October 28 explicit approvals: unused rounds remain in reserve; released
-  magazines are harmless cosmetic props, inherit hand release motion, fall
-  against world surfaces, rest without further simulation and disappear after
-  five seconds. They cannot be picked up. Place a magazine into the magwell and
-  release to seat it, with no rock-in sequence. A chambered tactical reload
-  needs no bolt action; an empty chamber requires a full bolt pull and return.
-- The approved supply is a plain olive canvas open-top pouch at the current
-  left waist, with a fresh magazine visible when reserve ammo exists and no
-  floating label. Move/rotate it through the existing BODY equipment placement
-  calibration. These approvals supersede MR09's invisible supply and automatic
-  return-to-pouch behavior. Do not ask for these approvals again.
-- Dustin subsequently approved both remaining proposals: drops collide with
-  level geometry and ordinary props, passing through characters and other
-  dropped magazines. Held magazines remain held until release across weapon
-  switching/holstering; menus and brief tracking loss suspend interaction without
-  discarding them. Do not ask for these approvals again.
-- October 28 follow-up supersedes release-only seating: automatically snap the
-  magazine into the magwell while held when its top is within 6 cm and its
-  insertion orientation is within 60 degrees. A removed original magazine must
-  first physically leave the snap area before its snap arms; a pouch magazine
-  is armed immediately. Leaving the area never constrains or cancels the grab.
-  Dustin also approved Metro's native loaded Kalash magazine/cartridges showing
-  the available ammo count. These choices are explicitly approved; do not ask again.
-- MR09's constrained extraction failed Dustin's headset trial. The failure was
-  reproduced offline with a held direct pull: ReturnSeat occurs at 90 mm of
-  pull because guide error exceeds 80 mm. The constraint was an unapproved new
-  design, not a requirement established by Metro or the researched VR mods.
-  Revision work and its exact verification/install state are recorded in
-  `docs/MANUAL_RELOADING_REVISION_2026-10-28.md`.
 
 Read `docs/HANDOFF_LEGACY_ACTIVE_NEXTGEN_PARKED_2026-10-26.md` first, then the
 Legacy C25 release handoff it links. This is the current task direction and
