@@ -18,7 +18,7 @@ struct Frame {
     float rigidTolerance[3]={.00003f,.00003f,.00003f};
     float seatedMagazine[12]={},targetMagazine[12]={},delta[12]={};
     float boltDelta[12]={},boltDistance=0;
-    bool boltMove=false,jointBound=false;
+    bool boltMove=false,jointBound=false,collisionReady=false;
     bool valid=false,modify=false,hide=false;
 };
 static SRWLOCK lock=SRWLOCK_INIT;
@@ -215,7 +215,12 @@ static bool BeginFrame(const Profile& p,
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
     result.jointBound=p.jointBound;
     if(p.jointBound)MountMultiply(result.magazineJoint,p.jointFromMagazine,result.gunFromMagazine);
-    if(!CollisionEnvelope(p,result.gunFromMagazine,unsigned(InterlockedCompareExchange(&ManualReloadRuntime::fastVisualCount,0,0))))return false;
+    result.collisionReady=CollisionEnvelope(p,result.gunFromMagazine,
+        unsigned(InterlockedCompareExchange(&ManualReloadRuntime::fastVisualCount,0,0)));
+    // A supply-count update can precede the native follower/visibility update
+    // by one frame. It must still suspend physical progress, but an already
+    // owned detached magazine must remain hidden during that transition.
+    if(!result.collisionReady&&!(p.jointBound&&busy&&(handHeld||phase==Phase::Empty)))return false;
     if(!MountFinite(nativeParent,12)||!MountFinite(submittedParent,12))return false;
     memcpy(result.nativeGun,nativeParent,48);memcpy(result.submittedGun,submittedParent,48);
     if(!ManualReloadVisual::RigidJoinTolerance(gunWorld,magWorld,nativeParent,result.rigidTolerance,inverse))return false;
@@ -560,7 +565,7 @@ void ObserveManualReloadRigid(unsigned indices,unsigned eye,unsigned long long v
     if(!ManualReloadVisual::RigidParentNear(expected,nativeParent,next.rigidTolerance))return;
     next.rigidEyes|=1u<<eye;
     AcquireSRWLockExclusive(&lock);frame=next;ReleaseSRWLockExclusive(&lock);
-    const bool ready=next.paletteEyes==3&&next.rigidEyes==3&&next.parts==7;
+    const bool ready=next.collisionReady&&next.paletteEyes==3&&next.rigidEyes==3&&next.parts==7;
     AcquireSRWLockExclusive(&ManualReloadRuntime::lock);
     if(ready&&ManualReloadRuntime::shared.native.owner==next.owner){
         ManualReloadRuntime::shared.renderReady=true;ManualReloadRuntime::shared.renderOwner=next.owner;ManualReloadRuntime::shared.renderFrame=next.frame;

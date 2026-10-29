@@ -1,6 +1,12 @@
 # MR31: fixed magazine grip and render-phase attachment join
 
-MR31 is installed and manual reload remains enabled in the isolated Legacy copy.
+Follow-up: [MR32](MANUAL_RELOADING_MR32_2026-10-28.md) is now installed. Dustin
+authorized resuming the private simulator diagnosis; MR31 was launched and its
+live results are recorded there. The not-yet-launched/pause statements below
+describe the original MR31 handoff, not the current authorization or installation.
+
+At its original handoff, MR31 was installed with manual reload enabled in the
+isolated Legacy copy.
 Work remains on `codex/manual-reloading`; Next-Gen remains parked. Dustin removed
 the mandatory design-approval rule. Existing requirements remain: free carry,
 harmless five-second cosmetic drops, reserve conservation, calibrated left-waist

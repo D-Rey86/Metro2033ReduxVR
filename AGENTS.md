@@ -1,21 +1,29 @@
-# Current project state â€” October 28, 2026
+# Current project state â€” October 29, 2026
 
 Dustin's permanent global AGENTS.md rules apply in full.
 
-- Current follow-up is MR31. Read
-  `docs/MANUAL_RELOADING_MR31_2026-10-28.md` before historical MR30 details below.
-  MR31 is installed/enabled in isolated Legacy; the launcher pins
-  `88675fc924b26dd439ea0a787bc68eac3f9251b33c317965e9f313aa6e06ea7d`.
-  It fixes acquisition to a measured hand grip and joins the native magazine
-  to the render-phase skeleton. All 69 C++ suites, 199 recorded native joins
-  and normal-hand/loaded-magazine geometry checks for all 31 counts pass.
-  MR31 has NOT been launched; visual/feel checks and the reported rapid pouch
-  magazine flicker remain unverified. MR30 recovery is in ignored
-  `Builds/manual-reload-prototype-20261028/before-mr31-install`.
-- Dustin is using the computer and requested a pause before another game launch.
-  The owned diagnostic game/private SteamVR are closed. Continue background work
-  only; do not launch games/runtime, open apps or take desktop control without
-  renewed permission. Preserve any subsequent user test session.
+- Current follow-up is MR32. Read
+  `docs/MANUAL_RELOADING_MR32_2026-10-28.md` and MR31's linked evidence before
+  historical MR30 details below. MR32 is installed/enabled in isolated Legacy;
+  the launcher pins
+  `ac91cef6572387e9cf85d4b1618631c09f4653b8ed5e543e4c0d34e5b02415b7`.
+  It includes MR31's measured grip/render-skeleton join and fixes the measured
+  one-frame hide failure when preview count precedes native visibility.
+  All 69 C++ suites and enabled/disabled Release builds pass. Live pickup,
+  carry, head turns, tactical seating/accounting and partial-drop transition
+  checks pass; 1,186 traced frame groups have no hide/replay failures.
+  Four-round fresh contents also stayed stable in 489 traced held frames and
+  twelve alternating-eye captures. Rapid flicker has not been reliably
+  reproduced and remains open; headset feel/visual acceptance is still pending.
+  MR31 recovery is in ignored `Builds/manual-reload-prototype-20261028/before-mr32`;
+  MR30 recovery remains in `before-mr31-install`.
+- Dustin renewed private simulator/game permission after the desktop pause and
+  confirmed he had closed his SteamVR session. The owned diagnosis is now closed;
+  all controller helpers/observers are removed. Preserve any subsequent user
+  test session. A supervised headset launch still requires his readiness.
+- Ordinary Steam was rechecked: its executable is now Legacy and its DLL is C25.
+  It was not modified. The new manual-reload candidate is in the isolated copy;
+  do not assume launching through Steam selects that build/profile.
 
 
 Read `docs/HANDOFF_LEGACY_ACTIVE_NEXTGEN_PARKED_2026-10-26.md` first, then the
@@ -27,8 +35,8 @@ supersedes older requests in investigation notes to continue Next-Gen.
   `codex/manual-reloading`. Read `docs/MANUAL_RELOADING_PLAN_2026-10-26.md`,
   `docs/NATIVE_RELOAD_INVESTIGATION_2026-10-26.md` and the current
   `docs/MANUAL_RELOADING_IMPLEMENTATION_2026-10-27.md`.
-- MR30 is the current **Kalash-only headset-test candidate**, installed and
-  enabled in `D:/Metro2033VR-Experiments/Legacy`. Its public launcher pins DLL
+- MR30 was the prior **Kalash-only headset-test candidate**, superseded by MR32
+  above. Its historical public launcher pinned DLL
   `88ab1707109655f8e81410186aaa67b514b2c31c0abfb2b3821d009efe9e7c67`.
   Release x64 excludes the test harness. It implements the approved free carry,
   SDK cosmetic drops, BODY-calibrated pouch, automatic proximity snap and native

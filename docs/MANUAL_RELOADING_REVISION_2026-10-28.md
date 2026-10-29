@@ -1,9 +1,10 @@
 # Manual reload revision â€” October 28, 2026
 
-MR31 supersedes the MR30 handoff below. Read
-[the current grip/render-join handoff](MANUAL_RELOADING_MR31_2026-10-28.md).
-It is installed without a live launch; Dustin is using the computer. The rapid
-pouch-magazine flicker remains unverified.
+MR32 supersedes the MR30/MR31 handoffs below. Read
+[the current transition/live-diagnosis handoff](MANUAL_RELOADING_MR32_2026-10-28.md)
+and [the measured grip/render join](MANUAL_RELOADING_MR31_2026-10-28.md).
+MR32 is installed after private simulator checks. Owned diagnostic sessions are
+closed. Headset feel and rapid pouch-magazine flicker remain unverified.
 
 Work remains on `codex/manual-reloading`; Next-Gen remains parked. MR09 failed
 Dustin's headset trial. The constrained extraction was an unapproved design,
