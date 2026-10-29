@@ -177,6 +177,13 @@ int main(){
         }
     }
     {
+        // Dustin identified MR31/MR32 as upright but front/back reversed.
+        // Keep the measured long-axis direction and reverse its front vector.
+        const auto* grasp=ManualReloadGrip::ReferenceFromMagazine();
+        const float priorTop[3]={0,-1,0},priorFront[3]={0.8763249104f,0,-0.4817205118f};
+        float topDot=0,frontDot=0;
+        for(unsigned row=0;row<3;++row){topDot+=grasp[row*4+1]*priorTop[row];frontDot+=grasp[row*4+2]*priorFront[row];}
+        assert(topDot>.99999f&&frontDot<-.99999f);
         // Approach orientation never becomes the carried orientation. Original
         // and fresh acquisitions share one measured grasp and retain mesh scale.
         for(bool fresh:{false,true})for(float scale:{.5f,1.f,2.f})for(float angle:{0.f,1.f,3.14159265f}){

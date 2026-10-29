@@ -2,10 +2,30 @@
 
 Dustin's permanent global AGENTS.md rules apply in full.
 
-- Current follow-up is MR32. Read
+- Current follow-up is MR34. Read `docs/MANUAL_RELOADING_MR34_2026-10-29.md`
+  first. MR34 is installed/enabled in isolated Legacy; the launcher pins
+  `a7215e188140768b807e5d475b31d7e64a93c7ea10044b2be18a0f6118420875`.
+  It reverses the upright magazine's front/back in the grasp, with measured
+  contact/finger fitting, and fixes the reproduced native magazine reappearance
+  during forced scoped ADS. The acknowledged detached state now owns hiding
+  through native command-session interruption; collision/input qualification
+  remains separate. All 69 C++ suites and enabled/disabled Release builds pass.
+  Exact native hand/shell/contents triangle checks pass at counts 0..30. Live
+  pickup/carry/seating and scoped interruption/recovery conserve ammo; the prior
+  trace had 127 interrupted hide failures and MR34 has zero in 125 interrupted
+  frames. Rapid whole-carried-magazine flicker remains unverified and open.
+  Nine-round native cartridge GPU/color-pixel rendering is measured, but headset
+  appearance and feel remain unaccepted. Do not claim all user issues resolved.
+  Owned October 29 diagnostic sessions are closed. All 34 original-profile /
+  normal-runtime files, 20 manual-reload assets and calibration/settings match
+  their baselines. Preserve any subsequent user session; a live headset trace
+  requires Dustin's availability/readiness. Current receipts are in ignored
+  `Builds/manual-reload-followup-20261029`; MR32 recovery is `baseline-mr32`,
+  and the verified grasp-only MR33 recovery is `before-mr34`.
+- Historical MR32 verification: read
   `docs/MANUAL_RELOADING_MR32_2026-10-28.md` and MR31's linked evidence before
-  historical MR30 details below. MR32 is installed/enabled in isolated Legacy;
-  the launcher pins
+  historical MR30 details below. MR32 was installed/enabled in isolated Legacy
+  before MR33/MR34; its launcher pinned
   `ac91cef6572387e9cf85d4b1618631c09f4653b8ed5e543e4c0d34e5b02415b7`.
   It includes MR31's measured grip/render-skeleton join and fixes the measured
   one-frame hide failure when preview count precedes native visibility.

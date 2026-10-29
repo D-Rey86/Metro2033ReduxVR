@@ -201,7 +201,7 @@ static bool MatchPalette(const Profile& p,unsigned indices,const float* palette,
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 static bool BeginFrame(const Profile& p,
-    Phase phase,bool busy,bool handHeld,const float nativeParent[12],const float submittedParent[12],Frame& result){
+    Phase phase,bool busy,bool handHeld,bool detached,const float nativeParent[12],const float submittedParent[12],Frame& result){
     AcquireSRWLockShared(&lock);result=frame;ReleaseSRWLockShared(&lock);
     if(result.valid&&result.owner==p.owner&&result.frame==G->frame_no)
         return ManualReloadVisual::Near(result.nativeGun,nativeParent);
@@ -220,13 +220,13 @@ static bool BeginFrame(const Profile& p,
     // A supply-count update can precede the native follower/visibility update
     // by one frame. It must still suspend physical progress, but an already
     // owned detached magazine must remain hidden during that transition.
-    if(!result.collisionReady&&!(p.jointBound&&busy&&(handHeld||phase==Phase::Empty)))return false;
+    if(!result.collisionReady&&!(p.jointBound&&(detached||(busy&&(handHeld||phase==Phase::Empty)))))return false;
     if(!MountFinite(nativeParent,12)||!MountFinite(submittedParent,12))return false;
     memcpy(result.nativeGun,nativeParent,48);memcpy(result.submittedGun,submittedParent,48);
     if(!ManualReloadVisual::RigidJoinTolerance(gunWorld,magWorld,nativeParent,result.rigidTolerance,inverse))return false;
     MountMultiply(submittedParent,result.gunFromMagazine,result.seatedMagazine);
     memcpy(result.targetMagazine,result.seatedMagazine,48);
-    result.modify=busy&&phase!=Phase::NeedsCycle;result.hide=phase==Phase::Empty;
+    result.modify=detached||(busy&&phase!=Phase::NeedsCycle);result.hide=detached||phase==Phase::Empty;
     Early e;ManualReloadHandling::Handling handler;
     AcquireSRWLockShared(&lock);e=early;handler=handling;ReleaseSRWLockShared(&lock);
     if(e.valid&&e.owner==p.owner&&e.handFrame==G->frame_no){
@@ -277,6 +277,10 @@ static bool BeginFrame(const Profile& p,
     // The shell is rendered through the existing independent item pass while
     // held. Hide its native gun subtree so switching guns cannot own its lifetime.
     if(handler.State()==ManualReloadHandling::Mode::Carry&&busy){result.hide=true;result.modify=true;}
+    // Native animations can abort the command session while its magazine is
+    // still detached. The persistent, acknowledged gun state owns visibility;
+    // physical progress continues to require the coherent collision envelope.
+    if(detached){result.hide=true;result.modify=true;}
     if(!ManualReloadVisual::MagazineDelta(submittedParent,result.gunFromMagazine,result.targetMagazine,result.delta))return false;
     result.valid=true;NoteLate(result);PublishHandlingSample(result);return true;
 }
@@ -440,15 +444,18 @@ bool PrepareManualReloadPalette(unsigned indices,unsigned eye,unsigned long long
     float* palette,unsigned count,const float nativeParent[12],const float submittedParent[12]){
     using namespace ManualReloadRenderRuntime;
     if(!VRMenu::ManualReloadActive()||eye>1||!ManualReloadVisual::Part(indices,vertexShader,pixelShader))return false;
-    ManualReloadRuntime::NativeState native;Phase phase;bool busy=false,handHeld=false,valid=false;
+    ManualReloadRuntime::NativeState native;Phase phase;bool busy=false,handHeld=false,detached=false,valid=false;
     AcquireSRWLockShared(&ManualReloadRuntime::lock);
     native=ManualReloadRuntime::shared.native;valid=ManualReloadRuntime::shared.nativeValid;
     phase=ManualReloadRuntime::shared.session.State();busy=ManualReloadRuntime::shared.session.Busy();
-    handHeld=ManualReloadRuntime::shared.session.HandHeld();ReleaseSRWLockShared(&ManualReloadRuntime::lock);
+    handHeld=ManualReloadRuntime::shared.session.HandHeld();
+    detached=ManualReloadRuntime::shared.magazineDetached&&native.ammo.magazine==0
+        &&ManualReloadRuntime::SameMagazineGun(ManualReloadRuntime::shared.magazineOwner,native.owner);
+    ReleaseSRWLockShared(&ManualReloadRuntime::lock);
     if(!valid||!ManualReloadRuntime::FastOwner(reinterpret_cast<void*>(native.owner.weapon)))return false;
     const auto p=CurrentProfile(native.owner,native.hud);
     if(!p.valid||!MatchPalette(p,indices,palette,count))return false;
-    Frame next;if(!BeginFrame(p,phase,busy,handHeld,nativeParent,submittedParent,next))return false;
+    Frame next;if(!BeginFrame(p,phase,busy,handHeld,detached,nativeParent,submittedParent,next))return false;
     if(!eye){
         const auto slot=ReloadMagazineAppearance::Slot(indices);float inverse[12];
         if(slot<3&&MountInverse(next.gunFromMagazine,inverse)){
