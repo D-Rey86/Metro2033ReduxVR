@@ -33,10 +33,10 @@ struct WeaponNativeSnapshot {
     BYTE state,pendingState;
     bool quiet;
 };
-static bool ReadWeaponNative(void* player,WeaponNativeSnapshot* out){
+static bool ReadWeaponNative(void* player,WeaponNativeSnapshot* out,const BYTE* nativeBase=nullptr){
     if(!player||!out)return false;
     __try {
-        BYTE* base=sWeaponHolsterNativeBase;
+        const BYTE* base=nativeBase?nativeBase:sWeaponHolsterNativeBase;
         BYTE* e=*(BYTE**)((BYTE*)player+0xB70);
         void** vt=e?*(void***)e:NULL;
         if(!base||!vt||vt[0x48/8]!=base+0x4F8D30||vt[0xC8/8]!=base+0x4F70D0

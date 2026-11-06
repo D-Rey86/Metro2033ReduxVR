@@ -166,7 +166,7 @@ private:
 	bool BeginLeftHandBonePalette(bool rigidInstanceOnly = false,
 		bool prologueSkeleton = false, bool lateGameSkeleton = false,
 		bool lateVisibleSkeleton = false,unsigned collisionFamily = ~0u);
-	bool BeginRightHandBonePalette(bool postClothingSkeleton = false, bool lateVisibleSkeleton = false);
+	bool BeginRightHandBonePalette(bool postClothingSkeleton = false, bool lateVisibleSkeleton = false, bool openingSkeleton = false);
 	bool SubstituteLeftHandCompletedInstance(UINT indexCount,
 		bool survivalAnalog = false, bool survivalTimerHand = false);
 	bool SubstituteLeftHandLighterInstance(unsigned lighterVariant);
@@ -180,6 +180,9 @@ private:
 	ID3D11Buffer *mLeftHandBonesCB;
 	ID3D11Buffer *mLeftHandBonesStaging;
 	ID3D11Buffer *mLeftHandBonesSavedCB;
+	ID3D11Buffer *mReloadReceiverSavedIB;
+	DXGI_FORMAT mReloadReceiverSavedFormat;
+	UINT mReloadReceiverSavedOffset;
 	bool mLeftHandBonesSwapped;
 	ID3D11Buffer *mLighterFlameCB;
 	ID3D11GeometryShader *mLighterParticlePivotGS;
@@ -196,7 +199,7 @@ private:
 	// is visual-only: the game's ADS input and therefore its recoil/spread
 	// suppression remain enabled.
 	bool BeginADSFrozenHandPalette(UINT indexCount, UINT startIndex, INT baseVertex);
-    bool BeginPneumaticPumpPalette(UINT indexCount);
+	bool BeginPneumaticPumpPalette(UINT indexCount,unsigned eye,UINT startIndex=0,INT baseVertex=0,UINT startInstance=0);
     bool BeginPneumaticPumpHandPalette(UINT indexCount);
 	void EndADSFrozenHandPalette();
 	ID3D11Buffer *mADSFrozenHandsCB;

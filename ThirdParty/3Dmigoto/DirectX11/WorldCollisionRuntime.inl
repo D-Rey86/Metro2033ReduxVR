@@ -67,7 +67,7 @@ static bool Key(unsigned role,std::uintptr_t geometry,const EquipmentSnapshot& s
     return key.generation&&key.epoch&&std::isfinite(key.scale)&&key.scale>0;
 }
 static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Affine& desired,
-    const Proxy* proxies,unsigned count,const Affine& worldFromHead){
+    const Proxy* proxies,unsigned count,const Affine& worldFromHead,bool knifeRig=false){
     auto& history=histories[role];
     if(history.valid&&history.frame==G->frame_no&&history.identity==key)return true;
     WorldContact::Limits limits;limits.skin=.002f*key.scale;limits.maximumRecovery=1.5f*key.scale;
@@ -87,7 +87,7 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
     // A missing/overflowed supplementary cache must not disable the native
     // collision path that already protects walls, dynamic props and characters.
     const bool haveStaticGeometry=staticGeometry.GatherGuarded(native,G->frame_no,region,key.scale);
-    native.filter.knifeRig=role<2&&count==3;
+    native.filter.knifeRig=knifeRig;
     unsigned queries=0;
     auto oracle=[&](const WorldCollisionQuery::Transform& pose,const Proxy& proxy,Vec direction,float distance,float inflation,
         WorldCollisionQuery::Hit& hit,bool& blocked){
@@ -123,12 +123,21 @@ static void Weapon(float affine[12],const float palm[12],unsigned long long gene
                 &&WorldCollisionRig::WorldFromHeadChart(G->vrCachedView3x4,G->vrEyeOffsetView[0],worldFromHead)){
                 nativeView=Product(inverse,view);
                 const float units=GetTrackingWorldScale();
-                bool geometry=WorldCollisionNative::GunBounds(native,catalogue,hud,nativeView,gun,minimum,maximum);
+                const void* excludedAttachment=nullptr;const std::uint32_t* excludedBones=nullptr;
+                const float* overrideSkin=nullptr;unsigned overrideBones=0;
+                WorldCollisionNative::AttachmentSkin attachmentSkins[2];unsigned attachmentCount=0;
+#if defined(METRO_MANUAL_RELOAD)
+                std::uint32_t manualExcludedBones[4]={};
+                float dupletSkin[37*12];if(GetLooseCollisionSkin(hud,dupletSkin,&overrideBones)||GetReloadMechanismCollisionSkin(hud,dupletSkin,37,&overrideBones))overrideSkin=dupletSkin;
+                if(GetManualReloadGunCollision(hud,&excludedAttachment,manualExcludedBones))excludedBones=manualExcludedBones;
+                attachmentCount=GetDupletBarrelCollisionSkins(hud,attachmentSkins);
+#endif
+                bool geometry=WorldCollisionNative::GunBounds(native,catalogue,hud,nativeView,gun,minimum,maximum,excludedAttachment,excludedBones,overrideSkin,overrideBones,attachmentSkins,attachmentCount);
                 if(geometry&&handBounds){
                     minimum={(std::min)(minimum.x,handBounds[0]),(std::min)(minimum.y,handBounds[1]),(std::min)(minimum.z,handBounds[2])};
                     maximum={(std::max)(maximum.x,handBounds[3]),(std::max)(maximum.y,handBounds[4]),(std::max)(maximum.z,handBounds[5])};
                 }
-                if(geometry&&Key(role,gun.identity,snapshot,key)
+                if(geometry&&Key(role,gun.identity^(excludedAttachment?std::uintptr_t(0x6d61674d616e7561ull):0),snapshot,key)
                     &&FromBounds(Mul(Sub(minimum,anchor),units*meshScale),Mul(Sub(maximum,anchor),units*meshScale),proxy)
                     &&WorldCollisionRig::Root(head,anchor,units,root))
                     Solve(role,key,Product(worldFromHead,root),&proxy,1,worldFromHead);
@@ -198,6 +207,10 @@ bool ConstrainWorldHandInEyeChart(bool left,float parent[12],const float bounds[
         ||!NativeVisualReplay::MountFinite(bounds,6)||!NativeVisualReplay::MountFinite(reference,12))return false;
     EquipmentSnapshot snapshot;if(!GetEquipmentSnapshot(snapshot))return false;
     const unsigned role=left?0:1;bool valid=false;
+    bool magazine=false;float magazineAttachment[12]={},magazineBounds[12]={};std::uintptr_t magazineIdentity=0;
+#if defined(METRO_MANUAL_RELOAD)
+    magazine=left&&GetManualReloadHandCollision(magazineAttachment,magazineBounds,&magazineIdentity);
+#endif
     AcquireSRWLockExclusive(&lock);
     if(Context()){
         auto& history=histories[role];Affine eyeFromModel;memcpy(eyeFromModel.m,parent,48);
@@ -207,7 +220,7 @@ bool ConstrainWorldHandInEyeChart(bool left,float parent[12],const float bounds[
         const bool knife=GetMeleeHoldingProfile(left);
         if(NativeVisualReplay::MountInverse(G->vrCachedView3x4,worldFromEye.m)
             &&WorldCollisionRig::Root(eyeFromModel,anchor,scale,root)
-            &&Key(role,1+family+unsigned(knife)*4,snapshot,key)
+            &&Key(role,magazine?magazineIdentity:1+family+unsigned(knife)*4,snapshot,key)
             &&FromBounds(Mul(Sub({bounds[0],bounds[1],bounds[2]},anchor),scale),
                 Mul(Sub({bounds[3],bounds[4],bounds[5]},anchor),scale),proxies[0])){
             bool geometry=true;
@@ -221,8 +234,19 @@ bool ConstrainWorldHandInEyeChart(bool left,float parent[12],const float bounds[
                 }
                 count=3;
             }
+            if(magazine){
+                if(knife)geometry=false;
+                Affine item;NativeVisualReplay::MountMultiply(reference,magazineAttachment,item.m);
+                const float itemScale=std::sqrt(item.m[0]*item.m[0]+item.m[4]*item.m[4]+item.m[8]*item.m[8]);
+                if(!std::isfinite(itemScale)||itemScale<.25f||itemScale>4)geometry=false;
+                if(geometry)for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)item.m[r*4+c]/=itemScale;
+                for(unsigned r=0;r<3;++r)item.m[r*4+3]=(item.m[r*4+3]-reference[r*4+3])*scale;
+                for(unsigned part=0;part<2&&geometry;++part){const auto* b=magazineBounds+part*6;auto& p=proxies[1+part];
+                    geometry=FromBounds(Mul({b[0],b[1],b[2]},scale*itemScale),Mul({b[3],b[4],b[5]},scale*itemScale),p);p.local=Product(item,p.local);
+                }count=3;
+            }
             if(!geometry){history.Reset();}
-            else valid=Solve(role,key,Product(worldFromEye,root),proxies,count,worldFromEye);
+            else valid=Solve(role,key,Product(worldFromEye,root),proxies,count,worldFromEye,knife);
             if(valid){
                 if(requestedFrames[role]!=G->frame_no){requestedEyeParents[role]=eyeFromModel;requestedFrames[role]=G->frame_no;}
                 const auto delta=history.changed?headCorrections[role]:HandFingerPose::Identity();

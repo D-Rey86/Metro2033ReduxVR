@@ -94,7 +94,7 @@ struct ModelBinding {
 // adjustment and is intentionally not a source for visible collision bounds.
 inline bool HudBounds(const Context& context,const WeaponCollisionGeometry::Catalogue& catalogue,
     const unsigned char* hud,const unsigned char* owner,ModelBinding& cache,
-    const Affine& nativeView,Vec& low,Vec& high){
+    const Affine& nativeView,Vec& low,Vec& high,const std::uint32_t* excludedBones=nullptr,const float* overrideSkin=nullptr,unsigned overrideBones=0){
     __try {
         const auto game=context.game;
         if(!hud||!owner||(*reinterpret_cast<const void* const* const*>(hud))[3]!=game+0x26a140
@@ -117,19 +117,24 @@ inline bool HudBounds(const Context& context,const WeaponCollisionGeometry::Cata
         }
         if(!cache.asset)return false;
         const unsigned bones=resource[0x89];
+        if(overrideSkin&&bones!=overrideBones)return false;
         const auto skin=*reinterpret_cast<const float* const*>(resource+0x50);if(!skin)return false;
         const auto visible=reinterpret_cast<const std::uint32_t*>(resource+0x10);
+        std::uint32_t selected[4];if(excludedBones)for(unsigned i=0;i<4;++i)selected[i]=visible[i]&~excludedBones[i];
         Affine world;const auto matrix=reinterpret_cast<const float*>(hud+0x80);
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)world.m[r*4+c]=matrix[c*4+r];
         const auto parent=Product(nativeView,world);
-        return WeaponCollisionGeometry::Bounds(*cache.asset,skin+12,bones,36,visible,parent,low,high,&cache.visibility);
+        return WeaponCollisionGeometry::Bounds(*cache.asset,overrideSkin?overrideSkin:skin+12,bones,overrideSkin?12u:36u,excludedBones?selected:visible,parent,low,high,&cache.visibility);
     }__except(1){cache=ModelBinding{};return false;}
 }
+struct AttachmentSkin {const void* hud=nullptr;float skin[12]={};};
 struct GunBinding {
     ModelBinding models[17];std::uintptr_t identity=0;
 };
 inline bool GunBounds(const Context& context,const WeaponCollisionGeometry::Catalogue& catalogue,
-    const unsigned char* hud,const Affine& nativeView,GunBinding& cache,Vec& minimum,Vec& maximum){
+    const unsigned char* hud,const Affine& nativeView,GunBinding& cache,Vec& minimum,Vec& maximum,
+    const void* excludedAttachment=nullptr,const std::uint32_t* excludedRootBones=nullptr,const float* overrideRootSkin=nullptr,unsigned overrideRootBones=0,
+    const AttachmentSkin* attachmentSkins=nullptr,unsigned attachmentCount=0){
     __try {
         const auto game=context.game;
         const auto equipment=*reinterpret_cast<const unsigned char* const*>(context.player+0xb70);
@@ -141,9 +146,12 @@ inline bool GunBounds(const Context& context,const WeaponCollisionGeometry::Cata
         const auto item=*reinterpret_cast<const unsigned char* const*>(equipment+0x38+8*types[kind]);
         if(!item||item[0xaa]!=types[kind])return false;
         const auto can=(*reinterpret_cast<const void* const* const*>(item))[0x2b0/8];
-        if(can!=game+0x1ce8c0&&can!=game+0x1d659c)return false;
         const auto weapon=item-0x430;
-        if(!HudBounds(context,catalogue,hud,weapon,cache.models[0],nativeView,minimum,maximum))return false;
+        // The native Flamethrower has its own item method. Admit that method
+        // only with the measured Flamethrower weapon class.
+        const bool flame=can==game+0x1ce894&&*reinterpret_cast<const void* const*>(weapon)==game+0xa6f4b0;
+        if(can!=game+0x1ce8c0&&can!=game+0x1d659c&&!flame)return false;
+        if(!HudBounds(context,catalogue,hud,weapon,cache.models[0],nativeView,minimum,maximum,excludedRootBones,overrideRootSkin,overrideRootBones))return false;
         const unsigned count=*reinterpret_cast<const unsigned short*>(weapon+0xb82);
         const unsigned capacity=*reinterpret_cast<const unsigned short*>(weapon+0xb80);
         if(count>16||count>capacity)return false;
@@ -156,8 +164,11 @@ inline bool GunBounds(const Context& context,const WeaponCollisionGeometry::Cata
             const auto child=*reinterpret_cast<const unsigned char* const*>(member+0x4f8);
             // An attachment without a native HUD has no first-person geometry.
             mix(member);mix(child);if(!child)continue;
-            Vec low,high;if(!HudBounds(context,catalogue,child,member,cache.models[i+1],nativeView,low,high))return false;
+            const float* overrideChild=nullptr;
+            for(unsigned j=0;j<attachmentCount;++j)if(child==attachmentSkins[j].hud){overrideChild=attachmentSkins[j].skin;break;}
+            Vec low,high;if(!HudBounds(context,catalogue,child,member,cache.models[i+1],nativeView,low,high,nullptr,overrideChild,overrideChild?1u:0u))return false;
             mix(cache.models[i+1].resource);
+            if(child==excludedAttachment)continue;
             minimum={(std::min)(minimum.x,low.x),(std::min)(minimum.y,low.y),(std::min)(minimum.z,low.z)};
             maximum={(std::max)(maximum.x,high.x),(std::max)(maximum.y,high.y),(std::max)(maximum.z,high.z)};
         }

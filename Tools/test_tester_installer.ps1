@@ -41,7 +41,9 @@ try {
     New-Item -ItemType Directory -Path $game1,(Split-Path -Parent $config1) -Force | Out-Null
     Copy-Item -LiteralPath $MetroExe -Destination (Join-Path $game1 'metro.exe')
     $before1 = @(
-        'r_quality_level 2'
+        # Reproduce the formerly shipped Very High value; installation must
+        # repair it to the native Medium enum rather than relabeling it.
+        'r_quality_level 3'
         'r_dx11_tess 0'
         'r_vsync on'
         'r_supersample 2'
@@ -52,7 +54,7 @@ try {
     [IO.File]::WriteAllText($config1, $before1, (New-Object Text.UTF8Encoding($false)))
     & (Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1') -GamePath $game1 -UserConfigPath $config1 -NonInteractive
     $installed1 = Read-All $config1
-    Assert-Setting $installed1 'r_quality_level' '3' 'Installer did not force Medium quality.'
+    Assert-Setting $installed1 'r_quality_level' '1' 'Installer did not force Medium quality.'
     Assert-Setting $installed1 'r_dx11_tess' '1' 'Installer did not force Very High tessellation.'
     Assert-Setting $installed1 'r_vsync' 'off' 'Installer did not disable VSync.'
     Assert-Setting $installed1 'r_supersample' '1' 'Installer did not disable SSAA.'
@@ -66,7 +68,7 @@ try {
     [IO.File]::WriteAllText($config1, $changed1, (New-Object Text.UTF8Encoding($false)))
     & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -GamePath $game1 -NonInteractive
     $uninstalled1 = Read-All $config1
-    Assert-Setting $uninstalled1 'r_quality_level' '2' 'Uninstaller did not restore the previous quality.'
+    Assert-Setting $uninstalled1 'r_quality_level' '3' 'Uninstaller did not restore the previous quality.'
     Assert-Setting $uninstalled1 'r_dx11_tess' '0' 'Uninstaller did not restore the previous tessellation.'
     Assert-Setting $uninstalled1 'r_vsync' 'on' 'Uninstaller overwrote a post-install VSync choice.'
     Assert-Setting $uninstalled1 'r_supersample' '2' 'Uninstaller did not restore the previous SSAA value.'
@@ -135,7 +137,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $steamRoot4 'config\loginusers.vdf'), $loginUsers, (New-Object Text.UTF8Encoding($false)))
     & (Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1') -SteamRoot $steamRoot4 -EpicManifestRoot $null -LocalAppDataRoot $localAppData4 -NonInteractive
     Assert-True (Test-Path -LiteralPath $config4 -PathType Leaf) 'Installer did not derive the clean Steam Metro profile path.'
-    Assert-Setting (Read-All $config4) 'r_quality_level' '3' 'Installer did not configure the derived Steam profile.'
+    Assert-Setting (Read-All $config4) 'r_quality_level' '1' 'Installer did not configure the derived Steam profile.'
     & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -SteamRoot $steamRoot4 -EpicManifestRoot $null -NonInteractive
     Assert-True (-not (Test-Path -LiteralPath $config4)) 'Uninstaller did not remove the installer-created Steam profile config.'
 

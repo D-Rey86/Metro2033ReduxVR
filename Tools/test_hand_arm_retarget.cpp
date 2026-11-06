@@ -26,6 +26,21 @@ int main(){
     Check(UnwrapNear(-3.13,3.13,angle));Check(angle>3.13&&angle<3.16);
     const Affine perpendicular={{1,0,0,0,0,-1,0,0,0,0,-1,0}};
     angle=999;Check(!Twist(perpendicular,{0,1,0},angle));Check(angle==999);
+    const Vector reach={0,0,1},restBend={0,-1,0},palmElbow={0,0,-1};
+    const Vector base=WristBendHint(restBend,reach,palmElbow);
+    Near(base,restBend);
+    Check(TwistAtPivot(palmElbow,{0,0,0},1.3,twist));
+    Near(WristBendHint(restBend,reach,Point(twist,palmElbow)),base);
+    const auto outward=WristBendHint(restBend,reach,{1,0,0});
+    const auto inward=WristBendHint(restBend,reach,{-1,0,0});
+    Check(outward.x>0&&inward.x<0);
+    HandArmIK::Chain hintChain={{0,0,0},.3,.3,reach,restBend};
+    HandArmIK::Result outwardArm,inwardArm;
+    Check(HandArmIK::Solve(hintChain,{0,0,.4},outward,outwardArm));
+    Check(HandArmIK::Solve(hintChain,{0,0,.4},inward,inwardArm));
+    Near(outwardArm.wrist,inwardArm.wrist);
+    Check(outwardArm.elbow.x>inwardArm.elbow.x);
+    Check(Dot(outwardArm.bendDirection,restBend)>std::cos(.35));
     std::mt19937 random(91);std::uniform_real_distribution<double> unit(-1,1),positive(.1,.8);
     for(unsigned n=0;n<2000;++n){
         Vector upper,lower;Check(Normalize({unit(random),unit(random),unit(random)},upper));

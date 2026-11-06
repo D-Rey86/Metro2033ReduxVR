@@ -1,3 +1,6 @@
+#include "../ThirdParty/3Dmigoto/DirectX11/OpeningHandContact.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/ArmoryHandContact.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/HealingRightGrip.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/SharedBodyGrab.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/SharedHandContactBounds.h"
 #include <cassert>
@@ -71,6 +74,22 @@ int main(){
     for(unsigned row=0;row+4<=241;row+=3){
         palette[(row+1)*4]=1;palette[(row+2)*4+1]=1;palette[(row+3)*4+2]=1;
     }
+    float openingBounds[6];
+    assert(SharedHandContact::OpeningBounds(palette,964,openingBounds));
+    assert(openingBounds[0]>.77f&&openingBounds[3]>.99f);
+    assert(!SharedHandContact::OpeningBounds(palette,448,openingBounds));
+    float armoryBounds[6],armoryGrip[12];
+    assert(SharedHandContact::ArmoryBounds(palette,964,armoryBounds));
+    assert(HealingVisual::RightModelGripAtPalm(palette,964,111,armoryGrip));
+    assert(armoryBounds[0]>.77f&&armoryBounds[3]>.99f);
+    const float originalArmory=armoryBounds[3];
+    palette[(66+1)*4+3]=.5f;
+    assert(SharedHandContact::ArmoryBounds(palette,964,armoryBounds)&&armoryBounds[3]>originalArmory+.2f);
+    float stableGrip[12];assert(HealingVisual::RightModelGripAtPalm(palette,964,111,stableGrip));
+    for(unsigned i=0;i<12;++i)assert(stableGrip[i]==armoryGrip[i]);
+    palette[(66+1)*4+3]=0;
+    assert(!SharedHandContact::ArmoryBounds(nullptr,964,armoryBounds));
+    assert(!SharedHandContact::ArmoryBounds(palette,448,armoryBounds));
     assert(SharedHandContact::Bounds(palette,964,false,normalBounds));
     assert(SharedHandContact::Bounds(palette,964,true,lateBounds));
     assert(normalBounds[0]>.77f&&normalBounds[3]>.99f);

@@ -2,6 +2,7 @@
 #include <windows.h>
 #include "WorldCollisionNative.h"
 #include "WorldStaticContact.h"
+#include "WorldStaticResourceAccess.h"
 
 namespace WorldStaticNative {
 using namespace WorldStaticContact;
@@ -38,14 +39,34 @@ struct Cache {
     }
     void ClearCandidates(){for(unsigned i=0;i<count;++i)DropName(candidates[i].name);count=0;}
     void Reset(){ClearCandidates();for(auto& r:resources)Drop(r);space=nullptr;scene=nullptr;coverage=Bounds{};frame=~0u;}
+    struct LoadRequest {const unsigned char* game;void* cache;const void* visual;void* loaded;};
+    static void Load(void* opaque){
+        auto& request=*static_cast<LoadRequest*>(opaque);
+        using Lookup=void*(*)(void*,void**,const void*);
+        reinterpret_cast<Lookup>(const_cast<unsigned char*>(request.game)+0x73b810)
+            (request.cache,&request.loaded,&request.visual);
+    }
+    bool TryLoad(void* cache,const void* visual,void*& loaded){
+        LoadRequest request={game,cache,visual,nullptr};
+        const bool complete=WorldStaticResourceAccess::Try(
+            reinterpret_cast<CRITICAL_SECTION*>(const_cast<unsigned char*>(game)+0xd04268),
+            reinterpret_cast<CRITICAL_SECTION*>(static_cast<unsigned char*>(cache)+0x10),Load,&request);
+        loaded=request.loaded;return complete;
+    }
     bool Initialize(const unsigned char* image){
         if(attempted)return supported;attempted=true;game=image;
         static const unsigned char querySignature[]={0x48,0x89,0x5c,0x24,8,0x48,0x89,0x74,0x24,0x10};
         static const unsigned char lookupSignature[]={0x48,0x89,0x5c,0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x57,0x41,0x56,0x41,0x57};
         static const unsigned char releaseSignature[]={0x48,0x83,0xec,0x28,0xb9,0xfd,0xff,0xff,0xbf,0x33,0xc0};
+        // Exact native archive-lock address and cache-lock receiver from the
+        // captured lock cycle; do not use these fields on an unqualified build.
+        static const unsigned char archiveLockSignature[]={0x48,0x8d,0x0d,0x59,0x42,0x6c,0};
+        static const unsigned char cacheLockSignature[]={0x48,0x83,0xc1,0x10};
         if(!game||memcmp(game+0x8f4d90,querySignature,sizeof(querySignature))
             ||memcmp(game+0x73b810,lookupSignature,sizeof(lookupSignature))
             ||memcmp(game+0x6b380,releaseSignature,sizeof(releaseSignature))
+            ||memcmp(game+0x640008,archiveLockSignature,sizeof(archiveLockSignature))
+            ||memcmp(game+0x73b829,cacheLockSignature,sizeof(cacheLockSignature))
             ||*reinterpret_cast<const void*const*>(game+0xc1a6d0+8*8)!=game+0x8f4d90)return false;
         const auto common=GetModuleHandleA("PhysX3Common_x64.dll");
         sweep=reinterpret_cast<GeometrySweep>(GetProcAddress(common,"?sweep@PxGeometryQuery@physx@@SA_NAEBVPxVec3@2@MAEBVPxGeometry@2@AEBVPxTransform@2@12AEAUPxSweepHit@2@V?$PxFlags@W4Enum@PxHitFlag@physx@@G@2@M@Z"));
@@ -95,10 +116,15 @@ struct Cache {
             if(!slot){
                 for(auto& r:resources)if(!r.name){slot=&r;break;}
                 if(!slot){slot=&resources[0];for(auto& r:resources)if(current-r.used>current-slot->used)slot=&r;Drop(*slot);}
-                slot->name=c.name;c.name=nullptr;NameView view(slot->name);const void* visual=&view;
-                using Lookup=void*(*)(void*,void**,const void*);
+                slot->name=c.name;c.name=nullptr;
+            }
+            slot->used=current;
+            if(!slot->ready){
+                NameView view(slot->name);const void* visual=&view;
                 void* loaded=nullptr;
-                reinterpret_cast<Lookup>(const_cast<unsigned char*>(game)+0x73b810)(cache,&loaded,&visual);
+                // Busy is not a negative lookup. Keep this pending slot and
+                // retry on a later frame; other cached candidates still work.
+                if(!TryLoad(cache,visual,loaded))continue;
                 slot->object=static_cast<unsigned char*>(loaded);
                 if(loaded){
                     const auto object=slot->object;const unsigned parts=*reinterpret_cast<const unsigned short*>(object+0x22);
@@ -116,7 +142,6 @@ struct Cache {
                 }
                 slot->ready=true;
             }
-            if(!slot->ready){failed=true;return false;}
             slot->used=current;c.resource=slot->object;c.binding=slot;c.bounds=Bounds{};
             for(unsigned p=0;p<slot->count;++p){const auto b=TransformBounds(c.matrix,slot->parts[p].bounds.low,slot->parts[p].bounds.high);
                 c.partBounds[p]=b;c.bounds.Include(b.low);c.bounds.Include(b.high);}

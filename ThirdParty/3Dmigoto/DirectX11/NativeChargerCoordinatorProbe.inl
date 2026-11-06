@@ -10,6 +10,10 @@
 #include "HealingGeometry.h"
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "BodyThrowableGeometry.h"
+#include "ReloadPouchGeometry.h"
+#if defined(METRO_MANUAL_RELOAD)
+#include "ReloadContentsReplay.h"
+#endif
 #include "GrenadeCountTexture.h"
 #endif
 #include "NativeLighterCachedAsset.h"

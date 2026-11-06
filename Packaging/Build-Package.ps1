@@ -85,7 +85,8 @@ $equipmentFileList = Join-Path $scriptRoot 'visual-equipment-runtime-files.txt'
 foreach ($line in Get-Content -LiteralPath $equipmentFileList) {
     $relativePath = $line.Trim()
     if (!$relativePath -or $relativePath.StartsWith('#')) { continue }
-    if ($relativePath -notmatch '^VisualGestures/[A-Za-z0-9_./-]+$' -or
+    if (($relativePath -ne 'weapon_collision_shapes.bin' -and
+         $relativePath -notmatch '^VisualGestures/[A-Za-z0-9_./-]+$') -or
         $relativePath.Contains('..')) {
         throw "Invalid equipment runtime path: $relativePath"
     }
@@ -93,7 +94,8 @@ foreach ($line in Get-Content -LiteralPath $equipmentFileList) {
 }
 
 $binaryAudit = Join-Path $repositoryRoot 'Tools\audit_equipment_release_binary.py'
-& python $binaryAudit (Join-Path $runtimeRoot 'd3d11.dll')
+$reloadManifest = Join-Path $scriptRoot 'manual-reload-assets.sha256'
+& python $binaryAudit (Join-Path $runtimeRoot 'd3d11.dll') --reload-manifest $reloadManifest
 if ($LASTEXITCODE -ne 0) { throw 'Equipment release binary audit failed.' }
 
 foreach ($relativePath in $requiredFiles) {

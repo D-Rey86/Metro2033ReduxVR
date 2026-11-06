@@ -1,6 +1,11 @@
 #include "BodyThrowableDisplay.h"
 #include "BodyThrowableGeometry.h"
 static volatile LONG sThrowableVisualReady=0;
+#if defined(METRO_MANUAL_RELOAD)
+static volatile LONG sReloadPouchVisualReady=0;
+namespace ManualReloadDropsRuntime {static void Warm();}
+void SetReloadPouchVisualReady(bool ready){InterlockedExchange(&sReloadPouchVisualReady,ready?1:0);if(ready)ManualReloadDropsRuntime::Warm();}
+#endif
 void SetThrowableVisualReady(bool ready){InterlockedExchange(&sThrowableVisualReady,ready?1:0);}
 
 // Exact direct getters and interface-relative fields measured in the supported

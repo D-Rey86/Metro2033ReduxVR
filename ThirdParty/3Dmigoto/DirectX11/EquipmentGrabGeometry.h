@@ -4,6 +4,7 @@
 #include "HealingGeometry.h"
 #include "BodyThrowableGrab.h"
 #include "MeleeKnifeGeometry.h"
+#include "ReloadPouchGeometry.h"
 namespace EquipmentGrab {
 constexpr unsigned Count=EquipmentLayout::Count;
 constexpr unsigned HandBoxItem=Count;
@@ -16,7 +17,7 @@ struct Settings {
         {.699999869f,1.f,.649999917f},
         {1.f,1.f,1.f},
         {.849999964f,.899999917f,.649999857f},
-        {1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f}} {}
+        {1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f},{1.f,1.f,1.f}} {}
 };
 inline bool Valid(const Settings& s){
     for(const auto& item:s.scale)for(float v:item)if(!std::isfinite(v)||v<.25f||v>4.f)return false;
@@ -25,6 +26,8 @@ inline bool Valid(const Settings& s){
 struct Box { float low[3],high[3]; };
 inline Box Base(unsigned id,float worldScale){
     using namespace EquipmentLayout;
+    if(id==AmmoPouch)return {{-ReloadPouchGeometry::HalfWidth,ReloadPouchGeometry::Bottom,-ReloadPouchGeometry::HalfDepth},
+        {ReloadPouchGeometry::HalfWidth,ReloadPouchGeometry::Mouth,ReloadPouchGeometry::HalfDepth}};
     if(id==Charger){const auto l=ChargerHandleGrab::Minimum(),h=ChargerHandleGrab::Maximum();return {{l.x,l.y,l.z},{h.x,h.y,h.z}};}
     if(id==Mask)return {{-(.1012573242f+.025f),-(.1777954102f+.025f),-(.1948242188f+.025f)},{.1012573242f+.025f,.1777954102f+.025f,.1948242188f+.025f}};
     if(id==Filter)return {{-.11160888671875f,-.11160888671875f,-.07681884765625f},{.11160888671875f,.11160888671875f,.07681884765625f+.05f*worldScale}};
@@ -59,6 +62,8 @@ inline bool Hit(unsigned id,const float relative[12],EquipmentBody::Point handHa
     }
     if(id==EquipmentLayout::Charger)return ChargerHandleGrab::CanGrab(mapped,handHalf);
     if(id==EquipmentLayout::Syringes)return HealingVisual::PickupOverlap(mapped,handHalf);
+    if(id==EquipmentLayout::AmmoPouch){const float bounds[]={base.low[0],base.low[1],base.low[2],base.high[0],base.high[1],base.high[2]};
+        return BodyThrowableGrab::HitBounds(bounds,mapped,handHalf);}
     if(id>=EquipmentLayout::Knife)return BodyThrowableGrab::HitBounds(id==EquipmentLayout::MeleeKnife?
         MeleeKnifeGeometry::PickupBounds():BodyThrowableHeldGeometry::PickupBounds(id-EquipmentLayout::Knife),mapped,handHalf);
     for(unsigned a=0;a<3;++a)if(mapped[a*4+3]<base.low[a]||mapped[a*4+3]>base.high[a])return false;

@@ -4,6 +4,7 @@ struct NativeScriptedAssemblySnapshot {
     bool hands;
     bool forcedLook;
     bool scriptedCamera;
+    bool unarmedControllerHands;
 };
 
 static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
@@ -34,6 +35,7 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
         quietFrames = 0;
         lastPlayer = player;
     }
+    bool weaponRestrictionWithoutTarget = false;
     __try {
         BYTE *base = (BYTE *)GetModuleHandleA(NULL);
         static int supported = -1;
@@ -82,12 +84,14 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
                         && inventoryUi == ui && torchlight == light;
                     next.hands = NativeScriptedAssembly::PreserveHands(
                         coherent, ui != 0, weaponSlot);
+                    weaponRestrictionWithoutTarget = coherent && !weaponSlot && !liveTarget;
                 }
             }
         }
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
         next = NativeScriptedAssemblySnapshot();
+        weaponRestrictionWithoutTarget = false;
     }
     next.scriptedCamera = ReadNativeScriptedCameraState(player);
     // Match the existing three-frame ownership handoff without carrying it into
@@ -99,11 +103,41 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
     next.scriptedCamera = next.scriptedCamera
         || NativeScriptedAssembly::OwnsPerformanceCamera(next.hands,
             InterlockedCompareExchange(&sObservedNativePerformanceCamera, 0, 0) != 0);
+#if defined(METRO_WEAPON_HOLSTER)
+    // Hunter, Chase and Black Station can retain an inventory restriction
+    // after the authored hand effect has gone. An empty primary and only
+    // the measured idle effects let the controller render the free hands.
+    const LONG idleEffects = InterlockedCompareExchange(&sIdleHandEffectsFrame, 0, 0);
+    if (weaponRestrictionWithoutTarget && !next.forcedLook && !next.scriptedCamera
+        && idleEffects != -1 && G->frame_no - unsigned(idleEffects) <= 2
+        && !VRMenu::GetSettings().gamepadMode) {
+        WeaponNativeSnapshot weapon = {};
+        EquipmentSnapshot equipment = {};
+        next.unarmedControllerHands = ReadWeaponNative(player, &weapon, sNativeScriptedCameraModule)
+            && WeaponHolster::EmptyPrimary(weapon.kind, weapon.state)
+            && !NativeScriptedViewmodelActive()
+            // The native viewmodel can ask before this frame's input update.
+            && GetEquipmentSnapshot(equipment, 1) && (equipment.leftValid || equipment.rightValid);
+    }
+#endif
     cached = next;
     return cached;
 }
 
 bool NativeScriptedHandAssemblyActive()
 {
-    return ReadNativeScriptedAssembly().hands;
+    const auto& native = ReadNativeScriptedAssembly();
+    return native.hands && !native.unarmedControllerHands;
+}
+
+bool NativeUnarmedControllerHands()
+{
+    return ReadNativeScriptedAssembly().unarmedControllerHands;
+}
+
+bool NativeScriptedSeparateHandsActive()
+{
+    const LONG trackFrame = sNativeSeparateHandsFrame;
+    return G && trackFrame != -1 && G->frame_no - unsigned(trackFrame) <= 1
+        && NativeScriptedHandAssemblyActive();
 }

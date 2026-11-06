@@ -14,6 +14,7 @@ struct HandFrame {
     bool valid=false;
     float modelFromReference[12]={};
     bool referenceValid=false;
+    bool reloadOnly=false;
     float worldFromHeadRotation[9]={}; // Same completed eye publication; no new inverse/query.
     bool Matches(unsigned current,unsigned origin,unsigned controller,std::uint64_t bodyEpoch,
         std::uint64_t renderGeneration)const{
@@ -24,7 +25,7 @@ struct HandFrame {
         const float head[12],const float firstEyeOffset[3],float gameUnitsPerMetre,
         unsigned renderFrame,unsigned origin,unsigned controller,std::uint64_t bodyEpoch,
         std::uint64_t renderGeneration,const float* reference=nullptr,const float* trackingEyeParent=nullptr){
-        valid=false;referenceValid=false;
+        valid=false;referenceValid=false;reloadOnly=false;
         using namespace NativeVisualReplay;
         if(!bodyEpoch||!renderGeneration||controller==~0u||!RigidAffine(head)
             ||!MountFinite(firstEyeOffset,3)||!std::isfinite(gameUnitsPerMetre)||gameUnitsPerMetre<=0)return false;

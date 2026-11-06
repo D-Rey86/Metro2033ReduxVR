@@ -11,7 +11,8 @@ $singlePassSource = [IO.File]::ReadAllText((Join-Path $root 'ThirdParty\3Dmigoto
 
 foreach ($required in @(
     'static const int kTabCount = 5;',
-    'static const int rows[kTabCount] = { 8, 6, 6, 16, 6 };',
+    'static const int rows[] = { 8, 6, 6, 16, 6, 5 };',
+    'static const int kTabCount = 6;',
     'sSettings.renderMode = RenderMode::TrueStereo;',
     'expanded_visibility=%d',
 	'if (sCurrentTab != 3)',

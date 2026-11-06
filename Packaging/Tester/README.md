@@ -22,7 +22,8 @@ The installer verifies the payload, backs up every replaced file, records the in
 ## VR Controls
 
 - Open the VR menu by holding both L3 and R3.
-- Holding the right menu button recenters the VR view and controller reference.
+- Holding the right menu button recenters the VR view, controller reference,
+  and IK shoulders.
 - Holding the left trigger opens the equipment menu; the right analog stick functions as the D-pad while it is open.
 - Holding the left trigger also makes L3 open the journal and R3 open the pause menu.
 - Holding up on the right thumbstick brings out the lighter.
@@ -47,8 +48,24 @@ The installer verifies the payload, backs up every replaced file, records the in
 - Charger/lighter operations retain their native hand roles. Placement with either
   controller does not change an item's native operating hand.
 
-See the source repository's October 21 integrated handoff for current defaults,
-validation scope and recovery. Hardware/outfit coverage is not exhaustive.
+## Manual reloading
+
+Manual reloading defaults on. The VR menu's **Reload** tab also offers
+**Reload Help**. Press R3 to start help and follow the highlighted steps.
+Use **Manual Reloading** to return to native button and automatic reload,
+then restart Metro to apply the change.
+
+- Pull the magazine free or use R3 where the gun permits. Grab a fresh
+  magazine from the left-waist pouch and bring it close to the slot.
+  Use **Body > Equipment Placement** to move the pouch.
+- For Bastard, Kalash, Kalash 2012 and VSV, hold the left trigger at the
+  pouch and grip to select military-grade ammo. A short haptic tick and
+  brass cartridges identify it. A plain grip selects regular ammo.
+- R3 toggles the Revolver cylinder and Duplet barrels. Load from the pouch.
+  The Revolver also closes with a quick rightward arm flick and stop.
+
+See the source repository's November 6 manual reload handoff for the weapon
+mechanisms, verified game version, coverage, and recovery.
 
 ## VR Gestures
 

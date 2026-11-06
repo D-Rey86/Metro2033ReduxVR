@@ -3,6 +3,7 @@
 #include "NativeVisualPipelineRecipe.h"
 #include "NativeVisualMaterialArchive.h"
 #include "NativeVisualGauge.h"
+#include "ManualReloadAssets.h"
 #include <memory>
 #include <new>
 
@@ -18,6 +19,12 @@ class CachedHealing {
     bool ready_=false;
     static HRESULT Bytes(const wchar_t* path,std::vector<unsigned char>& out,UINT exact=0) {
         if(!path)return E_INVALIDARG;
+        ManualReloadAssets::View resource;
+        if(ManualReloadAssets::IsEmbedded(path,resource)){
+            if(!resource.data||!resource.size||resource.size>1048576||(exact&&resource.size!=exact))return E_INVALIDARG;
+            try {out.assign(resource.data,resource.data+resource.size);}catch(const std::bad_alloc&){return E_OUTOFMEMORY;}
+            return S_OK;
+        }
         FILE*f=nullptr;if(_wfopen_s(&f,path,L"rb")||!f)return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
         if(fseek(f,0,SEEK_END)){fclose(f);return E_FAIL;}
         const long length=ftell(f);
@@ -103,6 +110,12 @@ class CachedHealing {
                 }else{
                     const wchar_t*file=i==0?L"albedo.dds":L"bump.dds";
                     if(!Path(path,geometry,file))return E_INVALIDARG;
+                    ManualReloadAssets::View resource;
+                    if(ManualReloadAssets::IsEmbedded(path,resource)){
+                        if(!resource.data||!resource.size)return E_INVALIDARG;
+                        hr=DirectX::CreateDDSTextureFromMemoryEx(d,resource.data,resource.size,0,D3D11_USAGE_DEFAULT,
+                            D3D11_BIND_SHADER_RESOURCE,0,0,DirectX::DDS_LOADER_DEFAULT,nullptr,textures[i].GetAddressOf(),nullptr);
+                    }else
                     hr=DirectX::CreateDDSTextureFromFileEx(d,path,0,D3D11_USAGE_DEFAULT,
                         D3D11_BIND_SHADER_RESOURCE,0,0,DirectX::DDS_LOADER_DEFAULT,nullptr,textures[i].GetAddressOf(),nullptr);
                     if(FAILED(hr))return hr;

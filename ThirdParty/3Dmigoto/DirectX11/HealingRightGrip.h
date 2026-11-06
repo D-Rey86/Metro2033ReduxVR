@@ -15,13 +15,16 @@ inline const float* RightBindFromGrip(){
         -.29504595f,-.94209370f,.15939668f,.01805810f};
     return m;
 }
-inline bool RightModelGrip(const float* palette,unsigned floats,bool late,float out[12]){
-    const unsigned start=((late?126u:105u)+1)*4;
+inline bool RightModelGripAtPalm(const float* palette,unsigned floats,unsigned palm,float out[12]){
+    const unsigned start=(palm+1)*4;
     if(!out||!palette||floats<start+12||!NativeVisualReplay::MountFinite(palette+start,12))return false;
     float inverse[12];
     if(!NativeVisualReplay::MountInverse(palette+start,inverse))return false;
     NativeVisualReplay::MountMultiply(palette+start,RightBindFromGrip(),out);
     return NativeVisualReplay::MountFinite(out,12);
+}
+inline bool RightModelGrip(const float* palette,unsigned floats,bool late,float out[12]){
+    return RightModelGripAtPalm(palette,floats,late?126u:105u,out);
 }
 // Same inverse head/eye/world-scale convention as the accepted left grip.
 // ControllerPoint undoes scale for geometry bounds; item bases stay native-sized.

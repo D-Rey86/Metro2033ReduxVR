@@ -14,8 +14,13 @@ if(boundary&&phase==2&&ready&&known
 #else
         const bool counters=false;
 #endif
+#if defined(METRO_MANUAL_RELOAD)
+        ManualReloadHelp::Geometry help;const bool showHelp=VRPose::GetManualReloadHelpGeometry(help);
+#else
+        const bool showHelp=false;
+#endif
         EyeBindings eyes[2];
-        if((count||counters)&&routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,eyes)){
+        if((count||counters||showHelp)&&routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,eyes)){
             if(!grabRenderer)grabRenderer.reset(new EquipmentGrabRenderer);
             if(grabRenderer->Init(device.Get())){
                 // Same first-eye subtraction and correction as equipment. Eye 1
@@ -32,6 +37,17 @@ if(boundary&&phase==2&&ready&&known
                     bool passed=!count||grabRenderer->Draw(context,outputs,sRSViewport,eyeMatrix,boxes,count);
 #if defined(METRO_SHARED_BODY_GRAB)
                     passed=passed&&(!counters||grabRenderer->DrawCounts(context,outputs,sRSViewport,eyeMatrix,holders));
+#endif
+#if defined(METRO_MANUAL_RELOAD)
+                    if(showHelp){
+                        // Reload samples already include the first-eye offset
+                        // and C0 correction. Apply C1 * inverse(C0) only to eye 1.
+                        float helpEye[2][16],relative[12];
+                        memcpy(helpEye[0],G->vrEyeProjection4x4[0],sizeof(helpEye[0]));
+                        MountMultiply(sEye1ViewCorrection3x4,inverse,relative);
+                        VRPose::Multiply4x4Affine3x4(G->vrEyeProjection4x4[1],relative,helpEye[1]);
+                        passed=passed&&grabRenderer->DrawReloadHelp(context,outputs,sRSViewport,helpEye,help);
+                    }
 #endif
                     if(passed)grabFrame=frame;
                 }

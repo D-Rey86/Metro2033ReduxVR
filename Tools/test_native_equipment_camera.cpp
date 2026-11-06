@@ -22,9 +22,16 @@ int main(int argc,char**argv){
     float correction[12]={1,0,0,0,0,1,0,0,0,0,1,0};native[0]=native[5]=native[10]=1;
     left[24]=.75f;right[24]=1.25f;ps[0]=7;
     Require(!c.Matches(1,2,&c),"uninitialized cache");
+    float worldToSubmitted[12];Require(!c.WorldToSubmitted(worldToSubmitted),"uninitialized world transform");
+    left[0]=left[5]=left[10]=1;left[3]=-170;left[7]=-30;left[11]=-20;
     Require(c.Capture(1,2,&c,true,native,sizeof(native),left,right,ps,correction),"normal camera");
     native[5]=-1;left[24]=99;right[24]=88;ps[0]=55;
     Require(!c.Capture(1,2,&c,true,native,sizeof(native),left,right,ps,correction),"reflected perspective rejected");
+    Require(c.WorldToSubmitted(worldToSubmitted),"normal world transform retained");
+    const float worldMagazine[12]={1,0,0,170.2f,0,1,0,30.1f,0,0,1,20.4f};float submitted[12];
+    NativeVisualReplay::MountMultiply(worldToSubmitted,worldMagazine,submitted);
+    Require(std::fabs(submitted[3]-.2f)<.0001f&&std::fabs(submitted[7]-.1f)<.0001f
+        &&std::fabs(submitted[11]-.4f)<.0001f,"world prop stays near hand after reflection");
     float value=0;memcpy(&value,c.eye0Bytes.data()+96,4);Require(value==.75f,"reflection preserves normal left eye");
     memcpy(&value,c.eye1Bytes.data()+96,4);Require(value==1.25f,"reflection preserves normal right eye");
     memcpy(&value,c.eye1PSBytes.data(),4);Require(value==7,"reflection preserves PS data");

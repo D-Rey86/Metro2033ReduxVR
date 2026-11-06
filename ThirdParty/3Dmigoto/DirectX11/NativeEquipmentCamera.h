@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include "NativeVisualMount.h"
 
 namespace NativeVisualReplay {
 // cb_main_matrices1 is reused for reflected views immediately before the
@@ -38,6 +39,16 @@ public:
     }
     bool Matches(unsigned frame,unsigned long long generation,const void* source)const {
         return source&&buffer==source&&frame_==frame&&generation&&generation_==generation;
+    }
+    // World props must use the same normal camera packet as their projection.
+    // The general camera globals can already belong to a reflected scene pass.
+    bool WorldToSubmitted(float out[12])const {
+        if(!out||!buffer)return false;
+        float inverse[12],view[12];
+        memcpy(view,eye0Bytes.data(),sizeof(view));
+        if(!MountInverse(correction,inverse))return false;
+        MountMultiply(inverse,view,out);
+        return MountFinite(out,12);
     }
 };
 }

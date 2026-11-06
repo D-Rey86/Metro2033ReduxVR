@@ -139,7 +139,7 @@ int main(){
     rewind(f);unsigned version=0;Check(EquipmentLayout::Read(f,restored,&version)&&version==3);fclose(f);
     for(unsigned i=0;i<EquipmentLayout::Count;++i){Check(!memcmp(layout.mounts[i],restored.mounts[i],48));
         Check(layout.targets[i]==restored.targets[i]);Check(!memcmp(layout.arms[i].local.m,restored.arms[i].local.m,48));}
-    Check(!tmpfile_s(&f));Check(EquipmentLayout::Write(f,restored));rewind(f);Check(EquipmentLayout::Read(f,restored,&version)&&version==4);fclose(f);
+    Check(!tmpfile_s(&f));Check(EquipmentLayout::Write(f,restored));rewind(f);Check(EquipmentLayout::Read(f,restored,&version)&&version==5);fclose(f);
     Check(!tmpfile_s(&f));fputs("METRO_GRAB_SIZES 2\n",f);
     for(unsigned i=0;i<EquipmentLayout::ThrowableLayoutCount;++i)fprintf(f,"%u .5 .75 1.25\n",i);
     rewind(f);EquipmentGrab::Settings sizes;Check(EquipmentGrab::ReadSettings(f,sizes));fclose(f);

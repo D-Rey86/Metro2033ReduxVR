@@ -1,5 +1,8 @@
 #pragma once
 #include <cstdint>
+#if defined(METRO_MANUAL_RELOAD)
+#include "ReloadMagazineAppearance.h"
+#endif
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "ArmEquipmentMount.h"
 #include "ArmEquipmentSpace.h"
@@ -35,10 +38,48 @@ struct ID3D11Device;
 struct ID3D11DeviceContext;
 struct ID3D11Texture2D;
 struct ID3D11RenderTargetView;
+#if defined(METRO_MANUAL_RELOAD)
+namespace ManualReloadVisual {struct PackedWeaponDraw;}
+namespace ManualReloadHelp {struct Geometry;}
+#endif
 
+namespace WorldCollisionNative {struct AttachmentSkin;}
 namespace VRPose {
+#if defined(METRO_MANUAL_RELOAD)
+    void SetReloadPouchVisualReady(bool ready);
+    bool GetReloadPouchPose(float mount[12],bool* fresh,float* magazineScale,bool* strip=nullptr,bool* bullpup=nullptr,bool* beltBox=nullptr,bool* vsv=nullptr,bool* tikhar=nullptr,bool* helsing=nullptr,bool* hellbreath=nullptr,bool* flame=nullptr,bool* extended=nullptr);
+bool GetLoosePouchPose(float mount[12],bool* fresh,float* scale,bool* bullet,bool* shambler=nullptr,bool* bigun=nullptr,bool* quad=nullptr);
+bool GetLooseReloadIdentity(std::uint64_t* lifetime,std::uintptr_t* asset,bool* bullet=nullptr,bool* shambler=nullptr,unsigned part=0);
+void SetLooseReloadVisualReady(std::uint64_t lifetime,std::uintptr_t asset,bool ready);
+bool GetLooseCollisionSkin(const void* hud,float skin[27*12],unsigned* count);
+bool IsDupletBarrelAttachmentDraw(unsigned indices);
+bool IsDupletBarrelRigidShader(unsigned indices,unsigned long long vertex,unsigned long long pixel);
+bool IsDupletBarrelPaletteShader(unsigned indices,unsigned long long vertex,unsigned long long pixel);
+unsigned GetDupletBarrelCollisionSkins(const void* hud,WorldCollisionNative::AttachmentSkin* out);
+unsigned GetDroppedReloadPoses(const float worldToSubmitted[12],float* poses,unsigned first,unsigned capacity,ReloadMagazineAppearance::Snapshot* appearance=nullptr);
+bool GetHeldReloadPose(const float worldToSubmitted[12],float out[12]);
+bool GetReloadHoldingCurls(float out[5]);
+bool GetReloadContentsSnapshot(bool held,ReloadMagazineAppearance::Snapshot* out);
+void SetReloadExtendedVisualReady(bool ready);
+bool SetReloadExtendedPoses(const ReloadMagazineAppearance::ExtendedPoses* poses);
+bool SetReloadFreshPoses(const ReloadMagazineAppearance::FreshPoses* poses);
+bool SetReloadStripPoses(const ReloadMagazineAppearance::StripPoses* poses);
+bool GetReloadMechanismCollisionSkin(const void* hud,float* skin,unsigned capacity,unsigned* count);
+bool GetReloadContentsDrawIdentity(unsigned indices,unsigned* slot,std::uint64_t* lifetime,std::uintptr_t* asset,bool* strip,bool* bullpup,bool* beltBox,bool* vsv,bool* tikhar=nullptr,bool* helsing=nullptr,bool* hellbreath=nullptr,bool* flame=nullptr,bool* aksu=nullptr);
+bool IsReloadHelsingBodyHidden();
+bool IsReloadFlameBodyHidden();
+bool SetReloadFlamePose(const ReloadMagazineAppearance::FlamePose* poses);
+bool SetReloadHellbreathPoses(const ReloadMagazineAppearance::HellbreathPoses* poses);
+bool SetReloadHelsingPoses(const ReloadMagazineAppearance::HelsingPoses* poses);
+bool SetReloadTikharPoses(const ReloadMagazineAppearance::TikharPoses* poses);
+bool SetReloadVSVPoses(const ReloadMagazineAppearance::VSVPoses* poses);
+bool SetReloadBeltBoxPoses(const ReloadMagazineAppearance::BeltBoxPoses* poses);
+bool SetReloadBullpupPoses(const ReloadMagazineAppearance::BullpupPoses* poses);
+bool GetReloadContentsIdentity(unsigned slot,std::uint64_t* lifetime,std::uintptr_t* asset,bool* strip=nullptr,bool* bullpup=nullptr,bool* beltBox=nullptr,bool* vsv=nullptr,bool* tikhar=nullptr,bool* helsing=nullptr,bool* hellbreath=nullptr,bool* flame=nullptr);
+void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,unsigned mask);
+#endif
 #if defined(METRO_PHYSICAL_THROWABLES)
-    bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out);
+    bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out,bool includeReloadOnly=false);
     void PublishLighterIgnitionQuad(const float eyeQuad[4][3],unsigned variant);
     void SetThrowableHandProfilesReady(bool left,unsigned readyMask);
     bool GetThrowableHoldingProfile(bool left,unsigned* item);
@@ -108,6 +149,9 @@ namespace VRPose {
 	// high-resolution UNORM eye textures without touching the game backbuffer.
 	bool CaptureHighResolutionScene(ID3D11Texture2D *sceneTexture,
 		ID3D11DeviceContext *context, unsigned frame);
+	// These outputs are registered in StereoTwin; invalidate them whenever
+	// its resource/view records are reset, even if the D3D device survives.
+	void InvalidateHighResolutionScene();
 	bool GetHighResolutionOverlayTarget(ID3D11RenderTargetView **leftView,
 		unsigned *width, unsigned *height);
 	// Returns the valid per-eye dimensions requested by the active OpenVR
@@ -443,6 +487,11 @@ namespace VRPose {
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation,const float* bounds=nullptr);
     bool GetControllerWeaponAffine(float out[12],float meshScale);
+#if defined(METRO_WEAPON_HOLSTER)
+    void ObserveNativeSupportHand(unsigned family, const float parent[12], const float* palette);
+    bool HasNativeSupportHand(unsigned family);
+    bool ApplyNativeSupportHand(unsigned family, const float weaponAffine[12], float* palette, float out[12]);
+#endif
     void SetWorldCollisionWeaponScale(float scale);
     bool IsWorldCollisionEnabled();
     bool GetWorldHandBounds(unsigned family,bool left,const float* palette,unsigned floats,float out[6]);
@@ -494,7 +543,7 @@ namespace VRPose {
 	bool WantsChargerHandleContactHand();
 	void PublishChargerGrabHand(const float desired[12],bool supportedPose,bool prologue=false
 #if defined(METRO_PHYSICAL_THROWABLES)
-        ,const float* submittedParent=nullptr
+		,const float* submittedParent=nullptr,const float* rawTrackingEyeParent=nullptr
 #endif
     );
 	void RecordChargerHandleContactHand(const float desired[12],const float wrist[3],
@@ -580,6 +629,8 @@ namespace VRPose {
 	// broader player-performance state is restricted to known hand/arm meshes.
 	bool NativeScriptedViewmodelActive();
 	bool NativeScriptedHandAssemblyActive();
+	bool NativeScriptedSeparateHandsActive();
+	bool NativeUnarmedControllerHands();
 	bool ScriptedHandPerformanceActive();
 
 	// Writes the controller's aim direction straight into the game's own
@@ -759,5 +810,40 @@ namespace VRPose {
     bool IsPneumaticRenderWeapon(bool tikharOnly=false);
     bool PreparePneumaticPumpHandPalette(unsigned indices,float* palette,unsigned count);
     bool IsPneumaticPumpActive();
+#if defined(METRO_MANUAL_RELOAD)
+    bool IsFlamePumpRenderWeapon();
+    bool PrepareFlamePumpPalette(unsigned indices,float* palette,unsigned count,const float headFromModel[12]);
+    bool PrepareFlamePumpRigid(const float component[12],float out[12]);
+    bool IsHellbreathChargeRenderWeapon();
+    bool PrepareHellbreathChargePalette(unsigned indices,float* palette,unsigned count,const float headFromModel[12]);
+    bool PrepareHellbreathChargeRigid(const float component[12],float out[12]);
+    void SetHellbreathChargeHandProfilesReady(unsigned mask);
+    bool GetHellbreathChargeHoldingCurls(float out[5]);
+#endif
+#if defined(METRO_MANUAL_RELOAD)
+    bool GetManualReloadHelpGeometry(ManualReloadHelp::Geometry& out);
+    void NoteManualReloadGunAffine(const float firstEyeAffine[12]);
+    void NoteManualReloadHand(const float eyeFromHand[12],bool opening=false);
+    void FinalizeManualReloadHandSample();
+    bool ConstrainManualReloadHand(float eyeFromHand[12],float eyeFromWatch[12],bool opening=false);
+    bool GetManualReloadGunCollision(const void* hud,const void** excludedAttachment,std::uint32_t excludedBones[4]);
+    bool GetManualReloadHandCollision(float referenceFromMagazine[12],float bounds[12],std::uintptr_t* identity);
+    bool PrepareManualReloadPalette(const ManualReloadVisual::PackedWeaponDraw& range,unsigned eye,unsigned long long vertexShader,unsigned long long pixelShader,
+        float* palette,unsigned count,const float nativeParent[12],const float submittedParent[12]);
+    bool PrepareManualReloadRigid(unsigned indices,unsigned long long vertexShader,unsigned long long pixelShader,
+        const float nativeParent[12],float submittedParent[12]);
+    bool PrepareDupletBarrelRigid(const ManualReloadVisual::PackedWeaponDraw& range,unsigned eye,
+        unsigned long long vertex,unsigned long long pixel,const float nativeParent[12],float* submitted);
+    bool PrepareDupletBarrelPalette(const ManualReloadVisual::PackedWeaponDraw& range,unsigned eye,
+        unsigned long long vertex,unsigned long long pixel,float* palette,unsigned count,
+        const float nativeParent[12],const float submittedParent[12]);
+    bool IsBigunRenderWeapon();
+    bool PrepareBigunReloadRigid(const ManualReloadVisual::PackedWeaponDraw& range,unsigned long long vertexShader,unsigned long long pixelShader,
+        const float nativeParent[12],float submittedParent[12]);
+    int ObserveBigunReloadRigid(const ManualReloadVisual::PackedWeaponDraw& range,unsigned eye,unsigned long long vertexShader,unsigned long long pixelShader,const float nativeParent[16]);
+    bool GetBigunReloadCapture(unsigned part,std::uint64_t* lifetime,std::uintptr_t* asset,std::uint64_t* vertexByte,std::uint64_t* indexByte);
+    void ObserveManualReloadRigid(unsigned indices,unsigned eye,unsigned long long vertexShader,unsigned long long pixelShader,
+        const float nativeParent[12]);
+#endif
 
 }
