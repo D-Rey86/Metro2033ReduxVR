@@ -18,7 +18,7 @@ inline const HandArmRigData::Rig* Bindings(){return ArmAsset19::Bindings();}
 using namespace HandArmRetarget;
 inline Affine A(const float* p){Affine a;memcpy(a.m,p,sizeof(a.m));return a;}
 inline Vector P(const Affine& a){return {a.m[3],a.m[7],a.m[11]};}
-struct Reference {Affine joints[8],palmFromLower[2];Source source[2];Vector upper[2],lower[2];bool valid=false;};
+struct Reference {Affine joints[8],palmFromLower[2];Source source[2];Vector upper[2],lower[2],palmElbowDirection[2];bool valid=false;};
 static Reference reference;
 static HandArmFamily::Kind family=HandArmFamily::Kind::Normal;
 static Affine clavicleBody[2]={},clavicleTargets[2]={};
@@ -43,7 +43,13 @@ inline bool AcquireReference(const HandArmNativeReference::Sample& sleeve,const 
  if(reference.valid)return true;const auto* bindings=Bindings();if(!bindings)return false;
  HandArmNativeReference::Reference acquired;if(!HandArmNativeReference::Prepare(*bindings,sleeve,hands,acquired,family))return false;
  Reference next;memcpy(next.joints,acquired.joints,sizeof(next.joints));memcpy(next.palmFromLower,acquired.palmFromLower,sizeof(next.palmFromLower));
- memcpy(next.source,acquired.source,sizeof(next.source));memcpy(next.upper,acquired.upper,sizeof(next.upper));memcpy(next.lower,acquired.lower,sizeof(next.lower));next.valid=true;reference=next;return true;
+ memcpy(next.source,acquired.source,sizeof(next.source));memcpy(next.upper,acquired.upper,sizeof(next.upper));memcpy(next.lower,acquired.lower,sizeof(next.lower));
+ for(unsigned side=0;side<2;++side){
+    Affine palmFromElbow;
+    if(!NativeVisualReplay::MountInverse(acquired.palmFromLower[side].m,palmFromElbow.m)
+        ||!Normalize(P(palmFromElbow),next.palmElbowDirection[side]))return false;
+ }
+ next.valid=true;reference=next;return true;
 }
 inline bool AcquireClavicles(const HandArmNativeReference::Sample& sample,const float inverseBody[12]){
     const auto& layout=HandArmFamily::Get(family);if(layout.clavicles[0]==HandArmFamily::Missing)return true;
@@ -74,6 +80,7 @@ inline bool SolveSide(unsigned side,const float wrist[12],const float rest[3],
     Vector direction,bend;
     if(!Normalize(Subtract(P(target),shoulder),direction)&&!Normalize(reach,direction))return false;
     if(!StablePole(pole,direction,body,bend))return false;
+    bend=WristBendHint(bend,direction,Subtract(Point(target,rig.palmElbowDirection[side]),P(target)));
     const HandArmIK::Chain chain={shoulder,Length(rig.upper[side])*lengthScale,Length(rig.lower[side])*lengthScale,reach,bend};
     HandArmIK::Result solved;StretchDeltas delta;
     if(!HandArmIK::Solve(chain,P(target),bend,solved))return false;

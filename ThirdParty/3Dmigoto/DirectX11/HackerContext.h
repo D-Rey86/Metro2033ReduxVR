@@ -166,7 +166,7 @@ private:
 	bool BeginLeftHandBonePalette(bool rigidInstanceOnly = false,
 		bool prologueSkeleton = false, bool lateGameSkeleton = false,
 		bool lateVisibleSkeleton = false,unsigned collisionFamily = ~0u);
-	bool BeginRightHandBonePalette(bool postClothingSkeleton = false, bool lateVisibleSkeleton = false);
+	bool BeginRightHandBonePalette(bool postClothingSkeleton = false, bool lateVisibleSkeleton = false, bool openingSkeleton = false);
 	bool SubstituteLeftHandCompletedInstance(UINT indexCount,
 		bool survivalAnalog = false, bool survivalTimerHand = false);
 	bool SubstituteLeftHandLighterInstance(unsigned lighterVariant);
@@ -180,6 +180,9 @@ private:
 	ID3D11Buffer *mLeftHandBonesCB;
 	ID3D11Buffer *mLeftHandBonesStaging;
 	ID3D11Buffer *mLeftHandBonesSavedCB;
+	ID3D11Buffer *mReloadReceiverSavedIB;
+	DXGI_FORMAT mReloadReceiverSavedFormat;
+	UINT mReloadReceiverSavedOffset;
 	bool mLeftHandBonesSwapped;
 	ID3D11Buffer *mLighterFlameCB;
 	ID3D11GeometryShader *mLighterParticlePivotGS;

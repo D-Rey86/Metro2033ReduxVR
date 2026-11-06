@@ -163,6 +163,16 @@ inline bool StablePole(Vector pole,Vector reach,const Affine& body,Vector& out){
     if(!HandArmIK::ProjectBend(next,direction,projected))return false;
     out=next;return true;
 }
+// Steer around the shoulder-to-wrist line using the direction back toward
+// the elbow in the measured palm frame. A roll about that forearm axis
+// leaves the hint unchanged. The torso remains the dominant reference.
+inline Vector WristBendHint(Vector neutral,Vector reach,Vector towardElbow){
+    Vector base;
+    if(!HandArmIK::ProjectBend(neutral,reach,base))return neutral;
+    const auto projected=Subtract(towardElbow,Scale(reach,Dot(towardElbow,reach)));
+    // A unit wrist hint at one third strength limits swivel to under 20°.
+    return Add(base,Scale(projected,1.0/3.0));
+}
 inline bool TwistAtPivot(Vector direction,Vector pivot,double angle,Affine& out){
     Vector axis;
     if(!Finite(pivot)||!Normalize(direction,axis)||!std::isfinite(angle))return false;

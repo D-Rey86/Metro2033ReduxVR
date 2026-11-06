@@ -36,10 +36,17 @@ int main() {
         }
         // Palette articulation changes only digits. The anatomical palm mount
         // always consumes the named palm rows, including held-item profiles.
-        float palette[964]={}; std::memcpy(palette+(105+1)*4,skin,48);float decoded[12];
-        require(ControllerHandMount::ModelFromGrip(palette,964,105,left,decoded));
-        for(unsigned i=0;i<12;++i)require(decoded[i]==modelGrip[i]);
-        require(!ControllerHandMount::ModelFromGrip(palette,100,105,left,decoded));
+        for(unsigned palmRow : {105u,111u,126u}) {
+            float palette[964]={}; std::memcpy(palette+(palmRow+1)*4,skin,48);float decoded[12];
+            require(ControllerHandMount::ModelFromGrip(palette,964,palmRow,left,decoded));
+            for(unsigned i=0;i<12;++i)require(decoded[i]==modelGrip[i]);
+            // Digit motion must not shift the anatomical mount. In Armory,
+            // row 105 is a twist entry, while the named palm is row 111.
+            for(unsigned row=60;row<=102;row+=3)palette[(row+1)*4+3]=float(row)*.01f;
+            require(ControllerHandMount::ModelFromGrip(palette,964,palmRow,left,decoded));
+            for(unsigned i=0;i<12;++i)require(decoded[i]==modelGrip[i]);
+            require(!ControllerHandMount::ModelFromGrip(palette,100,palmRow,left,decoded));
+        }
         // The native watch contract pins the posed and bind wrist landmarks
         // to the same target. Preserve its relative affine after replacing the
         // startup-dependent parent, including arbitrary scale and rotation.

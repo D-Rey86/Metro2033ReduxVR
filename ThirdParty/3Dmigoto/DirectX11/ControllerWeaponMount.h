@@ -4,6 +4,20 @@
 #include "HandFingerPose.h"
 
 namespace ControllerWeaponMount {
+inline bool SupportContact(const float hand[3],const float grip[3])
+{
+    constexpr float reach = .045f; // Palm-to-palm reach in tracked metres.
+    const float x = hand[0] - grip[0], y = hand[1] - grip[1], z = hand[2] - grip[2];
+    return x*x + y*y + z*z <= reach*reach;
+}
+
+inline bool SupportPoseSettled(const float first[12],const float second[12])
+{
+    for (unsigned i = 0; i < 12; ++i)
+        if (!(std::fabs(first[i] - second[i]) <= (i % 4 == 3 ? .004f : .025f))) return false;
+    return true;
+}
+
 // Remove the legacy one-hand base from the supported pose in their existing
 // game chart. The legacy anchor can contain small numerical scale/shear: its
 // transpose is not its inverse. Multiplying it by its transpose even with no

@@ -22,7 +22,243 @@ static void CompleteSample(Context& c,const Render& r){
     std::memcpy(c.sample.visibleReference,r.reference,48);if(r.magazineOverride||r.guide)std::memcpy(c.sample.magazine,r.magazine,48);
 }
 static Render Evaluate(const Handling& h,Context& c){const auto eye=HandFingerPose::Identity();return h.Evaluate(c.sample.rawReference,c.sample.seat,c.sample.supply,eye.m,c.sample.boltHome,c.sample.receiver,c.now);}
+static void StartBolt(Handling& h,Context& c,Session& s,bool strip=false){
+    s.Observe(OwnerValue(),AmmoValue(0,0,46));assert(s.BeginExtraction(false)&&s.FinishExtraction());
+    AckNative(s,AmmoValue(0,0,46));assert(s.Stow()&&s.PickUpFresh()&&s.BeginInsertion()&&s.FinishInsertion());
+    c=Initial();c.sample.strip=strip;Identity(c.sample.boltHome);c.sample.boltHome[3]=.04f;c.sample.boltValid=true;
+    std::memcpy(c.sample.rawReference,c.sample.boltHome,48);std::memcpy(c.sample.visibleReference,c.sample.rawReference,48);
+    Grab(h,c,s);assert(h.State()==Mode::Bolt&&s.State()==Phase::NeedsCycle);
+}
 int main(){
+    // The assist extends pickup only. The original contact still takes
+    // priority, and a competing control can veto the added reach.
+    for (const float scale : {.25f,1.f,4.f}){
+        for (const float offset : {.02f,.07f,.13f}){
+            for (const bool clear : {false,true}){
+                Handling h;Session s;auto c=Initial();
+                c.unitsPerMetre=scale;
+                c.pouchAssistClear=clear?+[](){return true;}:+[](){return false;};
+                s.Observe(c.owner,AmmoValue(0,0,46));
+                assert(s.BeginExtraction(false)&&s.FinishExtraction());
+                AckNative(s,AmmoValue(0,0,46));
+                assert(s.Stow());
+                Identity(c.sample.supply);c.sample.vsv=true;
+                for(unsigned row=0;row<3;++row)c.sample.supply[row*5]=scale;
+                const auto* bounds=ManualReloadVSV::ShellBounds();
+                c.sample.visibleReference[3]=(bounds[0]-offset)*scale;
+                c.sample.visibleReference[7]=(bounds[1]+bounds[4])*.5f*scale;
+                c.sample.visibleReference[11]=(bounds[2]+bounds[5])*.5f*scale;
+                std::memcpy(c.sample.rawReference,c.sample.visibleReference,48);
+                h.Update(c,s);
+                c.grip=true;++c.now;
+                const bool expected=offset<.028f||(offset<.10f&&clear);
+                assert((h.Update(c,s)==Cue::Grab)==expected);
+                assert(s.NativeAmmo().reserve==46);
+            }
+        }
+    }
+    {
+        const auto* kalash = ManualReloadGrip::ReferenceFromMagazine();
+        const auto* vsv = ManualReloadGrip::ReferenceFromMagazine(false, false, false, true);
+        const auto* bullpup = ManualReloadGrip::ReferenceFromMagazine(false, true);
+        for (unsigned row = 0; row < 3; ++row) {
+            // The Kalash/VSV feed axes remain upright. Dustin requested the
+            // 2012 top-loading magazine reversed end-for-end from that direction.
+            assert(std::abs(kalash[4 * row + 1] - vsv[4 * row + 1]) < .001f);
+            assert(std::abs(kalash[4 * row + 1] + bullpup[4 * row + 2]) < .002f);
+        }
+        const auto* strip = ManualReloadGrip::ReferenceFromMagazine(true);
+        // Dot native cartridge +Z with the measured neutral grip's eye forward.
+        const float bulletForward = -.32429475f * strip[2]
+            - .88230139f * strip[6] - .34114075f * strip[10];
+        assert(bulletForward > .5f);
+    }
+    {
+        // Real Steam headset sample, 2026-11-05: the natural Bastard approach
+        // was rejected with MR93's reversed strip. Replay the recorded hand
+        // and socket, rather than manufacturing a hand pose from the grip.
+        const float reference[12] = {0.9682887792587f, 0.08277769386768f, -0.2357238531113f, -0.12646484375f, -0.04967202246189f, -0.8608956336975f, -0.506353020668f, -0.0494384765625f, -0.2448479235172f, 0.5020049214363f, -0.8294831514359f, 0.3666687011719f};
+        const float seat[12] = {0.9633256196976f, 0.01682704873383f, -0.2678088247776f, 0.09683331102133f, 0.1912939548492f, 0.6568353176117f, 0.729367017746f, -0.08337995409966f, 0.1881793141365f, -0.753847360611f, 0.6295269727707f, 0.3407749533653f};
+        const float oldGrip[12] = {-0.8859645724297f, -0.1314145028591f, -0.444743514061f, 0.08206094801426f, -0.0160229858011f, 0.9671114087105f, -0.2538464963436f, 0.01789245009422f, 0.4634761214256f, -0.2177730500698f, -0.8589325547218f, 0.06257525086403f};
+        for (const float scale : {.5f, 1.f, 2.f}) {
+            float hand[12], socket[12], before[12], after[12];
+            for (unsigned i=0;i<12;++i) { hand[i]=reference[i]*scale; socket[i]=seat[i]*scale; }
+            MountMultiply(hand,oldGrip,before);
+            MountMultiply(hand,ManualReloadGrip::ReferenceFromMagazine(true),after);
+            assert(!InSocket(socket,before,scale,true));
+            assert(InSocket(socket,after,scale,true));
+            // A distant corrected strip must still remain freely held.
+            for(unsigned row=0;row<3;++row)after[row*4+3]+=.5f*scale;
+            assert(!InSocket(socket,after,scale,true));
+        }
+    }
+    // R3 drops from the installed gun, never from the support hand. Cover and
+    // breech weapons retain their native physical access requirements.
+    for(unsigned family=0;family<9;++family){
+        Handling h;Session s;auto c=Initial();c.releaseEnabled=true;
+        if(family==1)c.sample.strip=true;
+        if(family==2)c.sample.bullpup=true;
+        if(family==3)c.sample.vsv=true;
+        if(family==4)c.sample.helsing=true;
+        if(family==5)c.sample.hellbreath=true;
+        if(family==6)c.sample.flame=true;
+        if(family==7)c.sample.extended=true;
+        // Family 8 is shared AKSU/Kalash class geometry.
+        s.Observe(c.owner,AmmoValue());Identity(c.sample.worldSeat);
+        c.sample.worldSeat[3]=7;c.sample.worldSeat[7]=8;c.sample.worldSeat[11]=9;
+        c.sample.worldSeatValid=true;c.sample.visibleReference[3]=100;
+        c.enabled=false; // R3 does not require support-hand availability.
+        assert(h.Update(c,s)==Cue::None);c.releaseButton=true;
+        assert(h.Update(c,s)==Cue::Removed);
+        assert(s.Pending().action==Action::Unload&&!h.HandHeld()&&!h.Consumes());
+        assert(!std::memcmp(h.ReleaseWorld(),c.sample.worldSeat,48));
+        const auto sequence=s.Pending().sequence;
+        c.now+=10;c.sample.worldSeat[3]=99;
+        assert(h.Update(c,s)==Cue::None&&s.Pending().sequence==sequence);
+        AckNative(s,AmmoValue(0,1,46));c.now+=10;
+        assert(h.Update(c,s)==Cue::Drop&&s.State()==Phase::Empty);
+        assert(h.ReleaseWorld()[3]==7&&h.ReleasedAt()==c.now);
+        assert(h.ReleaseVelocity()[0]==0&&h.ReleaseAngular()[0]==0);
+        assert(s.NativeAmmo().Total()==47&&!s.Pending().Valid());
+        assert(h.Update(c,s)==Cue::None); // held button cannot repeat
+    }
+    for(unsigned reason=0;reason<8;++reason){
+        Handling h;Session s;auto c=Initial();s.Observe(c.owner,AmmoValue());
+        c.releaseEnabled=true;Identity(c.sample.worldSeat);c.sample.worldSeatValid=true;
+        h.Update(c,s);c.releaseButton=true;
+        if(reason==0)c.releaseEnabled=false;
+        if(reason==1)c.presentationReady=false;
+        if(reason==2)c.trigger=true;
+        if(reason==3)c.sample.worldSeatValid=false;
+        if(reason==4)c.sample.worldSeat[0]=0;
+        if(reason==5){++c.owner.weapon;s.Observe(c.owner,AmmoValue());}
+        if(reason==6)c.sample.valid=false;
+        if(reason==7)c.enabled=c.releaseEnabled=false;
+        assert(h.Update(c,s)==Cue::None&&!s.Pending().Valid());
+        c.enabled=c.releaseEnabled=c.presentationReady=c.sample.valid=c.sample.worldSeatValid=true;
+        c.trigger=false;Identity(c.sample.worldSeat);
+        assert(h.Update(c,s)==Cue::None&&!s.Pending().Valid()); // no deferred click
+        c.releaseButton=false;h.Update(c,s);c.releaseButton=true;
+        assert(h.Update(c,s)==Cue::Removed);
+    }
+    for(bool tikhar:{false,true}){
+        Handling h;Session s;auto c=Initial();s.Observe(c.owner,AmmoValue());
+        c.sample.tikhar=tikhar;c.sample.beltBox=!tikhar;c.releaseEnabled=true;
+        Identity(c.sample.worldSeat);c.sample.worldSeatValid=true;
+        h.Update(c,s);c.releaseButton=true;
+        assert(h.Update(c,s)==Cue::None&&!s.Pending().Valid()); // cannot pass a closed cover
+    }
+    {
+        Handling h;Session s;auto c=Initial();s.Observe(c.owner,AmmoValue());
+        c.presentationReady=false;c.sample.valid=false;
+        assert(h.Update(c,s)==Cue::None); // ownership precedes the receiver draw
+        c.presentationReady=true;c.sample.valid=true;c.sample.beltBox=true;
+        const auto* b=ManualReloadAbzats::LeafBounds(true);
+        for(unsigned i=0;i<3;++i)c.sample.visibleReference[i*4+3]=(b[i]+b[i+3])*.5f;
+        assert(h.Update(c,s)==Cue::None);
+        c.grip=true;
+        assert(h.Update(c,s)==Cue::Grab&&h.State()==Mode::Latch);
+    }
+    {
+        Handling h;Session s;auto c=Initial();s.Observe(c.owner,AmmoValue());
+        c.releaseEnabled=true;Identity(c.sample.worldSeat);c.sample.worldSeatValid=true;
+        h.Update(c,s);c.releaseButton=true;assert(h.Update(c,s)==Cue::Removed);
+        Ack failed;failed.owner=c.owner;failed.sequence=s.Pending().sequence;
+        assert(!s.Acknowledge(failed));assert(h.Update(c,s)==Cue::None);
+        assert(h.State()==Mode::None&&s.State()==Phase::Ready); // no prop on failed transfer
+    }
+    {
+        Handling h;Session s;auto c=Initial();s.Observe(c.owner,AmmoValue(0,0,12));
+        c.releaseEnabled=true;Identity(c.sample.worldSeat);c.sample.worldSeatValid=true;
+        h.Update(c,s);c.releaseButton=true;assert(h.Update(c,s)==Cue::Removed);
+        AckNative(s,AmmoValue(0,0,12));assert(h.Update(c,s)==Cue::Drop);
+        assert(s.State()==Phase::Empty&&s.NativeAmmo().Total()==12);
+        // A fresh unit still uses the original free-carry and seating path.
+        c.enabled=true;c.releaseButton=false;std::memcpy(c.sample.visibleReference,c.sample.supply,48);
+        c.sample.visibleReference[7]-=.11f;c.sample.visibleReference[11]+=.035f;
+        c.grip=false;h.Update(c,s);c.grip=true;assert(h.Update(c,s)==Cue::Grab);
+        assert(h.HandHeld()&&s.State()==Phase::Held&&s.Carried().amount==12);
+        HandAtMagazine(c,h,c.sample.supply);
+        c.releaseButton=true;assert(h.Update(c,s)==Cue::None&&h.HandHeld());
+    }
+
+    {
+        Handling h;Session s;s.Observe(OwnerValue(),AmmoValue());auto c=Initial();c.sample.strip=true;
+        c.sample.visibleReference[3]=-.08f;c.sample.visibleReference[7]=.005f;c.sample.visibleReference[11]=.085f;
+        std::memcpy(c.sample.rawReference,c.sample.visibleReference,48);Grab(h,c,s);
+        assert(h.IsStrip()&&h.HasMagazine()&&s.State()==Phase::AwaitUnload);
+        assert(ManualReloadVisual::Near(h.Attachment(),ManualReloadGrip::ReferenceFromMagazine(true)));
+        AckNative(s,AmmoValue(0,1,46));float distant[12];Identity(distant);distant[3]=.5f;
+        HandAtMagazine(c,h,distant);assert(h.Update(c,s)==Cue::None&&h.HandHeld());
+        HandAtMagazine(c,h,c.sample.seat);c.sample.strip=false;
+        assert(h.Update(c,s)==Cue::None&&h.HandHeld()&&!s.Pending().Valid());
+        c.sample.strip=true;assert(h.Update(c,s)==Cue::Seat&&s.Pending().action==Action::Load);
+    }
+    for(bool full:{false,true}){
+        Handling h;Context c;Session s;StartBolt(h,c,s,true);assert(h.IsStrip());
+        const auto* axis=ManualReloadBolt::PullAxis(true);const float travel=full?ManualReloadGuide::Travel(true):.02f;
+        c.now+=100;for(unsigned r=0;r<3;++r)c.sample.rawReference[r*4+3]+=axis[r]*travel;
+        CompleteSample(c,Evaluate(h,c));assert(std::abs(c.sample.boltDistance-travel)<.000001f);
+        h.Update(c,s);c.grip=false;const auto released=c.now;h.Update(c,s);assert(h.State()==Mode::BoltReturn);
+        for(unsigned elapsed:{0u,31u,95u,153u,224u}){
+            c.now=released+elapsed;const auto render=Evaluate(h,c);
+            assert(render.valid&&std::abs(render.boltDistance-travel*ManualReloadBolt::ReturnFraction(elapsed,true))<.000001f);
+            if(elapsed==95)assert(render.boltDistance<0); // Native forward rebound is visual, not extra ammo.
+            CompleteSample(c,render);assert(h.Update(c,s)==Cue::None&&!s.Pending().Valid());
+        }
+        c.now=released+ManualReloadBolt::ReturnDuration(true);CompleteSample(c,Evaluate(h,c));
+        assert(h.Update(c,s)==(full?Cue::Cycle:Cue::None));assert(s.Pending().Valid()==full);
+    }
+    for(bool full:{false,true}){
+        Handling h;Context c;Session s;StartBolt(h,c,s);
+        c.now+=100;c.sample.rawReference[11]-=full?ManualReloadGuide::BoltTravel:.03f;
+        CompleteSample(c,Evaluate(h,c));h.Update(c,s);assert(!s.Pending().Valid());
+        c.grip=false;const auto released=c.now;assert(h.Update(c,s)==Cue::None);
+        assert(h.State()==Mode::BoltReturn&&!h.Consumes());
+        const float start=c.sample.boltDistance;
+        for(unsigned elapsed:{0u,16u,50u,99u,115u}){
+            c.now=released+elapsed;const auto render=Evaluate(h,c);
+            assert(render.valid&&!render.hand&&!render.guide);
+            assert(std::abs(render.boltDistance-start*ManualReloadBolt::ReturnFraction(elapsed))<.000001f);
+            CompleteSample(c,render);assert(h.Update(c,s)==Cue::None&&!s.Pending().Valid());
+        }
+        c.now=released+116;CompleteSample(c,Evaluate(h,c));c.sample.guideVisible=false;
+        assert(h.Update(c,s)==Cue::None&&!s.Pending().Valid());
+        c.sample.guideVisible=true;c.presentationReady=false;assert(h.Update(c,s)==Cue::None);
+        c.presentationReady=true;assert(h.Update(c,s)==(full?Cue::Cycle:Cue::None));assert(h.State()==Mode::None);
+        if(full){assert(s.Pending().amount==30);AckNative(s,AmmoValue(29,1,16));assert(s.NativeAmmo().Total()==46);}
+        else assert(s.State()==Phase::NeedsCycle&&!s.Pending().Valid());
+        assert(h.Update(c,s)==Cue::None&&!s.Pending().Valid());
+    }
+    { // Only a completed visible full stroke can arm a released cycle.
+        Handling h;Context c;Session s;StartBolt(h,c,s);c.now+=100;c.sample.rawReference[11]-=ManualReloadGuide::BoltTravel;
+        CompleteSample(c,Evaluate(h,c));c.sample.guideVisible=false;h.Update(c,s);c.grip=false;h.Update(c,s);
+        c.now+=116;CompleteSample(c,Evaluate(h,c));assert(h.Update(c,s)==Cue::None&&s.State()==Phase::NeedsCycle&&!s.Pending().Valid());
+    }
+    { // A final held render sample may arrive on the release input tick.
+        Handling h;Context c;Session s;StartBolt(h,c,s);c.now+=100;c.sample.rawReference[11]-=ManualReloadGuide::BoltTravel;
+        CompleteSample(c,Evaluate(h,c));c.grip=false;h.Update(c,s);c.now+=116;CompleteSample(c,Evaluate(h,c));
+        assert(h.Update(c,s)==Cue::Cycle&&s.Pending().amount==30);
+    }
+    { // Menu/tracking/owner invalidation cannot queue a delayed load.
+        Handling h;Context c;Session s;StartBolt(h,c,s);c.now+=100;c.sample.rawReference[11]-=ManualReloadGuide::BoltTravel;
+        CompleteSample(c,Evaluate(h,c));h.Update(c,s);c.grip=false;h.Update(c,s);c.enabled=false;c.now+=200;
+        assert(h.Update(c,s)==Cue::None&&!s.Pending().Valid()&&h.State()==Mode::None);
+        c.enabled=true;assert(h.Update(c,s)==Cue::None&&!s.Pending().Valid());
+    }
+    { // Wrist rotation does not rotate the mechanical axis or cancel ownership.
+        Handling h;Context c;Session s;StartBolt(h,c,s);c.now+=100;
+        c.sample.rawReference[0]=-1;c.sample.rawReference[10]=-1;c.sample.rawReference[11]-=ManualReloadGuide::BoltTravel;
+        const auto render=Evaluate(h,c);assert(render.rotationError<.00001f&&render.targetReference[0]==-1);
+        CompleteSample(c,render);c.sample.guidePositionError=.2f;c.sample.guideRotationError=3;
+        assert(h.Update(c,s)==Cue::None&&h.State()==Mode::Bolt);
+    }
+    { // Native closing curve is monotonic and stops, independent of refresh rate.
+        float previous=1;for(unsigned ms=0;ms<300;++ms){const float x=ManualReloadBolt::ReturnFraction(ms);assert(x>=0&&x<=previous);previous=x;}
+        assert(ManualReloadBolt::ReturnFraction(0)==1&&ManualReloadBolt::ReturnFraction(116)==0);
+        const auto* datum=ManualReloadBolt::HandleDatum();assert(datum[3]>=.03955078125f&&datum[3]<=.041748046875f);
+        assert(datum[7]>=.0113525390625f&&datum[7]<=.0223388671875f&&datum[11]>=.0025634765625f&&datum[11]<=.00732421875f);
+    }
     for(bool seated:{false,true}){
         Handling h;Session s;s.Observe(OwnerValue(),AmmoValue(0,0,46));
         assert(s.BeginExtraction(false)&&s.FinishExtraction());AckNative(s,AmmoValue(0,0,46));

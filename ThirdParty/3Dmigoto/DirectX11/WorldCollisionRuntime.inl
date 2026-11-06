@@ -124,11 +124,15 @@ static void Weapon(float affine[12],const float palm[12],unsigned long long gene
                 nativeView=Product(inverse,view);
                 const float units=GetTrackingWorldScale();
                 const void* excludedAttachment=nullptr;const std::uint32_t* excludedBones=nullptr;
+                const float* overrideSkin=nullptr;unsigned overrideBones=0;
+                WorldCollisionNative::AttachmentSkin attachmentSkins[2];unsigned attachmentCount=0;
 #if defined(METRO_MANUAL_RELOAD)
                 std::uint32_t manualExcludedBones[4]={};
+                float dupletSkin[37*12];if(GetLooseCollisionSkin(hud,dupletSkin,&overrideBones)||GetReloadMechanismCollisionSkin(hud,dupletSkin,37,&overrideBones))overrideSkin=dupletSkin;
                 if(GetManualReloadGunCollision(hud,&excludedAttachment,manualExcludedBones))excludedBones=manualExcludedBones;
+                attachmentCount=GetDupletBarrelCollisionSkins(hud,attachmentSkins);
 #endif
-                bool geometry=WorldCollisionNative::GunBounds(native,catalogue,hud,nativeView,gun,minimum,maximum,excludedAttachment,excludedBones);
+                bool geometry=WorldCollisionNative::GunBounds(native,catalogue,hud,nativeView,gun,minimum,maximum,excludedAttachment,excludedBones,overrideSkin,overrideBones,attachmentSkins,attachmentCount);
                 if(geometry&&handBounds){
                     minimum={(std::min)(minimum.x,handBounds[0]),(std::min)(minimum.y,handBounds[1]),(std::min)(minimum.z,handBounds[2])};
                     maximum={(std::max)(maximum.x,handBounds[3]),(std::max)(maximum.y,handBounds[4]),(std::max)(maximum.z,handBounds[5])};

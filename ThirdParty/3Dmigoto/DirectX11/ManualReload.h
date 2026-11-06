@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <algorithm>
+#include "ManualReloadNativeProfile.h"
 
 // Interaction and transaction state only. Engine pointers are opaque identity
 // tokens here; only the qualified native HUD adapter may dereference them.
@@ -17,22 +18,44 @@ struct Owner {
         &&epoch==b.epoch&&viewGeneration==b.viewGeneration&&lifetime==b.lifetime&&recenter==b.recenter;}
     bool operator!=(const Owner& b)const{return !(*this==b);}
 };
+struct Stock {
+    std::uintptr_t item=0;
+    unsigned reserve=0;
+};
 struct Ammo {
     std::uintptr_t stock=0;
     unsigned magazine=0,chamber=0,reserve=0,capacity=0,type=0;
-    bool Valid()const{return stock&&capacity&&capacity<=128&&magazine<=capacity&&chamber<=1
+    bool cycleWhenEmpty=true;
+    bool fuel=false;
+    bool selectable=false;
+    Stock alternate;
+    Stock StockFor(unsigned requested)const{
+        if(requested==type)return {stock,reserve};
+        return selectable&&requested==(type==0?3u:0u)?alternate:Stock{};
+    }
+    bool ReturnedStock(const Ammo& before)const{
+        const auto returned=StockFor(before.type);
+        return returned.reserve==before.Total()&&(returned.item==before.stock||(!returned.item&&!before.Total()));
+    }
+    bool Valid()const{return stock&&capacity&&(fuel?(capacity==200&&!cycleWhenEmpty&&!chamber&&!type):capacity<=128)&&magazine<=capacity&&chamber<=1
         &&reserve<=0x7fffffffu&&(type==0||type==3);}
-    bool SamePool(const Ammo& b)const{return stock==b.stock&&type==b.type&&capacity==b.capacity;}
+    bool SamePool(const Ammo& b)const{return stock==b.stock&&type==b.type&&capacity==b.capacity&&cycleWhenEmpty==b.cycleWhenEmpty&&fuel==b.fuel;}
     std::uint64_t Total()const{return std::uint64_t(magazine)+chamber+reserve;}
 };
 enum class Phase { Ready, Extracting, AwaitUnload, Held, Empty, Inserting, NeedsCycle, AwaitLoad };
 enum class Action { None, Unload, Load };
+struct Unit {
+    std::uintptr_t stock=0;
+    unsigned amount=0,type=0;
+    bool fresh=false;
+};
 struct Command {
     Owner owner;
     std::uint64_t sequence=0;
     Action action=Action::None;
     unsigned amount=0;
     Ammo expected;
+    Unit unit;
     bool Valid()const{return owner.Valid()&&sequence&&action!=Action::None&&expected.Valid();}
 };
 struct Ack {
@@ -40,11 +63,6 @@ struct Ack {
     std::uint64_t sequence=0;
     bool issued=false,verified=false;
     Ammo before,after;
-};
-struct Unit {
-    std::uintptr_t stock=0;
-    unsigned amount=0,type=0;
-    bool fresh=false;
 };
 class Session {
     Owner owner_;
@@ -58,6 +76,7 @@ class Session {
         pending_=Command{};pending_.owner=owner_;pending_.sequence=++sequence_;
         if(!pending_.sequence)pending_.sequence=++sequence_;
         pending_.action=action;pending_.amount=amount;pending_.expected=ammo_;
+        pending_.unit=unit_;
     }
     bool Stable(const Owner& owner,const Ammo& ammo)const{
         return bound_&&owner==owner_&&ammo.Valid()&&ammo_.SamePool(ammo);
@@ -92,7 +111,8 @@ public:
         if(pending_.Valid())return true;
         ammo_=ammo;
         if(phase_!=Phase::Ready&&unit_.stock){
-            unit_.amount=(std::min)(unit_.amount,ammo_.reserve);
+            const auto stock=ammo_.StockFor(unit_.type);
+            unit_.amount=stock.item==unit_.stock?(std::min)(unit_.amount,stock.reserve):0;
             if(!unit_.amount&&unit_.fresh){phase_=Phase::Empty;unit_=Unit{};handHeld_=false;}
         }
         return true;
@@ -106,17 +126,20 @@ public:
         if(phase_!=Phase::Extracting||pending_.Valid())return false;
         Queue(Action::Unload,0);phase_=Phase::AwaitUnload;return true;
     }
-    bool PickUpFresh(){
-        if(!bound_||phase_!=Phase::Empty||!ammo_.reserve||pending_.Valid())return false;
-        unit_.stock=ammo_.stock;unit_.type=ammo_.type;unit_.amount=(std::min)(ammo_.capacity,ammo_.reserve);
+    bool PickUpFresh(unsigned type){
+        const auto stock=ammo_.StockFor(type);
+        if(!bound_||phase_!=Phase::Empty||!stock.item||!stock.reserve||pending_.Valid())return false;
+        unit_.stock=stock.item;unit_.type=type;unit_.amount=(std::min)(ammo_.capacity,stock.reserve);
         unit_.fresh=true;handHeld_=true;phase_=Phase::Held;return true;
     }
+    bool PickUpFresh(){return PickUpFresh(ammo_.type);}
     bool AdoptHeld(const Owner& owner,const Ammo& ammo,const Unit& unit){
         // A physical magazine outlives the selected gun. Its rounds were
         // already returned to reserve; rebinding never refunds or fills ammo.
+        const auto stock=ammo.StockFor(unit.type);
         if(!Stable(owner,ammo)||pending_.Valid()||ammo.magazine||!unit.stock
-            ||unit.stock!=ammo.stock||unit.type!=ammo.type)return false;
-        unit_=unit;unit_.amount=(std::min)(unit_.amount,ammo.reserve);
+            ||unit.stock!=stock.item||(unit.type!=ammo.type&&!stock.reserve))return false;
+        unit_=unit;unit_.amount=(std::min)(unit_.amount,stock.reserve);
         ammo_=ammo;phase_=Phase::Held;handHeld_=true;return true;
     }
     bool RestoreEmptyMagazine(){if(!bound_||phase_!=Phase::Ready||pending_.Valid()||ammo_.magazine)return false;phase_=Phase::Empty;return true;}
@@ -135,7 +158,7 @@ public:
         if(phase_!=Phase::Inserting||pending_.Valid())return false;
         handHeld_=false;
         if(!unit_.amount){phase_=Phase::Ready;unit_=Unit{};return true;}
-        if(!ammo_.chamber){phase_=Phase::NeedsCycle;return true;}
+        if((!ammo_.chamber||unit_.type!=ammo_.type)&&ammo_.cycleWhenEmpty){phase_=Phase::NeedsCycle;return true;}
         Queue(Action::Load,unit_.amount);phase_=Phase::AwaitLoad;return true;
     }
     bool FinishCycle(){
@@ -149,12 +172,19 @@ public:
     bool Acknowledge(const Ack& ack){
         if(!pending_.Valid()||ack.owner!=pending_.owner||ack.sequence!=pending_.sequence)return false;
         const auto command=pending_;pending_=Command{};
-        if(!ack.issued||!ack.verified||!Stable(ack.owner,ack.before)
-            ||!ack.before.Valid()||!ack.after.Valid()||!ack.before.SamePool(ack.after)
-            ||ack.before.Total()!=ack.after.Total()){
+        if(!ack.issued||!ack.verified||!Stable(ack.owner,ack.before)||!ack.after.Valid()){
             Abort();return false;
         }
         const auto before=ack.before,after=ack.after;
+        if(command.action==Action::Load&&command.unit.type!=before.type){
+            const auto incoming=before.StockFor(command.unit.type);
+            const auto loaded=after.magazine+after.chamber;
+            if(before.magazine||after.type!=command.unit.type||after.stock!=command.unit.stock
+                ||incoming.item!=after.stock||!after.ReturnedStock(before)
+                ||!loaded||loaded>command.amount||after.Total()!=incoming.reserve){Abort();return false;}
+            ammo_=after;Abort();return true;
+        }
+        if(!before.SamePool(after)||before.Total()!=after.Total()){Abort();return false;}
         ammo_=after;
         if(command.action==Action::Unload){
             if(after.magazine||after.chamber!=before.chamber

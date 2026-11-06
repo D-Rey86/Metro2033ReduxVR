@@ -1,6 +1,45 @@
 """Check the built equipment candidate's release/development boundary, not gameplay."""
 import argparse
+import ctypes
+from ctypes import wintypes
+import hashlib
 from pathlib import Path
+import re
+
+
+def audit_reload_resources(path, manifest):
+    # Inspect the resources without loading the proxy or calling DllMain.
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    def bind(name, result, *params):
+        function = getattr(api, name)
+        function.restype, function.argtypes = result, params
+        return function
+    pointer = ctypes.c_void_p
+    load = bind("LoadLibraryExW", pointer, wintypes.LPCWSTR, pointer, wintypes.DWORD)
+    find = bind("FindResourceW", pointer, pointer, wintypes.LPCWSTR, pointer)
+    resource = bind("LoadResource", pointer, pointer, pointer)
+    lock = bind("LockResource", pointer, pointer)
+    size = bind("SizeofResource", wintypes.DWORD, pointer, pointer)
+    free = bind("FreeLibrary", wintypes.BOOL, pointer)
+    image = load(str(path.resolve()), None, 0x20 | 0x40)
+    if not image:
+        raise ctypes.WinError(ctypes.get_last_error())
+    count = 0
+    try:
+        for row in manifest.read_text(encoding="ascii").splitlines():
+            if not row or row.startswith("#"):
+                continue
+            expected, relative = row.split("  ")
+            handle = find(image, "MR_" + re.sub(r"[/.-]", "_", relative.upper()), 10)
+            payload = lock(resource(image, handle)) if handle else None
+            if not payload or hashlib.sha256(ctypes.string_at(payload, size(image, handle))).hexdigest() != expected:
+                raise ValueError(f"Missing or altered embedded reload resource: {relative}")
+            count += 1
+    finally:
+        free(image)
+    if not count:
+        raise ValueError("No embedded reload resources checked")
+    return count
 
 
 def audit(path):
@@ -10,6 +49,8 @@ def audit(path):
         "trace frame=%u tid=%lu step=%s",
         "trace armed: %s",
         "metro-harness-v1",
+        "MetroManualReloadTrial",
+        "MetroManualReloadVisualTrial",
         "SHOULDER CALIBRATION",
         "vr_ik_shoulder_fit.txt",
         "METRO_IK_SHOULDER_FIT",
@@ -68,7 +109,11 @@ def audit(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dll", type=Path)
+    parser.add_argument("--reload-manifest", type=Path)
     args = parser.parse_args()
     count = audit(args.dll)
     print(f"PASS: {count} development-only names absent; equipment resources present. "
           "Binary boundary only, not runtime or visual acceptance.")
+    if args.reload_manifest:
+        count = audit_reload_resources(args.dll, args.reload_manifest)
+        print(f"PASS: {count} embedded reload resources match their SHA-256 manifest.")

@@ -4,6 +4,15 @@
 #include <cstdio>
 using namespace ManualReloadGuide;
 int main(){
+    {
+        const float stripCentre[]={-.08f,.004f,.085f},kalashCentre[]={0,-.11f,.035f};
+        assert(MagazineDistanceSquared(stripCentre,true)==0&&MagazineDistanceSquared(kalashCentre,true)>.01f);
+        float boxes[12];const float loaded[]={-.166993f,-.007691f,.068847f,.013184f,.017579f,.134767f};
+        assert(CollisionBoxes(loaded,boxes,true));
+        for(unsigned axis=0;axis<3;++axis){assert(boxes[axis]<=loaded[axis]+.000001f);assert(boxes[9+axis]>=loaded[3+axis]-.000001f);}
+        Cycle cycle;assert(!cycle.Update(Travel(true),true,true,Travel(true))&&cycle.Pulled());
+        assert(cycle.Update(0,true,true,Travel(true)));
+    }
     const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
     const float centre[3]={0,-.11f,.035f},air[3]={0,-.16f,-.015f},outside[3]={.09f,-.11f,.035f};
     assert(MagazineDistanceSquared(centre)==0);assert(MagazineDistanceSquared(air)>.02f*.02f);
@@ -42,5 +51,14 @@ int main(){
     assert(!cycle.Update(BoltTravel,true,true));assert(cycle.Pulled());assert(!cycle.Update(.02f,true,true));
     assert(cycle.Update(0,true,true));assert(!cycle.Update(0,true,true));
     assert(!cycle.Update(BoltTravel,true,true));assert(!cycle.Update(.01f,false,true));assert(!cycle.Pulled());
+    {
+        float hand[12];std::memcpy(hand,identity,48);
+        hand[3]=-.08f;hand[7]=.06f;hand[11]=.085f;
+        const EquipmentBody::Point half={.03f,.05f,.02f};
+        assert(!Touches(identity,hand,.028f,true));
+        assert(StripTouchesHand(identity,hand,half));
+        hand[7]=.075f;
+        assert(!StripTouchesHand(identity,hand,half));
+    }
     std::puts("PASS: native silhouette, preserved grasp, front-lip guide, frame-independent pull/return and collision completion guard");
 }

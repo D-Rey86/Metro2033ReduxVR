@@ -39,6 +39,10 @@ int main()
         || NativeScriptedAssembly::OwnsPerformanceCamera(false, true)
         || NativeScriptedAssembly::OwnsPerformanceCamera(true, false)
         || NativeScriptedAssembly::OwnsPerformanceCamera(false, false)) return 5;
+    if (!NativeScriptedAssembly::IdleHandEffect(0x040C) || !NativeScriptedAssembly::IdleHandEffect(0x060C)
+        || NativeScriptedAssembly::IdleHandEffect(0x1978) || NativeScriptedAssembly::IdleHandEffect(0x0E3C)
+        || NativeScriptedAssembly::IdleHandEffect(0x0E08) || NativeScriptedAssembly::IdleHandEffect(0x0F38)
+        || NativeScriptedAssembly::IdleHandEffect(0)) return 6;
     std::printf("PASS: %u captured control/transition cases, 5 native look cases, 16 camera-state cases and 4 performance-camera cases\n", checks);
     return 0;
 }

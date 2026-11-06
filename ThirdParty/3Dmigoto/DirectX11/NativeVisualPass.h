@@ -446,13 +446,16 @@ public:
     bool CanReplayStereo(ID3D11DeviceContext1* context,const EyeBindings (&eyes)[2])const {
         return context&&context==captureContext_.Get()&&ValidEye(eyes[0])&&ValidEye(eyes[1]);
     }
-    bool ReplayStereo(ID3D11DeviceContext1* context,const EyeBindings (&eyes)[2],UINT first=0,UINT count=0) {
+    bool ReplayStereo(ID3D11DeviceContext1* context,const EyeBindings (&eyes)[2],UINT first=0,UINT count=0,
+        ID3D11ShaderResourceView* baseColor=nullptr) {
         if(first>spec_.indexCount)return false;
         if(!count)count=spec_.indexCount-first;
         if(!count||count>spec_.indexCount-first||first>UINT_MAX-spec_.startIndex)return false;
         // Validate BOTH eyes before any draw or input upload.
         if(!CanReplayStereo(context,eyes))return false;
+        if(baseColor&&!(spec_.materialTextures&1))return false;
         Scope scope(context,state_); if(!scope.Active())return false;
+        if(baseColor)context->PSSetShaderResources(0,1,&baseColor);
         const bool remapping=eyes[0].remapForegroundDepth||eyes[1].remapForegroundDepth;
         for(const EyeBindings& eye:eyes) {
             if(remapping){
@@ -499,6 +502,10 @@ public:
         context->OMSetRenderTargets(0,nullptr,nullptr);
         ID3D11ShaderResourceView* nullView=nullptr;
         for(UINT i=0;i<16;++i) if(spec_.liveTextures & (1u<<i)) context->PSSetShaderResources(i,1,&nullView);
+        if(baseColor){
+            auto* nativeColor=materialViews_[0].Get();
+            context->PSSetShaderResources(0,1,&nativeColor);
+        }
         return true;
     }
 };

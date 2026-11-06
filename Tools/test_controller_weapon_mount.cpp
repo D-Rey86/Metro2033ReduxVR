@@ -13,6 +13,23 @@ static void turn(unsigned axis,float angle,float out[12]){
 int main(int argc,char** argv){
     using namespace NativeVisualReplay;using namespace ControllerWeaponMount;
     require(argc==1||argc==3||argc==4);
+    {
+        const float grip[] = {.14f, -.22f, -.51f};
+        const float near[] = {.16f, -.20f, -.49f};
+        const float sideways[] = {.19f, -.22f, -.51f};
+        const float ahead[] = {.14f, -.22f, -.62f};
+        require(SupportContact(near, grip));
+        require(!SupportContact(sideways, grip) && !SupportContact(ahead, grip));
+        float idle[12], next[12];
+        turn(1, .6f, idle);
+        std::memcpy(next, idle, 48);
+        next[7] += .001f;
+        require(SupportPoseSettled(idle, next));
+        next[7] += .012f;
+        require(!SupportPoseSettled(idle, next));
+        turn(1, .8f, next);
+        require(!SupportPoseSettled(idle, next));
+    }
     const char* nativeFile=argc>=3?argv[1]:"Tools/fixtures/weapon_native_palms_20261015.bin";
     const char* runtimeFile=argc>=3?argv[2]:"Tools/fixtures/runtime_attachment_components_20261012.bin";
     FILE* f=nullptr;require(!fopen_s(&f,nativeFile,"rb")&&f);

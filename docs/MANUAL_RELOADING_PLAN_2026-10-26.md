@@ -100,17 +100,19 @@ specimens into contracts for every gun.
 
 ## Intended player experience
 
-For a detachable-magazine weapon, release the support hand, grip the magazine
-at its visible grasp area and remove it along its actual path. An optional
-magazine-release action may support weapons with a measured release mechanism.
-Reach to the ammo holder, grip once for compatible ammo, bring it to the actual
-opening, and push/rotate it home as that weapon requires. A seat sound and short
-haptic confirm completion. Operate the bolt/handle only where the verified
-weapon state requires it. Re-grip the fore-end naturally to resume support.
+Use the non-VR Legacy version of Metro 2033 Redux as the reference for each
+weapon. Before implementing a weapon, observe its native reload with ammo
+remaining and again when empty. Record which parts Artyom operates, in what
+order, what happens to the ammunition already in the gun, and when the gun
+can fire again. Match those details in VR as closely as possible, including
+when the native reload calls for cocking. Where the animation leaves a detail
+unclear, check the game's weapon state and ammo counts.
 
-That is an interaction proposal, not an assertion that Metro already exposes
-every stage. An AK-style latch/rock-in path must not be forced through the
-straight insertion solver used by another gun.
+Keep the approved VR handling for detachable magazines. Once grabbed, the
+magazine follows the hand freely until dropped or seated. A compatible
+magazine snaps into place near the magwell. The native animation guides
+placement and appearance without requiring the player to trace its exact
+path or perform a rock-out or rock-in gesture.
 
 For the Duplet, the target is open, eject the appropriate spent cases, insert
 shells into eligible chambers, close, and fire. An unfired chamber should remain
@@ -163,6 +165,15 @@ economy as well as weapon supply. Ammo-type changes must never convert rounds,
 spend currency twice, or change the type of a held magazine after acquisition.
 Preserve native prompts, pickup/hold-use behavior and ammo selection; the
 current Use/Reload input cannot simply be swallowed globally.
+
+### Possible future VR Menu option: cocking guide
+
+When enabled, highlight the specific part the player needs to operate to cock
+the current weapon, such as the Kalash charging handle. Show the highlight
+only while the weapon actually requires that action. For example, an empty
+Kalash reload would highlight the handle after the magazine seats and clear
+the highlight once the bolt has been cycled. A tactical reload with a round
+still chambered would show no highlight.
 
 ## Proposed implementation boundaries
 

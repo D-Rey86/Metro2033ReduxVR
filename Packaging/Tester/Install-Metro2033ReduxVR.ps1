@@ -17,7 +17,8 @@ $graphicsConfigExisted = $false
 $graphicsBackupPath = $null
 $graphicsSettingsState = @()
 $requiredGraphicsSettings = @(
-    [pscustomobject]@{ Key = 'r_quality_level'; Value = '3'; Name = 'Quality'; DisplayValue = 'Medium' },
+    # Verified Legacy native token table: Low=0, Medium=1, High=2, Very High=3.
+    [pscustomobject]@{ Key = 'r_quality_level'; Value = '1'; Name = 'Quality'; DisplayValue = 'Medium' },
     [pscustomobject]@{ Key = 'r_dx11_tess'; Value = '1'; Name = 'Tessellation'; DisplayValue = 'Very High' },
     [pscustomobject]@{ Key = 'r_vsync'; Value = 'off'; Name = 'VSync'; DisplayValue = 'Off' },
     [pscustomobject]@{ Key = 'r_supersample'; Value = '1'; Name = 'SSAA'; DisplayValue = 'Off' },

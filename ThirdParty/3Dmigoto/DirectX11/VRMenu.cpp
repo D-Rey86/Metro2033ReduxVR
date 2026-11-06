@@ -63,9 +63,9 @@ namespace {
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[] = { 8, 6, 6, 16, 9, 2 };
+		static const int rows[] = { 8, 6, 6, 16, 9, 3 };
 #else
-		static const int rows[] = { 8, 6, 6, 16, 6, 2 };
+		static const int rows[] = { 8, 6, 6, 16, 6, 3 };
 #endif
 		return rows[sCurrentTab];
 	}
@@ -193,7 +193,8 @@ namespace {
 #if defined(METRO_MANUAL_RELOAD)
         case 5:
             if(sSelectedRow==0)s.manualReload=!s.manualReload;
-            else if(sSelectedRow==1)ResetCurrentCategory();
+            else if(sSelectedRow==1)s.reloadHelp=!s.reloadHelp;
+            else if(sSelectedRow==2)ResetCurrentCategory();
             break;
 #endif
 		}
@@ -217,6 +218,8 @@ namespace {
 		s.brightnessCorrection = true;
 		s.expandedVisibility = true;
 		s.disableGamepadRightY = false;
+        s.manualReload = true;
+        s.reloadHelp = false;
         s.reloadPouch[0]=-.16f;s.reloadPouch[1]=-.55f;s.reloadPouch[2]=.17f;
 		s.scopeForcedADS = true;
 		s.scopeSensitivityMeters = 0.05f;
@@ -256,7 +259,7 @@ namespace {
 
 	void ReadInt(FILE *f, const char *key, int *out)
 	{
-		float v = 0.0f;
+		float v = static_cast<float>(*out);
 		ReadFloat(f, key, &v);
 		*out = (int)v;
 	}
@@ -304,6 +307,7 @@ void Save()
 		s.leftHandedMode ? 1 : 0,
 		s.swapAnalogSticks ? 1 : 0);
 	fprintf(f, "manual_reload=%d\n", s.manualReload ? 1 : 0);
+	fprintf(f, "reload_help=%d\n", s.reloadHelp ? 1 : 0);
     fprintf(f,"reload_pouch_x=%.4f\nreload_pouch_y=%.4f\nreload_pouch_z=%.4f\n",s.reloadPouch[0],s.reloadPouch[1],s.reloadPouch[2]);
 	fprintf(f, "turning=%d\nsnap_angle=%d\nreticle_enabled=%d\nammo_counter_enabled=%d\nhud_size=%.4f\n",
 		(int)s.turning, s.snapAngle, s.reticleEnabled ? 1 : 0,
@@ -393,6 +397,7 @@ void Initialize()
 		ReadBool(f, "expanded_visibility", &sSettings.expandedVisibility);
 		ReadBool(f, "gamepad_mode", &sSettings.gamepadMode);
 		ReadBool(f, "manual_reload", &sSettings.manualReload);
+		ReadBool(f, "reload_help", &sSettings.reloadHelp);
         ReadFloat(f,"reload_pouch_x",sSettings.reloadPouch);ReadFloat(f,"reload_pouch_y",sSettings.reloadPouch+1);ReadFloat(f,"reload_pouch_z",sSettings.reloadPouch+2);
         const float pouchDefaults[]={-.16f,-.55f,.17f};for(unsigned i=0;i<3;++i)
             if(!std::isfinite(sSettings.reloadPouch[i])||fabsf(sSettings.reloadPouch[i])>1.f)sSettings.reloadPouch[i]=pouchDefaults[i];
@@ -684,6 +689,7 @@ void ResetCurrentCategory()
 #if defined(METRO_MANUAL_RELOAD)
     case 5:
         sSettings.manualReload=defaults.manualReload;
+        sSettings.reloadHelp=defaults.reloadHelp;
         memcpy(sSettings.reloadPouch,defaults.reloadPouch,sizeof(sSettings.reloadPouch));
         break;
 #endif

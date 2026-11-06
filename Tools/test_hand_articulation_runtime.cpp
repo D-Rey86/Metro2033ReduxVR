@@ -37,7 +37,35 @@ static std::array<float,256> Palette(){
     std::array<float,256> p{};for(unsigned i=0;i<p.size();++i)p[i]=float(i)+.125f;
     const auto identity=Identity();std::memcpy(p.data()+(51+1)*4,&identity,48);return p;
 }
+#include "../ThirdParty/3Dmigoto/DirectX11/ArmoryRightHandPose.h"
 int main(){
+    {
+        std::array<float,964> source{},target{};
+        for(unsigned i=0;i<964;++i){source[i]=float(i)+.125f;target[i]=-float(i)-.75f;}
+        auto expected=target;
+        for(unsigned j=0;j<18;++j){const unsigned from=54+j*3,to=from+(j<15?9:12);std::memcpy(expected.data()+(to+1)*4,source.data()+(from+1)*4,48);}
+        for(unsigned row:{108u,120u,123u})std::memcpy(expected.data()+(row+1)*4,source.data()+424,48);
+        Require(ArmoryRightHandPose::CopyNormalOpening(source.data(),964,target.data(),964)&&target==expected,"opening named bank and auxiliary rigid cuff; foreign words preserved");
+        auto alias=source;auto aliasExpected=source;
+        for(unsigned j=0;j<18;++j){const unsigned from=54+j*3,to=from+(j<15?9:12);std::memcpy(aliasExpected.data()+(to+1)*4,source.data()+(from+1)*4,48);}
+        for(unsigned row:{108u,120u,123u})std::memcpy(aliasExpected.data()+(row+1)*4,source.data()+424,48);
+        Require(ArmoryRightHandPose::CopyNormalOpening(alias.data(),964,alias.data(),964)&&alias==aliasExpected,"opening alias preserves original palm/digits");
+        Require(!ArmoryRightHandPose::CopyNormalOpening(source.data(),435,target.data(),964),"opening short source rejected");
+        Require(!ArmoryRightHandPose::CopyNormalOpening(source.data(),964,target.data(),507),"opening short cuff target rejected");
+    }
+
+    {
+        std::array<float,964> normal{},armory{};
+        for(unsigned i=0;i<964;++i){normal[i]=float(i)+.25f;armory[i]=-float(i)-.5f;}
+        const auto before=armory;
+        Require(ArmoryRightHandPose::CopyNormal(normal.data(),normal.size(),armory.data(),armory.size()),"armory right bank remapped");
+        for(unsigned i=0;i<964;++i)Require(armory[i]==(i>=244&&i<460?normal[i-24]:before[i]),"right mapping preserves left and cuff");
+        auto overlapping=normal;
+        Require(ArmoryRightHandPose::CopyNormal(overlapping.data(),964,overlapping.data(),964),"overlapping chart copy supported");
+        for(unsigned i=244;i<460;++i)Require(overlapping[i]==normal[i-24],"overlap retains immutable source order");
+        Require(!ArmoryRightHandPose::CopyNormal(normal.data(),435,armory.data(),964),"short source rejected");
+        Require(!ArmoryRightHandPose::CopyNormal(normal.data(),964,armory.data(),459),"short target rejected");
+    }
     Require(!GetJournalHandRouting(false,true,false,false,true).freezeEmptyHand,"default late route remains native");
     Require(GetJournalHandRouting(false,true,false,false,true,true).freezeEmptyHand,"opt-in empty late hand admitted");
     Require(!GetJournalHandRouting(false,true,false,true,true,true).freezeEmptyHand,"journal retains native grip");

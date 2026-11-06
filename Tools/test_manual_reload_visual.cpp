@@ -1,8 +1,75 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/ManualReloadVisual.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/ReloadMagazineAppearance.h"
 #include <cassert>
 #include <cstdio>
+#include <memory>
 using namespace ManualReloadVisual;
 int main(){
+    {
+        // A fresh strip uses reserve-derived count, independently of the gun's
+        // last snapshot. Empty native rows must stay invisible, and body rows
+        // outside the strip must never replay receiver geometry.
+        using namespace ReloadMagazineAppearance;
+        std::unique_ptr<StripPoses> poses(new StripPoses);
+        const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+        for(unsigned count=0;count<=30;++count){
+            std::memcpy(poses->bones[count][0],identity,48);
+            for(unsigned bone=1;bone<=count;++bone){
+                std::memcpy(poses->bones[count][bone],identity,48);
+                poses->bones[count][bone][3]=float(count*100+bone);
+            }
+        }
+        Snapshot appearance;appearance.mask=7;appearance.lifetime=73;appearance.asset=19;appearance.strip=true;
+        for(unsigned part=0;part<3;++part){
+            for(unsigned word=0;word<4;++word){appearance.palette[part][word]=float(part*10+word);appearance.material[part][word]=float(part*20+word);}
+            for(unsigned word=4;word<PaletteFloats;++word)appearance.palette[part][word]=123.f;
+        }
+        for(unsigned count: {30u,9u,0u,1u,29u}){
+            assert(ApplyFresh(*poses,count,appearance));
+            assert(appearance.lifetime==73&&appearance.asset==19&&appearance.mask==7);
+            assert(Near(appearance.palette[0]+64,identity));
+            for(unsigned part=0;part<3;++part){
+                for(unsigned word=0;word<4;++word){assert(appearance.palette[part][word]==float(part*10+word));assert(appearance.material[part][word]==float(part*20+word));}
+                for(unsigned bone=0;bone<80;++bone){
+                    const float* value=appearance.palette[part]+4+bone*12;
+                    if(!part){if(bone!=5)assert(Zero(value));}
+                    else if(bone<count)assert(Near(value,poses->bones[count][bone+1]));
+                    else assert(Zero(value));
+                }
+            }
+        }
+        Snapshot before=appearance;
+        assert(!ApplyFresh(*poses,31,appearance)&&!std::memcmp(&before,&appearance,sizeof(before)));
+        appearance.mask=3;before=appearance;
+        assert(!ApplyFresh(*poses,30,appearance)&&!std::memcmp(&before,&appearance,sizeof(before)));
+    }
+    {
+        // Bastard LOD0 palettes measured from the native mesh and live draws.
+        // Its feed strip is part of the receiver draw, so every other receiver
+        // bone must retain its exact bytes when moving or hiding the strip.
+        const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+        const float shift[12]={1,0,0,.2f,0,1,0,-.1f,0,0,1,.3f};
+        float palette[148]={1,2,3,4},before[148];
+        for(unsigned i=0;i<12;++i)std::memcpy(palette+4+i*12,identity,48);
+        std::memcpy(before,palette,sizeof(before));
+        assert(Bones(16251,Family::Bastard)==12&&Global(16251,5,Family::Bastard)==5);
+        assert(Global(16251,11,Family::Bastard)==41);
+        assert(!Part(16251,0x79BA9F1ECFAF0CA1ull,0x6597099FD3B895DBull));
+        assert(Part(16251,0x79BA9F1ECFAF0CA1ull,0x6597099FD3B895DBull,Family::Bastard));
+        assert(Patch(16251,palette,148,shift,false,nullptr,Family::Bastard));
+        assert(Near(palette+64,shift));
+        for(unsigned i=0;i<12;++i)
+            if(i!=5)assert(!std::memcmp(palette+4+i*12,before+4+i*12,48));
+        assert(!std::memcmp(palette,before,16));
+        assert(Patch(16251,palette,148,nullptr,true,nullptr,Family::Bastard));
+        assert(Zero(palette+64));
+        assert(!Patch(16251,palette,147,nullptr,true,nullptr,Family::Bastard));
+        float rounds[364]={};
+        std::memcpy(rounds+4,identity,48);
+        assert(Patch(4320,rounds,364,shift,false,nullptr,Family::Bastard));
+        assert(Near(rounds+4,shift));
+        for(unsigned i=1;i<30;++i)assert(Zero(rounds+4+i*12));
+    }
     const float gun[12]={0,-1,0,4,1,0,0,5,0,0,1,6};
     const float nativeMag[12]={1,0,0,.09f,0,1,0,-.1f,0,0,1,.39f};
     const float held[12]={1,0,0,-.4f,0,0,-1,.2f,0,1,0,-.7f};
@@ -47,6 +114,40 @@ int main(){
         }
     }
     {
+        // Open Duplet draw during a right-stick turn in Lost Tunnels.
+        const float world[12]={
+            .2673217356f,.0084046908f,-.9635706544f,415.7807007f,
+            0,.9999619126f,.0087221107f,2.283309221f,
+            .9636073112f,-.0023316101f,.2673115730f,-.7500981092f};
+        const float view[12]={
+            .3621864915f,0,.9321056604f,-149.8274994f,
+            0,1,0,-2.268308640f,
+            -.9321056604f,0,.3621864915f,387.8092651f};
+        const float correction[12]={
+            .9950040579f,0,-.0998334438f,.031494140625f,
+            0,.9999999404f,0,0,
+            .0998334438f,0,.9950041771f,0};
+        const float cpu[12]={
+            1.000000119f,0,0,.03044128418f,
+            0,.9999620318f,.0087221116f,.01500058174f,
+            -2.980232239e-8f,-.0087221116f,.9999619126f,-.01708984375f};
+        float submitted[12]={
+            .9999998808f,0,2.980232239e-8f,.03040313721f,
+            0,.9999618530f,.0087221097f,.01500010490f,
+            0,-.0087221116f,.9999619722f,-.01708984375f};
+        float inverseCorrection[12],tolerance[3];
+        assert(MountInverse(correction,inverseCorrection));
+        assert(RigidJoinTolerance(world,world,submitted,tolerance));
+        assert(!RigidParentNear(submitted,cpu,tolerance));
+        assert(ViewParentTolerance(world,view,inverseCorrection,cpu,tolerance));
+        assert(RigidParentNear(submitted,cpu,tolerance));
+        submitted[3]+=.001f;
+        assert(!RigidParentNear(submitted,cpu,tolerance));
+        submitted[3]-=.001f;
+        submitted[0]+=.00004f;
+        assert(!RigidParentNear(submitted,cpu,tolerance));
+    }
+    {
         // Recorded MR30 null-HMD head turn: the HUD attachment world record
         // lags the render skeleton. Strict current-joint joining must succeed
         // where the old world-record join rejects the very same native draw.
@@ -64,6 +165,20 @@ int main(){
         MountMultiply(turnGun,staleRelative,joined);assert(!RigidParentNear(joined,turnMagazine,tolerance));
         float invalidJointParent[12]={};assert(!JointAttachment(invalidJointParent,idleJoint,idleMagazine,binding));
         assert(!JointAttachment(idleGun,idleJoint,idleMagazine,nullptr));
+    }
+    {
+        const float rest[]={0.f,0,1,.12f,0,1,0,0,-1,0,0,.21f};
+        const float moved[]={0.f,-1,0,.22f,0,0,1,0,-1,0,0,.27f};
+        const float laterMount[]={0.f,0,-1,.17f,0,1,0,-.02f,1,0,0,.32f};
+        float local[12],parent[16]={},expectedJoint[12];
+        parent[12]=3.f;
+        assert(LocalRigidDelta(rest,moved,local));
+        MountMultiply(laterMount,rest,parent);
+        MountMultiply(laterMount,moved,expectedJoint);
+        ApplyLocalRigidDelta(parent,local);
+        assert(Near(parent,expectedJoint)&&parent[12]==3.f);
+        const float hidden[12]={};ApplyLocalRigidDelta(parent,hidden);
+        assert(Zero(parent)&&parent[12]==3.f);
     }
     std::puts("PASS: shared rigid/skinned magazine transform, fixed receiver and metadata preservation, hidden cartridges and singular rejection");
 }

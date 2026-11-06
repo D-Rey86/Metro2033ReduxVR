@@ -19,6 +19,7 @@ ThirdParty/openxr-build/
 *.rdc
 *.raw
 *.bin
+!Tools/fixtures/duplet_quad_native_attachment_20261104.bin
 !ThirdParty/openvr/bin/win64/openvr_api.dll
 !ThirdParty/3Dmigoto/**/Dependencies/*.dll
 !ThirdParty/openvr/lib/win64/openvr_api.lib

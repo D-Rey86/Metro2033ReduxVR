@@ -2,6 +2,9 @@
 #include "NativeVisualReplayState.h"
 #include "VRPose.h"
 #include "EquipmentGrabGeometry.h"
+#if defined(METRO_MANUAL_RELOAD)
+#include "ManualReloadHelp.h"
+#endif
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "BodyThrowableCounter.h"
 #endif
@@ -196,4 +199,29 @@ public:
         }
         return true;
     }
+#if defined(METRO_MANUAL_RELOAD)
+    bool DrawReloadHelp(ID3D11DeviceContext1* context,ID3D11RenderTargetView* const targets[2],
+        const D3D11_VIEWPORT& viewport,const float eyeMatrix[2][16],const ManualReloadHelp::Geometry& geometry){
+        if(!ready_||!geometry.count||geometry.count>ManualReloadHelp::Geometry::Capacity||!targets[0]||!targets[1])return false;
+        NativeVisualReplay::Scope scope(context,state_);if(!scope.Active())return false;
+        context->VSSetShader(vs_.Get(),nullptr,0);context->PSSetShader(ps_.Get(),nullptr,0);
+        context->GSSetShader(nullptr,nullptr,0);context->HSSetShader(nullptr,nullptr,0);context->DSSetShader(nullptr,nullptr,0);
+        context->IASetInputLayout(layout_.Get());const UINT stride=sizeof(Vertex),offset=0;
+        ID3D11Buffer* vb=vertices_.Get();context->IASetVertexBuffers(0,1,&vb,&stride,&offset);
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+        context->OMSetDepthStencilState(depth_.Get(),0);context->OMSetBlendState(nullptr,nullptr,~0u);
+        context->RSSetState(raster_.Get());context->RSSetViewports(1,&viewport);
+        for(unsigned eye=0;eye<2;++eye){Vertex vertices[ManualReloadHelp::Geometry::Capacity];
+            for(unsigned i=0;i<geometry.count;++i){const auto& source=geometry.vertices[i];auto& v=vertices[i];
+                for(unsigned r=0;r<4;++r){v.p[r]=eyeMatrix[eye][r*4+3];for(unsigned k=0;k<3;++k)v.p[r]+=eyeMatrix[eye][r*4+k]*source.point[k];}
+                memcpy(v.color,source.color,12);v.color[3]=1;
+            }
+            D3D11_MAPPED_SUBRESOURCE mapped={};if(FAILED(context->Map(vertices_.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped)))return false;
+            memcpy(mapped.pData,vertices,sizeof(Vertex)*geometry.count);context->Unmap(vertices_.Get(),0);
+            context->OMSetRenderTargets(1,&targets[eye],nullptr);context->Draw(geometry.count,0);
+        }
+        return true;
+    }
+#endif
+
 };

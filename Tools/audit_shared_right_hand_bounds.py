@@ -17,7 +17,9 @@ import numpy as np
 from audit_native_hand_rig import mesh, skeleton
 
 
-def audit(mesh_path, skeleton_path, part, late, left=False):
+def audit(mesh_path, skeleton_path, part, late, left=False, armory=False, opening=False):
+    assert not (armory or opening) or (not late and not left)
+    assert not (armory and opening)
     root = Path(__file__).resolve().parents[1]
     source = (root / "ThirdParty/3Dmigoto/DirectX11/HackerContext.cpp").read_text()
     wrist = re.search(r"gameplayWristCoeffs\[\] = \{(.*?)\n\t\};", source, re.S)[1]
@@ -29,7 +31,7 @@ def audit(mesh_path, skeleton_path, part, late, left=False):
     rig = skeleton(skeleton_bytes)
     parts, streams = mesh(mesh_bytes, rig)
     record = next(p for p in parts if p["part"] == part)
-    assert record["index_count"] == (17784 if late else 12132)
+    assert record["index_count"] == (21762 if armory else 21252 if opening else 17784 if late else 12132)
     vb, ib = streams[part]
     positions = np.array([struct.unpack_from("<3h", vb, i) for i in range(0, len(vb), 32)]) * (12 / 32768)
     rows = np.array([struct.unpack_from("<4B", vb, i + 20) for i in range(0, len(vb), 32)])
@@ -54,12 +56,14 @@ def audit(mesh_path, skeleton_path, part, late, left=False):
         candidates = [c for c in components if positions[c, 0].max() < 0 and positions[c, 0].min() < -.8]
     else:
         candidates = [c for c in components if positions[c, 0].min() > 0 and positions[c, 0].max() > .8]
-    assert len(candidates) == 1, "Anatomical hand component must be unambiguous"
-    component = candidates[0]
+    assert armory or opening or len(candidates) == 1, "Anatomical hand component must be unambiguous"
+    # Armory has separate cuff islands; clip the entire right side at the same
+    # measured wrist plane so no weighted hand-boundary vertex is omitted.
+    component = sorted(set(indices)) if armory or opening else candidates[0]
     selected = [n for n in component if positions[n, 0] <= wrist_plane] if left else [
                 n for n in component if positions[n, 0] >= wrist_plane]
-    assert len(selected) == (1085 if late else (1109 if left else 1088))
-    filename = "HealingLeftHandBounds.h" if left else ("SharedHandContactBounds.h" if late else "HealingHandBounds.h")
+    assert len(selected) == (1198 if armory else 1251 if opening else 1085 if late else (1109 if left else 1088))
+    filename = "OpeningHandContact.h" if opening else "ArmoryHandContact.h" if armory else "HealingLeftHandBounds.h" if left else ("SharedHandContactBounds.h" if late else "HealingHandBounds.h")
     header = (root / "ThirdParty/3Dmigoto/DirectX11" / filename).read_text()
     if left:
         table = "late" if late else "normal"
@@ -114,12 +118,14 @@ def main():
     parser.add_argument("--skeleton", type=Path, required=True)
     parser.add_argument("--part", type=int, required=True)
     parser.add_argument("--late", action="store_true")
+    parser.add_argument("--opening", action="store_true", help="Audit prologue right contact envelopes")
+    parser.add_argument("--armory", action="store_true", help="Audit post-Armory right contact envelopes")
     parser.add_argument("--left", action="store_true", help="Audit the articulated left injection target")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Refusing to replace existing evidence")
-    result = audit(args.mesh, args.skeleton, args.part, args.late, args.left)
+    result = audit(args.mesh, args.skeleton, args.part, args.late, args.left, args.armory, args.opening)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
 

@@ -1,3 +1,9 @@
+## Current Legacy baseline — November 6, 2026
+
+Start with [the manual reload release handoff](HANDOFF_MANUAL_RELOAD_RELEASE_2026-11-06.md).
+Local `main` now includes the manual reload work and associated Legacy fixes.
+The notes below are historical. Next-Gen remains parked.
+
 ## Current direction — Legacy active; Next-Gen parked, 2026-10-26
 
 Start with [the Legacy continuation and Next-Gen preservation handoff](HANDOFF_LEGACY_ACTIVE_NEXTGEN_PARKED_2026-10-26.md).

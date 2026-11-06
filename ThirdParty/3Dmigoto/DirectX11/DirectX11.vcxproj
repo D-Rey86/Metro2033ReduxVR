@@ -125,6 +125,7 @@
     <ClInclude Include="WeaponHolster.h" />
     <ClInclude Include="WeaponHolsterNative.inl" />
     <ClInclude Include="NativeWeaponLocomotion.inl" />
+    <ClInclude Include="NativeSupportGripRuntime.inl" />
     <ClInclude Include="WeaponCollisionGeometry.h" />
     <ClInclude Include="WorldCollisionNative.h" />
     <ClInclude Include="WorldStaticContact.h" />
@@ -613,7 +614,7 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <MetroSharedBodyGrab Condition="'$(MetroSharedBodyGrab)'==''">true</MetroSharedBodyGrab>
     <MetroPhysicalThrowables Condition="'$(MetroPhysicalThrowables)'==''">true</MetroPhysicalThrowables>
     <MetroPhysicalNativeTrial Condition="'$(MetroPhysicalNativeTrial)'==''">false</MetroPhysicalNativeTrial>
-    <MetroManualReload Condition="'$(MetroManualReload)'==''">false</MetroManualReload>
+    <MetroManualReload Condition="'$(MetroManualReload)'==''">true</MetroManualReload>
     <MetroGasMaskCapture Condition="'$(MetroGasMaskCapture)'==''">false</MetroGasMaskCapture>
     <MetroChargerCancelTrace Condition="'$(MetroChargerCancelTrace)'==''">false</MetroChargerCancelTrace>
     <MetroHealingTrace Condition="'$(MetroHealingTrace)'==''">false</MetroHealingTrace>
@@ -675,14 +676,20 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
     <ClCompile><PreprocessorDefinitions>METRO_PHYSICAL_THROWABLES=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(MetroManualReload)'=='true'">
-    <ClCompile><PreprocessorDefinitions>METRO_MANUAL_RELOAD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+    <ClCompile><PreprocessorDefinitions>METRO_MANUAL_RELOAD=1;METRO_EMBEDDED_RELOAD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemDefinitionGroup>
   <Target Name="ValidateMetroManualReloadDependencies" BeforeTargets="PrepareForBuild" Condition="'$(MetroManualReload)'=='true'">
     <Error Condition="'$(MetroControllerGripHands)'!='true' or '$(MetroWeaponHolster)'!='true' or '$(MetroPhysicalThrowables)'!='true' or '$(MetroGasMaskVisual)'!='true' or '$(MetroSharedBodyGrab)'!='true'" Text="MetroManualReload requires the existing grip hands, holster, physical throwables and shared visual-equipment paths." />
   </Target>
-  <ItemDefinitionGroup Condition="'$(MetroManualReload)'=='true' and '$(MetroTestHarness)'=='true'">
-    <Link><ForceSymbolReferences>MetroManualReloadTrial;MetroManualReloadState;MetroManualReloadVisualTrial;MetroManualReloadVisualState;MetroManualReloadEarlyState;MetroManualReloadGuideState;MetroManualReloadCollisionState;MetroManualReloadHandlingState;MetroManualReloadAbortState;%(ForceSymbolReferences)</ForceSymbolReferences></Link>
-  </ItemDefinitionGroup>
+  <PropertyGroup Condition="'$(MetroManualReload)'=='true'">
+    <MetroReloadAssetRoot Condition="'$(MetroReloadAssetRoot)'==''">$(ProjectDir)..\..\..\Builds\manual-reload-assets</MetroReloadAssetRoot>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MetroManualReload)'=='true'">
+    <ResourceCompile Include="$(IntDir)ManualReloadAssets.rc" />
+  </ItemGroup>
+  <Target Name="PrepareMetroReloadAssets" BeforeTargets="ResourceCompile" Condition="'$(MetroManualReload)'=='true'">
+    <Exec Command='python &quot;$(ProjectDir)..\..\..\Tools\prepare_embedded_reload_assets.py&quot; &quot;$(ProjectDir)..\..\..\Packaging\manual-reload-assets.sha256&quot; &quot;$(MetroReloadAssetRoot)&quot; &quot;$(IntDir)ManualReloadAssets.rc&quot;' />
+  </Target>
   <!-- Private boundary tests retain these cold entry points before the controller
        caller is connected. No test transport or per-frame diagnostics are added. -->
   <ItemDefinitionGroup Condition="'$(MetroPhysicalThrowables)'=='true' and '$(MetroPhysicalNativeTrial)'=='true'">

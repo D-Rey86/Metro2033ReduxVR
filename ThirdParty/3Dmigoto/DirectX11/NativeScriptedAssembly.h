@@ -1,6 +1,11 @@
 #pragma once
 
 namespace NativeScriptedAssembly {
+    inline bool IdleHandEffect(unsigned short flags)
+    {
+        return flags == 0x040C || flags == 0x060C;
+    }
+
     // +2878B0 selects native camera state 5; +287A70 resets it to state 0.
     // This controls the source camera independently of the actor's forced-look
     // bit and of inventory restrictions. States 0..4 keep their existing routes.

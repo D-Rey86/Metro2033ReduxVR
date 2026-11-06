@@ -42,12 +42,12 @@ inline bool ContactInHandle(const float headController[12],const float controlle
 }
 // Separating-axis test: measured handle AABB versus transformed hand box.
 // All fifteen axes, no angular gate, padding or controller-origin hit test.
-inline bool Intersects(const float handleFromBox[12],EquipmentBody::Point handHalf){
+inline bool Intersects(const float handleFromBox[12],EquipmentBody::Point handHalf,
+    EquipmentBody::Point low=Minimum(),EquipmentBody::Point high=Maximum()){
     using namespace NativeVisualReplay;
     if(!MountFinite(handleFromBox,12)||!EquipmentBody::Finite(handHalf)
         ||handHalf.x<=0||handHalf.y<=0||handHalf.z<=0)return false;
     float inverse[12];if(!MountInverse(handleFromBox,inverse))return false;
-    const auto low=Minimum(),high=Maximum();
     const float half[3]={(high.x-low.x)/2,(high.y-low.y)/2,(high.z-low.z)/2};
     const float delta[3]={handleFromBox[3]-(high.x+low.x)/2,
         handleFromBox[7]-(high.y+low.y)/2,handleFromBox[11]-(high.z+low.z)/2};

@@ -12,6 +12,34 @@ static void Remove(Session& s){
 }
 int main(){
     const auto owner=OwnerOne();
+    { // A pending transaction cannot follow a replacement owner or view.
+        for(unsigned member=0;member<9;++member){
+            auto stale=owner;
+            switch(member){case 0:++stale.player;break;case 1:++stale.equipment;break;
+            case 2:++stale.weapon;break;case 3:++stale.configuration;break;
+            case 4:++stale.inventoryReference;break;case 5:++stale.epoch;break;
+            case 6:++stale.lifetime;break;case 7:++stale.recenter;break;
+            case 8:++stale.viewGeneration;break;}
+            Session s;assert(s.Observe(owner,Rounds(1,1,7)));
+            assert(s.BeginExtraction(false)&&s.FinishExtraction());
+            auto ack=NativeAck(s,Rounds(1,1,7),Rounds(0,1,8));
+            ack.owner=stale;
+            assert(!s.Acknowledge(ack));
+        }
+    }
+    { // A partial original does not cap the fresh supply; only reserve does.
+        for(unsigned reserve : {0u,20u,21u,60u}){
+            Session s;assert(s.Observe(owner,Rounds(9,1,reserve)));Remove(s);
+            assert(s.Carried().amount==9&&!s.Carried().fresh);
+            assert(s.Stow()&&s.PickUpFresh());
+            const unsigned expected=reserve<21?reserve+9:30;
+            assert(s.Carried().fresh&&s.Carried().amount==expected);
+            assert(s.BeginInsertion()&&s.FinishInsertion());
+            assert(s.Pending().amount==expected);
+            assert(s.Acknowledge(NativeAck(s,Rounds(0,1,reserve+9),Rounds(expected,1,reserve+9-expected))));
+            assert(s.NativeAmmo().magazine==expected&&s.NativeAmmo().Total()==reserve+10);
+        }
+    }
     { // Actual tactical conservation and chamber preservation, including reuse.
         Session s;assert(s.Observe(owner,Rounds(29,1,17)));assert(!s.BeginExtraction(true));Remove(s);
         assert(s.Carried().amount==29&&!s.BlocksFire());assert(s.NativeAmmo().reserve==46);
@@ -63,6 +91,33 @@ int main(){
         Session s;s.Observe(owner,Rounds(29,1,17));Remove(s);auto gold=Rounds(0,0,396);gold.type=3;gold.stock=8;
         s.Observe(owner,gold);assert(!s.Busy()&&!s.HandHeld()&&!s.Pending().Valid());
         s.Invalidate();assert(!s.Bound()&&!s.BeginExtraction(false));
+    }
+    { // A military magazine is selected before spending its reserve.
+        auto normal=Rounds(0,1,17);
+        normal.selectable=true;normal.alternate={8,9};
+        Session s;assert(s.Observe(owner,normal)&&s.RestoreEmptyMagazine());
+        assert(s.PickUpFresh(3)&&s.Carried().stock==8&&s.Carried().amount==9);
+        assert(s.Stow()&&s.NativeAmmo().alternate.reserve==9);
+        assert(s.PickUpFresh(3)&&s.BeginInsertion()&&s.FinishInsertion());
+        assert(s.State()==Phase::NeedsCycle&&s.BlocksFire()&&!s.Pending().Valid());
+        assert(s.FinishCycle()&&s.Pending().unit.type==3&&s.Pending().amount==9);
+        auto military=Rounds(8,1,0);
+        military.stock=8;military.type=3;military.selectable=true;military.alternate={7,18};
+        assert(s.Acknowledge(NativeAck(s,normal,military)));
+        assert(s.NativeAmmo().type==3&&s.NativeAmmo().alternate.reserve==18);
+    }
+    { // The no-bolt rifle commits a typed swap on seating. Empty selected
+      // reserves never fall back and the other pool must also reconcile.
+        auto military=Rounds(0,0,20);
+        military.stock=8;military.type=3;military.selectable=true;military.cycleWhenEmpty=false;
+        military.alternate={7,0};
+        Session s;assert(s.Observe(owner,military)&&s.RestoreEmptyMagazine());
+        assert(!s.PickUpFresh(0)&&s.State()==Phase::Empty);
+        military.alternate.reserve=5;
+        assert(s.Observe(owner,military)&&s.PickUpFresh(0));
+        assert(s.BeginInsertion()&&s.FinishInsertion()&&s.State()==Phase::AwaitLoad);
+        auto bad=Rounds(5,0,0);bad.cycleWhenEmpty=false;bad.selectable=true;bad.alternate={8,19};
+        assert(!s.Acknowledge(NativeAck(s,military,bad))&&s.NativeAmmo().type==3);
     }
     std::puts("PASS: reload native acknowledgements, per-pool conservation, empty cycling, stow, stale-owner rejection and one-time command claims");
 }

@@ -26,6 +26,10 @@ static void Note(ID3D11DeviceContext1* context,HandArmFamily::Kind family) {
         }
     }
     VRPose::NoteNativeWeaponPalm(nativePalm,gen,bounded?nativeBounds:nullptr);
+#if defined(METRO_WEAPON_HOLSTER)
+    VRPose::ObserveNativeSupportHand(unsigned(family), reinterpret_cast<const float*>(parent),
+        reinterpret_cast<const float*>(raw->second.data.data()));
+#endif
     owner=context;generation=gen;frame=G->frame_no;
 }
 }
