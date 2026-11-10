@@ -11,7 +11,7 @@ static SharedBodyGrab::Pickup SharedBodyRightPickup(){
 static SharedBodyGrab::OtherHandRelease sSharedLeftRelease;
 static bool StoreHealingRightGrip(const SharedBodyGrab::Contact& identity,const float controllerModel[12],const float modelGrip[12],float scale);
 bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds,const float* modelGrip){
-    if(VRMenu::GetSettings().leftHandedMode||!IsNativePrimaryEmptyForFreeHand()
+    if(!IsNativePrimaryEmptyForFreeHand()
         ||!G->vrCachedViewValid||!G->vrStereoParamsValid)return false;
     AcquireSRWLockShared(&sSharedRightContactLock);
     const bool published=sSharedRightContact.valid&&sSharedRightContact.frame==G->frame_no;
@@ -33,7 +33,7 @@ bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const
     return contact.valid;
 }
 static bool SharedRightHandBox(const EquipmentSnapshot& snapshot,float trackingBox[12],EquipmentBody::Point& half){
-    if(!snapshot.rightValid||VRMenu::GetSettings().leftHandedMode)return false;
+    if(!snapshot.rightValid)return false;
     AcquireSRWLockShared(&sSharedRightContactLock);
     const SharedBodyGrab::Contact contact=sSharedRightContact;
     const SharedBodyGrab::Volume volume=sSharedRightVolume;
@@ -44,7 +44,7 @@ static bool SharedRightHandBox(const EquipmentSnapshot& snapshot,float trackingB
     return NativeVisualReplay::MountFinite(trackingBox,12);
 }
 static bool SharedRightBodyContactHit(const EquipmentSnapshot& snapshot,unsigned item,EquipmentBody::Point anchor){
-    if(!snapshot.rightValid||VRMenu::GetSettings().leftHandedMode)return false;
+    if(!snapshot.rightValid)return false;
     SharedBodyGrab::Contact contact;
     AcquireSRWLockShared(&sSharedRightContactLock);contact=sSharedRightContact;ReleaseSRWLockShared(&sSharedRightContactLock);
     if(!contact.Matches(snapshot.frame,snapshot.recenter,sHealingInputRightIndex,snapshot.body.epoch))return false;
@@ -69,5 +69,6 @@ static bool BodyHandNearHead(const EquipmentSnapshot& snapshot,bool rightHand,fl
 }
 static bool BodyRightNearChest(const EquipmentSnapshot& snapshot){
     const auto p=snapshot.body.ToLocal({snapshot.right[3],snapshot.right[7],snapshot.right[11]});
-    return p.x>=-.38f&&p.x<=.22f&&p.y>=-.34f&&p.y<=-.10f&&p.z>=-.58f&&p.z<=.12f;
+    const float x=VRMenu::LeftHandedActive()?-p.x:p.x;
+    return x>=-.38f&&x<=.22f&&p.y>=-.34f&&p.y<=-.10f&&p.z>=-.58f&&p.z<=.12f;
 }

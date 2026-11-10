@@ -53,6 +53,8 @@ struct Settings {
 	bool ammoCounterEnabled;
 	float hudPosition[3];
 	float hudSize;
+	bool seatedMode;
+	bool worldCollision;
 };
 
 void Initialize();
@@ -68,6 +70,11 @@ bool ExpandedVisibilityActive();
 bool ExpandedVisibilityChangePending();
 bool ManualReloadActive();
 bool ManualReloadChangePending();
+bool SeatedModeActive();
+bool SeatedModeChangePending();
+bool LeftHandedActive();
+bool LeftHandedChangePending();
+bool WorldCollisionActive();
 // The scene scale is only safe to use after Metro's active SSAA canvas has
 // been identified. Before that point this returns 1.0 so an unfamiliar SSAA
 // mode falls back to a readable native image instead of applying mismatched

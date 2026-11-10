@@ -45,7 +45,7 @@ static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bo
         &&body&&equipment.leftValid&&equipment.rightValid&&equipment.body.epoch==native.owner.epoch
         &&equipment.recenter==native.owner.recenter&&native.owner.viewGeneration==unsigned(InterlockedCompareExchange(&StereoTwin::gViewGeneration,0,0))
         &&IsGameplayModeActive()&&!VRMenu::IsOpen()&&!IsNativeMainMenuCached()&&!IsInventoryMenuHeld()&&!IsJournalPresented()
-        &&!ScriptedHandPerformanceActive()&&!VRMenu::GetSettings().gamepadMode&&!VRMenu::GetSettings().leftHandedMode
+        &&!ScriptedHandPerformanceActive()&&!VRMenu::GetSettings().gamepadMode
         &&FastOwner(reinterpret_cast<void*>(native.owner.weapon));
     context.nativeInterrupted=valid&&!native.quiet&&!chamberShot;
     const bool qualified=available&&sample.valid&&visualOwner==native.owner

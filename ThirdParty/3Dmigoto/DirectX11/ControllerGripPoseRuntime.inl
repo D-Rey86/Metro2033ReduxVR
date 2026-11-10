@@ -25,7 +25,12 @@ static const char* const kGripComponentNames[4] = {
 static void ResolveGripComponents(unsigned hand) {
     auto& source = sGripComponentSources[hand];
     const auto device = sGripControllerIndices[hand];
-    if (source.device != device) { source.device = device; source.dirty = true; source.retryAfter = 0; }
+    if (source.device != device) {
+        source.device = device; source.dirty = true; source.retryAfter = 0;
+#if defined(METRO_VR_GAMEPLAY_PROMPTS)
+        sPromptControllerStyles[hand].store(VRGameplayPrompt::Controller::Generic, std::memory_order_relaxed);
+#endif
+    }
     if (!source.dirty) return;
     const ULONGLONG now = GetTickCount64();
     if (source.retryAfter && now < source.retryAfter) return;
@@ -45,10 +50,14 @@ static void ResolveGripComponents(unsigned hand) {
         // per second until available, then only after explicit invalidation.
         source.dirty = true; source.retryAfter = now + 1000; return;
     }
+#if defined(METRO_VR_GAMEPLAY_PROMPTS)
+    sPromptControllerStyles[hand].store(VRGameplayPrompt::FromRenderModel(source.model), std::memory_order_relaxed);
+#endif
     auto* models = vr::VRRenderModels(); auto* input = vr::VRInput();
     if (!models || !input) { source.dirty = true; source.retryAfter = now + 1000; return; }
     if (source.path == vr::k_ulInvalidInputValueHandle && input->GetInputSourceHandle(
-        hand ? "/user/hand/right" : "/user/hand/left", &source.path) != vr::VRInputError_None) {
+        PhysicalHandIsLeft(hand == 0) ? "/user/hand/left" : "/user/hand/right",
+        &source.path) != vr::VRInputError_None) {
         source.path = vr::k_ulInvalidInputValueHandle;
         source.dirty = true; source.retryAfter = now + 1000; return;
     }

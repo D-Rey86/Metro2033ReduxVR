@@ -19,7 +19,7 @@ struct View {
 static bool Safe(){return VRMenu::ManualReloadActive()&&VRMenu::GetSettings().reloadHelp
     &&IsGameplayModeActive()&&!VRMenu::IsOpen()&&!IsPauseMenuExpected()&&!IsNativeMainMenuCached()
     &&!IsInventoryMenuHeld()&&!IsJournalPresented()&&!ScriptedHandPerformanceActive()
-    &&!VRMenu::GetSettings().gamepadMode&&!VRMenu::GetSettings().leftHandedMode;}
+    &&!VRMenu::GetSettings().gamepadMode;}
 static View Read(){
     View v;const auto now=GetTickCount64();auto& s=v.state;
     {

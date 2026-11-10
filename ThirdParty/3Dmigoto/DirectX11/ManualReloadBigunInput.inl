@@ -35,7 +35,7 @@ static bool UpdateBigunInput(bool grip,bool trigger,bool blocked){
     EquipmentSnapshot equipment{};const bool body=GetEquipmentSnapshot(equipment);
     const bool tracked=body&&equipment.leftValid&&equipment.rightValid&&equipment.body.epoch==current.owner.epoch&&equipment.recenter==current.owner.recenter;
     const bool menus=VRMenu::IsOpen()||IsPauseMenuExpected()||IsNativeMainMenuCached()||IsInventoryMenuHeld()||IsJournalPresented();
-    const bool safe=tracked&&!menus&&IsGameplayModeActive()&&!ScriptedHandPerformanceActive()&&!VRMenu::GetSettings().gamepadMode&&!VRMenu::GetSettings().leftHandedMode;
+    const bool safe=tracked&&!menus&&IsGameplayModeActive()&&!ScriptedHandPerformanceActive()&&!VRMenu::GetSettings().gamepadMode;
     const bool available=enabled&&safe&&!blocked&&GetTickCount64()-tick<=250&&current.allowed&&drawReady&&contents&&ManualReloadDropsRuntime::Available()&&active;
     const bool physical=available&&current.quiet&&shown.valid&&shown.owner==current.owner&&G->frame_no-shown.handFrame<=1&&haveParts;
     const auto now=GetTickCount64();if(safe)mechanism.Advance(now);

@@ -73,17 +73,24 @@ struct Body {
     float scale=1,quiet=0;
     std::uint64_t born=0;
     bool sleeping=false,strip=false,shell=false,bullet=false,bullpup=false,beltBox=false,vsv=false,shambler=false,tikhar=false,helsing=false,hellbreath=false,bigun=false,flame=false,extended=false;
+    bool reflected=false;
     unsigned helsingAmount=8;
     unsigned dupletSlot=0;
     Vec MassCentre()const{
-        if(dupletSlot){const auto* c=ManualReloadDupletQuad::Centre(dupletSlot);return {c[0],c[1],c[2]};}
-        if(helsing){const auto* c=ManualReloadHelsing::CountCentre(helsingAmount);return {c[0],c[1],c[2]};}
-        return CentreFor(strip,shell,bullet,bullpup,beltBox,vsv,shambler,tikhar,helsing,hellbreath,bigun,flame,extended);
+        Vec centre;
+        if(dupletSlot){const auto* c=ManualReloadDupletQuad::Centre(dupletSlot);centre={c[0],c[1],c[2]};}
+        else if(helsing){const auto* c=ManualReloadHelsing::CountCentre(helsingAmount);centre={c[0],c[1],c[2]};}
+        else centre=CentreFor(strip,shell,bullet,bullpup,beltBox,vsv,shambler,tikhar,helsing,hellbreath,bigun,flame,extended);
+        if(reflected)centre.x=-centre.x;
+        return centre;
     }
     void Bounds(float out[12])const{
         if(dupletSlot){const auto* b=ManualReloadDupletQuad::Bounds(dupletSlot);std::memcpy(out,b,24);std::memcpy(out+6,b,24);out[5]=out[8]=(b[2]+b[5])*.5f;}
         else if(helsing)std::memcpy(out,ManualReloadHelsing::CountBounds(helsingAmount),48);
         else BoundsFor(strip,out,shell,bullet,bullpup,beltBox,vsv,shambler,tikhar,helsing,hellbreath,bigun,flame,extended);
+        if(reflected)for(unsigned i:{0u,6u}){
+            const float low=out[i];out[i]=-out[i+3];out[i+3]=-low;
+        }
     }
     float GatherRadius()const{return flame?(std::max)(.2f,ManualReloadFlame::Radius):helsing?(std::max)(.2f,ManualReloadHelsing::CountRadius(helsingAmount)):.2f;}
     bool SetHelsingCount(unsigned amount){
@@ -103,13 +110,16 @@ struct Body {
         const float epsilon=std::numeric_limits<float>::epsilon();
         if(!std::isfinite(scale)||scale<.25f*(1-epsilon)||scale>4*(1+epsilon))return false;
         pose=source;dupletSlot=0;for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)pose.m[r*4+c]/=scale;
+        reflected=NativeVisualReplay::ReversesWinding(source.m);
+        if(reflected)NativeVisualReplay::ReflectLocalX(pose.m);
         if(!HandFingerPose::Rigid(pose))return false;
         strip=feedStrip;shell=singleShell;bullet=singleBullet;bullpup=bullpupMagazine;beltBox=beltBoxMagazine;vsv=vsvMagazine;shambler=shamblerShell;tikhar=tikharMagazine;helsing=helsingMagazine;hellbreath=hellbreathMagazine;bigun=bigunShell;flame=flameHose;extended=extendedMagazine;helsingAmount=8;Translate(pose,Vector(pose,Mul(MassCentre(),scale)));velocity=linear;angular=spin;born=time;quiet=0;sleeping=false;return true;
     }
     bool Expired(std::uint64_t now)const{return now<born||now-born>=5000;}
-    void Magazine(float out[12])const{
+    void Magazine(float out[12],bool forPhysics=false)const{
         auto result=pose;Translate(result,Vector(pose,Mul(MassCentre(),-scale)));
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)result.m[r*4+c]*=scale;
+        if(reflected&&!forPhysics)NativeVisualReplay::ReflectLocalX(result.m);
         std::memcpy(out,result.m,48);
     }
     void Shape(unsigned part,Box& box,Affine& world)const{

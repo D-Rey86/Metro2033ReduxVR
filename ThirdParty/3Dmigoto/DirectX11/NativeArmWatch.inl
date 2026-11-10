@@ -85,6 +85,7 @@ static bool MountWatchOnForearm(float instance[16],bool analog){
         for(unsigned row=0;row<3;++row)
             mounted.m[row*4+3]+=mounted.m[row*4+1]*clearance;
     }
+    if(reflectedArm[0])NativeVisualReplay::MountMultiply(bodyReflection,mounted.m,mounted.m);
     memcpy(instance,mounted.m,sizeof(mounted.m));return true;
 }
 }

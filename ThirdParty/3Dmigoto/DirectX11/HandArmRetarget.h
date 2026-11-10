@@ -127,6 +127,10 @@ inline bool ContinuousTwist(const Affine& residual,Vector direction,const double
     }else { next=previous?*previous:0.;fallback=true; }
     out=next;held=fallback;return true;
 }
+inline double SleeveAngularStep(double seconds){
+    // Bound rotation to two revolutions per second, even across a frame stall.
+    return 4*std::acos(-1.0)*(seconds>.05?.05:seconds);
+}
 // Fractional twist on sleeve deformers must not retain whole wrist turns:
 // (angle+2*pi)*fraction is a different bone rotation. Use the principal
 // rotation and unwind across its branch cut at a bounded animation speed.
@@ -140,9 +144,7 @@ inline bool BoundedSleeveTwist(const Affine& residual,Vector direction,const dou
     double next;bool fallback=false;
     if(Twist(residual,axis,next)){
         if(previous){
-            // At most two revolutions/second: a complete branch-cut unwind
-            // takes <= 0.5 seconds, independent of display refresh rate.
-            const double step=4*pi*(seconds>.05?.05:seconds);
+            const double step=SleeveAngularStep(seconds);
             const double delta=next-*previous;
             if(delta>step)next=*previous+step;
             else if(delta < -step)next=*previous-step;
@@ -166,12 +168,45 @@ inline bool StablePole(Vector pole,Vector reach,const Affine& body,Vector& out){
 // Steer around the shoulder-to-wrist line using the direction back toward
 // the elbow in the measured palm frame. A roll about that forearm axis
 // leaves the hint unchanged. The torso remains the dominant reference.
+constexpr double WristBendWeight=1.0/3.0;
 inline Vector WristBendHint(Vector neutral,Vector reach,Vector towardElbow){
     Vector base;
     if(!HandArmIK::ProjectBend(neutral,reach,base))return neutral;
     const auto projected=Subtract(towardElbow,Scale(reach,Dot(towardElbow,reach)));
     // A unit wrist hint at one third strength limits swivel to under 20°.
-    return Add(base,Scale(projected,1.0/3.0));
+    return Add(base,Scale(projected,WristBendWeight));
+}
+
+// When reaching down near the lap, the neutral pole can line up with the
+// wrist. Its projected direction then changes sign across tiny movements.
+// Transport the last bend in the current torso frame through that region.
+// Outside it, recover the normal bend at the existing sleeve rotation limit.
+inline bool SeatedElbowBend(Vector pole,Vector preferred,Vector reach,const Affine& body,
+    unsigned side,const Vector* previous,double seconds,Vector& bend,Vector& localBend){
+    Vector neutral,desired;
+    if(!Normalize(pole,neutral)||!HandArmIK::ProjectBend(preferred,reach,desired))return false;
+    const double projection=Length(Subtract(neutral,Scale(reach,Dot(neutral,reach))));
+    const double confidence=projection>WristBendWeight
+        ?(projection-WristBendWeight)/(1-WristBendWeight):0;
+    Vector carried;
+    if(previous&&HandArmIK::ProjectBend(Subtract(Point(body,*previous),Point(body,{})),reach,carried)){
+        if(confidence>0){
+            const Vector tangent=Cross(reach,carried);
+            const double step=SleeveAngularStep(seconds)*confidence;
+            double angle=std::atan2(Dot(tangent,desired),Dot(carried,desired));
+            if(angle>step)angle=step;
+            if(angle < -step)angle=-step;
+            desired=Add(Scale(carried,std::cos(angle)),Scale(tangent,std::sin(angle)));
+        }else desired=carried;
+    }else if(confidence==0){
+        // A fresh pose has no bend history. Start on the outside of its arm.
+        const Vector outward=Scale({body.m[0],body.m[4],body.m[8]},side?1.0:-1.0);
+        if(!HandArmIK::ProjectBend(outward,reach,desired))return false;
+    }
+    bend=desired;
+    localBend={Dot(desired,{body.m[0],body.m[4],body.m[8]}),
+        Dot(desired,{body.m[1],body.m[5],body.m[9]}),Dot(desired,{body.m[2],body.m[6],body.m[10]})};
+    return true;
 }
 inline bool TwistAtPivot(Vector direction,Vector pivot,double angle,Affine& out){
     Vector axis;

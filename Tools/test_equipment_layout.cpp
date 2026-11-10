@@ -8,6 +8,10 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentGrabGeometry.h"
 bool IsEquipmentCalibrationActive();
 static float TrackingWorldScale(){return 1;}
+namespace VRMenu {
+static bool leftHanded=false;
+bool LeftHandedActive(){return leftHanded;}
+}
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentLayoutStorage.inl"
 using namespace EquipmentLayout;
 using namespace NativeVisualReplay;
@@ -217,6 +221,19 @@ int main(int argc,char** argv){
     loaded=LoadEquipmentLayout();Layout defaults;same(defaults.mounts[0],loaded.mounts[0],Count*12);
     fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 2\n",file);
     for(unsigned i=0;i<ThrowableLayoutCount-1;++i){fprintf(file,"%u",i);for(float v:defaults.mounts[i])fprintf(file," %.9g",v);fputs("\n",file);}fclose(file);
+    loaded=LoadEquipmentLayout();same(defaults.mounts[0],loaded.mounts[0],Count*12);
+    VRMenu::leftHanded=true;
+    auto left=LoadEquipmentLayout();assert(Valid(left));
+    for(unsigned i=0;i<Count;++i){
+        assert(std::abs(left.mounts[i][3]+defaults.mounts[i][3])<1e-6f);
+        assert(left.mounts[i][7]==defaults.mounts[i][7]);
+        const float depth=i==Filter||i==Lighter?Anchor(i).z:defaults.mounts[i][11];
+        assert(left.mounts[i][11]==depth);
+    }
+    left.mounts[MeleeKnife][3]-=.05f;
+    assert(SaveEquipmentLayout(left));
+    loaded=LoadEquipmentLayout();same(left.mounts[0],loaded.mounts[0],Count*12);
+    VRMenu::leftHanded=false;
     loaded=LoadEquipmentLayout();same(defaults.mounts[0],loaded.mounts[0],Count*12);
     static_assert(sizeof(EquipmentGrab::Settings)==EquipmentLayout::Count*3*sizeof(float),"Every equipment item needs three grab-size axes");
     EquipmentGrab::Settings sizes;sizes.scale[2][0]=1.75f;sizes.scale[3][2]=.5f;

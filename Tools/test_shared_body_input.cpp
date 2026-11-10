@@ -102,6 +102,14 @@ int main(){
     check(!tick(true));check(sGasMaskVisualHeld&&sGasMaskHandRight);check(queries==before+1);
     check(!tick(true,true));check(!sSharedBodyRightOwns&&!sGasMaskVisualHeld);
     check(!tick(true));check(!sSharedBodyRightOwns);check(!tick(false));
+    // A visible filter remains a physical pickup with the mask stowed. Its
+    // press cannot turn into a mask pickup while being carried past the face.
+    maskHit=false;filterHit=true;fixtureWorn=false;
+    check(tick(true));check(sFilterVisualHeld&&sFilterHandRight);
+    check(SharedBodyRightPickup()==SharedBodyGrab::Pickup::Filter);
+    sample.right[7]=-.1f;sample.right[11]=-.2f;
+    check(tick(true));check(!fixtureWorn&&sPendingNativeFilterAction==0);
+    check(!tick(false));check(!sFilterVisualHeld&&!sSharedBodyRightOwns);
     // Losing the idle left controller cannot erase body inventory state or
     // hide the stowed filter after a right-hand release. The active right hand
     // still requires tracking, and recovery cannot acquire a held press.

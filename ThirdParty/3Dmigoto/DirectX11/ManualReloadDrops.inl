@@ -166,7 +166,7 @@ static bool Start(const WorldCollisionNative::Context& native){
     worldActive=true;cosmeticMaterial=solver.CreateMaterial(.6f,.6f,0);return cosmeticMaterial!=nullptr;
 }
 static bool Spawn(Entry& entry){
-    float magazine[12];entry.body.Magazine(magazine);Affine affine;memcpy(affine.m,magazine,48);
+    float magazine[12];entry.body.Magazine(magazine,true);Affine affine;memcpy(affine.m,magazine,48);
     const float scale=entry.body.scale;for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)affine.m[r*4+c]/=scale;
     const auto q=HandFingerPose::Rotation(affine);Solver::Motion motion;
     motion.pose.p={affine.m[3],affine.m[7],affine.m[11]};motion.pose.q[0]=q.x;motion.pose.q[1]=q.y;motion.pose.q[2]=q.z;motion.pose.q[3]=q.w;
@@ -174,7 +174,12 @@ static bool Spawn(Entry& entry){
     Affine axes={};Vec inertia;const float* columns=nullptr;if(entry.body.helsing){const auto* v=ManualReloadHelsing::CountInertia(entry.body.helsingAmount);inertia={v[0],v[1],v[2]};columns=ManualReloadHelsing::CountAxes(entry.body.helsingAmount);}
     else if(entry.body.dupletSlot){const auto* v=ManualReloadDupletQuad::Inertia(entry.body.dupletSlot);inertia={v[0],v[1],v[2]};columns=ManualReloadDupletQuad::Axes(entry.body.dupletSlot);}
     else MassProperties(entry.body.strip,inertia,columns,entry.body.shell,entry.body.bullet,entry.body.bullpup,entry.body.beltBox,entry.body.vsv,entry.body.shambler,entry.body.tikhar,entry.body.helsing,entry.body.hellbreath,entry.body.bigun,entry.body.flame,entry.body.extended);
-    for(unsigned c=0;c<3;++c)for(unsigned r=0;r<3;++r)axes.m[r*4+c]=columns[c*3+r];const auto mass=HandFingerPose::Rotation(axes);
+    for(unsigned c=0;c<3;++c)for(unsigned r=0;r<3;++r)axes.m[r*4+c]=columns[c*3+r];
+    if(entry.body.reflected){
+        NativeVisualReplay::ReflectLocalX(axes.m);
+        for(unsigned c=0;c<3;++c)axes.m[c]=-axes.m[c];
+    }
+    const auto mass=HandFingerPose::Rotation(axes);
     motion.centreOfMass.q[0]=mass.x;motion.centreOfMass.q[1]=mass.y;motion.centreOfMass.q[2]=mass.z;motion.centreOfMass.q[3]=mass.w;
     motion.inertia={inertia.x*scale*scale,inertia.y*scale*scale,inertia.z*scale*scale};
     motion.linear={entry.body.velocity.x,entry.body.velocity.y,entry.body.velocity.z};motion.angular={entry.body.angular.x,entry.body.angular.y,entry.body.angular.z};

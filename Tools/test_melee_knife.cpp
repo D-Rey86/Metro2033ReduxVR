@@ -7,6 +7,7 @@
 #include <initializer_list>
 #include "../ThirdParty/3Dmigoto/DirectX11/MeleeKnifeInteraction.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/MeleeKnifeContact.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowableSpace.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentLayoutFile.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentGrabSettingsFile.h"
 using namespace MeleeKnife;
@@ -15,6 +16,20 @@ static void Check(bool b){++checks;assert(b);}
 static Sample Pose(unsigned frame,unsigned time,float x,float head=0){Sample s;s.frame=frame;s.time=time;(void)head;
     for(unsigned i=0;i<Samples;++i){s.blade[i].v[0]=x;s.blade[i].v[2]=float(i)*.05f;}return s;}
 int main(){
+    for(int hand:{0,1}){
+        GripFlip flip;Check(!flip.Update(-1,true,0));
+        Check(!flip.Update(hand,true,1));Check(!flip.Reverse()); // RT held on pickup.
+        Check(!flip.Update(hand,true,0));Check(flip.Update(hand,true,.8f));Check(flip.Reverse());
+        for(unsigned i=0;i<200;++i)Check(!flip.Update(hand,true,i%2?.8f:.4f));
+        Check(flip.Reverse()&&flip.ConsumesTrigger());
+        Check(!flip.Update(hand,true,.2f));Check(flip.Update(hand,true,1));Check(!flip.Reverse());
+        Check(!flip.Update(hand,false,0));Check(!flip.Update(hand,true,1)); // Lost input is not a release.
+        Check(!flip.Update(hand,true,NAN));Check(!flip.Update(hand,true,1));
+        Check(!flip.Update(hand,true,0));Check(flip.Update(hand,true,1));Check(flip.Reverse());
+        Check(!flip.Update(-1,true,1));Check(!flip.Reverse()&&flip.ConsumesTrigger());
+        Check(!flip.Update(-1,true,0));Check(!flip.ConsumesTrigger());
+        Check(!flip.Update(1-hand,true,0));Check(!flip.Reverse());
+    }
     for(unsigned hand=0;hand<2;++hand){Holding h;Identity id;id.player=1;id.epoch=7;id.generation=9;id.devices[0]=1;id.devices[1]=2;
         bool grip[2]={},usable[2]={true,true},contact[2]={true,true};
         h.Update(true,id,grip,usable,contact);Check(h.Owner()==-1);
@@ -153,6 +168,27 @@ int main(){
     auto point=[](const float* m,const float* p,unsigned r){float v=m[r*4+3];for(unsigned c=0;c<3;++c)v+=m[r*4+c]*p[c];return v;};
     for(unsigned hand=0;hand<2;++hand){float grip[12];MeleeKnifeGeometry::ReferenceFromItem(hand,grip);
         for(unsigned r=0;r<3;++r)Check(std::abs(point(grip,wood,r)-point(BodyThrowableHeldGeometry::ReferenceFromItem(hand,0),accepted,r))<1e-7f);}
+    for(unsigned hand=0;hand<2;++hand){
+        float normal[12],reverse[12];MeleeKnifeGeometry::ReferenceFromItem(hand,normal);
+        MeleeKnifeGeometry::ReferenceFromItem(hand,reverse,true);
+        Check(PhysicalThrowables::RigidAffine(normal)&&PhysicalThrowables::RigidAffine(reverse));
+        for(unsigned r=0;r<3;++r){
+            Check(std::abs(point(normal,wood,r)-point(reverse,wood,r))<1e-7f);
+            Check(std::abs(normal[r*4]+reverse[r*4])<1e-7f); // Blade's long axis reverses.
+            Check(std::abs(normal[r*4+2]-reverse[r*4+2])<1e-7f); // Guard stays finger-side.
+        }
+        // The flip must not create a swept hit spanning both blade ends.
+        Contact contact;ContactRays flipRays;Sample sample;sample.frame=10;sample.time=1000;
+        float base[3],tip[3];MeleeKnifeGeometry::BladePoints(base,tip);
+        for(unsigned i=0;i<Samples;++i)for(unsigned r=0;r<3;++r){float p[3];
+            for(unsigned c=0;c<3;++c)p[c]=base[c]+(tip[c]-base[c])*float(i)/(Samples-1);
+            sample.blade[i].v[r]=point(normal,p,r);}
+        Check(contact.Update(sample,flipRays));contact.Reset();++sample.frame;sample.time+=11;
+        for(unsigned i=0;i<Samples;++i)for(unsigned r=0;r<3;++r){float p[3];
+            for(unsigned c=0;c<3;++c)p[c]=base[c]+(tip[c]-base[c])*float(i)/(Samples-1);
+            sample.blade[i].v[r]=point(reverse,p,r);}
+        Check(contact.Update(sample,flipRays)&&flipRays.count==1);
+    }
     float mount[12];MeleeKnifeGeometry::MeshToMount(mount);
     const float stored[3]={0,299.5f*MeleeKnifeGeometry::Unit,4.5f*MeleeKnifeGeometry::Unit};
     for(unsigned r=0;r<3;++r){Check(std::abs(point(mount,wood,r)-stored[r])<1e-7f);

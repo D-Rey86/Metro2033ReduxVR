@@ -3343,6 +3343,40 @@ vector<byte> assembler(vector<char> *asmFile, vector<byte> origBytecode,
 	dwordBuffer[4] = hash[3];
 	return origBytecode;
 }
+vector<DWORD> ReflectMetroViewmodelHullShader(const void* bytecode, size_t length)
+{
+	// The qualified Legacy shaders differ in signature size. Their SHEX
+	// instructions share the same layout up to the signed patch-facing dot.
+	constexpr size_t codeBytes = 2136;
+	constexpr size_t statsBytes = 148;
+	constexpr DWORD originalDot[] = {
+		0x07000010, 0x00100022, 1, 0x00100246, 2, 0x00100796, 1,
+	}; // dp3 r1.y, r2.xyzx, r1.yzwy
+	if (length != 2944 && length != 2896) return {};
+	vector<DWORD> shader(length / sizeof(DWORD));
+	memcpy(shader.data(), bytecode, length);
+	const size_t statsOffset = length - 8 - statsBytes;
+	const size_t codeOffset = statsOffset - 8 - codeBytes;
+	const size_t codeChunk = codeOffset / sizeof(DWORD);
+	const size_t faceDot = codeChunk + 0x700 / sizeof(DWORD);
+	if (shader[0] != 0x43425844 || shader[6] != length || shader[7] != 6
+		|| shader[12] != codeOffset || shader[13] != statsOffset
+		|| shader[codeChunk] != 0x58454853 || shader[codeChunk + 1] != codeBytes
+		|| shader[codeChunk + 3] != codeBytes / sizeof(DWORD)
+		|| memcmp(shader.data() + faceDot, originalDot, sizeof(originalDot))) return {};
+
+	shader[faceDot] = 0x08000010;
+	shader[faceDot + 3] |= 0x80000000;
+	shader.insert(shader.begin() + faceDot + 4, 0x41); // negate r2.xyzx
+	shader[codeChunk + 3]++;
+	shader[codeChunk + 1] += sizeof(DWORD);
+	shader[13] += sizeof(DWORD); // STAT follows SHEX
+	shader[6] += sizeof(DWORD);
+	const auto hash = ComputeHash(reinterpret_cast<const byte*>(shader.data() + 5), shader[6] - 20);
+	memcpy(shader.data() + 1, hash.data(), 4 * sizeof(DWORD));
+	return shader;
+}
+
 #if MIGOTO_DX == 9
 vector<byte> assemblerDX9(vector<char> *asmFile)
 {

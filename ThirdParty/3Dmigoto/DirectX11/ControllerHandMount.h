@@ -25,12 +25,16 @@ inline bool ModelFromGrip(const float* palette, unsigned floats, unsigned palmRo
 // Absolute head-relative tracking grip -> Metro's native game chart. Scale is
 // applied about the measured grip point, never about the remote model origin.
 inline bool HeadParent(const float headGrip[12], const float modelGrip[12],
-    float unitsPerMetre, float meshScale, float out[12]) {
+    float unitsPerMetre, float meshScale, float out[12], bool mirrored=false) {
     if (!out || !ControllerGripPose::Rigid(headGrip) || !ControllerGripPose::Orthogonal(modelGrip, true)
         || !std::isfinite(unitsPerMetre) || unitsPerMetre <= 0 || !std::isfinite(meshScale) || meshScale <= 0) return false;
     float inverse[12], parent[12];
     if (!NativeVisualReplay::MountInverse(modelGrip, inverse)) return false;
-    NativeVisualReplay::MountMultiply(headGrip, inverse, parent);
+    if(mirrored){
+        float reflectedGrip[12];std::memcpy(reflectedGrip,headGrip,48);
+        NativeVisualReplay::ReflectLocalX(reflectedGrip);
+        NativeVisualReplay::MountMultiply(reflectedGrip,inverse,parent);
+    }else NativeVisualReplay::MountMultiply(headGrip, inverse, parent);
     for (unsigned r = 0; r < 3; ++r) {
         const float chart = (r == 2 ? -1.f : 1.f) * unitsPerMetre;
         for (unsigned c = 0; c < 3; ++c) out[r*4+c] = parent[r*4+c] * chart * meshScale;

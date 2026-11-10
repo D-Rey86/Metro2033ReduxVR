@@ -7,9 +7,32 @@ constexpr unsigned VertexCount=1857,IndexCount=5436;
 // Selected first-person macheta.model, both opaque LOD0 parts. Authored blade
 // direction is -X, thickness Y. Part 1 is the wooden grip: its exact centre is
 // (206.5,-.5,5.5). Register that centre to the accepted closed knife grip.
-inline void ReferenceFromItem(unsigned hand,float out[12]){
+inline void ReferenceFromItem(unsigned hand,float out[12],bool reverse=false){
     const float offset[12]={0,1,0,0,0,0,-1,-4.f*Unit,-1,0,0,33.f*Unit};
     NativeVisualReplay::MountMultiply(BodyThrowableHeldGeometry::ReferenceFromItem(hand,0),offset,out);
+    if(reverse){
+        // Half turn around the wooden handle centre, about authored Z. Keeping
+        // Z preserves the knuckle guard on the finger side in both grips.
+        // T(centre) * Rz(pi) * T(-centre), without trigonometric drift.
+        const float flip[12]={-1,0,0,413.f*Unit,0,-1,0,-Unit,0,0,1,0};
+        float result[12];NativeVisualReplay::MountMultiply(out,flip,result);
+        std::memcpy(out,result,sizeof(result));
+    }
+}
+inline const float* HoldingJointCurls(unsigned hand,bool late=false){
+    // Object-fitted native finger endpoints. The right thumb needs independent
+    // joints to tuck beside the pommel instead of crossing its steel guard.
+    static const float curls[3][15]={
+        {.55f,.55f,.55f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f},
+        {.8f,0.f,.5f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f},
+        {.4f,.4f,.4f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f,.9f}};
+    return hand<2?curls[late&&hand==0?2:hand]:nullptr;
+}
+inline const float* HoldingThumbRotation(unsigned hand,bool late){
+    // The thicker right Ranger glove needs 5 degrees of thumb-base abduction
+    // about its local Y. Measured with both actual blade/guard orientations.
+    static const float rotate[12]={.996194698f,0,.087155743f,0,0,1,0,0,-.087155743f,0,.996194698f,0};
+    return hand==1&&late?rotate:nullptr;
 }
 inline void MeshToMount(float out[12]){
     // Preserve the existing stored handle centre (0,299.5,4.5)*Unit, so a

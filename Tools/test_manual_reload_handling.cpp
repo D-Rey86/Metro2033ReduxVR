@@ -30,6 +30,22 @@ static void StartBolt(Handling& h,Context& c,Session& s,bool strip=false){
     Grab(h,c,s);assert(h.State()==Mode::Bolt&&s.State()==Phase::NeedsCycle);
 }
 int main(){
+    {
+        auto a=HandFingerPose::Identity();
+        const float position[]={.05f,.2f,.1f};
+        auto b=HandFingerPose::Transform({0,.2f,0,std::sqrt(.96f)},position);
+        float proper[12],mirrored[12];
+        assert(Blend(a.m,b.m,.35f,proper));
+        NativeVisualReplay::ReflectLocalX(a.m);
+        NativeVisualReplay::ReflectLocalX(b.m);
+        assert(Blend(a.m,b.m,.35f,mirrored));
+        assert(NativeVisualReplay::ReversesWinding(mirrored));
+        NativeVisualReplay::ReflectLocalX(proper);
+        assert(NearPose(proper,mirrored,1e-6f,1e-6f));
+        assert(InSocket(a.m,a.m,1.f,true));
+        const auto unmirrored=HandFingerPose::Identity();
+        assert(!InSocket(a.m,unmirrored.m,1.f,true));
+    }
     // The assist extends pickup only. The original contact still takes
     // priority, and a competing control can veto the added reach.
     for (const float scale : {.25f,1.f,4.f}){

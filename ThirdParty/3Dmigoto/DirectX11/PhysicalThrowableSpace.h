@@ -4,9 +4,9 @@
 
 namespace PhysicalThrowables {
 // Native poses are column-major Matrix16; rendered instances are row-major
-// 3x4. Reject a reflected or scaled render frame rather than silently making
-// it a different physics orientation. Material row four is never pose data.
-inline bool RigidNativePose(const float* m){
+// 3x4. Physics callers require a proper rotation. Render snapshots may
+// retain reflection explicitly. Material row four is never pose data.
+inline bool RigidNativePose(const float* m,bool allowReflected=false){
     if(!NativeVisualReplay::MountFinite(m,16))return false;
     if(std::abs(m[3])>.0001f||std::abs(m[7])>.0001f||std::abs(m[11])>.0001f
         ||std::abs(m[15]-1)>.0001f)return false;
@@ -17,7 +17,7 @@ inline bool RigidNativePose(const float* m){
     const double determinant=double(m[0])*(double(m[5])*m[10]-double(m[6])*m[9])
         -double(m[4])*(double(m[1])*m[10]-double(m[2])*m[9])
         +double(m[8])*(double(m[1])*m[6]-double(m[2])*m[5]);
-    return std::abs(determinant-1)<.001;
+    return std::abs((allowReflected?std::abs(determinant):determinant)-1)<.001;
 }
 inline bool RigidAffine(const float frame[12]){
     if(!NativeVisualReplay::MountFinite(frame,12))return false;
@@ -32,7 +32,8 @@ inline bool RigidAffine(const float frame[12]){
 // the eye offset exactly once, without rereading a transient native camera.
 // Caller must qualify frame/generation/hand identity before taking the snapshot.
 inline bool SubmittedItemToWorld(const float firstEyeView[12],const float firstCorrection[12],
-    const float submittedItem[12],float nativePose[16],float inverseViewOut[12]=nullptr){
+    const float submittedItem[12],float nativePose[16],float inverseViewOut[12]=nullptr,
+    bool allowReflected=false){
     using namespace NativeVisualReplay;
     if(!nativePose||!MountFinite(firstCorrection,12)||!MountFinite(submittedItem,12))return false;
     float inverseView[12],eyeItem[12],worldItem[12],result[16]={};
@@ -41,7 +42,7 @@ inline bool SubmittedItemToWorld(const float firstEyeView[12],const float firstC
     MountMultiply(inverseView,eyeItem,worldItem);
     for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)result[c*4+r]=worldItem[r*4+c];
     result[15]=1;
-    if(!RigidNativePose(result))return false;
+    if(!RigidNativePose(result,allowReflected))return false;
     std::memcpy(nativePose,result,sizeof(result));
     if(inverseViewOut)std::memcpy(inverseViewOut,inverseView,sizeof(inverseView));
     return true;

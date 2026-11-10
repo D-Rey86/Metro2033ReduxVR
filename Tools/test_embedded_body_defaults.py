@@ -42,10 +42,14 @@ rotation = legacy_position.split("static float sLeftHandRotationAdjust[3] = {", 
 exact(floats(position) + floats(rotation), floats((FIXTURES / "approved_vr_left_hand_offset_2026-10-21.txt").read_text()))
 fit = (SOURCE / "HandArmFit.h").read_text().split("inline Offset Default()", 1)[1].split("}", 1)[0]
 exact(floats(fit), floats((FIXTURES / "approved_vr_ik_shoulder_fit_2026-10-21.txt").read_text().splitlines()[1]))
-assert len(floats(table)) == 120
+# The accepted manual-reload release appended AmmoPouch after MeleeKnife
+# (6d3bf0a). Keep the older fixture exact and check both appended defaults.
+assert len(floats(table)) == 132
+exact(floats(table)[108:], [1,0,0,.28,0,1,0,-.70,0,0,1,.04,
+                          1,0,0,-.16,0,1,0,-.55,0,0,1,.17])
 grab = (SOURCE / "EquipmentGrabGeometry.h").read_text()
 table = grab.split("Settings() : scale", 1)[1].split("{}", 1)[0]
-exact(floats(table), approved_rows("approved_vr_equipment_grab_sizes.txt", "METRO_GRAB_SIZES 1", 5, 3) + [1.0] * 15)
+exact(floats(table), approved_rows("approved_vr_equipment_grab_sizes.txt", "METRO_GRAB_SIZES 1", 5, 3) + [1.0] * 18)
 pose = (SOURCE / "VRPose.cpp").read_text()
 position = pose.split("sVariantChargerRightPosition[2][3] = {", 1)[1].split("};", 1)[0]
 rotation = pose.split("sVariantChargerRightRotation[2][3] = {", 1)[1].split("};", 1)[0]
@@ -55,4 +59,4 @@ for name in ("kChargerCalibrationEnabled", "kChargerRightHandCalibrationEnabled"
              "kWeaponCalibrationEnabled", "kPrologueLighterCalibrationEnabled",
              "kNonWeaponCalibrationEnabled"):
     assert f"static const bool {name} = false;" in pose, name
-print("PASS: 108 body placement, shoulder/legacy hand fit, 30 grab size and 6 late charger-hand floats match accepted defaults exactly; temporary setup chords locked")
+print("PASS: 132 body placement, shoulder/legacy hand fit, 33 grab size and 6 late charger-hand floats match accepted defaults exactly; temporary setup chords locked")

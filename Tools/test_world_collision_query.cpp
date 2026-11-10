@@ -15,6 +15,8 @@ static const void* BodyReference(const void* owner,const void* type){
     const auto* body=static_cast<const Body*>(owner);
     return body&&body->table==type?body->reference:nullptr;
 }
+static const void* manipulationReference=nullptr;
+static bool Manipulation(const void* reference,unsigned role){return reference==manipulationReference&&role==0;}
 struct ActorReference {const void* controllerType;bool character;};
 static bool CharacterReference(const void* reference,const void* type){
     const auto* actor=static_cast<const ActorReference*>(reference);
@@ -78,6 +80,16 @@ int main(){
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"NPC body exception requires the concrete character controller");npcReference.controllerType=controllerTable;
     body.reference=&playerReference;body.table=shapeTable;
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"local reference alone cannot exempt an unknown shape owner");
+    filter.blade=false;filter.knifeRig=false;
+    ActorReference turretReference{nullptr,false};body.table=static_cast<const void* const*>(filter.bodyVtable);body.reference=&turretReference;
+    manipulationReference=&turretReference;filter.manipulation=Manipulation;filter.manipulationRole=0;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"qualified handle contact excludes only the manipulated native body");
+    filter.manipulationRole=2;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"gun rig cannot inherit a hand manipulation exception");
+    filter.manipulationRole=0;body.reference=&npcReference;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"nearby NPC keeps collision while a turret handle is manipulated");
+    body.reference=&turretReference;filter.manipulation=nullptr;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"releasing manipulation restores the turret body blocker");
     filter.playerReference=nullptr;filter.bodyReference=nullptr;filter.blade=true;
     shape.owner=&npc;shape.data.words[0]=0;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"controller-shaped owner alone cannot exempt prop");
     filter.playerShape=&shape;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"explicit player shape excluded");filter.playerShape=nullptr;

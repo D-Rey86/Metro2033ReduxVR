@@ -19,6 +19,16 @@ int main() {
         rotation((axis+1)%3,.73f,skin); skin[3]=-.42f;skin[7]=.17f;skin[11]=.83f;
         MountMultiply(skin,ControllerHandMount::BindFromGrip(left),modelGrip);
         require(ControllerHandMount::HeadParent(headGrip,modelGrip,units,scale,parent));
+        float mirrored[12],normalGrip[12],mirroredGrip[12];
+        require(ControllerHandMount::HeadParent(headGrip,modelGrip,units,scale,mirrored,true));
+        require(!ReversesWinding(parent)&&ReversesWinding(mirrored));
+        MountMultiply(parent,modelGrip,normalGrip);
+        MountMultiply(mirrored,modelGrip,mirroredGrip);
+        for(unsigned r=0;r<3;++r){
+            require(std::fabs(mirroredGrip[r*4]+normalGrip[r*4])<4e-6f);
+            for(unsigned c=1;c<4;++c)
+                require(std::fabs(mirroredGrip[r*4+c]-normalGrip[r*4+c])<4e-6f);
+        }
         const float expected[3]={headGrip[3]*units,headGrip[7]*units,-headGrip[11]*units};
         for(unsigned r=0;r<3;++r) {
             const float actual=parent[r*4]*modelGrip[3]+parent[r*4+1]*modelGrip[7]+parent[r*4+2]*modelGrip[11]+parent[r*4+3];
@@ -36,7 +46,7 @@ int main() {
         }
         // Palette articulation changes only digits. The anatomical palm mount
         // always consumes the named palm rows, including held-item profiles.
-        for(unsigned palmRow : {105u,111u,126u}) {
+        for(unsigned palmRow : {51u,54u,57u,105u,111u,117u,126u}) {
             float palette[964]={}; std::memcpy(palette+(palmRow+1)*4,skin,48);float decoded[12];
             require(ControllerHandMount::ModelFromGrip(palette,964,palmRow,left,decoded));
             for(unsigned i=0;i<12;++i)require(decoded[i]==modelGrip[i]);

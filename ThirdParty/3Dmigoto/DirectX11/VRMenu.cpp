@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+#include <atomic>
 #include <cmath>
 #include "log.h"
 #include "VRPose.h"
@@ -46,6 +47,9 @@ namespace {
 	// mode for the next process and never create a mixed visibility state.
 	bool sAppliedExpandedVisibility = true;
 	bool sAppliedManualReload = false;
+	bool sAppliedSeatedMode = false;
+	bool sAppliedLeftHandedMode = false;
+	std::atomic<bool> sWorldCollisionActive{true};
 	// Metro's actual internal scene canvas.  The 2560x1421 value is a
 	// viewport used by some passes; the render targets and final downsample
 	// source are 3620x2009 at the native 1.00x setting.
@@ -63,9 +67,9 @@ namespace {
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[] = { 8, 6, 6, 16, 9, 3 };
+		static const int rows[] = { 8, 9, 6, 16, 9, 3 };
 #else
-		static const int rows[] = { 8, 6, 6, 16, 6, 3 };
+		static const int rows[] = { 8, 9, 6, 16, 6, 3 };
 #endif
 		return rows[sCurrentTab];
 	}
@@ -125,7 +129,10 @@ namespace {
 			else if (sSelectedRow == 3) s.scopeForcedADS = !s.scopeForcedADS;
 			else if (sSelectedRow == 4) s.scopeSensitivityMeters = max(0.01f,
 				min(0.30f, s.scopeSensitivityMeters + direction * 0.01f));
-			else if (sSelectedRow == 5) ResetCurrentCategory();
+			else if (sSelectedRow == 5) s.seatedMode = !s.seatedMode;
+			else if (sSelectedRow == 6) s.worldCollision = !s.worldCollision;
+			else if (sSelectedRow == 7) s.leftHandedMode = !s.leftHandedMode;
+			else if (sSelectedRow == 8) ResetCurrentCategory();
 
 			break;
 		case 2:
@@ -217,6 +224,7 @@ namespace {
 		s.brightness = 0.5f;
 		s.brightnessCorrection = true;
 		s.expandedVisibility = true;
+		s.worldCollision = true;
 		s.disableGamepadRightY = false;
         s.manualReload = true;
         s.reloadHelp = false;
@@ -293,6 +301,7 @@ namespace {
 void Save()
 {
 	if (!sInitialized) return;
+	sWorldCollisionActive.store(sSettings.worldCollision, std::memory_order_relaxed);
 	FILE *f = NULL;
 	if (fopen_s(&f, Path(), "w") != 0 || !f) return;
 	const Settings &s = sSettings;
@@ -301,11 +310,13 @@ void Save()
 	fprintf(f, "resolution_scale=%.4f\nresolution_preset=%d\nbrightness=%.4f\nbrightness_correction=%d\nexpanded_visibility=%d\n",
 		s.resolutionScale, s.resolutionPreset, s.brightness,
 		s.brightnessCorrection ? 1 : 0, s.expandedVisibility ? 1 : 0);
-	fprintf(f, "gamepad_mode=%d\ndisable_gamepad_right_y=%d\nscope_forced_ads=%d\nscope_sensitivity_meters=%.4f\nleft_handed_mode=%d\nswap_analog_sticks=%d\n",
+	fprintf(f, "gamepad_mode=%d\ndisable_gamepad_right_y=%d\nscope_forced_ads=%d\nscope_sensitivity_meters=%.4f\nleft_dominant_controls=%d\nswap_analog_sticks=%d\n",
 		s.gamepadMode ? 1 : 0, s.disableGamepadRightY ? 1 : 0,
 		s.scopeForcedADS ? 1 : 0, s.scopeSensitivityMeters,
 		s.leftHandedMode ? 1 : 0,
 		s.swapAnalogSticks ? 1 : 0);
+	fprintf(f, "seated_mode=%d\nworld_collision=%d\n",
+		s.seatedMode ? 1 : 0, s.worldCollision ? 1 : 0);
 	fprintf(f, "manual_reload=%d\n", s.manualReload ? 1 : 0);
 	fprintf(f, "reload_help=%d\n", s.reloadHelp ? 1 : 0);
     fprintf(f,"reload_pouch_x=%.4f\nreload_pouch_y=%.4f\nreload_pouch_z=%.4f\n",s.reloadPouch[0],s.reloadPouch[1],s.reloadPouch[2]);
@@ -404,8 +415,10 @@ void Initialize()
 		ReadBool(f, "disable_gamepad_right_y", &sSettings.disableGamepadRightY);
 		ReadBool(f, "scope_forced_ads", &sSettings.scopeForcedADS);
 		ReadFloat(f, "scope_sensitivity_meters", &sSettings.scopeSensitivityMeters);
-		ReadBool(f, "left_handed_mode", &sSettings.leftHandedMode);
+		ReadBool(f, "left_dominant_controls", &sSettings.leftHandedMode);
 		ReadBool(f, "swap_analog_sticks", &sSettings.swapAnalogSticks);
+		ReadBool(f, "seated_mode", &sSettings.seatedMode);
+		ReadBool(f, "world_collision", &sSettings.worldCollision);
 		ReadInt(f, "turning", (int *)&sSettings.turning);
 		ReadInt(f, "snap_angle", &sSettings.snapAngle);
 		ReadFloat(f, "equipment_turn_degrees", &sSettings.equipmentTurnDegrees);
@@ -430,10 +443,8 @@ void Initialize()
 	// but never allow a persisted setting from an older build to enter that
 	// hybrid path here.
 	const bool retiredGamepadModeWasSaved = sSettings.gamepadMode;
-	const bool retiredLeftHandedModeWasSaved = sSettings.leftHandedMode;
 	sSettings.gamepadMode = false;
 	sSettings.disableGamepadRightY = false;
-	sSettings.leftHandedMode = false;
 	sSettings.resolutionScale = max(0.5f, min(2.0f, sSettings.resolutionScale));
 	sSettings.resolutionPreset = max(0, min(4, sSettings.resolutionPreset));
 	sSettings.scopeSensitivityMeters = max(0.01f,
@@ -445,13 +456,13 @@ void Initialize()
 		sAppliedResolutionScale, sSettings.resolutionPreset);
 	sAppliedExpandedVisibility = sSettings.expandedVisibility;
 	sAppliedManualReload = sSettings.manualReload;
+	sAppliedSeatedMode = sSettings.seatedMode;
+	sAppliedLeftHandedMode = sSettings.leftHandedMode;
+	sWorldCollisionActive.store(sSettings.worldCollision, std::memory_order_relaxed);
 	LogInfo("VR visibility: startup expanded mode latched=%d\n",
 		sAppliedExpandedVisibility ? 1 : 0);
-	if (retiredGamepadModeWasSaved || retiredLeftHandedModeWasSaved) {
-		LogInfo("VRPose menu: retired saved optional mode from primary 6DOF build"
-			" gamepad=%d leftHanded=%d\n",
-			retiredGamepadModeWasSaved ? 1 : 0,
-			retiredLeftHandedModeWasSaved ? 1 : 0);
+	if (retiredGamepadModeWasSaved) {
+		LogInfo("VRPose menu: retired saved Gamepad Mode from primary 6DOF build\n");
 		Save();
 	}
 	// Use Metro's native scene canvas for the target-resolution readout. The
@@ -461,6 +472,11 @@ void Initialize()
 }
 
 const Settings &GetSettings() { Initialize(); return sSettings; }
+bool SeatedModeActive() { Initialize(); return sAppliedSeatedMode; }
+bool LeftHandedActive() { Initialize(); return sAppliedLeftHandedMode; }
+bool LeftHandedChangePending() { return GetSettings().leftHandedMode != LeftHandedActive(); }
+bool SeatedModeChangePending() { return GetSettings().seatedMode != SeatedModeActive(); }
+bool WorldCollisionActive() { Initialize(); return sWorldCollisionActive.load(std::memory_order_relaxed); }
 Settings &MutableSettings() { Initialize(); return sSettings; }
 float ResolutionScale() { Initialize(); return sAppliedResolutionScale; }
 bool ExpandedVisibilityActive()
@@ -665,6 +681,8 @@ void ResetCurrentCategory()
 		sSettings.scopeSensitivityMeters = defaults.scopeSensitivityMeters;
 		sSettings.leftHandedMode = defaults.leftHandedMode;
 		sSettings.swapAnalogSticks = defaults.swapAnalogSticks;
+		sSettings.seatedMode = defaults.seatedMode;
+		sSettings.worldCollision = defaults.worldCollision;
 		sSettings.turning = defaults.turning;
 		sSettings.snapAngle = defaults.snapAngle;
 		break;

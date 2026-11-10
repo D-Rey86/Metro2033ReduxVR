@@ -93,7 +93,8 @@
                         eye.liveTextures[1]=textures[1].Get(baseDevice.Get(),frame,phase,current);
                         if(screenSeen&&!screenConflict)eye.psConstants[2].gpu=&screen;}
                 }
-                passed=cameraOK&&handOK&&mask->ForReplay(part)->ReplayStereo(context,eyes);
+                passed=cameraOK&&handOK&&mask->ForReplay(part)->ReplayStereo(context,eyes,0,0,nullptr,
+                    VRMenu::LeftHandedActive()&&ReversesWinding(instance));
             }
             maskGate.Complete(permission,passed);
         }

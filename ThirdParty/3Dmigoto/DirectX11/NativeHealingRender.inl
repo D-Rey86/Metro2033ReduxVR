@@ -80,7 +80,8 @@
                 passed=cameraOK&&handOK;
                 for(unsigned i=0;i<5&&passed;++i)if(healingVisible&(1u<<i)){
                     memcpy(instance,healingParent[i],sizeof(healingParent[i]));
-                    passed=healing->ForReplay(0)->ReplayStereo(context,eyes);
+                    passed=healing->ForReplay(0)->ReplayStereo(context,eyes,0,0,nullptr,
+                        VRMenu::LeftHandedActive()&&ReversesWinding(instance));
                 }
             }
             healingGate.Complete(permission,passed);

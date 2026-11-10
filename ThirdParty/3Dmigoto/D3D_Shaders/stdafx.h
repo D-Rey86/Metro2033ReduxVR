@@ -94,3 +94,4 @@ vector<byte> assemblerDX9(vector<char> *asmFile);
 void writeLUT();
 HRESULT AssembleFluganWithSignatureParsing(vector<char> *assembly, vector<byte> *result_bytecode, vector<AssemblerParseError> *parse_errors = NULL);
 vector<byte> AssembleFluganWithOptionalSignatureParsing(vector<char> *assembly, bool assemble_signatures, vector<byte> *orig_bytecode, vector<AssemblerParseError> *parse_errors = NULL);
+vector<DWORD> ReflectMetroViewmodelHullShader(const void* bytecode, size_t length);

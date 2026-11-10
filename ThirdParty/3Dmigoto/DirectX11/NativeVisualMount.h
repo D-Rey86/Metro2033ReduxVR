@@ -3,6 +3,19 @@
 #include <cstring>
 
 namespace NativeVisualReplay {
+// Reflect an authored model across its local YZ plane at the supplied X.
+// The pivot and local forward/up vectors stay fixed. The result reverses
+// winding and must be used with the matching draw or collision parity.
+inline void ReflectLocalX(float m[12],float pivotX=0.f) {
+    for(unsigned r=0;r<3;++r){
+        m[r*4+3]+=2.f*pivotX*m[r*4];
+        m[r*4]=-m[r*4];
+    }
+}
+inline bool ReversesWinding(const float m[12]) {
+    return m[0]*(m[5]*m[10]-m[6]*m[9])-m[1]*(m[4]*m[10]-m[6]*m[8])
+        +m[2]*(m[4]*m[9]-m[5]*m[8])<0.f;
+}
 // Row-major 3x4 affine operations only. Native instance row four is material
 // payload and must never enter this math. No allocation or native state writes.
 inline bool MountFinite(const float* values,unsigned count) {

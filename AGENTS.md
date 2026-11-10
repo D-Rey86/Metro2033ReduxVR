@@ -1,8 +1,55 @@
 # Metro 2033 Redux VR project handoff
 
-Dustin's permanent global AGENTS.md applies. Work from local `main` for Legacy.
-Start with [the manual reload release handoff](docs/HANDOFF_MANUAL_RELOAD_RELEASE_2026-11-06.md)
-for the current build, verification, and rollback. Older status notes describe
+Dustin's permanent global AGENTS.md applies. Start with
+[the November 10 consolidated closeout](docs/HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md)
+for the full chat, cleanup, embedded defaults, verification limits, and local
+integration of `codex/legacy-misc-fixes` into `main`. The feature branch is retained;
+no publication is authorized. Then read
+[the charger and filter correction](docs/LEFT_HANDED_CHARGER_FILTER_2026-11-10.md)
+for the installed candidate, measured hand-transition fixes, outfit coverage,
+verification limits, and rollback. The
+private game and SteamVR session are closed.
+Then read [the left-handed equipment handoff](docs/LEFT_HANDED_EQUIPMENT_2026-11-10.md)
+for the preceding candidate; its earlier checks missed the charger transition
+and mask-off filter restriction corrected by the latest handoff.
+Then read [the Hellbreath and Tikhar reload handoff](docs/SPECIAL_RELOAD_FIX_2026-11-09.md)
+for the preceding candidate and native reload verification.
+Then read [the left-handed stereo and journal handoff](docs/LEFT_HANDED_STEREO_JOURNAL_2026-11-09.md)
+for the preceding candidate, weapon and outfit coverage, and equipment checks.
+Then read [the collision-off depth handoff](docs/COLLISION_OFF_WORLD_DEPTH_2026-11-09.md)
+for the preceding candidate and scene occlusion checks.
+The [VR gameplay prompt handoff](docs/VR_GAMEPLAY_PROMPTS_2026-11-09.md) records the
+separate candidate and the remaining isolated verification.
+Then read [the seated arm stability handoff](docs/SEATED_ARM_STABILITY_2026-11-09.md)
+for the seated solver verification and preceding candidate.
+Then read [the left-handed weapon visibility handoff](docs/LEFT_HANDED_WEAPON_VISIBILITY_2026-11-09.md)
+for stereo weapon coverage and the preceding candidate. The private
+test game and SteamVR session closed after verification. Preserve any session
+Dustin starts. Then read [the left-handed mode handoff](docs/LEFT_HANDED_MODE_2026-11-09.md)
+for the original role mapping, independent stick settings, and earlier verification.
+Then read [the VR controls handoff](docs/VR_CONTROLS_2026-11-09.md)
+for the inherited seated and collision settings and native haptics bridge.
+Then read [the knife grip handoff](docs/KNIFE_GRIP_FLIP_2026-11-08.md)
+for the inherited RT grip toggling, measured hand fitting, and prior rollback.
+Then read [the video settings handoff](docs/VIDEO_SETTINGS_COMPATIBILITY_2026-11-08.md)
+for the retained candidate20 rendering behavior, protected Medium Quality fallback, measured
+SSAA/filtering and runtime-size coverage, candidate14 rollback, and remaining
+hardware/1× edge limitations. The isolated test game and private SteamVR session
+were closed after verification; personal settings/saves and Steam's offline mode
+were preserved. Preserve any subsequent session Dustin starts.
+The video settings handoff also records deferred Low/High/Very High support:
+the fallback does not establish those presets cannot work. Dustin requested
+notes only for now; do not resume implementation until he asks.
+See [the storage cleanup record](docs/STORAGE_CLEANUP_2026-11-08.md) for the
+November 8 space recovery, transparent compression and preserved inputs.
+`Builds` contains required assets and unique evidence despite being ignored;
+never delete it wholesale. Finished current/rollback pairs remain intact.
+Then read [the trolley visual fixes handoff](docs/TROLLEY_VISUAL_FIXES_2026-11-08.md),
+[the trolley controls handoff](docs/TROLLEY_TURRET_2026-11-07.md),
+[the stationary mounted turret handoff](docs/TURRET_GRAB_INVESTIGATION_2026-11-07.md),
+[the focus recovery handoff](docs/IMAGE_FOCUS_RECOVERY_2026-11-07.md) and
+[the manual reload release handoff](docs/HANDOFF_MANUAL_RELOAD_RELEASE_2026-11-06.md).
+Older status notes describe
 their dated builds and do not authorize relaunching any old fixture.
 
 Next-Gen is parked. Preserve its branches, archive, isolated installation, and
