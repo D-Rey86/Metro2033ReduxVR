@@ -223,13 +223,15 @@
                     // Reuse the same cached mesh and count texture. The ink is
                     // contextual to the holder, including while picking it up.
                     for(auto& eye:eyes)eye.liveTextures[0]=heldThrowableItem?grenadeCounts[heldThrowableItem-1].View():nullptr;
-                    passed=throwable[heldThrowableItem]->ForReplay(0)->ReplayStereo(context,eyes);
+                    passed=throwable[heldThrowableItem]->ForReplay(0)->ReplayStereo(context,eyes,0,0,nullptr,
+                        VRMenu::LeftHandedActive()&&ReversesWinding(heldThrowableParent));
 
                 }
                 if(passed&&meleePoseValid){
                     memcpy(instance,meleeParent,12*sizeof(float));
                     for(auto& eye:eyes)eye.liveTextures[0]=nullptr;
-                    passed=throwable[5]->ForReplay(0)->ReplayStereo(context,eyes);
+                    passed=throwable[5]->ForReplay(0)->ReplayStereo(context,eyes,0,0,nullptr,
+                        VRMenu::LeftHandedActive()&&ReversesWinding(meleeParent));
                 }
 #endif
 #if defined(METRO_MANUAL_RELOAD)
@@ -249,13 +251,20 @@
                     // of its unit. Stack storage avoids per-frame allocation.
                     for(auto& eye:eyes){eye.liveTextures[0]=nullptr;eye.viewport.MinDepth=0;eye.viewport.MaxDepth=1;}
                     float dropped[12],worldToSubmitted[12];ReloadMagazineAppearance::Snapshot appearance;unsigned first=0,count=0;
+                    const auto replayMagazine=[&](){
+                        memcpy(instance,dropped,sizeof(dropped));
+                        const bool reflected=VRMenu::LeftHandedActive()&&ReversesWinding(instance);
+                        const auto& housing=appearance.extended?reloadExtendedMagazine:reloadMagazine;
+                        return (appearance.strip||appearance.bullpup||appearance.beltBox||appearance.vsv
+                            ||appearance.tikhar||appearance.helsing||appearance.hellbreath||appearance.flame||appearance.shell
+                            ||(housing&&housing->ForReplay(0)->ReplayStereo(context,eyes,0,0,nullptr,reflected)))
+                            &&ReloadContentsReplay::Replay(context,appearance,eyes,reflected);
+                    };
                     passed=camera.WorldToSubmitted(worldToSubmitted);
-                    if(passed&&VRPose::GetHeldReloadPose(worldToSubmitted,dropped)&&VRPose::GetReloadContentsSnapshot(true,&appearance)){
-                        memcpy(instance,dropped,12*sizeof(float));passed=(appearance.strip||appearance.bullpup||appearance.beltBox||appearance.vsv||appearance.tikhar||appearance.helsing||appearance.hellbreath||appearance.flame||appearance.shell||((appearance.extended?reloadExtendedMagazine:reloadMagazine)&&(appearance.extended?reloadExtendedMagazine:reloadMagazine)->ForReplay(0)->ReplayStereo(context,eyes)))
-                            &&ReloadContentsReplay::Replay(context,appearance,eyes);}
+                    if(passed&&VRPose::GetHeldReloadPose(worldToSubmitted,dropped)&&VRPose::GetReloadContentsSnapshot(true,&appearance))
+                        passed=replayMagazine();
                     do {count=passed?VRPose::GetDroppedReloadPoses(worldToSubmitted,dropped,first,1,&appearance):0;
-                        if(count&&passed){memcpy(instance,dropped,12*sizeof(float));
-                            passed=(appearance.strip||appearance.bullpup||appearance.beltBox||appearance.vsv||appearance.tikhar||appearance.helsing||appearance.hellbreath||appearance.flame||appearance.shell||((appearance.extended?reloadExtendedMagazine:reloadMagazine)&&(appearance.extended?reloadExtendedMagazine:reloadMagazine)->ForReplay(0)->ReplayStereo(context,eyes)))&&ReloadContentsReplay::Replay(context,appearance,eyes);}
+                        if(count&&passed)passed=replayMagazine();
                         first+=count;
                     }while(passed&&count==1);
                 }

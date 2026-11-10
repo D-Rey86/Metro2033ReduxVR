@@ -1,8 +1,13 @@
 # Project status
 
-Updated for the October 21 hands, IK and physical-interactions closeout.
-Current installed build, acceptance limits and rollback are in
-[the integrated release handoff](HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md).
+Current installed build, acceptance limits, cleanup and rollback are in
+[the November 10 miscellaneous-fixes closeout](HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md).
+It covers hurt/focus recovery, stationary/trolley turrets, video protection,
+knife grip, seated/collision/haptics controls, left-handed rendering/equipment
+and reload corrections. Seated and left-handed mode require a restart.
+VR prompts remain an unfinished opt-in prototype; other Quality presets and
+live handedness are deferred. The detailed subsystem lists below describe the
+earlier October 21 integration and must be read with the current closeout.
 
 For detailed subsystem history, exact rejected hypotheses, calibration evolution,
 and shader/native-path evidence, see `DEVELOPMENT_LOG.md`. It is historical and

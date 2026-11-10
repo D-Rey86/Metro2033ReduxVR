@@ -110,7 +110,7 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
         releaseGuard=true;
         grabPreview=grabSaved;InterlockedExchange(&sEquipmentGrabSelected,-1);
         for(auto& r:repeat)r=EquipmentGrab::Repeat{};
-        if(command==2){EquipmentLayout::Layout defaults;
+        if(command==2){const auto defaults=DefaultEquipmentLayout();
             if(SaveEquipmentLayout(defaults)){saved=defaults;InterlockedExchange(&sEquipmentCalibrationStatus,4);
 #if defined(METRO_SHARED_BODY_GRAB)
                 AcquireSRWLockExclusive(&sEquipmentLayoutLock);sEquipmentSavedLayout=sEquipmentLayout=defaults;ReleaseSRWLockExclusive(&sEquipmentLayoutLock);

@@ -216,7 +216,7 @@ static bool SubmitPhysicalMelee(void* player,const PhysicalThrowables::HandFrame
     if(!(sMeleeContactIdentity==holding.identity)){CancelPhysicalMelee();sMeleeContactIdentity=holding.identity;}
     MeleeKnife::Sample sample;sample.time=GetTickCount64();sample.frame=hand.frame;
     float grip[12],model[12],world[12],a[3],z[3];
-    MeleeKnifeGeometry::ReferenceFromItem(unsigned(holding.hand),grip);
+    MeleeKnifeGeometry::ReferenceFromItem(unsigned(holding.hand),grip,holding.reverse);
     NativeVisualReplay::MountMultiply(hand.modelFromReference,grip,model);
     NativeVisualReplay::MountMultiply(hand.worldFromModel,model,world);
     MeleeKnifeGeometry::BladePoints(a,z);

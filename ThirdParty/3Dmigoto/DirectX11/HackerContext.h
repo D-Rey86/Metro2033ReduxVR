@@ -125,6 +125,8 @@ struct MappedResourceInfo {
 // Hierarchy:
 //  HackerContext <- ID3D11DeviceContext1 <- ID3D11DeviceContext <- ID3D11DeviceChild <- IUnknown
 
+#include "ViewmodelRasterParity.h"
+
 class HackerContext : public ID3D11DeviceContext1
 {
 private:
@@ -190,6 +192,7 @@ private:
 	ID3D11GeometryShader *mLighterParticleReparentGS;
 	ID3D11Buffer *mLighterParticleReparentCB;
 	ID3D11RasterizerState *mHandsNoScissorRasterState;
+	ViewmodelRasterParity mWeaponRasterParity, mHandRasterParity;
 	ID3D11RasterizerState *mHandsSavedRasterState;
 	bool mHandsRasterStateSwapped;
 
@@ -313,6 +316,9 @@ private:
 	ID3D11VertexShader *mVideoPanelVS;
 	ID3D11VertexShader *mVideoPanelSavedVS;
 	bool mVideoPanelSwapped;
+	ID3D11ShaderResourceView *GetHurtOverlayAtlas(bool lit, ID3D11GeometryShader **shader);
+	ID3D11GeometryShader *mHurtOverlayGS[2] = {};
+	bool mHurtOverlayShaderAttempted[2] = {};
 
 	// Metro2033ReduxVR: outside gameplay (the diegetic main menu, see
 	// IsLikelyInGameplay), each UI draw already carries its OWN correct

@@ -56,7 +56,8 @@
                     eye.liveTextures[3]=textures[0].Get(baseDevice.Get(),frame,phase,current);
                 }
                 memcpy(instance,lighterParent,sizeof(lighterParent));
-                passed=cameraOK&&lighter->ForReplay(0)->ReplayStereo(context,eyes);
+                passed=cameraOK&&lighter->ForReplay(0)->ReplayStereo(context,eyes,0,0,nullptr,
+                    VRMenu::LeftHandedActive()&&ReversesWinding(instance));
             }
             lighterGate.Complete(permission,passed);
         }

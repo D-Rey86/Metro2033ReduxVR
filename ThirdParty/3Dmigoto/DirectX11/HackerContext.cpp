@@ -64,6 +64,7 @@ static unsigned sLiveSourceCameraFrame=~0u;
 #endif
 #include "FlameParticleProfile.h"
 #include "FlameTrailHistory.h"
+#include "HurtOverlayShader.h"
 
 #include <cmath>
 #include <unordered_set>
@@ -3183,6 +3184,19 @@ static bool BuildJournalScreenMatrix(int eye, const float sourceCB[68], float *c
 			+ adjustViewR[row * 3 + 2] * relT[2] + pageCentre[row] + offset[row];
 	}
 
+	// The book parent reflects the paper, so reverse the glyph layout
+	// around the calibrated page center to keep the print readable.
+	float weapon[12];
+	const bool haveWeaponParent = BuildWeaponAffine(weapon);
+	if (VRMenu::LeftHandedActive() && haveWeaponParent
+		&& NativeVisualReplay::ReversesWinding(weapon)) {
+		for (int row = 0; row < 4; ++row) {
+			float *axis = &rotatedPage[row * 4];
+			axis[3] += 2.f * kJournalCenterX * axis[0];
+			axis[0] = -axis[0];
+		}
+	}
+
 	// BEGIN JOURNAL BOOK PAGE CALIBRATION
 	if (bookAttached)
 		memcpy(sJournalCalibratedBookPage, rotatedPage, sizeof(rotatedPage));
@@ -3191,8 +3205,6 @@ static bool BuildJournalScreenMatrix(int eye, const float sourceCB[68], float *c
 	float parent[16] = {
 		1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
 	};
-	float weapon[12];
-	const bool haveWeaponParent = BuildWeaponAffine(weapon);
 	if (haveWeaponParent) {
 		for (int row = 0; row < 3; ++row)
 			for (int col = 0; col < 4; ++col)
@@ -5750,13 +5762,22 @@ void HackerContext::DrawVRMenu()
 		text(VRMenu::ExpandedVisibilityChangePending() ? "RESTART METRO TO APPLY" : "FIXES EDGE POP IN  MAY LOWER FRAMERATE",-0.61f,ys[6]-0.035f,0.0042f,0.70f,0.52f,0.52f);
 		row(-0.76f,ys[7],0.76f,0.038f); resetAt("RESET PICTURE",ys[7]);
 	} else if(tab==1) {
-		const float ys[6]={0.48f,0.31f,0.14f,-0.03f,-0.20f,-0.43f};
+		const float ys[9]={0.48f,0.36f,0.24f,0.12f,-0.005f,-0.13f,-0.25f,-0.36f,-0.475f};
 		row(-0.76f,ys[0],0.76f,0.042f); text("TURNING",-0.66f,ys[0]+0.012f,0.0058f,0.88f,0.88f,0.88f); buttonAt("SMOOTH",-0.12f,ys[0],0.25f,ms.turning==VRMenu::TurningMode::Smooth,true); buttonAt("SNAP",0.18f,ys[0],0.22f,ms.turning==VRMenu::TurningMode::Snap,true);
 		row(-0.76f,ys[1],0.76f,0.042f); text("SNAP ANGLE",-0.66f,ys[1]+0.012f,0.0058f,0.88f,0.88f,0.88f); const int angles[4]={15,30,45,90}; for(int i=0;i<4;++i){char a[12];sprintf_s(a,"%d DEG",angles[i]);buttonAt(a,-0.08f+i*0.25f,ys[1],0.22f,ms.snapAngle==angles[i],true);}
 		row(-0.76f,ys[2],0.76f,0.038f); checkAt("SWAP ANALOG STICKS",-0.66f,ys[2],ms.swapAnalogSticks,true);
 		row(-0.76f,ys[3],0.76f,0.038f); checkAt("SCOPE FORCED ADS",-0.66f,ys[3],ms.scopeForcedADS,true); text("2X AND 4X SCOPES ONLY",0.20f,ys[3]+0.010f,0.0042f,0.58f,0.60f,0.64f);
 		row(-0.76f,ys[4],0.76f,0.050f); sliderAt("SCOPE SENSITIVITY METERS",-0.66f,ys[4],1.22f,ms.scopeSensitivityMeters,0.01f,0.30f,true);
-		row(-0.76f,ys[5],0.76f,0.038f); resetAt("RESET CONTROLS",ys[5]);
+		row(-0.76f,ys[5],0.76f,0.038f); checkAt("SEATED MODE",-0.66f,ys[5],ms.seatedMode,true);
+		text(VRMenu::SeatedModeChangePending() ? "RESTART METRO TO APPLY" : "BUTTON CROUCH  STICK MOVEMENT",
+			-0.03f,ys[5]+0.01f,0.0042f,0.58f,0.60f,0.64f);
+		row(-0.76f,ys[6],0.76f,0.038f); checkAt("HAND AND WEAPON COLLISION",-0.66f,ys[6],ms.worldCollision,true);
+		row(-0.76f,ys[7],0.76f,0.038f); checkAt("LEFT-HANDED MODE",-0.66f,ys[7],ms.leftHandedMode,true);
+		text(VRMenu::LeftHandedActive() ? "ACTIVE  LEFT HAND" : "ACTIVE  RIGHT HAND",
+			-0.03f,ys[7]+0.01f,0.0042f,0.58f,0.60f,0.64f);
+		if (VRMenu::LeftHandedChangePending())
+			text("RESTART METRO TO SWITCH",-0.03f,ys[7]-0.025f,0.0042f,0.70f,0.65f,0.52f);
+		row(-0.76f,ys[8],0.76f,0.038f); resetAt("RESET CONTROLS",ys[8]);
 	} else if(tab==2) {
 		const float ys[6]={0.48f,0.31f,0.14f,-0.03f,-0.20f,-0.43f};
 		row(-0.76f,ys[0],0.76f,0.045f); checkAt("RETICLE",-0.66f,ys[0],ms.reticleEnabled,true);
@@ -5792,7 +5813,9 @@ void HackerContext::DrawVRMenu()
 #if defined(METRO_SHARED_BODY_GRAB)
         const char* destinations[]={"KEEP CURRENT MOUNT","BODY","LEFT ARM","RIGHT ARM"};
         text("PLACE ON",-0.66f,ys[7]+0.012f,0.0052f,0.88f,0.88f,0.88f);
-        buttonAt(destinations[VRPose::EquipmentPlacementDestination()%4],-0.20f,ys[7],0.86f,false,true);
+        unsigned destination=VRPose::EquipmentPlacementDestination()%4;
+        if(destination>=2&&VRMenu::LeftHandedActive())destination^=1;
+        buttonAt(destinations[destination],-0.20f,ys[7],0.86f,false,true);
 #endif
         row(-0.76f,ys[8],0.76f,0.038f); buttonAt("RESET BODY SETTINGS",-0.31f,ys[8],0.62f,false,true);
 #else
@@ -6326,6 +6349,21 @@ static bool BuildWeaponAffine(float M[12])
 		&& BuildWeaponAffineFromParams(M, sWeaponParams);
 }
 
+static bool IsMirroredMuzzle(const float weapon[12])
+{
+	return VRMenu::LeftHandedActive() && NativeVisualReplay::ReversesWinding(weapon);
+}
+
+static void BuildMuzzleEyeView(const float weapon[12], const float view[12],
+	const float correction[12], float out[12])
+{
+	// The viewmodel is projected as P * C * M * native. Applying M to
+	// C * native directly also reflects the eye separation in left-handed mode.
+	if (IsMirroredMuzzle(weapon) && LaserAttachmentSpace::Rebuild(correction, weapon, view, out))
+		return;
+	VRPose::Multiply3x4Affine(weapon, view, out);
+}
+
 static bool RebuildFlamethrowerStream(ID3D11DeviceContext1 *context, UINT64 vsHash, UINT64 psHash, UINT instances, UINT firstInstance);
 static void RestoreFlamethrowerStream(ID3D11DeviceContext1 *context);
 
@@ -6386,7 +6424,7 @@ void HackerContext::BeginFlashParticleCB(UINT indexCount, UINT instanceCount, UI
 	float cb[52];
 	memset(cb, 0, sizeof(cb));
 	float newWV[12];
-	VRPose::Multiply3x4Affine(M, G->vrCachedView3x4, newWV);
+	BuildMuzzleEyeView(M, G->vrCachedView3x4, G->vrViewCorrection3x4, newWV);
 	memcpy(&cb[24], newWV, sizeof(newWV));
 	VRPose::Multiply4x4Affine3x4(G->vrCachedProjection4x4, newWV, &cb[36]);
 
@@ -6630,7 +6668,7 @@ void HackerContext::BeginMuzzleFlashCB(UINT indexCount)
 		// adding an eye offset here belonged to the older per-eye weapon path and
 		// would now introduce one rather than remove one.
 		if (BuildWeaponAffine(M))
-			VRPose::Multiply3x4Affine(M, view, mv);
+			BuildMuzzleEyeView(M, view, G->vrViewCorrection3x4, mv);
 		else
 			memcpy(mv, view, sizeof(mv));
 	} else {
@@ -8230,6 +8268,9 @@ STDMETHODIMP_(ULONG) HackerContext::Release(THIS)
 		// Device children this context created; left alive they would also
 		// keep a replaced device alive.
 		ReleaseUILayerResources();
+		for (auto *shader : mHurtOverlayGS)
+			if (shader)
+				shader->Release();
 		delete this;
 		return 0L;
 	}
@@ -11418,7 +11459,15 @@ void HackerContext::PatchMappedVRObjectData(void *mappedData)
 			&& (d <= kFlashParticleRadius) && BuildWeaponAffine(M);
 		if (folded) {
 			float tmp[12];
-			VRPose::Multiply3x4Affine(M, newWV, tmp);
+			if (IsMirroredMuzzle(M)) {
+				const float *correction = G->vrCurrentEye == 1
+					? sEye1ViewCorrection3x4 : G->vrViewCorrection3x4;
+				float nativeAttached[12];
+				VRPose::Multiply3x4Affine(M, metroWV, nativeAttached);
+				VRPose::Multiply3x4Affine(correction, nativeAttached, tmp);
+			} else {
+				VRPose::Multiply3x4Affine(M, newWV, tmp);
+			}
 			memcpy(newWV, tmp, sizeof(tmp));
 			sLastObjectWeaponFolded = true;
 
@@ -14487,11 +14536,13 @@ void HackerContext::PatchForBothEyes(TrackedVRSlot &tracked)
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 	if(tracked.slot==1){
         sLiveSourceCameraFrame=G->frame_no;
-        if(tracked.eye1PSBytes.size()==tracked.byteWidth)
-            sEquipmentCamera.Capture(G->frame_no,StereoTwin::gViewGeneration,tracked.buffer,
-                sLastCameraWriteWasMainPerspective,raw.data(),tracked.byteWidth,
-                tracked.eye0Bytes.data(),tracked.eye1Bytes.data(),tracked.eye1PSBytes.data(),
-                G->vrViewCorrection3x4);
+        // When the twin PS buffer is already bound, its current bytes were
+        // uploaded from scratch above. The lazy PS cache still holds an older
+        // camera and must not be used for the equipment replay.
+        sEquipmentCamera.Capture(G->frame_no,StereoTwin::gViewGeneration,tracked.buffer,
+            sLastCameraWriteWasMainPerspective,raw.data(),tracked.byteWidth,
+            tracked.eye0Bytes.data(),tracked.eye1Bytes.data(),scratch.data(),
+            G->vrViewCorrection3x4);
     }
 #endif
 
@@ -15094,6 +15145,8 @@ static void ReleaseScenePatchDeviceObjects();
 
 void ResetVRDeviceState(bool deviceReplaced)
 {
+	InvalidateVRSceneResolution();
+
 	// The high-resolution outputs keep their own COM references, so clearing
 	// StereoTwin's maps alone leaves them alive but without a right-eye route
 	// for late UI draws. Recreate/re-register them on the next scene capture.
@@ -15354,8 +15407,8 @@ void HackerContext::FlushSecondEye()
 					float weaponAffine[12], weaponView[12];
 					if (shotActive && BuildWeaponAffine(weaponAffine)) {
 						float *floats = (float *)m.pData;
-						VRPose::Multiply3x4Affine(weaponAffine,
-							sEye1View3x4, weaponView);
+						BuildMuzzleEyeView(weaponAffine, sEye1View3x4,
+							sEye1ViewCorrection3x4, weaponView);
 						memcpy(&floats[24], weaponView, sizeof(weaponView));
 						VRPose::Multiply4x4Affine3x4(sEye1Projection4x4,
 							weaponView, &floats[36]);
@@ -15384,7 +15437,7 @@ void HackerContext::FlushSecondEye()
 							float weaponView[12];
 							float weaponAffine[12];
 							if (BuildWeaponAffine(weaponAffine))
-								VRPose::Multiply3x4Affine(weaponAffine, sEye1View3x4, weaponView);
+								BuildMuzzleEyeView(weaponAffine, sEye1View3x4, sEye1ViewCorrection3x4, weaponView);
 							else
 								memcpy(weaponView, sEye1View3x4, sizeof(weaponView));
 							memcpy(&floats[0], weaponView, sizeof(weaponView));
@@ -16073,8 +16126,26 @@ bool HackerContext::BeginTwinPass(bool instanced)
 		}
 	}
 
-	static const bool kFixTwinPassEye1Decal = true;
-	if (kFixTwinPassEye1Decal && mFlashCBSwapped) {
+	// The private muzzle buffers bypass the tracked native slots. Bind the
+	// matching eye's matrices after those slots have been switched.
+	float muzzleWeapon[12];
+	const bool mirroredMuzzle = VRMenu::LeftHandedActive()
+		&& (mParticleCBSwapped || (mFlashCBSwapped && !mFlashCBIsDecal))
+		&& BuildWeaponAffine(muzzleWeapon) && IsMirroredMuzzle(muzzleWeapon);
+	if (mirroredMuzzle && mParticleCBSwapped) {
+		float cb[52] = {};
+		BuildMuzzleEyeView(muzzleWeapon, sEye1View3x4, sEye1ViewCorrection3x4, &cb[24]);
+		VRPose::Multiply4x4Affine3x4(sEye1Projection4x4, &cb[24], &cb[36]);
+		mOrigContext1->UpdateSubresource(mParticleCB, 0, NULL, cb, 0, 0);
+		mOrigContext1->VSSetConstantBuffers(0, 1, &mParticleCB);
+	}
+	if (mirroredMuzzle && mFlashCBSwapped && !mFlashCBIsDecal) {
+		float cb[88] = {};
+		BuildMuzzleEyeView(muzzleWeapon, sEye1View3x4, sEye1ViewCorrection3x4, cb);
+		VRPose::Multiply4x4Affine3x4(sEye1Projection4x4, cb, &cb[56]);
+		mOrigContext1->UpdateSubresource(mFlashCB, 0, NULL, cb, 0, 0);
+		mOrigContext1->VSSetConstantBuffers(1, 1, &mFlashCB);
+	} else if (mFlashCBSwapped) {
 		FastShaderHash si = FastLookupShaderHash(mCurrentVertexShaderHandle);
 		if (si != G->mShaders.end() && si->second == kMuzzleFlashVS) {
 			float cb[88];
@@ -16328,7 +16399,7 @@ public:
     WorldViewmodelDepth(ID3D11DeviceContext1* context,bool single){
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
         if(single&&IsViewmodelPass()&&sRSViewportCount==1&&sCurrentDSV
-            &&VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)&&VRPose::IsWorldCollisionEnabled()){
+            &&VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)&&VRPose::UseTrackedViewmodelWorldDepth()){
             context_=context;native_=sRSViewport;sRSViewport.MinDepth=0;sRSViewport.MaxDepth=1;
             context_->RSSetViewports(1,&sRSViewport);
         }
@@ -17124,6 +17195,7 @@ static bool MatchesCapturedHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classifying,
 	bool leftHand, bool rightHandOnly, unsigned chargerHandProfile)
 {
+    bool mirroredWeapon=false;
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     float worldHandBounds[6]={},worldHandReference[12]={};bool worldHandReady=false;
     unsigned worldHandFamily=indexCount==12132?0u:indexCount==21762?1u:indexCount==17784?2u:indexCount==21252?3u:~0u;
@@ -17348,6 +17420,8 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 			float ctrl[3] = { 0, 0, 0 };
 			float chargerPalm[3] = {};
 			bool chargerPalmValid = false;
+			float chargerReflectionPivot=0.f;
+			bool chargerReflectionPivotValid=false;
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
             float controllerHandModelGrip[12] = {};
             bool controllerHandModelGripValid = false;
@@ -17593,6 +17667,10 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 								LateVisibleChargerRightPalm(reinterpret_cast<const float*>(boneBytes), chargerPalm);
 								chargerPalmValid = true;
 							}
+							if (chargerRightHand) {
+								chargerReflectionPivot=chargerPalmValid?chargerPalm[0]:liveCentre[0];
+								chargerReflectionPivotValid=true;
+							}
 #if defined(METRO_SHARED_BODY_GRAB)
                             if(!chargerRightHand&&(indexCount==12132||indexCount==21762||indexCount==21252
                                 ||(indexCount==17784&&sLateVisibleFreeRightFrame==G->frame_no))){
@@ -17792,6 +17870,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                     NativeVisualReplay::MountMultiply(correction,legacy,affine);mounted=true;
                 }
                 if(mounted){
+                    mirroredWeapon=VRMenu::LeftHandedActive()&&NativeVisualReplay::ReversesWinding(affine);
 #if defined(METRO_MANUAL_RELOAD)
                     // Publish the exact already-computed C25 result. The reload
                     // guide must not recalculate controller placement or queries.
@@ -17830,6 +17909,31 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 			else
 				mOrigContext1->CopySubresourceRegion(priv, 0, 0, 0, 0,
 					sPendingWeaponVB, 0, &box);
+			if (!leftHand && !rightHandOnly && !watchMesh && IsViewmodelPass()
+				&& VRMenu::LeftHandedActive() && VRPose::IsJournalPresented()) {
+				bool journalMounted=false;
+#if defined(METRO_IK_ARMS) && defined(METRO_CONTROLLER_GRIP_HANDS)
+				// Metro submits the cover, compass, page and hand as separate
+				// viewmodel meshes. Keep every dominant journal draw on one mount.
+				float affine[12];
+				if(NativeWeaponPalmRender::JournalPlacement(mOrigContext1,weaponScale,affine,D,
+					absolutePlacement?ctrl:nullptr)){
+					float* rows[]={p.d0,p.d1,p.d2};
+					for(unsigned r=0;r<3;++r){
+						memcpy(rows[r],affine+r*4,3*sizeof(float));
+						p.rotPivot[r]=0;p.translate[r]=affine[r*4+3];
+					}
+					p.rotPivot[3]=1.f;
+					journalMounted=true;
+				}
+#endif
+				if(!journalMounted){
+					p.d0[0] = -p.d0[0];
+					p.d1[0] = -p.d1[0];
+					p.d2[0] = -p.d2[0];
+				}
+				mirroredWeapon = true;
+			}
 			WeaponParams dispatchParams = p;
 			sWeaponFirstEyeCorrectionValid = G->vrCachedViewValid;
 			if (sWeaponFirstEyeCorrectionValid) {
@@ -18080,18 +18184,23 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 								+ D[r * 3 + 1] * pivot[1]
 								+ D[r * 3 + 2] * pivot[2]);
 					}
+					if (VRMenu::LeftHandedActive() && !VRPose::ScriptedHandPerformanceActive()
+						&& (chargerRightHand || !VRPose::IsJournalPresented()))
+						NativeVisualReplay::ReflectLocalX(modernInst,
+							chargerReflectionPivotValid?chargerReflectionPivot:pivot[0]);
 				} else {
 					ApplyWeaponParamsCPU(modernInst, dispatchParams);
 				}
 #if defined(METRO_GAS_MASK_VISUAL)
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
                 if (rightHandOnly && controllerHandModelGripValid
-                    && !VRMenu::GetSettings().gamepadMode && !VRMenu::GetSettings().leftHandedMode) {
+                    && !VRMenu::GetSettings().gamepadMode) {
                     float headGrip[12], headParent[12], identity[12] = {1,0,0,0,0,1,0,0,0,0,1,0};
                     if (sWeaponFirstEyeCorrectionValid
                         && VRPose::GetControllerHandModelPoseHeadRelative(false, headGrip)
                         && ControllerHandMount::HeadParent(headGrip, controllerHandModelGrip,
-                            VRPose::GetTrackingWorldScale(), weaponScale, headParent)) {
+                            VRPose::GetTrackingWorldScale(), weaponScale, headParent,
+                            VRMenu::LeftHandedActive())) {
                         // Same head/first-eye chart as the existing equipment
                         // publisher. Material row four remains native payload.
                         if(NativeVisualReplay::ComposeHeadCenteredMount(headParent,
@@ -18101,7 +18210,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                 }
 #endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-                if(rightHandOnly&&worldHandReady&&sWeaponFirstEyeCorrectionValid){
+                if(rightHandOnly&&worldHandReady&&sWeaponFirstEyeCorrectionValid&&!VRPose::MountedTurretHandHeld(false)){
                     float eyeFromModel[12],delta[12],inverse[12];
                     NativeVisualReplay::MountMultiply(sWeaponFirstEyeCorrection,modernInst,eyeFromModel);
                     if(VRPose::ConstrainWorldHandInEyeChart(false,eyeFromModel,worldHandBounds,
@@ -18110,6 +18219,12 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                         NativeVisualReplay::MountMultiply(inverse,eyeFromModel,modernInst);
                 }
 #endif
+                if(rightHandOnly&&sWeaponFirstEyeCorrectionValid){
+                    float parent[12],inverse[12];
+                    if(VRPose::ApplyMountedTurretHandPose(worldHandFamily,false,nullptr,0,parent)
+                        &&NativeVisualReplay::MountInverse(sWeaponFirstEyeCorrection,inverse))
+                        NativeVisualReplay::MountMultiply(inverse,parent,modernInst);
+                }
                 if(manualReloadRigidReady){
                     // Bigun joints and the Tikhar tube follow this draw's mount.
                     // A zero matrix hides the geometry in either representation.
@@ -18160,6 +18275,9 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 				}
 				sWeaponRedispatchSource = NULL;
 				sWeaponRedispatchSourceIsWholeBuffer = false;
+				if (mirroredWeapon || (VRMenu::LeftHandedActive() &&
+					NativeVisualReplay::ReversesWinding(modernInst)))
+					mWeaponRasterParity.Begin(mOrigContext1,mOrigDevice1,mCurrentHullShaderHandle);
 				return true;
 			}
 			mOrigContext1->UpdateSubresource(params, 0, NULL,
@@ -18215,6 +18333,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 			}
 			sWeaponRedispatchSource = NULL;
 			sWeaponRedispatchSourceIsWholeBuffer = false;
+			if (mirroredWeapon) mWeaponRasterParity.Begin(mOrigContext1,mOrigDevice1,mCurrentHullShaderHandle);
 
 			// The boundary capture is complete. Classification no longer gates the
 			// GPU path and the pivot is a fixed origin, so no CPU readback is needed.
@@ -19105,6 +19224,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 
 void HackerContext::RestoreWeaponInstanceBuffer()
 {
+	mWeaponRasterParity.End(mOrigContext1);
 	if (sPendingWeaponVB) {
 		ID3D11Buffer *bufs[1] = { sPendingWeaponVB };
 		mOrigContext1->IASetVertexBuffers(1, 1, bufs, &sPendingWeaponStride, &sPendingWeaponOffset);
@@ -21876,7 +21996,7 @@ static bool GetEquipmentDepthRange(unsigned frame,unsigned long long generation,
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     // Stored and held rigid items share the hands' ordinary world depth.
     // The native foreground observation remains untouched for excluded modes.
-    if(VRPose::IsWorldCollisionEnabled()){lo=0;hi=1;return true;}
+    if(VRPose::UseTrackedViewmodelWorldDepth()){lo=0;hi=1;return true;}
 #endif
     return sEquipmentDepthRange.Get(frame,generation,lo,hi);
 }
@@ -23169,7 +23289,7 @@ static bool ApplyFreeHandFingerPose(bool left,float*palette,size_t count,bool ex
 #if defined(METRO_PHYSICAL_THROWABLES)
     // Load the two measured holding profiles while this hand is still free.
     // Initialize is a constant-time cached readiness check after the first call.
-    static HandArticulation::Runtime held[2][2][2];
+    static HandArticulation::Runtime held[2][2][3];
     static const wchar_t* paths[2][2][2]={
         {{L"VisualGestures/held-throwable-hands/knife-normal-left.rig",L"VisualGestures/held-throwable-hands/regular-normal-left.rig"},
          {L"VisualGestures/held-throwable-hands/knife-normal-right.rig",L"VisualGestures/held-throwable-hands/regular-normal-right.rig"}},
@@ -23177,6 +23297,9 @@ static bool ApplyFreeHandFingerPose(bool left,float*palette,size_t count,bool ex
          {L"VisualGestures/held-throwable-hands/knife-late-right.rig",L"VisualGestures/held-throwable-hands/regular-late-right.rig"}}};
     auto& holding=held[lateVisible?1:0][left?0:1];unsigned mask=0;
     for(unsigned i=0;i<2;++i)if(holding[i].Initialize(paths[lateVisible?1:0][left?0:1][i],palm,first))mask|=1u<<i;
+    const bool meleeReady=holding[2].InitializeHolding(paths[lateVisible?1:0][left?0:1][0],palm,first,
+        MeleeKnifeGeometry::HoldingJointCurls(left?0:1,lateVisible),
+        MeleeKnifeGeometry::HoldingThumbRotation(left?0:1,lateVisible));
     // The three native grenade bodies share the geometry-qualified holding
     // profile. Each still uses its own exact mesh origin, stock and native type.
     mask=BodyThrowableHeldGeometry::AvailableItems(mask);
@@ -23187,6 +23310,9 @@ static bool ApplyFreeHandFingerPose(bool left,float*palette,size_t count,bool ex
         const float pressure=curls[2];curls[0]=1;
         for(unsigned i=1;i<5;++i)curls[i]=pressure;
         selected=&holding[BodyThrowableHeldGeometry::GripProfile(item)];
+        if(VRPose::GetMeleeHoldingProfile(left)){
+            if(!meleeReady)return false;selected=&holding[2];for(float& curl:curls)curl=1;
+        }
         preserveClosed=false;
     }
 #endif
@@ -23347,6 +23473,13 @@ bool HackerContext::BeginRightHandBonePalette(bool postClothingSkeleton,bool lat
     // an intentional pose override must retain the prior native late route.
     if((lateVisibleSkeleton||openingSkeleton)&&paletteData!=articulatedPalette){source->Release();return false;}
 #endif
+    float turretPalette[ARRAYSIZE(kEmbeddedRightHandPoseBits)];
+    if(VRPose::MountedTurretHandHeld(false)){
+        memcpy(turretPalette,paletteData,sizeof(turretPalette));
+        const unsigned family=openingSkeleton?3u:lateVisibleSkeleton?2u:postClothingSkeleton?1u:0u;
+        if(VRPose::ApplyMountedTurretHandPose(family,false,turretPalette,ARRAYSIZE(turretPalette),nullptr))
+            paletteData=turretPalette;
+    }
 	mOrigContext1->UpdateSubresource(mLeftHandBonesCB, 0, NULL,
 		paletteData, 0, 0);
 	MirrorUploadedBonePalette(mLeftHandBonesCB, paletteData);
@@ -23549,7 +23682,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 	// Keep the watch reference, calibration, and every other skeleton unchanged.
 	// Scripted full-arm draws bypass this function; retain a guard here as well.
 	if (prologueSkeleton && VRPose::IsGameplayModeActive()
-		&& (!VRPose::ScriptedHandPerformanceActive() || VRPose::NativeUnarmedControllerHands())) {
+		&& (!VRPose::ScriptedHandPerformanceActive() || VRPose::NativeUnarmedControllerHands() || VRPose::MountedTurretControllerHandsActive())) {
 		static_assert(ARRAYSIZE(prologueLeftBones)
 			== ARRAYSIZE(kEmbeddedPrologueLeftBoneRows), "Prologue pose bone count");
 		for (unsigned bone = 0; bone < ARRAYSIZE(prologueLeftBones); ++bone)
@@ -23910,15 +24043,21 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
     // settlement gate, so missing components/unsupported palettes retain the
     // exact previous fallback behavior.
     float absoluteGripHand[12], absoluteModelGrip[12], absoluteHeadGrip[12];
-    const bool haveAbsoluteGripHand=!prologueSkeleton && !lateGameSkeleton
-        && !VRPose::IsChargerVisualActive() && !VRPose::IsJournalPresented()
-        && !VRMenu::GetSettings().gamepadMode && !VRMenu::GetSettings().leftHandedMode
+    const bool openingTrackedPalm=prologueSkeleton&&VRMenu::LeftHandedActive()
+        &&!VRPose::ScriptedHandPerformanceActive();
+    const bool haveAbsoluteGripHand=(!prologueSkeleton||openingTrackedPalm) && !lateGameSkeleton
+        // Left-handed equipment retains this same tracked palm. Switching to
+        // startup calibration for the charger or journal rotates the submitted
+        // support hand and its rigid children with a stationary controller.
+        && (VRMenu::LeftHandedActive() || !VRPose::IsChargerVisualActive())
+        && (VRMenu::LeftHandedActive() || !VRPose::IsJournalPresented())
+        && !VRMenu::GetSettings().gamepadMode
         && G->vrCachedViewValid
         && ControllerHandMount::ModelFromGrip(palette.data(),unsigned(palette.size()),
-            lateVisibleSkeleton?57u:51u,true,absoluteModelGrip)
+            prologueSkeleton?54u:lateVisibleSkeleton?57u:51u,true,absoluteModelGrip)
         && VRPose::GetControllerHandModelPoseHeadRelative(true,absoluteHeadGrip)
         && ControllerHandMount::HeadParent(absoluteHeadGrip,absoluteModelGrip,
-            VRPose::GetTrackingWorldScale(),1.f,absoluteGripHand);
+            VRPose::GetTrackingWorldScale(),1.f,absoluteGripHand,VRMenu::LeftHandedActive());
 #endif
 	if (nativeValid && submittedValid && ((haveControllerD && haveControllerDelta)
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
@@ -24292,13 +24431,27 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
                 const unsigned family=collisionFamily<4?collisionFamily:prologueSkeleton?3u:lateVisibleSkeleton?2u:0u;
                 float bounds[6],delta[12];
+                const bool turretHandAttached=VRPose::ApplyMountedTurretHandPose(family,true,
+                    palette.data(),unsigned(palette.size()),desiredInstance);
+                if(turretHandAttached){
+                    evaluatePalettePoint(palette,wristCoeffs,wristCoeffCount,wristPoint);
+                    ControllerHandMount::WristChildParent(desiredInstance,wristPoint,
+                        watchWristReference[skeletonIndex],desiredWatchInstance);
+                }
+                if(!turretHandAttached&&VRMenu::LeftHandedActive()
+                    &&!VRPose::ScriptedHandPerformanceActive()
+                    &&!NativeVisualReplay::ReversesWinding(desiredInstance)){
+                    NativeVisualReplay::ReflectLocalX(desiredInstance,wristPoint[0]);
+                    ControllerHandMount::WristChildParent(desiredInstance,wristPoint,
+                        watchWristReference[skeletonIndex],desiredWatchInstance);
+                }
 #if defined(METRO_MANUAL_RELOAD)
                 VRPose::NoteManualReloadHand(desiredInstance,prologueSkeleton);
                 memcpy(manualReloadRawHand,desiredInstance,sizeof(manualReloadRawHand));
                 manualReloadGuided=VRPose::ConstrainManualReloadHand(desiredInstance,desiredWatchInstance,prologueSkeleton);
 #endif
 #if defined(METRO_WEAPON_HOLSTER)
-                if (VRPose::HasNativeSupportHand(family)
+                if (!turretHandAttached && VRPose::HasNativeSupportHand(family)
 #if defined(METRO_MANUAL_RELOAD)
                     && !manualReloadGuided
 #endif
@@ -24322,7 +24475,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 #if defined(METRO_WEAPON_HOLSTER)
                     !weaponSupportAttached &&
 #endif
-                    VRPose::GetWorldHandBounds(family,true,palette.data(),unsigned(palette.size()),bounds)
+                    !turretHandAttached && VRPose::GetWorldHandBounds(family,true,palette.data(),unsigned(palette.size()),bounds)
                     &&VRPose::ConstrainWorldHandInEyeChart(true,desiredInstance,bounds,HealingVisual::ModelFromGrip(),family,delta)){
                     float correctedWatch[12];NativeVisualReplay::MountMultiply(delta,desiredWatchInstance,correctedWatch);
                     memcpy(desiredWatchInstance,correctedWatch,sizeof(correctedWatch));
@@ -24546,6 +24699,8 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 				mLeftHandBonesSavedCB = source;
 				mOrigContext1->VSSetConstantBuffers(8, 1, &mLeftHandBonesCB);
 				mLeftHandBonesSwapped = true;
+				if (VRMenu::LeftHandedActive() && NativeVisualReplay::ReversesWinding(rigidInstance))
+					mHandRasterParity.Begin(mOrigContext1,mOrigDevice1,mCurrentHullShaderHandle);
 				return true;
 			}
 		}
@@ -24618,6 +24773,8 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 	mLeftHandBonesSavedCB = source;
 	mOrigContext1->VSSetConstantBuffers(8, 1, &mLeftHandBonesCB);
 	mLeftHandBonesSwapped = true;
+	if (VRMenu::LeftHandedActive() && NativeVisualReplay::ReversesWinding(correction))
+	mHandRasterParity.Begin(mOrigContext1,mOrigDevice1,mCurrentHullShaderHandle);
 	return true;
 }
 
@@ -24771,6 +24928,11 @@ bool HackerContext::SubstituteLeftHandCompletedInstance(UINT indexCount,
         ArmGeometry06::MountWatchOnForearm(finalWatch,true);
     }
 #endif
+	if (VRMenu::LeftHandedActive() && NativeVisualReplay::ReversesWinding(finalWatch)) {
+		// Keep the casing centre and face normal from the mirrored wrist.
+		// Restore the local lateral axis so the dial and digits read normally.
+		NativeVisualReplay::ReflectLocalX(finalWatch);
+	}
 	if (survivalAnalog) {
 		if (primaryAnchor) {
 			memcpy(sFinalSurvivalWatchInstance, finalWatch,
@@ -26311,6 +26473,7 @@ static bool BuildWristWatchScreenMatrix(int eye,
 
 void HackerContext::EndLeftHandBonePalette()
 {
+	mHandRasterParity.End(mOrigContext1);
 #if defined(METRO_MANUAL_RELOAD)
     if(mReloadReceiverSavedIB){mOrigContext1->IASetIndexBuffer(mReloadReceiverSavedIB,mReloadReceiverSavedFormat,mReloadReceiverSavedOffset);mReloadReceiverSavedIB->Release();mReloadReceiverSavedIB=nullptr;}
 #endif
@@ -26369,7 +26532,7 @@ bool HackerContext::BeginPneumaticPumpPalette(UINT indexCount,unsigned eye,UINT 
         if(native&&vertex!=G->mShaders.end()&&pixel!=G->mShaders.end()){
             float live[16];memcpy(live,native,sizeof(live));
             const int source=VRPose::ObserveBigunReloadRigid(PackedWeaponDrawRange(indexCount,startIndex,baseVertex),eye,vertex->second,pixel->second,live);
-            if(source>=0)ReloadContentsReplay::CaptureBigun(mOrigContext1,eye,unsigned(source));
+            if(source>=0)ReloadContentsReplay::CaptureBigun(mOrigContext1,mWeaponRasterParity,eye,unsigned(source));
         }
         return false;
     }
@@ -26391,7 +26554,7 @@ bool HackerContext::BeginPneumaticPumpPalette(UINT indexCount,unsigned eye,UINT 
             if(native){float live[16];memcpy(live,native,sizeof(live));
                 if(dupletBarrelCandidate)VRPose::PrepareDupletBarrelRigid(PackedWeaponDrawRange(indexCount,startIndex,baseVertex),eye,manualVertex,manualPixel,live,nullptr);
                 else VRPose::ObserveManualReloadRigid(indexCount,eye,manualVertex,manualPixel,live);
-                if(indexCount==612||indexCount==1188||indexCount==48)ReloadContentsReplay::Capture(mOrigContext1,indexCount,eye,startIndex,baseVertex,startInstance,manualVertex,manualPixel);}
+                if(indexCount==612||indexCount==1188||indexCount==48)ReloadContentsReplay::Capture(mOrigContext1,mWeaponRasterParity,indexCount,eye,startIndex,baseVertex,startInstance,manualVertex,manualPixel);}
             return false;
         }
     }
@@ -26432,7 +26595,7 @@ bool HackerContext::BeginPneumaticPumpPalette(UINT indexCount,unsigned eye,UINT 
             eye,manualVertex,manualPixel,palette.data(),unsigned(palette.size()),live,parent);
         else prepared=VRPose::PrepareManualReloadPalette(PackedWeaponDrawRange(indexCount,startIndex,baseVertex),
             eye,manualVertex,manualPixel,palette.data(),unsigned(palette.size()),live,parent);
-        ReloadContentsReplay::Capture(mOrigContext1,indexCount,eye,startIndex,baseVertex,startInstance,manualVertex,manualPixel);
+        ReloadContentsReplay::Capture(mOrigContext1,mWeaponRasterParity,indexCount,eye,startIndex,baseVertex,startInstance,manualVertex,manualPixel);
     }else
 #endif
     prepared=VRPose::PreparePneumaticPumpPalette(indexCount,palette.data(),unsigned(palette.size()),headParent);
@@ -26537,6 +26700,51 @@ void HackerContext::EndADSFrozenHandPalette()
 		mADSFrozenHandsSavedCB = NULL;
 	}
 	mADSFrozenHandsSwapped = false;
+}
+
+ID3D11ShaderResourceView *HackerContext::GetHurtOverlayAtlas(bool lit,
+	ID3D11GeometryShader **shader)
+{
+	ID3D11ShaderResourceView *atlas = nullptr;
+	mOrigContext1->PSGetShaderResources(0, 1, &atlas);
+	if (!atlas)
+		return nullptr;
+	D3D11_SHADER_RESOURCE_VIEW_DESC desc = {};
+	atlas->GetDesc(&desc);
+	if (desc.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE2D
+		|| desc.Format != DXGI_FORMAT_BC3_UNORM) {
+		atlas->Release();
+		return nullptr;
+	}
+
+	const unsigned variant = lit ? 1 : 0;
+	if (!mHurtOverlayShaderAttempted[variant]) {
+		mHurtOverlayShaderAttempted[variant] = true;
+		ID3D11Device *device = nullptr;
+		mOrigContext1->GetDevice(&device);
+		UINT support = 0;
+		ID3DBlob *code = nullptr;
+		const D3D_SHADER_MACRO defines[] = {
+			{ "METRO_HURT_LIT", lit ? "1" : "0" }, { nullptr, nullptr }
+		};
+		if (device && SUCCEEDED(device->CheckFormatSupport(desc.Format, &support))
+			&& (support & D3D11_FORMAT_SUPPORT_SHADER_LOAD)
+			&& SUCCEEDED(D3DCompile(kHurtOverlayGS, sizeof(kHurtOverlayGS) - 1,
+				"hurt_overlay", defines, nullptr, "main", "gs_5_0",
+				D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, nullptr))) {
+			device->CreateGeometryShader(code->GetBufferPointer(),
+				code->GetBufferSize(), nullptr, &mHurtOverlayGS[variant]);
+		}
+		if (code)
+			code->Release();
+		if (device)
+			device->Release();
+	}
+	*shader = mHurtOverlayGS[variant];
+	if (*shader)
+		return atlas;
+	atlas->Release();
+	return nullptr;
 }
 
 STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
@@ -27277,7 +27485,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		// The opening/prologue family is a complete 21,252-index animated
 		// arm-and-hand mesh. During authored ownership it must remain whole;
 		// the ordinary VR path below deliberately splits off its sleeves.
-		const bool unarmedControllerHands = VRPose::NativeUnarmedControllerHands();
+		const bool unarmedControllerHands = VRPose::NativeUnarmedControllerHands() || VRPose::MountedTurretControllerHandsActive();
 		if (VRPose::ScriptedHandPerformanceActive() && !unarmedControllerHands) {
 			RestoreEye0IfNeeded();
 			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
@@ -27385,6 +27593,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
             if(openingSleeve)ArmCombined::DrawSleeves(mOrigContext1,StartIndexLocation,BaseVertexLocation,0,StartInstanceLocation);
             if(openingSaved){mOrigContext1->VSSetConstantBuffers(8,1,&openingSaved);openingSaved->Release();}
 #endif
+			const bool reflectedLeft = mHandRasterParity.Active();
 			if (wristLockedLeft)
 				EndLeftHandBonePalette();
 			if (BeginTwinPass(true)) {
@@ -27396,6 +27605,8 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 					mOrigContext1->RSGetState(&eye1SavedRaster);
 					if (mHandsNoScissorRasterState)
 						mOrigContext1->RSSetState(mHandsNoScissorRasterState);
+					if (reflectedLeft)
+						mHandRasterParity.Begin(mOrigContext1,mOrigDevice1,mCurrentHullShaderHandle);
 				}
 #if defined(METRO_IK_ARMS)
                 ID3D11Buffer* openingEye1Saved=nullptr;
@@ -27410,6 +27621,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
                 if(openingEye1Saved){mOrigContext1->VSSetConstantBuffers(8,1,&openingEye1Saved);openingEye1Saved->Release();}
 #endif
 				if (wristLockedLeft) {
+					mHandRasterParity.End(mOrigContext1);
 					mOrigContext1->VSSetConstantBuffers(8, 1, &eye1SavedBones);
 					mOrigContext1->RSSetState(eye1SavedRaster);
 					if (eye1SavedBones) eye1SavedBones->Release();
@@ -27458,9 +27670,9 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	// weapon slots owns the captured authored hand assembly independently of
 	// camera look. Preserve the exact late mesh too during that positive state;
 	// ordinary late-game effects retain the verified controller split below.
-	const bool preserveNativeViewmodel = VRPose::NativeScriptedHandAssemblyActive()
+	const bool preserveNativeViewmodel = !VRPose::MountedTurretControllerHandsActive() && (VRPose::NativeScriptedHandAssemblyActive()
 		|| (!lateGameVisibleArms
-			&& (nativeViewmodelActive || scriptedHandsOwnGenericViewmodel));
+			&& (nativeViewmodelActive || scriptedHandsOwnGenericViewmodel)));
 	if (preserveNativeViewmodel
 		&& InstanceCount == 1
 		&& VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)
@@ -27833,6 +28045,9 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		if (VRPose::IsGameplayModeActive() && exactSolidLighter
 			&& SubstituteLeftHandLighterInstance(lighterVariant)) {
 			RestoreEye0IfNeeded();
+			if (VRMenu::LeftHandedActive()
+				&& NativeVisualReplay::ReversesWinding(sFinalLighterInstance))
+				mWeaponRasterParity.Begin(mOrigContext1,mOrigDevice1,mCurrentHullShaderHandle);
 			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance,
 				InstanceCount, StartIndexLocation, BaseVertexLocation,
 				StartInstanceLocation);
@@ -28041,7 +28256,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 			// islands to the right controller. The left island keeps its verified
 			// independent path, and combat continues to use the normal weapon
 			// transform for both the gun and right hand.
-			const bool rightHandOnly = VRPose::NativeUnarmedControllerHands() || !VRPose::IsWeaponBodyRecentlySeen();
+			const bool rightHandOnly = VRPose::NativeUnarmedControllerHands() || VRPose::MountedTurretControllerHandsActive() || !VRPose::IsWeaponBodyRecentlySeen();
 			const bool journalPresented = IsJournalPresentationActive();
 #if defined(METRO_ARTICULATED_HANDS)
             const bool articulatedLateRight=lateGameVisibleArms&&rightHandOnly
@@ -28132,6 +28347,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 #endif
                 if(armEye0Saved){mOrigContext1->VSSetConstantBuffers(8,1,&armEye0Saved);armEye0Saved->Release();}
 
+				const bool reflectedLeft = mHandRasterParity.Active();
 				if (rigidEye0)
 					EndLeftHandBonePalette();
 				if (BeginTwinPass(true)) {
@@ -28155,6 +28371,8 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 						mOrigContext1->RSGetState(&eye1SavedRaster);
 						if (mHandsNoScissorRasterState)
 							mOrigContext1->RSSetState(mHandsNoScissorRasterState);
+						if (reflectedLeft)
+							mHandRasterParity.Begin(mOrigContext1,mOrigDevice1,mCurrentHullShaderHandle);
 					}
                     if(armBones){mOrigContext1->VSGetConstantBuffers(8,1,&armEye1Saved);mOrigContext1->VSSetConstantBuffers(8,1,&armPaletteBuffer);}
 					mOrigContext1->DrawIndexedInstanced(count, InstanceCount, start,
@@ -28165,8 +28383,10 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
                     if(armEye1Saved){mOrigContext1->VSSetConstantBuffers(8,1,&armEye1Saved);armEye1Saved->Release();}
 
 					if (rigidEye0 || rightBonesEye0) {
+						mHandRasterParity.End(mOrigContext1);
 						mOrigContext1->VSSetConstantBuffers(8, 1, &eye1SavedBones);
-						mOrigContext1->RSSetState(eye1SavedRaster);
+						if (rigidEye0 || !mWeaponRasterParity.Active())
+							mOrigContext1->RSSetState(eye1SavedRaster);
 						if (eye1SavedBones) eye1SavedBones->Release();
 						if (eye1SavedRaster) eye1SavedRaster->Release();
 					}
@@ -28174,6 +28394,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 				}
 				if (rightBonesEye0)
 					EndLeftHandBonePalette();
+				mWeaponRasterParity.End(mOrigContext1);
 			};
 			if (lateGameVisibleArms) {
 				// Capture connectivity gives two hand-only right-side runs and one
@@ -28353,12 +28574,51 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	if (!c.call_info.skip) {
 		RestoreEye0IfNeeded();
 
+		// The game uses the same shaders for other particles. Restrict the
+		// geometry stage to the observed viewmodel quad path, then identify
+		// the hurt tiles from their UVs and the live atlas in the shader.
+		ID3D11ShaderResourceView *hurtAtlas = nullptr;
+		ID3D11GeometryShader *hurtShader = nullptr;
+		if (IndexCountPerInstance == 6 && InstanceCount == 1) {
+			const bool unlit = mCurrentVertexShader == 0xe1fde311d1e35018ull
+				&& mCurrentPixelShader == 0xcb6bd4376a4e6802ull;
+			const bool lit = mCurrentVertexShader == kMuzzleBillboardVS
+				&& mCurrentPixelShader == kMuzzleBillboardPS;
+			if ((unlit || lit) && G->vrStereoParamsValid && IsViewmodelPass()
+				&& sIATopology == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST
+				&& !mCurrentGeometryShaderHandle && !mCurrentHullShaderHandle
+				&& !mCurrentDomainShaderHandle)
+				hurtAtlas = GetHurtOverlayAtlas(lit, &hurtShader);
+		}
+		const auto drawEye = [&]() {
+			ID3D11GeometryShader *currentGS = nullptr;
+			ID3D11ShaderResourceView *savedAtlas = nullptr;
+			if (hurtAtlas)
+				mOrigContext1->GSGetShader(&currentGS, nullptr, nullptr);
+			const bool applyHurtOverlay = hurtAtlas && !currentGS;
+			if (applyHurtOverlay) {
+				mOrigContext1->GSGetShaderResources(0, 1, &savedAtlas);
+				mOrigContext1->GSSetShaderResources(0, 1, &hurtAtlas);
+				mOrigContext1->GSSetShader(hurtShader, nullptr, 0);
+			}
+			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
+				StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
+			if (applyHurtOverlay) {
+				mOrigContext1->GSSetShader(nullptr, nullptr, 0);
+				mOrigContext1->GSSetShaderResources(0, 1, &savedAtlas);
+				if (savedAtlas)
+					savedAtlas->Release();
+			}
+			if (currentGS)
+				currentGS->Release();
+		};
+
 		// Already instanced, so the eye rides in the LOW bit of the instance
 		// id: instance i is original instance i>>1 seen by eye i&1. The
 		// patched shader undoes that before its own code runs, and no per-draw
 		// upload is needed to tell it how - which a "first N are the left eye"
 		// split would have required, on every draw.
-		if (BeginSinglePass(true)) {
+		if (!hurtAtlas && BeginSinglePass(true)) {
 			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount * 2,
 				StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
 			EndSinglePass();
@@ -28366,19 +28626,19 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 			return;
 		}
 
-		mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount, StartIndexLocation,
-			BaseVertexLocation, StartInstanceLocation);
+		drawEye();
 		// Batched when it can be; a draw the batch refuses - anything
 		// reading a buffer the engine recycles between draws - falls
 		// back to issuing it inline, which is slower but always right.
 		bool vrBatched = false;
-		if (StereoBatch::gEnabled && WantsSecondEye())
+		if (!hurtAtlas && StereoBatch::gEnabled && WantsSecondEye())
 			vrBatched = HoldForSecondEye(2, IndexCountPerInstance, InstanceCount, StartIndexLocation, (UINT)BaseVertexLocation, StartInstanceLocation);
 		if (!vrBatched && BeginTwinPass(true)) {
-			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount, StartIndexLocation,
-				BaseVertexLocation, StartInstanceLocation);
+			drawEye();
 			EndTwinPass();
 		}
+		if (hurtAtlas)
+			hurtAtlas->Release();
 	}
 	AfterDraw(c);
 }

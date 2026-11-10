@@ -23,6 +23,18 @@ static void view(float yaw,float pitch,const float camera[3],const float eye[3],
 }
 int main(){
     const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+    {
+        float hand[12];std::memcpy(hand,identity,48);ReflectLocalX(hand);
+        const float eye[3]={};
+        HandFrame frame;check(frame.Store(hand,identity,identity,identity,eye,1,100,3,2,7,11,identity));
+        float item[12];std::memcpy(item,identity,48);item[3]=.16f;item[11]=.08f;
+        float rendered[12],native[16],physical[3];
+        check(frame.ItemFromReference(item,rendered,native,physical));
+        check(ReversesWinding(rendered)&&RigidNativePose(native));
+        check(std::abs(rendered[3]+.16f)<1e-6f&&std::abs(native[12]+.16f)<1e-6f);
+        check(std::abs(rendered[11]-.08f)<1e-6f&&std::abs(native[14]-.08f)<1e-6f);
+        check(std::abs(physical[0]+.16f)<1e-6f&&std::abs(physical[2]+.08f)<1e-6f);
+    }
     const float worldItem[12]={0,0,1,-45.11f,1,0,0,2.19f,0,1,0,147.34f};
     const float eyeOffsets[2][3]={{-.032f,.003f,-.002f},{.029f,-.001f,.004f}};
     float expected[16]={};expected[15]=1;

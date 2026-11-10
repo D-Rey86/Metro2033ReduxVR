@@ -126,6 +126,9 @@
     <ClInclude Include="WeaponHolsterNative.inl" />
     <ClInclude Include="NativeWeaponLocomotion.inl" />
     <ClInclude Include="NativeSupportGripRuntime.inl" />
+    <ClInclude Include="NativeMountedTurretRuntime.inl" />
+    <ClInclude Include="MountedTurretManipulation.h" />
+    <ClInclude Include="MountedTurretNative.h" />
     <ClInclude Include="WeaponCollisionGeometry.h" />
     <ClInclude Include="WorldCollisionNative.h" />
     <ClInclude Include="WorldStaticContact.h" />
@@ -674,6 +677,9 @@ xcopy "$(SolutionDir)Dependencies\*.*" "$(TargetDir)"  /E /Y /S
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(MetroPhysicalThrowables)'=='true'">
     <ClCompile><PreprocessorDefinitions>METRO_PHYSICAL_THROWABLES=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MetroVRGameplayPrompts)'=='true'">
+    <ClCompile><PreprocessorDefinitions>METRO_VR_GAMEPLAY_PROMPTS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(MetroManualReload)'=='true'">
     <ClCompile><PreprocessorDefinitions>METRO_MANUAL_RELOAD=1;METRO_EMBEDDED_RELOAD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>

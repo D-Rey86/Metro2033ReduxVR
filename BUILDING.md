@@ -50,6 +50,27 @@ Run the self-contained native and static tests with:
 .\Tools\run_tests.ps1
 ```
 
+## Local build storage
+
+The [November 10 closeout](docs/HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md) identifies
+the current installed DLL/PDB, its source/evidence receipts and recovery pair.
+All 48 reload resources, including the measured mounted-turret pose, are embedded
+and audited. Accepted fitting defaults need no temporary calibration sidecars.
+The VR gameplay prompt prototype is excluded unless explicitly building with
+`/p:MetroVRGameplayPrompts=true`; that variant still needs in-game verification.
+
+`Builds` is ignored by Git but is not wholly disposable. In particular,
+`Builds/manual-reload-assets` supplies required embedded build inputs; the local
+tree also contains game-derived assets, source snapshots and verified recovery
+pairs not stored in Git. Avoid unrestricted ignored-file purges.
+
+After sealing a verified build's DLL/PDB pair and build receipt, its generated
+object and incremental compiler outputs can be cleaned. Keep the required asset
+inputs, source and build switches. Closed-session capture files can use Windows
+transparent compression while retaining their bytes and existing paths. See the
+[storage maintenance record](docs/STORAGE_CLEANUP_2026-11-08.md) for measurements,
+preservation rules and the exact cleanup performed on November 8.
+
 ## Shader replacements
 
 `ShaderFixes/` contains the six Metro-specific pixel-shader replacement sources used by the current package. They are kept separate from captured shader dumps. Compile them with 3Dmigoto's normal shader compiler for the correct shader model, then place the resulting hash-named `.bin` files in the package's `ShaderFixes` directory.

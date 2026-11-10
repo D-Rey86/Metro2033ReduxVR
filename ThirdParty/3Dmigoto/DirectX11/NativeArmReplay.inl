@@ -18,7 +18,7 @@ static unsigned nativeQualifiedFrame20=~0u;
 static bool Flush(ID3D11DeviceContext1* context);
 static float nativeParent[16],nativePalette[964];
 static bool surfaceLinked18=false,templateReady18=false;static unsigned preparedAttempt18=~0u;static unsigned long long assetGeneration18=0;
-static unsigned char cameras[3][NativeVisualReplay::EquipmentCamera::ByteWidth]{};
+static unsigned char cameras[2][NativeVisualReplay::EquipmentCamera::ByteWidth]{};
 static D3D11_VIEWPORT viewport{};static D3D11_RECT scissor{};
 #if defined(METRO_IK_DIAGNOSTICS)
 static unsigned mode=0;
@@ -102,7 +102,7 @@ static bool Eyes18(NativeVisualReplay::EyeBindings (&eyes)[2]){
  for(unsigned e=0;e<2;++e){auto& eye=eyes[e];eye.frame=G->frame_no;eye.generation=generation;eye.phase=1;eye.outputCount=3;
   for(unsigned i=0;i<3;++i)eye.outputs[i]=outputs[e][i].Get();eye.depth=depths[e].Get();eye.viewport=viewport;eye.scissor=scissor;eye.instance=nativeParent;
   eye.vsConstants[1].bytes=cameras[e];eye.vsConstants[1].size=size;eye.dsConstants[1].bytes=cameras[e];eye.dsConstants[1].size=size;
-  eye.psConstants[1].bytes=cameras[e?2:0];eye.psConstants[1].size=size;
+  eye.psConstants[1].bytes=cameras[e];eye.psConstants[1].size=size;
  }
  return pass&&pass->CanReplayStereo(owner.Get(),eyes);
 }
@@ -116,7 +116,7 @@ static bool PrepareHand(ID3D11DeviceContext1* context){
  const auto* source=ViewDynamicShadowRange(sIAVertexBuffers[1],sIAOffsets[1],64);
  if(!source||sIAStrides[1]!=64||sBoundRTVCount!=3||!sBoundDSV||!StereoTwin::gViewGeneration
    ||sLiveSourceCameraFrame!=G->frame_no||camera.buffer!=sBoundVSCB[1]
-   ||camera.eye0Bytes.size()!=size||camera.eye1Bytes.size()!=size||camera.eye1PSBytes.size()!=size
+   ||camera.eye0Bytes.size()!=size||camera.eye1Bytes.size()!=size
    ||!sBoundVSCB[5]||sBoundVSCB[5]!=sBoundPSCB[5]||sBoundVSCB[5]!=sBoundDSCB[5])return false;
  for(unsigned i=0;i<3;++i){auto* l=sBoundRTVs[i];auto* rr=StereoTwin::TwinRTV(l);if(!l||!rr||l==rr)return false;outputs[0][i]=l;outputs[1][i]=rr;}
  auto* rd=StereoTwin::TwinDSV(sBoundDSV);if(!rd||rd==sBoundDSV)return false;depths[0]=sBoundDSV;depths[1]=rd;
@@ -124,7 +124,7 @@ static bool PrepareHand(ID3D11DeviceContext1* context){
  // All weighted sleeve bones are rewritten in view space. Preserve CURRENT
  // native material payload, which c69 proved shared by both mesh parts.
  memset(nativeParent,0,48);nativeParent[0]=nativeParent[5]=nativeParent[10]=1;memcpy(nativeParent+12,source+48,16);
- memcpy(cameras[0],camera.eye0Bytes.data(),size);memcpy(cameras[1],camera.eye1Bytes.data(),size);memcpy(cameras[2],camera.eye1PSBytes.data(),size);
+ memcpy(cameras[0],camera.eye0Bytes.data(),size);memcpy(cameras[1],camera.eye1Bytes.data(),size);
  viewport=sRSViewport;scissor={0,0,LONG(viewport.Width),LONG(viewport.Height)};generation=StereoTwin::gViewGeneration;
  NativeVisualReplay::EyeBindings eyes[2];if(!Eyes18(eyes))return false;
  stagedFrame=G->frame_no;sArmSleeveStagedFrame=G->frame_no;ARM_DIAGNOSTIC(++qualified);return true;
@@ -140,6 +140,19 @@ static bool Flush(ID3D11DeviceContext1* context){
  if(Mode()!=2)return true;const unsigned sides=ArmGeometry06::frame==G->frame_no?ArmGeometry06::readyMask:0;if(!sides)return false;
  float palette[964];memcpy(palette,nativePalette,sizeof(palette));
  if(!ArmGeometryCore06::Skin(ArmGeometry06::targets,nativeParent,true,false,sides,palette)||!pass->UploadSharedVSConstant(context,8,palette,sizeof(palette)))return false;
- const unsigned first=sides==1?3288:0,count=sides==3?6576:3288;if(!pass->ReplayStereo(context,eyes,first,count))return false;ARM_DIAGNOSTIC(lastSides=sides);ARM_DIAGNOSTIC(++draws);return true;
+ const auto replay=[&](unsigned mask,bool reflected){
+  return !mask||pass->ReplayStereo(context,eyes,mask==1?3288:0,mask==3?6576:3288,nullptr,reflected);
+ };
+ const unsigned reflected=(unsigned(ArmGeometry06::reflectedArm[0])|(unsigned(ArmGeometry06::reflectedArm[1])<<1))&sides;
+ if(!replay(sides&~reflected,false))return false;
+ if(reflected){
+  // The palette was solved in the authored torso chart. Use the same chart
+  // conversion as the hand and combined-sleeve draws.
+  float parent[16];memcpy(parent,nativeParent,sizeof(parent));
+  NativeVisualReplay::MountMultiply(ArmGeometry06::bodyReflection,nativeParent,parent);
+  for(auto& eye:eyes)eye.instance=parent;
+  if(!replay(reflected,true))return false;
+ }
+ ARM_DIAGNOSTIC(lastSides=sides);ARM_DIAGNOSTIC(++draws);return true;
 }
 }

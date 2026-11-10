@@ -37,6 +37,11 @@ const char* EquipmentCalibrationStatus(){
 }
 static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point original,float out[12],bool requireCurrent=false){
     if(id>=EquipmentLayout::Count||!out)return false;
+    if(id==EquipmentLayout::Syringes&&VRMenu::LeftHandedActive()){
+        // Mirror the row as well as its root. Both the renderer and the
+        // pickup test must apply the same offset from the first syringe.
+        original.x=2.f*EquipmentLayout::Anchor(id).x-original.x;
+    }
 #if defined(METRO_SHARED_BODY_GRAB)
     EquipmentSnapshot snapshot;if(!GetEquipmentSnapshot(snapshot)||snapshot.body.epoch!=body.epoch)return false;
 #endif
@@ -73,21 +78,51 @@ static void LoadLegacyThrowableLayout(EquipmentLayout::Layout& layout){
         m[3]=proposed[i].x;m[7]=proposed[i].y;m[11]=proposed[i].z;
     }
 }
+static EquipmentLayout::Layout DefaultEquipmentLayout(){
+    EquipmentLayout::Layout result;
+    if(VRMenu::LeftHandedActive()){
+        // Reflect body mounts in the torso chart while keeping each prop's
+        // own transform proper. Arm entries already follow the logical arms.
+        for(auto& mount:result.mounts){
+            NativeVisualReplay::ReflectLocalX(mount);
+            for(unsigned c=0;c<4;++c)mount[c]=-mount[c];
+        }
+        for(auto& arm:result.arms){
+            NativeVisualReplay::ReflectLocalX(arm.local.m);
+            for(unsigned c=0;c<4;++c)arm.local.m[c]=-arm.local.m[c];
+        }
+        // The mirrored saved chest offsets put the filter behind the head
+        // and the lighter on the torso plane. Use the original front chest
+        // depth for both grabs, keeping the saved height and lateral spacing.
+        for(const unsigned id : {EquipmentLayout::Filter,EquipmentLayout::Lighter})
+            result.mounts[id][11]=EquipmentLayout::Anchor(id).z;
+    }
+    return result;
+}
 static EquipmentLayout::Layout LoadEquipmentLayout(){
-    EquipmentLayout::Layout result,candidate;FILE* file=nullptr;unsigned version=0;
-    if(fopen_s(&file,"vr_equipment_layout.txt","r")||!file){LoadLegacyThrowableLayout(result);LoadLegacyArmKnife(result);return result;}
-    const bool valid=EquipmentLayout::Read(file,candidate,&version);fclose(file);
-    if(valid){result=candidate;if(version==1)LoadLegacyThrowableLayout(result);if(version<3)LoadLegacyArmKnife(result);}
+    const bool left=VRMenu::LeftHandedActive();
+    EquipmentLayout::Layout result=DefaultEquipmentLayout(),candidate;FILE* file=nullptr;unsigned version=0;
+    const char* path=left?"vr_equipment_layout_left.txt":"vr_equipment_layout.txt";
+    if(fopen_s(&file,path,"r")||!file){
+        if(!left){LoadLegacyThrowableLayout(result);LoadLegacyArmKnife(result);}
+        return result;
+    }
+    const bool valid=EquipmentLayout::Read(file,candidate,&version)&&(!left||version==5);fclose(file);
+    if(valid){result=candidate;if(!left&&version==1)LoadLegacyThrowableLayout(result);if(!left&&version<3)LoadLegacyArmKnife(result);}
     else InterlockedExchange(&sEquipmentCalibrationStatus,5);
     return result;
 }
 static bool SaveEquipmentLayout(const EquipmentLayout::Layout& layout){
     if(!EquipmentLayout::Valid(layout))return false;
-    FILE* file=nullptr;if(fopen_s(&file,"vr_equipment_layout.tmp","w")||!file)return false;
+    const bool left=VRMenu::LeftHandedActive();
+    const char* path=left?"vr_equipment_layout_left.txt":"vr_equipment_layout.txt";
+    const char* temporary=left?"vr_equipment_layout_left.tmp":"vr_equipment_layout.tmp";
+    const char* backup=left?"vr_equipment_layout_left.bak":"vr_equipment_layout.bak";
+    FILE* file=nullptr;if(fopen_s(&file,temporary,"w")||!file)return false;
     bool ok=EquipmentLayout::Write(file,layout);ok=fclose(file)==0&&ok;
-    if(ok&&GetFileAttributesA("vr_equipment_layout.txt")!=INVALID_FILE_ATTRIBUTES)
-        ok=CopyFileA("vr_equipment_layout.txt","vr_equipment_layout.bak",FALSE)!=0;
-    return ok&&MoveFileExA("vr_equipment_layout.tmp","vr_equipment_layout.txt",MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
+    if(ok&&GetFileAttributesA(path)!=INVALID_FILE_ATTRIBUTES)
+        ok=CopyFileA(path,backup,FALSE)!=0;
+    return ok&&MoveFileExA(temporary,path,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
 }
 
 #include "EquipmentGrabStorage.inl"

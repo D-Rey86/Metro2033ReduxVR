@@ -430,7 +430,8 @@ static bool ConfigureSurface(ID3D11DeviceContext1* context,PassSpec& spec,unsign
     }
     return true;
 }
-static void CaptureShell(ID3D11DeviceContext1* context,unsigned eye,UINT start,INT base,UINT startInstance,unsigned part=0){
+static void CaptureShell(ID3D11DeviceContext1* context,const ViewmodelRasterParity& parity,
+    unsigned eye,UINT start,INT base,UINT startInstance,unsigned part){
     std::uint64_t lifetime=0;std::uintptr_t identity=0;bool bullet=false,shambler=false;
     if(eye||startInstance||base<0||!VRPose::GetLooseReloadIdentity(&lifetime,&identity,&bullet,&shambler,part))return;
     auto* asset=Find(lifetime,identity);
@@ -443,6 +444,7 @@ static void CaptureShell(ID3D11DeviceContext1* context,unsigned eye,UINT start,I
     if(!asset->shell||asset->bullet!=bullet||asset->shambler!=shambler||(!shambler&&part))return;
     const unsigned complete=shambler?3u:1u;
     if(asset->attempted&(1u<<part)){VRPose::SetLooseReloadVisualReady(lifetime,identity,asset->ready==complete);return;}
+    ViewmodelRasterParity::NativeCapture native(context,parity);
     ComPtr<ID3D11Device> owner;ComPtr<ID3D11Device1> device;context->GetDevice(owner.GetAddressOf());
     if(FAILED(owner.As(&device)))return;
     ComPtr<ID3D11Buffer> vertices,indices;UINT stride=0,vertexOffset=0,indexOffset=0;DXGI_FORMAT format{};
@@ -476,7 +478,7 @@ static void CaptureShell(ID3D11DeviceContext1* context,unsigned eye,UINT start,I
     if(SUCCEEDED(result))asset->ready|=1u<<part;
     VRPose::SetLooseReloadVisualReady(lifetime,identity,asset->ready==complete);
 }
-static void CaptureBigun(ID3D11DeviceContext1* context,unsigned eye,unsigned part){
+static void CaptureBigun(ID3D11DeviceContext1* context,const ViewmodelRasterParity& parity,unsigned eye,unsigned part){
     if(eye||part>1)return;
     std::uint64_t lifetime=0,vertexBegin=0,indexBegin=0;std::uintptr_t identity=0;
     if(!VRPose::GetBigunReloadCapture(part,&lifetime,&identity,&vertexBegin,&indexBegin))return;
@@ -489,6 +491,7 @@ static void CaptureBigun(ID3D11DeviceContext1* context,unsigned eye,unsigned par
     }
     if(!asset->bigun)return;
     if(asset->attempted&(1u<<part)){VRPose::SetLooseReloadVisualReady(lifetime,identity,asset->ready==3);return;}
+    ViewmodelRasterParity::NativeCapture native(context,parity);
     ComPtr<ID3D11Device> owner;ComPtr<ID3D11Device1> device;context->GetDevice(owner.GetAddressOf());
     if(FAILED(owner.As(&device)))return;
     ComPtr<ID3D11Buffer> vb,ib;UINT stride=0,offset=0,indexOffset=0;DXGI_FORMAT format{};
@@ -542,11 +545,11 @@ static HRESULT GeometryRange(ID3D11Device1* device,ID3D11DeviceContext1* context
         else {if(!springIndices||preparedDevice!=device)return E_PENDING;indices=springIndices;}return S_OK;}
     return copy(ib.Get(),UINT(indexBegin),indexBytes,D3D11_BIND_INDEX_BUFFER,indices);
 }
-static void Capture(ID3D11DeviceContext1* context,unsigned indices,unsigned eye,
+static void Capture(ID3D11DeviceContext1* context,const ViewmodelRasterParity& parity,unsigned indices,unsigned eye,
     UINT startIndex,INT baseVertex,UINT startInstance,std::uint64_t vertex=0,std::uint64_t pixel=0){
     // A lowering Shambler can leave a same-frame receipt while Helsing is
     // already drawing. The actual shader identifies which 48-index pass owns it.
-    if(indices==1056||indices==6840||indices==4176||(indices==48&&vertex==0x03065006306540D5ull&&pixel==0xC60F5D5B4F618297ull)){CaptureShell(context,eye,startIndex,baseVertex,startInstance,indices==48?1:0);return;}
+    if(indices==1056||indices==6840||indices==4176||(indices==48&&vertex==0x03065006306540D5ull&&pixel==0xC60F5D5B4F618297ull)){CaptureShell(context,parity,eye,startIndex,baseVertex,startInstance,indices==48?1:0);return;}
     if(indices==48&&(vertex!=0x9420C1D720E7C3B8ull||pixel!=0xC60F5D5B4F618297ull))return;
     unsigned slot=3;std::uint64_t lifetime=0;std::uintptr_t identity=0;bool strip=false,bullpup=false,beltBox=false,vsv=false,tikhar=false,helsing=false,hellbreath=false,flame=false,aksu=false;
     // Shared index counts cannot identify a weapon: qualify from the current
@@ -562,6 +565,7 @@ static void Capture(ID3D11DeviceContext1* context,unsigned indices,unsigned eye,
     }
     if(asset->attempted&(1u<<slot)){VRPose::SetReloadContentsVisualReady(lifetime,identity,asset->ready);return;}
     asset->attempted|=1u<<slot;
+    ViewmodelRasterParity::NativeCapture native(context,parity);
     ComPtr<ID3D11Device> base;ComPtr<ID3D11Device1> device;context->GetDevice(base.GetAddressOf());
     auto result=base.As(&device);
     if(SUCCEEDED(result)){
@@ -588,7 +592,7 @@ static void Capture(ID3D11DeviceContext1* context,unsigned indices,unsigned eye,
     VRPose::SetReloadContentsVisualReady(lifetime,identity,asset->ready);
 }
 static bool Replay(ID3D11DeviceContext1* context,const ReloadMagazineAppearance::Snapshot& appearance,
-    const EyeBindings (&eyes)[2]){
+    const EyeBindings (&eyes)[2],bool reflected=false){
     const auto* asset=Find(appearance.lifetime,appearance.asset);
     if(!asset||asset->shell!=appearance.shell||asset->bullet!=appearance.bullet||asset->ready!=ReloadMagazineAppearance::RequiredMask(appearance)
         ||appearance.mask!=ReloadMagazineAppearance::RequiredMask(appearance)||asset->strip!=appearance.strip||asset->bullpup!=appearance.bullpup||asset->beltBox!=appearance.beltBox||asset->vsv!=appearance.vsv||asset->shambler!=appearance.shambler||asset->tikhar!=appearance.tikhar||asset->helsing!=appearance.helsing||asset->hellbreath!=appearance.hellbreath||asset->bigun!=appearance.bigun||asset->flame!=appearance.flame||asset->aksu!=appearance.aksu)return false;
@@ -603,7 +607,7 @@ static bool Replay(ID3D11DeviceContext1* context,const ReloadMagazineAppearance:
         const bool rigid=appearance.bigun||((appearance.tikhar||appearance.helsing)&&slot==1)
             ||(appearance.beltBox&&slot==2);
         if((!rigid&&!pass.UploadSharedVSConstant(context,8,appearance.palette[slot],sizeof(appearance.palette[slot])))
-            ||!pass.ReplayStereo(context,partEyes,0,0,slot&&appearance.military?brassColor.Get():nullptr))return false;
+            ||!pass.ReplayStereo(context,partEyes,0,0,slot&&appearance.military?brassColor.Get():nullptr,reflected))return false;
     }
     return true;
 }

@@ -61,6 +61,10 @@ struct Filter {
     const void* bodyVtable=nullptr;
     BodyReferenceFn bodyReference=nullptr;
     CharacterReferenceFn characterReference=nullptr;
+    // Optional manipulation exception, qualified by the adapter against a
+    // retained native body reference and this hand's raw handle contact.
+    bool (*manipulation)(const void*,unsigned)=nullptr;
+    unsigned manipulationRole=~0u;
     bool blade=false,knifeRig=false,faulted=false;
     Filter() : vtable(Table()) {}
     static int Pre(Filter* self,const void*,const void* shape,const void*,std::uint16_t*) {
@@ -82,6 +86,7 @@ struct Filter {
         // managed actor reference is the current local player's reference.
         const auto body=self->bodyReference?self->bodyReference(owner,self->bodyVtable):nullptr;
         if(body&&body==self->playerReference)return 0;
+        if(body&&self->manipulation&&self->manipulation(body,self->manipulationRole))return 0;
         // The complete knife-holding rig must pass NPCs: a hand/grip blocker
         // otherwise holds back the shared parent and prevents blade entry.
         // Free hands and guns retain ordinary character collision.

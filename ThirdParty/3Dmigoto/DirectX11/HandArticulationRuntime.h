@@ -41,6 +41,27 @@ public:
         return ready_&&cache_.Update(frame,prepared_,curls)
             &&cache_.ApplyTo(palette,floats,exactClosed&&!authoredClosed_);
     }
+    // A separate owner can register an object-fitted closed endpoint once,
+    // without changing the source rig or the ordinary free/throwable profiles.
+    bool InitializeHolding(const wchar_t*path,unsigned palm,unsigned first,const float jointCurls[15],const float thumbRotation[12]=nullptr){
+        if(attempted_)return ready_;
+        if(!Initialize(path,palm,first))return false;
+        ready_=false;
+        if(!jointCurls||prepared_.count!=15)return false;
+        HandFingerPose::Rig rig={};rig.count=prepared_.count;
+        rig.palmBaseRow=prepared_.palmBaseRow;rig.bindPalm=prepared_.bindPalm;
+        for(unsigned i=0;i<15;++i){
+            if(!std::isfinite(jointCurls[i])||jointCurls[i]<0||jointCurls[i]>1)return false;
+            rig.joints[i]=prepared_.joints[i].measured;
+            rig.joints[i].closedLocal=HandFingerPose::Interpolate(prepared_.joints[i],jointCurls[i]);
+        }
+        if(thumbRotation){
+            HandFingerPose::Affine rotation;std::memcpy(rotation.m,thumbRotation,sizeof(rotation.m));
+            if(!HandFingerPose::Rigid(rotation)||rotation.m[3]!=0||rotation.m[7]!=0||rotation.m[11]!=0)return false;
+            rig.joints[0].closedLocal=HandFingerPose::Multiply(rig.joints[0].closedLocal,rotation);
+        }
+        authoredClosed_=true;return ready_=HandFingerPose::Prepare(rig,prepared_);
+    }
     bool Ready()const{return ready_;}
 };
 }

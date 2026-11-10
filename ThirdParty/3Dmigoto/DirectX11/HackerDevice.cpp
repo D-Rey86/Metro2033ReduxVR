@@ -2796,6 +2796,14 @@ static void InstallMetroResolutionSetterDiagnostic()
 
 static volatile LONG sMetroSceneScaleActivated = 0;
 
+void InvalidateVRSceneResolution()
+{
+	// A swap-chain rebuild recreates Metro's complete target graph. Its first
+	// depth allocation must run the native setter again so quarter-resolution
+	// DOF/bloom targets are derived from the scaled scene dimensions as well.
+	InterlockedExchange(&sMetroSceneScaleActivated, 0);
+}
+
 static bool IsMetroSceneDepthAllocation(const D3D11_TEXTURE2D_DESC *desc,
 	unsigned *sceneWidth, unsigned *sceneHeight)
 {
@@ -3240,6 +3248,23 @@ fnv:
 }
 
 
+static void AttachReflectedHull(ID3D11Device1*, ID3D11DeviceChild*, const void*, SIZE_T) {}
+
+static void AttachReflectedHull(ID3D11Device1* device, ID3D11HullShader* native,
+	const void* bytecode, SIZE_T length)
+{
+	if ((length != 2944 && length != 2896) || !VRMenu::LeftHandedActive()) return;
+	const auto fingerprint = fnv_64_buf(bytecode, length);
+	if (fingerprint != 0x8bf3cc0ac76e07c4ull && fingerprint != 0x4389a2e733604e09ull
+		&& fingerprint != 0x6e0328052087da12ull) return;
+	const auto reflectedCode = ReflectMetroViewmodelHullShader(bytecode, length);
+	if (reflectedCode.empty()) return;
+	Microsoft::WRL::ComPtr<ID3D11HullShader> reflected;
+	if (SUCCEEDED(device->CreateHullShader(reflectedCode.data(), reflectedCode.size() * sizeof(DWORD),
+		nullptr, reflected.GetAddressOf())))
+		native->SetPrivateDataInterface(ReflectedViewmodelHullShader, reflected.Get());
+}
+
 // C++ function template of common code shared by all CreateXXXShader functions:
 template <class ID3D11Shader,
 	 HRESULT (__stdcall ID3D11Device::*OrigCreateShader)(THIS_
@@ -3278,6 +3303,8 @@ STDMETHODIMP HackerDevice::CreateShader(THIS_
 		hr = ProcessShaderNotFoundInShaderFixes<ID3D11Shader, OrigCreateShader>
 			(hash, pShaderBytecode, BytecodeLength, pClassLinkage,
 			 ppShader, shaderType);
+		if (hr == S_OK && !pClassLinkage)
+			AttachReflectedHull(mOrigDevice1, *ppShader, pShaderBytecode, BytecodeLength);
 	}
 
 	if (hr == S_OK) {

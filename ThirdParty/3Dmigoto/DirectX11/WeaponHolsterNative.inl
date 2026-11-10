@@ -123,6 +123,13 @@ static void DispatchWeaponHolster(){
 }
 static void UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
     InstallWeaponHolsterNative();
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    if(MountedTurretKeepsHolster()){
+        InterlockedExchange(&sWeaponHolsterTick,LONG(GetTickCount()));
+        sWeaponShoulderPress.Update(false,true,~0u,0,grip,{},{});
+        sWeaponShoulderFeedback.Update(false,0);return;
+    }
+#endif
     EquipmentSnapshot pose={};void* player=NULL;WeaponNativeSnapshot native={};
     const bool context=!VRMenu::GetSettings().gamepadMode&&IsGameplayModeActive()&&!IsNativeMainMenuActive()
         &&!ScriptedHandPerformanceActive()
@@ -146,7 +153,9 @@ static void UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
         WeaponHolster::FreeHandPrimary(native.kind,native.state,native.pendingKind,native.pendingState,native.quiet)?1:0);
     const DWORD now=GetTickCount();InterlockedExchange(&sWeaponHolsterTick,(LONG)now);
     const bool poseValid=haveRight&&GetEquipmentSnapshot(pose)&&pose.rightValid&&pose.body.valid;
-    const auto p=pose.body.ToLocal({pose.right[3],pose.right[7],pose.right[11]});
+    auto p=pose.body.ToLocal({pose.right[3],pose.right[7],pose.right[11]});
+    // Evaluate the same measured shoulder volume on the dominant side.
+    if(VRMenu::LeftHandedActive())p.x=-p.x;
     const bool unavailable=blocked||!native.quiet||!sWeaponEquipmentCommit||IsPauseMenuExpected()||IsJournalPresented();
     if(sWeaponShoulderPress.Update(poseValid,unavailable,sHealingInputRightIndex,pose.body.epoch,grip,p,{}))
         InterlockedCompareExchange(&sWeaponHolsterPending,1,0);

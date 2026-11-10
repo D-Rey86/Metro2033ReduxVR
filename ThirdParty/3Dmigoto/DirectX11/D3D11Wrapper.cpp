@@ -4,6 +4,8 @@
 #include "Globals.h"
 #include "IniHandler.h"
 #include "HookedDXGI.h"
+#include "DLLMainHook.h"
+#include "LegacyGraphicsCompatibility.h"
 
 #include "nvprofile.h"
 
@@ -894,6 +896,37 @@ static HackerDevice* wrap_d3d11_device_and_context(ID3D11Device **ppDevice, ID3D
 //    calling one from the other, if the routines may have been hooked by an
 //    external tool (DLL exports or public COM methods).
 
+namespace {
+using QualityExecute = void (*)(void*, const char*);
+QualityExecute originalQualityExecute = nullptr;
+void* legacyQualityCommand = nullptr;
+void GuardedQualityExecute(void* command, const char* argument) {
+    originalQualityExecute(command, LegacyGraphicsCompatibility::QualityArgument(
+        command, legacyQualityCommand, argument));
+}
+void InstallLegacyQualityGuard() {
+    static volatile LONG attempted = 0;
+    if (InterlockedCompareExchange(&attempted, 1, 0)) return;
+    LegacyGraphicsCompatibility::Target target;
+    if (!LegacyGraphicsCompatibility::ReadTarget((unsigned char*)GetModuleHandleW(NULL), target)) {
+        // An overlay can probe D3D before the protected executable has finished
+        // initializing. Retry at a later device creation; never patch unverified code.
+        InterlockedExchange(&attempted, 0);
+        return;
+    }
+    legacyQualityCommand = target.command;
+    SIZE_T hookId = 0;
+    const DWORD error = cHookMgr.Hook(&hookId, (LPVOID*)&originalQualityExecute,
+        target.execute, GuardedQualityExecute);
+    if (error || !originalQualityExecute) {
+        if (hookId) cHookMgr.Unhook(hookId);
+        LogInfo("VR Quality protection: native assignment hook failed (%u)\n", error);
+    } else {
+        LogInfo("VR Quality protection: Medium preset preserved; SSAA and filtering remain native\n");
+    }
+}
+}
+
 HRESULT WINAPI D3D11CreateDevice(
 	_In_opt_        IDXGIAdapter        *pAdapter,
 	D3D_DRIVER_TYPE     DriverType,
@@ -920,6 +953,7 @@ HRESULT WINAPI D3D11CreateDevice(
 	}
 
 	InitD311();
+	if (G->bIntendedTargetExe) InstallLegacyQualityGuard();
 
 	LogInfo("\n\n *** D3D11CreateDevice called with\n");
 	LogInfo("    pAdapter = %p\n", pAdapter);
@@ -1042,6 +1076,7 @@ HRESULT WINAPI D3D11CreateDeviceAndSwapChain(
 	DXGI_SWAP_CHAIN_DESC origSwapChainDesc;
 
 	InitD311();
+	if (G->bIntendedTargetExe) InstallLegacyQualityGuard();
 
 	LogInfo("\n\n *** D3D11CreateDeviceAndSwapChain called with\n");
 	LogInfo("    pAdapter = %p\n", pAdapter);

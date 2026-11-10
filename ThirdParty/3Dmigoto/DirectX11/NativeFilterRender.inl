@@ -90,7 +90,8 @@
                     eye.liveTextures[0]=filter->Timer().View();
                 }
                 passed=cameraOK&&handOK;
-                for(unsigned part=0;part<2&&passed;++part)passed=filter->ForReplay(part)->ReplayStereo(context,eyes);
+                const bool reflected=VRMenu::LeftHandedActive()&&ReversesWinding(instance);
+                for(unsigned part=0;part<2&&passed;++part)passed=filter->ForReplay(part)->ReplayStereo(context,eyes,0,0,nullptr,reflected);
             }
             filterGate.Complete(permission,passed);
         }

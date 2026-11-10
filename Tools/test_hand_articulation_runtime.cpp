@@ -78,6 +78,20 @@ int main(){
     auto p=Palette();const auto before=p;
     Require(legacy.Apply(1,curls,p.data(),p.size(),true)&&p==before,"legacy native closed endpoint remains byte exact");
     Write("HFP2",rig);HandArticulation::Runtime authored;
+    {
+        HandArticulation::Runtime fitted;float joints[15];for(float& x:joints)x=.5f;
+        joints[1]=0;joints[2]=1;
+        Require(fitted.InitializeHolding(L"hand-articulation-fixture.bin",51,0,joints),"object-fitted endpoint initialized");
+        auto fittedPalette=Palette(),expected=fittedPalette;
+        Prepared source;Require(Prepare(rig,source),"fixture prepared");Rig fittedRig=rig;
+        for(unsigned i=0;i<15;++i)fittedRig.joints[i].closedLocal=Interpolate(source.joints[i],joints[i]);
+        Prepared expectedRig;Require(Prepare(fittedRig,expectedRig),"independent endpoint prepared");
+        Require(Apply(expectedRig,curls,expected.data(),expected.size()),"expected object pose");
+        Require(fitted.Apply(1,curls,fittedPalette.data(),fittedPalette.size(),true)&&fittedPalette==expected,"fitted pose preserves non-finger words and actual palm");
+        joints[0]=NAN;HandArticulation::Runtime bad;
+        Require(!bad.InitializeHolding(L"hand-articulation-fixture.bin",51,0,joints)&&!bad.Ready(),"invalid fitted endpoint fails closed");
+        joints[0]=.5f;Require(!bad.InitializeHolding(L"hand-articulation-fixture.bin",51,0,joints),"invalid initialization does not rescan per frame");
+    }
     Require(authored.Initialize(L"hand-articulation-fixture.bin",51),"authored asset accepted");
     Require(authored.Apply(2,curls,p.data(),p.size(),true)&&p!=before,"authored closed endpoint reaches renderer");
     for(unsigned i=0;i<p.size();++i){

@@ -88,6 +88,16 @@ int main(int argc,char** argv){
                 require(FromBarrelPose(adjusted,animated,q,units,scale,other));
                 for(unsigned k=0;k<12;++k)close(result[k],other[k]);
                 if(units==1.f&&scale==1.f&&!supported){
+                    float mirrored[12],mirroredPalm[12];
+                    require(FromBarrelPose(adjusted,native[gun],q,units,scale,mirrored,true));
+                    require(ReversesWinding(mirrored)&&!ReversesWinding(result));
+                    MountMultiply(mirrored,native[gun],mirroredPalm);
+                    for(unsigned r=0;r<3;++r){
+                        close(mirroredPalm[r*4+3],placed[r*4+3]);
+                        close(mirrored[r*4],-result[r*4]);
+                        close(mirrored[r*4+1],result[r*4+1]);
+                        close(mirrored[r*4+2],result[r*4+2]);
+                    }
                     const float eye[3]={-.032f,.001f,-.002f};
                     const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
                     float inEye[12],inverse[12],submitted[12],acceptedHand[12];

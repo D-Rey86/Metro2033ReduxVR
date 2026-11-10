@@ -99,7 +99,7 @@ static int FindThrowablePickup(const EquipmentSnapshot& snapshot,unsigned hand,c
 static int AvailableBodyThrowablePickup(const EquipmentSnapshot& snapshot,unsigned hand,float* distance){
     if(hand>1||IsEquipmentCalibrationActive()||VRMenu::IsOpen()
         ||IsPauseMenuExpected()||!IsGameplayModeActive()||IsJournalPresented()
-        ||VRMenu::GetSettings().gamepadMode||VRMenu::GetSettings().leftHandedMode
+        ||VRMenu::GetSettings().gamepadMode
         ||ScriptedHandPerformanceActive()||IsChargerVisualActive()
         ||!InterlockedCompareExchange(&sThrowableVisualReady,0,0)
         ||(hand&&!IsNativePrimaryEmptyForFreeHand()))return -1;
@@ -148,7 +148,7 @@ static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,
     void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
     c.enabled=have&&player&&sGasMaskVisualKnown&&sGasMaskVisualFrame==snapshot.frame
         &&InterlockedCompareExchange(&sThrowableVisualReady,0,0)&&IsGameplayModeActive()
-        &&!VRMenu::GetSettings().gamepadMode&&!VRMenu::GetSettings().leftHandedMode
+        &&!VRMenu::GetSettings().gamepadMode
         &&!VRMenu::IsOpen()&&!IsPauseMenuExpected()&&!IsJournalPresented()
         &&!IsEquipmentCalibrationActive()&&!ScriptedHandPerformanceActive()&&!IsChargerVisualActive();
     c.player=(std::uint64_t)(uintptr_t)player;c.epoch=have?snapshot.body.epoch:0;

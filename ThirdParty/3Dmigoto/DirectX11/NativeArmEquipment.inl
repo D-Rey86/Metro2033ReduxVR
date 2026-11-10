@@ -17,6 +17,18 @@ static void PublishArmEquipment(unsigned side){
             output.start[r]=float(r==0?ends[segment].x:r==1?ends[segment].y:ends[segment].z);
             output.end[r]=float(r==0?ends[segment+1].x:r==1?ends[segment+1].y:ends[segment+1].z);
         }
+        if(reflectedArm[side]){
+            NativeVisualReplay::MountMultiply(bodyReflection,output.rigid.m,output.rigid.m);
+            NativeVisualReplay::MountMultiply(bodyReflection,output.deformed.m,output.deformed.m);
+            NativeVisualReplay::ReflectLocalX(output.rigid.m);
+            NativeVisualReplay::ReflectLocalX(output.deformed.m);
+            for(auto* point : {output.start,output.end}){
+                float physical[3];
+                for(unsigned r=0;r<3;++r)physical[r]=bodyReflection[r*4]*point[0]
+                    +bodyReflection[r*4+1]*point[1]+bodyReflection[r*4+2]*point[2]+bodyReflection[r*4+3];
+                memcpy(point,physical,sizeof(physical));
+            }
+        }
     }
     VRPose::PublishArmEquipmentFrame(side,sample);
 }

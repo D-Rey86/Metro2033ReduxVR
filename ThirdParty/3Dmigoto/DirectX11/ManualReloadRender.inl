@@ -312,9 +312,9 @@ static bool BeginFrame(const Profile& p,
     result.jointBound=p.jointBound;
     if(p.jointBound)MountMultiply(result.magazineJoint,p.jointFromMagazine,result.gunFromMagazine);
     unsigned collisionCount=unsigned(InterlockedCompareExchange(&ManualReloadRuntime::fastVisualCount,0,0));
-    // Helsing retains native visibility at the actual gun count. Its freely
-    // carried appearance is frozen, and fresh stock uses measured replay poses.
-    if(p.helsing||p.hellbreath||p.flame){__try{collisionCount=*reinterpret_cast<const unsigned*>(p.owner.weapon+0x448);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
+    // Hellbreath's follower and visibility use the preview count during
+    // reload. Helsing and the flamethrower retain native gun-count geometry.
+    if(p.helsing||p.flame){__try{collisionCount=*reinterpret_cast<const unsigned*>(p.owner.weapon+0x448);}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
     result.collisionReady=CollisionEnvelope(p,result.gunFromMagazine,collisionCount);
     result.helsingAmount=collisionCount;
     // A supply-count update can precede the native follower/visibility update

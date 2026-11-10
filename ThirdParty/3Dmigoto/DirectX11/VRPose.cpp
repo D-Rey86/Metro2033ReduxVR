@@ -16,6 +16,9 @@
 #include "RightMenuGesture.h"
 #include "SharedWeaponCalibration.h"
 #include "WorldCollisionNative.h"
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+#include "MountedTurretNative.h"
+#endif
 #include "WorldStaticNative.h"
 #if defined(METRO_PHYSICAL_THROWABLES)
 #include "PhysicalThrowables.h"
@@ -67,6 +70,8 @@
 #include <cstdint>
 #include <unordered_set>
 #include <algorithm>
+#include <atomic>
+#include <cwchar>
 #include <utility>
 #include <vector>
 #include <sstream>
@@ -86,6 +91,9 @@
 #include "StereoCensus.h"
 #include "OpenXRBackend.h"
 #include "VRMenu.h"
+#if defined(METRO_VR_GAMEPLAY_PROMPTS)
+#include "VRGameplayPrompt.h"
+#endif
 
 // After Globals.h, which pulls in windows.h - tlhelp32.h depends on the
 // Windows base types and won't compile standalone. Xinput.h is the same:
@@ -217,6 +225,24 @@ namespace {
 	bool sReferenceTiltInverseValid = false;
 	vr::TrackedDevicePose_t sFrameRenderPoses[vr::k_unMaxTrackedDeviceCount];
 	bool sFrameRenderPosesValid = false;
+	// Gameplay keeps stable support/weapon roles. Only this transport boundary
+	// knows which physical controller supplies each role.
+	static bool PhysicalHandIsLeft(bool supportHand)
+	{
+		return supportHand != VRMenu::LeftHandedActive();
+	}
+
+	static vr::TrackedDeviceIndex_t GetGameplayControllerIndex(vr::ETrackedControllerRole role)
+	{
+		return sVRSystem->GetTrackedDeviceIndexForControllerRole(
+			PhysicalHandIsLeft(role == vr::TrackedControllerRole_LeftHand)
+				? vr::TrackedControllerRole_LeftHand : vr::TrackedControllerRole_RightHand);
+	}
+#if defined(METRO_VR_GAMEPLAY_PROMPTS)
+	static std::atomic<VRGameplayPrompt::Controller> sPromptControllerStyles[2] = {
+		{VRGameplayPrompt::Controller::Generic}, {VRGameplayPrompt::Controller::Generic}
+	};
+#endif
 #if defined(METRO_CONTROLLER_GRIP_POSES)
 #include "ControllerGripPoseRuntime.inl"
 #endif
@@ -1763,11 +1789,15 @@ namespace VRPose {
 			(panelUp || mode == 1 || (!gameplay && !sMainMenuSeen));
 		// The end of a load ("press any button") already renders the level
 		// underneath - the G-buffer is back - while the loading panel still
-		// covers the screen: keep the theatre until that panel goes away. Only
-		// after a real load (the panel up without a scene for 10+ frames), so
-		// the prompt over the start-up fly-through stays in stereo.
+		// covers the screen: keep the theatre until that panel goes away.
+		// After the main menu or gameplay has appeared, even a short cached
+		// load is real: measured first-load/reload panels had only six/eight
+		// scene-less frames. Gameplay is not active until the first load is
+		// dismissed. Retain the longer discriminator only during startup so
+		// the prompt over the initial fly-through stays in stereo.
 		const bool panelHold = !baseCinema && wasCinemaBefore && panelUp &&
-			sPanelNoSceneFrames >= 10;
+			(sPanelNoSceneFrames >= 10 ||
+				((sMainMenuSeen || gameplay) && sPanelNoSceneFrames > 0));
 		const bool cinema = baseCinema || panelHold;
 		InterlockedExchange(&sCinemaPanelHold, panelHold ? 1 : 0);
 
@@ -2089,6 +2119,8 @@ namespace VRPose {
 		sAttemptedInit = true;
 		CompatibilityLog("runtime=openvr requested_scale=%.4f render_mode=%d\n",
 			VRMenu::ResolutionScale(), (int)VRMenu::GetSettings().renderMode);
+		CompatibilityLog("active_weapon_hand=%s\n",
+			VRMenu::LeftHandedActive() ? "left" : "right");
 
 		if (IsOpenXRSelected()) {
 			CompatibilityLog("initialization=openxr-selected unsupported-render-path\n");
@@ -3499,6 +3531,14 @@ namespace VRPose {
 	}
 #if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
 	static void UpdateNativeSupportGrip(bool held, bool pressed, bool blocked);
+	static unsigned UpdateMountedTurretInput(bool,bool,bool,bool,float,bool,float=0);
+	static void DispatchMountedTurretInput();
+    static bool MountedTurretTrolleyControlsActive();
+    static void ConfirmMountedTrolleyGameplay();
+	static bool MountedTurretKeepsHolster();
+	static bool MountedTurretIdleLookTarget(const BYTE* player);
+	static bool MountedTurretCollision(const void*,unsigned);
+	static void ObserveMountedTurretAngular(void*,float*,float,float,bool,const float*,bool,const float*,float);
 #endif
 	static volatile LONG sControlProbeLabel = 0; // 1=ordinary, 2=scripted
 	static const bool kReverseEngineeringDiagnosticsEnabled = false;
@@ -5804,12 +5844,13 @@ namespace VRPose {
 		SendInput(1, &in, sizeof(INPUT));
 	}
 
-	bool GetControllerState(vr::ETrackedControllerRole role, vr::VRControllerState_t *out)
+	bool GetControllerState(vr::ETrackedControllerRole role, vr::VRControllerState_t *out,
+		vr::TrackedDeviceIndex_t &device)
 	{
 		if (!sVRSystem)
 			return false;
-		vr::TrackedDeviceIndex_t idx = sVRSystem->GetTrackedDeviceIndexForControllerRole(role);
-        if(role==vr::TrackedControllerRole_RightHand)sMenuRightDevice=idx;
+		vr::TrackedDeviceIndex_t idx = GetGameplayControllerIndex(role);
+		device = idx;
 #if defined(METRO_CONTROLLER_GRIP_POSES)
         if (role == vr::TrackedControllerRole_LeftHand || role == vr::TrackedControllerRole_RightHand)
             sGripControllerIndices[role == vr::TrackedControllerRole_LeftHand ? 0 : 1] = idx;
@@ -5842,16 +5883,6 @@ namespace VRPose {
 		return sVRSystem->GetControllerState(idx, out, sizeof(*out));
 	}
 
-	// Left-Handed Mode changes only which tracked controller supplies the
-	// weapon pose/aim. Gameplay stick bindings remain separate and are handled
-	// by Swap Analog Sticks below.
-	static vr::ETrackedControllerRole WeaponControllerRole()
-	{
-		return VRMenu::GetSettings().leftHandedMode
-			? vr::TrackedControllerRole_LeftHand
-			: vr::TrackedControllerRole_RightHand;
-	}
-
 	static void PulseFireHaptics()
 	{
 		if (!sVRSystem)
@@ -5862,9 +5893,7 @@ namespace VRPose {
 		// the controller feel like a continuous harsh buzz.
 		if (lastPulse != 0 && now - lastPulse < 8)
 			return;
-		const vr::TrackedDeviceIndex_t idx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(
-				WeaponControllerRole());
+		const vr::TrackedDeviceIndex_t idx = GetGameplayControllerIndex(vr::TrackedControllerRole_RightHand);
 		if (idx == vr::k_unTrackedDeviceIndexInvalid)
 			return;
 		lastPulse = now;
@@ -6157,6 +6186,8 @@ namespace VRPose {
 
 	static bool UpdatePhysicalCrouchPulse(bool manualCrouchDown, bool canDispatch)
 	{
+		if (VRMenu::SeatedModeActive())
+			return false;
 		PhysicalCrouchState &state = sPhysicalCrouch;
 		const unsigned resetGeneration = (unsigned)InterlockedCompareExchange(
 			&sPhysicalCrouchResetGeneration, 0, 0);
@@ -6552,8 +6583,11 @@ namespace VRPose {
 
 	typedef DWORD (WINAPI *tXInputGetState)(DWORD, XINPUT_STATE *);
 	typedef DWORD (WINAPI *tXInputGetCapabilities)(DWORD, DWORD, XINPUT_CAPABILITIES *);
+	typedef DWORD (WINAPI *tXInputSetState)(DWORD, XINPUT_VIBRATION *);
 	static tXInputGetState trampoline_XInputGetState = NULL;
 	static tXInputGetCapabilities trampoline_XInputGetCapabilities = NULL;
+	static tXInputSetState trampoline_XInputSetState = NULL;
+	static volatile LONG sPadVibration = 0;
 	typedef SHORT (WINAPI *tGetAsyncKeyState)(int);
 	static tGetAsyncKeyState trampoline_GetAsyncKeyState = NULL;
 	static HHOOK sControlKeyboardHook = NULL;
@@ -9135,6 +9169,9 @@ namespace VRPose {
         if(HeadAimedNativeReleaseEnabled())DispatchPhysicalNative(true);
 #endif
 #if defined(METRO_WEAPON_HOLSTER)
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        DispatchMountedTurretInput();
+#endif
         DispatchWeaponHolster();
 #endif
 		const int action = (int)InterlockedExchange(
@@ -10895,7 +10932,48 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		pCaps->Gamepad.bRightTrigger = 0xFF;
 		pCaps->Gamepad.sThumbLX = 0x7FFF;
 		pCaps->Gamepad.sThumbLY = 0x7FFF;
+		if (trampoline_XInputSetState) {
+			pCaps->Vibration.wLeftMotorSpeed = 0xFFFF;
+			pCaps->Vibration.wRightMotorSpeed = 0xFFFF;
+		}
 		return ERROR_SUCCESS;
+	}
+
+	static DWORD WINAPI Hooked_XInputSetState(DWORD user, XINPUT_VIBRATION *vibration)
+	{
+		if (user != 0 || !sVRSystem || VRMenu::GetSettings().gamepadMode)
+			return trampoline_XInputSetState(user, vibration);
+		if (!vibration)
+			return ERROR_BAD_ARGUMENTS;
+		const DWORD motors = DWORD(vibration->wLeftMotorSpeed)
+			| (DWORD(vibration->wRightMotorSpeed) << 16);
+		InterlockedExchange(&sPadVibration, static_cast<LONG>(motors));
+		return ERROR_SUCCESS;
+	}
+
+	static void UpdatePadVibration(bool haveLeft, vr::TrackedDeviceIndex_t left,
+		bool haveRight, vr::TrackedDeviceIndex_t right)
+	{
+		const DWORD motors = static_cast<DWORD>(InterlockedCompareExchange(&sPadVibration, 0, 0));
+		if (!motors)
+			return;
+		static ULONGLONG nextPulse = 0;
+		const ULONGLONG now = GetTickCount64();
+		if (now < nextPulse)
+			return;
+		nextPulse = now + 10;
+		if ((!haveLeft && !haveRight) || !sVRSystem->IsInputAvailable()) {
+			InterlockedCompareExchange(&sPadVibration, 0, static_cast<LONG>(motors));
+			return;
+		}
+		// The native motor envelope sets the duty of short, bounded OpenVR pulses.
+		// Use the indices from this poll so device replacement cannot buzz a stale role.
+		const auto leftUs = static_cast<unsigned short>((motors & 0xFFFF) * 3999u / 65535u);
+		const auto rightUs = static_cast<unsigned short>((motors >> 16) * 3999u / 65535u);
+		if (haveLeft && leftUs)
+			sVRSystem->TriggerHapticPulse(left, 0, leftUs);
+		if (haveRight && rightUs)
+			sVRSystem->TriggerHapticPulse(right, 0, rightUs);
 	}
 
 	// Retried until it takes: XINPUT1_3.dll is a static import of metro.exe
@@ -10916,6 +10994,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			InstallHookLate(h, "XInputGetCapabilities", (void **)&trampoline_XInputGetCapabilities,
 				Hooked_XInputGetCapabilities);
 		LogInfo("VRPose pad: XInput hooks %s\n", fail ? "FAILED" : "installed");
+		if (!fail)
+			InstallHookLate(h, "XInputSetState", (void **)&trampoline_XInputSetState,
+				Hooked_XInputSetState);
 	}
 
 	// The controller layout, in one place.
@@ -11265,7 +11346,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         // outfits also need this remap for their palm parent and contact chart.
         if(!out||!IsGameplayModeActive()||VRMenu::GetSettings().gamepadMode
             ||IsJournalPresented()
-            ||(ScriptedHandPerformanceActive()&&!NativeUnarmedControllerHands()))return false;
+            ||(ScriptedHandPerformanceActive()&&!NativeUnarmedControllerHands()&&!MountedTurretControllerHandsActive()))return false;
         // The retained charger owns its calibrated holding/pumping poses even
         // after grip release. Reuse the existing exact native body heartbeat.
         if(IsChargerVisualActive())return false;
@@ -11278,9 +11359,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         if(left&&lighter&&(DWORD)(GetTickCount()-lighter)<1000)return false;
         LARGE_INTEGER now={};QueryPerformanceCounter(&now);
         if(!TryAcquireSRWLockShared(&sFingerInputLock))return false;
-        // The existing free-right pose follows WeaponControllerRole in
-        // Left-Handed Mode. Its fingers must follow that same physical device.
-        const unsigned side=left||WeaponControllerRole()==vr::TrackedControllerRole_LeftHand?0:1;
+		const unsigned side=left?0:1;
         const LONGLONG frequency=FingerClockFrequency();
         const bool valid=sFingerInputValid[side]&&frequency>0&&sFingerInputTick>0
             &&now.QuadPart>=sFingerInputTick&&now.QuadPart-sFingerInputTick<frequency/10;
@@ -11297,6 +11376,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
     static bool UpdateManualReloadInput(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
         bool ammoSelect,bool& ammoSelectConsumed);
     static void RevokeManualReloadInput();
+    static bool MountedTurretReloadHandsBusy();
+#endif
+#if defined(METRO_VR_GAMEPLAY_PROMPTS)
+#include "NativeVRGameplayPrompt.inl"
 #endif
 	void UpdateControllerInput()
 	{
@@ -11308,12 +11391,21 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		NativeBodyTurnInputScope nativeBodyTurnInput;
 		static const bool kControllerInputEnabled = true;
 		if (!kControllerInputEnabled || !sVRSystem){
+#if defined(METRO_PHYSICAL_THROWABLES)
+            const bool absent[2]={};UpdateMeleeBodyInput(absent,absent,absent);
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+            UpdateMountedTurretInput(false,false,false,false,0,true);
+#endif
 #if defined(METRO_MANUAL_RELOAD)
             RevokeManualReloadInput();
 #endif
 			return;
         }
 		ProcessOpenVRRecenterEvents();
+#if defined(METRO_VR_GAMEPLAY_PROMPTS)
+		InstallVRGameplayPromptHook();
+#endif
 		InstallNativeCameraOwnershipObserver();
 		InstallNativeFlashlightActionHook();
 		InstallNativeChargerInputHook();
@@ -11325,8 +11417,29 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			InterlockedDecrement(&sGasMaskGestureDispatchCountdown);
 
 		vr::VRControllerState_t left, right;
-		bool haveLeft = GetControllerState(vr::TrackedControllerRole_LeftHand, &left);
-		bool haveRight = GetControllerState(vr::TrackedControllerRole_RightHand, &right);
+		vr::TrackedDeviceIndex_t leftDevice, rightDevice;
+		bool haveLeft = GetControllerState(vr::TrackedControllerRole_LeftHand, &left, leftDevice);
+		bool haveRight = GetControllerState(vr::TrackedControllerRole_RightHand, &right, rightDevice);
+		const bool leftDominant = VRMenu::LeftHandedActive();
+		const auto &physicalLeft = leftDominant ? right : left;
+		const auto &physicalRight = leftDominant ? left : right;
+		const bool havePhysicalLeft = leftDominant ? haveRight : haveLeft;
+		const bool havePhysicalRight = leftDominant ? haveLeft : haveRight;
+		sMenuRightDevice = leftDominant ? leftDevice : rightDevice;
+		const VRMenu::Settings &controlMenu = VRMenu::GetSettings();
+		// Movement, turning and trolley steering select physical sticks.
+		const bool moveWithSupport = leftDominant == controlMenu.swapAnalogSticks;
+		const bool haveMoveStick = moveWithSupport ? haveLeft : haveRight;
+		const bool haveTurnStick = moveWithSupport ? haveRight : haveLeft;
+		const auto &moveController = moveWithSupport ? left : right;
+		const auto &turnController = moveWithSupport ? right : left;
+		if (leftDominant)
+			UpdatePadVibration(haveRight, rightDevice, haveLeft, leftDevice);
+		else
+			UpdatePadVibration(haveLeft, leftDevice, haveRight, rightDevice);
+#if defined(METRO_PHYSICAL_THROWABLES)
+        const float meleeRightTrigger=haveRight?right.rAxis[1].x:0.f;
+#endif
 #if defined(METRO_CONTROLLER_GRIP_POSES)
         PublishControllerGripPoses();
 #endif
@@ -11341,12 +11454,26 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_ARTICULATED_HANDS)
         PublishFingerInput(haveLeft,haveRight,left,right);
 #endif
+#if defined(METRO_PHYSICAL_THROWABLES)
+        // Retain the real RT sample for the knife, then consume it before
+        // reload, equipment shortcuts and pad publication see this poll.
+        if(sMeleeGripFlip.ConsumesTrigger()&&haveRight)right.rAxis[1].x=0;
+#endif
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+        ConfirmMountedTrolleyGameplay();
+#endif
 		UpdateEquipmentBodyFrame(haveLeft,haveRight);
 		UpdatePersistentChargerAttachment(haveLeft);
 #endif
 		const bool gamepadMode = VRMenu::GetSettings().gamepadMode;
 		if (!haveLeft && !haveRight && !gamepadMode) {
+#if defined(METRO_PHYSICAL_THROWABLES)
+            const bool absent[2]={};UpdateMeleeBodyInput(absent,absent,absent);
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+            UpdateMountedTurretInput(false,false,false,false,0,true);
+#endif
 #if defined(METRO_MANUAL_RELOAD)
             RevokeManualReloadInput();
 #endif
@@ -11391,9 +11518,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			(left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad)) != 0;
 		const bool rightStickClick = haveRight &&
 			(right.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad)) != 0;
-		const bool leftGrip = haveLeft &&
+		bool leftGrip = haveLeft &&
 			(left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
-		const bool rightGrip = haveRight &&
+		bool rightGrip = haveRight &&
 			(right.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
         bool calibrationRightGrip=rightGrip;
 #if defined(METRO_WEAPON_HOLSTER)
@@ -11407,7 +11534,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         calibrationRightGrip=weaponGrip;
 #endif
 #if defined(METRO_GAS_MASK_VISUAL)
-        UpdateEquipmentCalibration(leftGrip,calibrationRightGrip,haveRight?right.rAxis[0].x:0,haveRight?right.rAxis[0].y:0,haveLeft?left.rAxis[0].y:0);
+        UpdateEquipmentCalibration(leftGrip,calibrationRightGrip,
+            havePhysicalRight?physicalRight.rAxis[0].x:0,havePhysicalRight?physicalRight.rAxis[0].y:0,
+            havePhysicalLeft?physicalLeft.rAxis[0].y:0);
         const bool calibrationOwnsInput=sEquipmentCalibrationOwnsInput;
 #else
         const bool calibrationOwnsInput=false;
@@ -11419,6 +11548,29 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         supportGrip = haveLeft && WeaponHolster::GripButton(leftGrip,
             (left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Axis2)) != 0,
             supportGripSource.analog && supportGripSource.device == sFingerControllerIndices[0]);
+#endif
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+        const unsigned turretConsumed=UpdateMountedTurretInput(haveLeft,haveRight,supportGrip,weaponGrip,
+            haveRight?right.rAxis[1].x:0.f,gamepadMode||calibrationOwnsInput||VRMenu::IsOpen()
+            ||IsPauseMenuExpected()||IsInventoryMenuHeld()||IsJournalPresented()
+#if defined(METRO_MANUAL_RELOAD)
+            ||((supportGrip||weaponGrip)&&MountedTurretReloadHandsBusy())
+#endif
+#if defined(METRO_SHARED_BODY_GRAB)
+            ||SharedBodyRightOwns()
+#endif
+#if defined(METRO_GAS_MASK_VISUAL)
+            ||IsChargerVisualActive()||IsPneumaticPumpActive()||sGasMaskVisualHeld||sFilterVisualHeld
+            ||sHealingHeld>=0||sLighterVisualOut
+#endif
+#if defined(METRO_PHYSICAL_THROWABLES)
+            ||ThrowableOwnsHand(0)||ThrowableOwnsHand(1)||MeleeOwnsHand(0)||MeleeOwnsHand(1)
+#endif
+            ,haveTurnStick?turnController.rAxis[0].x:0.f);
+        if(turretConsumed&1){leftGrip=false;supportGrip=false;
+            left.ulButtonPressed&=~(vr::ButtonMaskFromId(vr::k_EButton_Grip)|vr::ButtonMaskFromId(vr::k_EButton_Axis2));}
+        if(turretConsumed&2){rightGrip=false;weaponGrip=false;
+            right.ulButtonPressed&=~(vr::ButtonMaskFromId(vr::k_EButton_Grip)|vr::ButtonMaskFromId(vr::k_EButton_Axis2));}
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
         const bool sharedOtherBlocksLeft=sSharedLeftRelease.Update(SharedBodyRightOwns(),leftGrip);
@@ -11578,7 +11730,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             ||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed||WeaponSupportGripHeld()
             ||InterlockedCompareExchange(&sThrowableHeldHand,0,0)==0,
             calibrationOwnsInput||sharedRightRoute||InterlockedCompareExchange(&sThrowableHeldHand,0,0)==1};
-        UpdateMeleeBodyInput(meleeGrips,meleeBusy,meleeInputs);
+        UpdateMeleeBodyInput(meleeGrips,meleeBusy,meleeInputs,meleeRightTrigger);
+        if(sMeleeGripFlip.ConsumesTrigger()&&haveRight)right.rAxis[1].x=0;
         UpdateThrowableBodyInput(leftGrip,weaponGrip,
             calibrationOwnsInput||sharedOtherBlocksLeft||pumpGripConsumed||lighterGripConsumed||chargerGripConsumed
                 ||gasMaskGripConsumed||filterGripConsumed||healingGripConsumed
@@ -11608,18 +11761,19 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             ||healingGripConsumed||supportOwns)?1:0);
 #endif
 		if (!haveGamepad)
-			VRMenu::UpdateToggleInput(leftStickClick, rightStickClick, leftGrip, rightGrip);
-		const bool menuConfirm = haveRight &&
-			(right.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_A)) != 0;
-		const bool menuCancel = haveRight &&
-			(right.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) != 0;
+			VRMenu::UpdateToggleInput(leftStickClick, rightStickClick,
+				leftDominant ? rightGrip : leftGrip, leftDominant ? leftGrip : rightGrip);
+		const bool menuConfirm = havePhysicalRight &&
+			(physicalRight.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_A)) != 0;
+		const bool menuCancel = havePhysicalRight &&
+			(physicalRight.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) != 0;
 		// SteamVR bindings normally expose the thumbstick/trackpad as axis 0,
 		// but some controller profiles place it on a later non-trigger axis.
 		// Keep axis 0 authoritative and use a later axis only when axis 0 is
 		// neutral, so trigger pressure cannot become menu navigation.
-		float menuLeftY = haveLeft ? left.rAxis[0].y : 0.0f;
-		float menuRightX = haveRight ? right.rAxis[0].x : 0.0f;
-        if(!haveGamepad && VRMenu::IsOpen() && haveRight
+		const float menuLeftY = havePhysicalLeft ? physicalLeft.rAxis[0].y : 0.0f;
+		float menuRightX = havePhysicalRight ? physicalRight.rAxis[0].x : 0.0f;
+        if(!haveGamepad && VRMenu::IsOpen() && havePhysicalRight
             && (!std::isfinite(menuRightX) || fabsf(menuRightX)<.55f)){
             const auto now=(sMenuRightAxes.dirty || sMenuRightAxes.device!=sMenuRightDevice)
                 ?GetTickCount64():0;
@@ -11627,7 +11781,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_ARTICULATED_HANDS)
                 // Reuse the grip classification already resolved by this same
                 // controller poll; no duplicate axis-2 property query.
-                const auto& grip=sFingerGripSources[1];
+                const auto& grip=sFingerGripSources[leftDominant?0:1];
                 if(axis==2 && grip.device==sMenuRightDevice && !grip.dirty && grip.axis2Known){
                     type=grip.axis2Type;return true;
                 }
@@ -11641,12 +11795,12 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
                 if(error==vr::TrackedProp_UnknownProperty){type=vr::k_eControllerAxis_None;return true;}
                 return error==vr::TrackedProp_Success;
             });
-            const float axes[5]={right.rAxis[0].x,right.rAxis[1].x,right.rAxis[2].x,
-                right.rAxis[3].x,right.rAxis[4].x};
+            const float axes[5]={physicalRight.rAxis[0].x,physicalRight.rAxis[1].x,
+                physicalRight.rAxis[2].x,physicalRight.rAxis[3].x,physicalRight.rAxis[4].x};
             menuRightX=ControllerMenuAxes::Horizontal(axes,vectors);
         }
 		if (!haveGamepad)
-			VRMenu::UpdateNavigation(haveLeft ? left.rAxis[0].x : 0.0f,
+			VRMenu::UpdateNavigation(havePhysicalLeft ? physicalLeft.rAxis[0].x : 0.0f,
 				menuLeftY,
 				menuRightX,
 				menuConfirm, menuCancel);
@@ -11711,7 +11865,6 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		// and reaches actions like Equipment Inventory and Lighter that have
 		// no keyboard bind to send in the first place.
 		const float kStickDead = 0.35f;
-		const VRMenu::Settings &controlMenu = VRMenu::GetSettings();
         const bool modHeld = haveLeft && left.rAxis[1].x > 0.5f
 #if defined(METRO_PHYSICAL_THROWABLES)
             &&!ThrowableOwnsHand(0)
@@ -11820,7 +11973,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 
 		InstallXInputHooks();
 		PublishPadButtons(left, haveLeft, right, haveRight, kStickDead);
-		if (!haveLeft)
+		if (!haveMoveStick)
 			PublishPadLeftStick(0.0f, 0.0f);
 
 		// The hand, physical-watch, and watch-time adjustment controls were
@@ -11922,9 +12075,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 
 		// Left stick drives movement. Axis 0 is the joystick/touchpad under
 		// SteamVR's legacy input emulation.
-		if (haveLeft || (controlMenu.swapAnalogSticks && haveRight)) {
-			const vr::VRControllerState_t &moveController =
-				controlMenu.swapAnalogSticks ? right : left;
+		if (haveMoveStick) {
 			float mx = moveController.rAxis[0].x, my = moveController.rAxis[0].y;
 			// Some OpenVR legacy controller profiles retain the last Axis0
 			// coordinates after the player releases the physical stick/touchpad.
@@ -12563,6 +12714,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					!InterlockedCompareExchange(&sGameplayModeActive, 0, 0)
 					|| InterlockedCompareExchange(&sPauseMenuExpected, 0, 0);
 				if (!gameMenuNavigation) {
+                    // The mounted trolley owns movement. Its physical right
+                    // stick drives the native platform rotation dispatcher.
+                    if(!MountedTurretTrolleyControlsActive()){
 					// Feed locomotion through Metro's native gamepad path so partial
 					// deflection gives analog walking speed and diagonals remain analog.
 					// Use a radial deadzone and rescale the live range back to 0..1;
@@ -12582,6 +12736,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					if (!kNativeStateFollowEnabled &&
 						InterlockedCompareExchange(&sDirectMovementHeadingInstalled, 0, 0) != 1)
 						ApplyUpstreamDirectLocomotion(&outX, &outY);
+                    }
 				}
 				PublishPadLeftStick(outX, outY);
 				// Movement used to be synthesised as WASD. Release every key on the
@@ -12800,6 +12955,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #endif
 #if defined(METRO_WEAPON_HOLSTER)
             wantFire=wantFire&&!WeaponHolsterSuppressFire();
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+            wantFire=wantFire&&!MountedTurretControllerHandsActive();
+#endif
 #endif
 #if defined(METRO_GAS_MASK_VISUAL)
             wantFire=wantFire&&!IsPneumaticPumpActive();
@@ -12828,10 +12986,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 				|| InterlockedCompareExchange(&sWatchAdjustMode, 0, 0) != 0
 				|| InterlockedCompareExchange(&sWatchTimeAdjustMode, 0, 0) != 0
 				|| InterlockedCompareExchange(&sWeaponAdjustMode, 0, 0) != 0;
-			float tx = (modHeld || weaponMenuHeld || calibrationOwnsRightStick) ? 0.0f
-				: (controlMenu.swapAnalogSticks
-					? (haveLeft ? left.rAxis[0].x : 0.0f)
-					: right.rAxis[0].x);
+			float tx = (modHeld || weaponMenuHeld || calibrationOwnsRightStick
+                ||MountedTurretTrolleyControlsActive()) ? 0.0f
+				: (haveTurnStick ? turnController.rAxis[0].x : 0.0f);
 			static bool sSnapTurnLatched = false;
 			const VRMenu::Settings &menu = VRMenu::GetSettings();
 			if (fabsf(tx) <= kStickDead)
@@ -12894,8 +13051,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		if (!sVRSystem || !distanceSquared)
 			return false;
 		const vr::TrackedDeviceIndex_t leftIdx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(
-				vr::TrackedControllerRole_LeftHand);
+			GetGameplayControllerIndex(vr::TrackedControllerRole_LeftHand);
 		if (leftIdx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 
@@ -12937,8 +13093,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		if (!sVRSystem)
 			return false;
 		const vr::TrackedDeviceIndex_t leftIdx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(
-				vr::TrackedControllerRole_LeftHand);
+			GetGameplayControllerIndex(vr::TrackedControllerRole_LeftHand);
 		if (leftIdx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 		vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
@@ -12965,6 +13120,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		static const float kMaximumLeftOffsetMeters = 0.34f;
 		static const float kMaximumVerticalOffsetMeters = 0.24f;
 		static const float kMaximumForeAftOffsetMeters = 0.22f;
+		if (VRMenu::LeftHandedActive()) local[0] = -local[0];
 		return local[0] <= -kMinimumLeftOffsetMeters
 			&& local[0] >= -kMaximumLeftOffsetMeters
 			&& fabsf(local[1]) <= kMaximumVerticalOffsetMeters
@@ -12988,8 +13144,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		if (!out || !sVRSystem)
 			return false;
 		const vr::TrackedDeviceIndex_t leftIdx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(
-				vr::TrackedControllerRole_LeftHand);
+			GetGameplayControllerIndex(vr::TrackedControllerRole_LeftHand);
 		if (leftIdx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 		vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
@@ -13031,15 +13186,14 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			if (!GetEquipmentSnapshot(snapshot) || !snapshot.leftValid) return false;
 			const auto p = snapshot.body.ToLocal({snapshot.left[3],snapshot.left[7],snapshot.left[11]});
 			if (!EquipmentBody::Finite(p)) return false;
-			out[0]=p.x;out[1]=p.y;out[2]=p.z;
+			out[0]=VRMenu::LeftHandedActive()?-p.x:p.x;out[1]=p.y;out[2]=p.z;
 			if (controller) memcpy(controller,snapshot.left,sizeof(snapshot.left));
 			if (headPose) memcpy(headPose,snapshot.head,sizeof(snapshot.head));
 			return true;
 		}
 #endif
 		const vr::TrackedDeviceIndex_t leftIdx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(
-				vr::TrackedControllerRole_LeftHand);
+			GetGameplayControllerIndex(vr::TrackedControllerRole_LeftHand);
 		if (leftIdx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 		vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
@@ -13063,6 +13217,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		rightX /= rightLength;
 		rightZ /= rightLength;
 		out[0] = dx * rightX + dz * rightZ;
+		if (VRMenu::LeftHandedActive()) out[0] = -out[0];
 		out[1] = dy;
 		out[2] = dx * rightZ - dz * rightX;
 		if (controller) memcpy(controller,left.mDeviceToAbsoluteTracking.m,12*sizeof(float));
@@ -13123,8 +13278,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		if (!sVRSystem)
 			return false;
 		const vr::TrackedDeviceIndex_t leftIdx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(
-				vr::TrackedControllerRole_LeftHand);
+			GetGameplayControllerIndex(vr::TrackedControllerRole_LeftHand);
 		if (leftIdx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 
@@ -13150,7 +13304,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			return false;
 		rightX /= rightLength;
 		rightZ /= rightLength;
-		const float localRight = dx * rightX + dz * rightZ;
+		const float localRight = (VRMenu::LeftHandedActive() ? -1.f : 1.f) * (dx * rightX + dz * rightZ);
 		const float localForward = dx * rightZ - dz * rightX;
 		static const float kWaistTopMeters = -0.45f;
 		static const float kWaistBottomMeters = -1.00f;
@@ -13182,7 +13336,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		}
 
 		vr::TrackedDeviceIndex_t idx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(WeaponControllerRole());
+			GetGameplayControllerIndex(vr::TrackedControllerRole_RightHand);
 		if (idx == vr::k_unTrackedDeviceIndexInvalid) {
 			sWeaponNearFace = false;
 			sScopeNearEye = false;
@@ -13264,11 +13418,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			return false;
 
 		const vr::TrackedDeviceIndex_t rightIdx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(
-				vr::TrackedControllerRole_RightHand);
+			GetGameplayControllerIndex(vr::TrackedControllerRole_RightHand);
 		const vr::TrackedDeviceIndex_t leftIdx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(
-				vr::TrackedControllerRole_LeftHand);
+			GetGameplayControllerIndex(vr::TrackedControllerRole_LeftHand);
 		if (rightIdx == vr::k_unTrackedDeviceIndexInvalid
 			|| leftIdx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
@@ -13348,7 +13500,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			return false;
 
 		vr::TrackedDeviceIndex_t idx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(WeaponControllerRole());
+			GetGameplayControllerIndex(vr::TrackedControllerRole_RightHand);
 		if (idx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 
@@ -14077,6 +14229,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		// ownership remain Metro's. Never infer HMD credit from this rotation.
 		trampoline_NativeAngularUpdate(controller, angle, pending, reference,
 			factor, bounded, hardLimits, softActive, softLimits, multiplier);
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+        ObserveMountedTurretAngular(controller,pending,reference,factor,bounded,hardLimits,softActive,softLimits,multiplier);
+#endif
 		if (!sNativeFollowPlayer || !angle || !pending || !G)
 			return;
 		const bool yaw = caller == sNativeFollowModule + 0x8FE54A &&
@@ -14537,7 +14692,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 
 	static bool RoomscaleBodyFollowAllowed()
 	{
-		return IsGameplayModeActive()
+		return !VRMenu::SeatedModeActive() && IsGameplayModeActive()
 			&& InterlockedCompareExchange(&sPauseMenuExpected, 0, 0) == 0
 			&& !NativeAuthoredCameraOwnerActive()
 			&& InterlockedCompareExchange(&sObservedAuthoredViewmodel, 0, 0) == 0
@@ -14876,7 +15031,13 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					const WORD sentinel = *(WORD *)((BYTE *)player + 0xF90);
 					const WORD capacity = *(WORD *)((BYTE *)player + 0x15D0);
 					const WORD count = *(WORD *)((BYTE *)player + 0x15D2);
-					const bool explicitOwner = owner != NULL && sentinel == 0xFFFF;
+					bool explicitOwner = owner != NULL && sentinel == 0xFFFF;
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+                    // DSHK dismount leaves this look-target reference populated.
+                    // Its qualified idle state is not an authored hand owner.
+                    if(explicitOwner&&MountedTurretIdleLookTarget(static_cast<const BYTE*>(player)))
+                        explicitOwner=false;
+#endif
 					const bool layeredPerformance = capacity == 1 && count == 1;
 					// +0x1850 is not a reliable ownership signal. Continue/save loads
 					// and some door transitions can leave it at zero after normal
@@ -23330,6 +23491,7 @@ static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],uns
 #include "NativeWeaponPoseRuntime.inl"
 #include "NativeWeaponLocomotion.inl"
 #if defined(METRO_WEAPON_HOLSTER)
+#include "NativeMountedTurretRuntime.inl"
 #include "NativeSupportGripRuntime.inl"
 #endif
 #include "WorldCollisionRuntime.inl"
@@ -23381,6 +23543,20 @@ static bool ReloadPouchAssistClear(){
 #include "ManualReloadBigunInput.inl"
 #include "ManualReloadHelpRuntime.inl"
 #include "ManualReloadInput.inl"
+static bool MountedTurretReloadHandsBusy(){
+    if(!VRMenu::ManualReloadActive())return false;
+    // Reuse the existing manipulation owners. A carried magazine/shell or
+    // active reload mechanism must keep its hand rather than competing with
+    // the turret's rigid palette/parent. No pose work or scene query here.
+    AcquireSRWLockShared(&ManualReloadLooseRuntime::lock);
+    const bool loose=ManualReloadLooseRuntime::session.Held();
+    ReleaseSRWLockShared(&ManualReloadLooseRuntime::lock);
+    if(loose)return true;
+    AcquireSRWLockShared(&ManualReloadRenderRuntime::lock);
+    const bool handled=ManualReloadRenderRuntime::handling.State()!=ManualReloadHandling::Mode::None;
+    ReleaseSRWLockShared(&ManualReloadRenderRuntime::lock);
+    return handled;
+}
 #endif
 #endif
 
@@ -23474,7 +23650,7 @@ static bool ReloadPouchAssistClear(){
 			return false;
 
 		const vr::TrackedDeviceIndex_t idx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(WeaponControllerRole());
+			GetGameplayControllerIndex(vr::TrackedControllerRole_RightHand);
 		if (idx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 
@@ -23516,7 +23692,7 @@ static bool ReloadPouchAssistClear(){
 			return false;
 
 		vr::TrackedDeviceIndex_t idx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(WeaponControllerRole());
+			GetGameplayControllerIndex(vr::TrackedControllerRole_RightHand);
 		if (idx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 
@@ -23660,7 +23836,7 @@ static bool ReloadPouchAssistClear(){
 			return false;
 
 		vr::TrackedDeviceIndex_t idx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(WeaponControllerRole());
+			GetGameplayControllerIndex(vr::TrackedControllerRole_RightHand);
 		if (idx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 
@@ -24138,8 +24314,7 @@ static bool ReloadPouchAssistClear(){
 	{
 		if (!out || !sVRSystem || !sLastPolledPoseValid)
 			return false;
-		vr::TrackedDeviceIndex_t idx = sVRSystem->GetTrackedDeviceIndexForControllerRole(
-			vr::TrackedControllerRole_LeftHand);
+		vr::TrackedDeviceIndex_t idx = GetGameplayControllerIndex(vr::TrackedControllerRole_LeftHand);
 		if (idx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 		vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
@@ -24179,8 +24354,7 @@ static bool ReloadPouchAssistClear(){
 	{
 		if (!out || !sVRSystem || !sLastPolledPoseValid)
 			return false;
-		vr::TrackedDeviceIndex_t idx = sVRSystem->GetTrackedDeviceIndexForControllerRole(
-			vr::TrackedControllerRole_LeftHand);
+		vr::TrackedDeviceIndex_t idx = GetGameplayControllerIndex(vr::TrackedControllerRole_LeftHand);
 		if (idx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 		vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
@@ -24214,8 +24388,7 @@ static bool ReloadPouchAssistClear(){
 	{
 		if (!out || !sVRSystem || !sLastPolledPoseValid)
 			return false;
-		vr::TrackedDeviceIndex_t idx = sVRSystem->GetTrackedDeviceIndexForControllerRole(
-			vr::TrackedControllerRole_LeftHand);
+		vr::TrackedDeviceIndex_t idx = GetGameplayControllerIndex(vr::TrackedControllerRole_LeftHand);
 		if (idx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 		vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
@@ -24239,7 +24412,7 @@ static bool ReloadPouchAssistClear(){
 		if (!out || !sVRSystem || !sLastPolledPoseValid)
 			return false;
 		const vr::TrackedDeviceIndex_t idx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(WeaponControllerRole());
+			GetGameplayControllerIndex(vr::TrackedControllerRole_RightHand);
 		if (idx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 		vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
@@ -24270,8 +24443,7 @@ static bool ReloadPouchAssistClear(){
 		if (!out || !sVRSystem || !sLastPolledPoseValid)
 			return false;
 		const vr::TrackedDeviceIndex_t idx =
-			sVRSystem->GetTrackedDeviceIndexForControllerRole(
-				vr::TrackedControllerRole_LeftHand);
+			GetGameplayControllerIndex(vr::TrackedControllerRole_LeftHand);
 		if (idx == vr::k_unTrackedDeviceIndexInvalid)
 			return false;
 		vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];

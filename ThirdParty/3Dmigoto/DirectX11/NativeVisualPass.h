@@ -1,4 +1,5 @@
 #pragma once
+#include "ViewmodelRasterParity.h"
 #include "NativeVisualReplayState.h"
 #include "NativeVisualLiveConstant.h"
 #include "NativeVisualGeometry.h"
@@ -74,6 +75,7 @@ struct EyeBindings {
 // must be supplied separately for each eye. Unsupported pipelines fail closed.
 class Pass {
     State state_;
+    ViewmodelRasterParity rasterParity_;
     PassSpec spec_;
     std::array<ComPtr<ID3D11Buffer>,14> vsCB_, psCB_,dsCB_;
     std::array<UINT,14> vsSize_ = {}, psSize_ = {},dsSize_={};
@@ -82,6 +84,7 @@ class Pass {
     ComPtr<ID3D11Device1> device_;
     ComPtr<ID3D11DeviceContext1> captureContext_;
     ComPtr<ID3D11PixelShader> foregroundPS_, originalPS_;
+    ComPtr<ID3D11HullShader> hull_;
     ComPtr<ID3D11Buffer> foregroundCB_;
     float foregroundMapping_[2]={};
     bool foregroundMappingValid_=false;
@@ -316,6 +319,7 @@ public:
         geometry_.count=spec.indexCount;geometry_.start=spec.startIndex;geometry_.base=spec.baseVertex;
         geometry_.mask=spec.vsConstants&~spec.liveVSConstants;
         for(unsigned i=0;i<14;++i)if(geometry_.mask&(1u<<i))geometry_.constants[i]=vsCB_[i];
+        hull_=hs;
         spec_=spec; ready_=true; return S_OK;
     }
     const Geometry* NativeGeometry(ID3D11DeviceContext1*c)const {
@@ -447,7 +451,7 @@ public:
         return context&&context==captureContext_.Get()&&ValidEye(eyes[0])&&ValidEye(eyes[1]);
     }
     bool ReplayStereo(ID3D11DeviceContext1* context,const EyeBindings (&eyes)[2],UINT first=0,UINT count=0,
-        ID3D11ShaderResourceView* baseColor=nullptr) {
+        ID3D11ShaderResourceView* baseColor=nullptr,bool reflected=false) {
         if(first>spec_.indexCount)return false;
         if(!count)count=spec_.indexCount-first;
         if(!count||count>spec_.indexCount-first||first>UINT_MAX-spec_.startIndex)return false;
@@ -455,6 +459,7 @@ public:
         if(!CanReplayStereo(context,eyes))return false;
         if(baseColor&&!(spec_.materialTextures&1))return false;
         Scope scope(context,state_); if(!scope.Active())return false;
+        if(reflected&&!rasterParity_.Begin(context,device_.Get(),hull_.Get()))return false;
         if(baseColor)context->PSSetShaderResources(0,1,&baseColor);
         const bool remapping=eyes[0].remapForegroundDepth||eyes[1].remapForegroundDepth;
         for(const EyeBindings& eye:eyes) {
@@ -506,6 +511,7 @@ public:
             auto* nativeColor=materialViews_[0].Get();
             context->PSSetShaderResources(0,1,&nativeColor);
         }
+        rasterParity_.End(context);
         return true;
     }
 };

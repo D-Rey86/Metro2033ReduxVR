@@ -1,9 +1,10 @@
 #include "MeleeKnifeInteraction.h"
 static volatile LONG sMeleeVisualReady=0,sMeleeHeldHand=-1;
 static SRWLOCK sMeleeHoldingLock=SRWLOCK_INIT;
-struct MeleeHoldingState {int hand=-1;unsigned frame=~0u;MeleeKnife::Identity identity;};
+struct MeleeHoldingState {int hand=-1;unsigned frame=~0u;MeleeKnife::Identity identity;bool reverse=false;};
 static MeleeHoldingState sMeleeHolding;
 static MeleeKnife::Holding sMeleeInteraction;
+static MeleeKnife::GripFlip sMeleeGripFlip;
 static bool NativeMeleeAvailable(void* player);
 static void CancelPhysicalMelee();
 static bool SubmitPhysicalMelee(void* player,const PhysicalThrowables::HandFrame& hand,const EquipmentSnapshot& snapshot);
@@ -13,11 +14,12 @@ static MeleeHoldingState ReadMeleeHolding(){
     AcquireSRWLockShared(&sMeleeHoldingLock);const auto result=sMeleeHolding;
     ReleaseSRWLockShared(&sMeleeHoldingLock);return result;
 }
-bool GetMeleeHoldingProfile(bool left){
-    const auto state=ReadMeleeHolding();return state.hand==(left?0:1)&&G->frame_no-state.frame<=1;
+bool GetMeleeHoldingProfile(bool left,bool* reverse){
+    const auto state=ReadMeleeHolding();const bool held=state.hand==(left?0:1)&&G->frame_no-state.frame<=1;
+    if(reverse)*reverse=held&&state.reverse;return held;
 }
-static bool MeleeHandPose(unsigned h,PhysicalThrowables::HandFrame& hand,float submitted[12],float native[16],float physical[3]){
-    float grip[12];MeleeKnifeGeometry::ReferenceFromItem(h,grip);
+static bool MeleeHandPose(unsigned h,bool reverse,PhysicalThrowables::HandFrame& hand,float submitted[12],float native[16],float physical[3]){
+    float grip[12];MeleeKnifeGeometry::ReferenceFromItem(h,grip,reverse);
     return GetPhysicalThrowableHand(h!=0,&hand)&&hand.referenceValid
         &&hand.ItemFromReference(grip,submitted,native,physical);
 }
@@ -56,13 +58,13 @@ static int AvailableMeleePickup(const EquipmentSnapshot& snapshot,unsigned h,flo
     }
     if(distance)*distance=c.distance;return c.item;
 }
-static void UpdateMeleeBodyInput(const bool grip[2],const bool busy[2],const bool haveInput[2]){
+static void UpdateMeleeBodyInput(const bool grip[2],const bool busy[2],const bool haveInput[2],float rightTrigger=0){
     EquipmentSnapshot snapshot{};const bool have=GetEquipmentSnapshot(snapshot);
     void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
     const bool enabled=have&&player&&sGasMaskVisualKnown&&snapshot.frame==sGasMaskVisualFrame
         &&InterlockedCompareExchange(&sMeleeVisualReady,0,0)&&IsGameplayModeActive()
         &&!VRMenu::IsOpen()&&!IsPauseMenuExpected()&&!IsJournalPresented()&&!IsEquipmentCalibrationActive()
-        &&!VRMenu::GetSettings().gamepadMode&&!VRMenu::GetSettings().leftHandedMode
+        &&!VRMenu::GetSettings().gamepadMode
         &&!ScriptedHandPerformanceActive()&&!IsChargerVisualActive();
     MeleeKnife::Identity identity;identity.player=(std::uint64_t)(uintptr_t)player;
     identity.epoch=have?snapshot.body.epoch:0;identity.recenter=have?snapshot.recenter:0;
@@ -80,10 +82,17 @@ static void UpdateMeleeBodyInput(const bool grip[2],const bool busy[2],const boo
     }
     const int old=sMeleeInteraction.Owner();sMeleeInteraction.Update(enabled,identity,grip,usable,contact);
     MeleeHoldingState state;state.hand=sMeleeInteraction.Owner();state.frame=have?snapshot.frame:G->frame_no;state.identity=identity;
+    const bool flipped=sMeleeGripFlip.Update(state.hand,haveInput[1]&&enabled,rightTrigger);
+    state.reverse=sMeleeGripFlip.Reverse();
     AcquireSRWLockExclusive(&sMeleeHoldingLock);sMeleeHolding=state;ReleaseSRWLockExclusive(&sMeleeHoldingLock);
     InterlockedExchange(&sMeleeHeldHand,state.hand);
+    // The blade changes ends without a physical swing. Discard old contact,
+    // pending impacts and gesture history before using the new blade pose.
+    if(flipped)CancelPhysicalMelee();
     if(old<0&&state.hand>=0&&sVRSystem&&identity.devices[state.hand]<vr::k_unMaxTrackedDeviceCount)
         sVRSystem->TriggerHapticPulse(identity.devices[state.hand],0,1000);
+    if(flipped&&sVRSystem&&identity.devices[state.hand]<vr::k_unMaxTrackedDeviceCount)
+        sVRSystem->TriggerHapticPulse(identity.devices[state.hand],0,700);
     if(state.hand>=0)SubmitPhysicalMelee(player,frames[state.hand],snapshot);else if(old>=0)CancelPhysicalMelee();
 }
 bool GetMeleeKnifePoses(float stored[12],float held[12],bool* holding){
@@ -93,7 +102,7 @@ bool GetMeleeKnifePoses(float stored[12],float held[12],bool* holding){
     void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);if(!NativeMeleeAvailable(player))return false;
     const auto state=ReadMeleeHolding();*holding=state.hand>=0&&snapshot.frame-state.frame<=1;
     if(*holding){PhysicalThrowables::HandFrame hand;float native[16],physical[3];
-        return state.identity.player==(std::uint64_t)(uintptr_t)player&&MeleeHandPose(unsigned(state.hand),hand,held,native,physical)
+        return state.identity.player==(std::uint64_t)(uintptr_t)player&&MeleeHandPose(unsigned(state.hand),state.reverse,hand,held,native,physical)
             &&hand.epoch==state.identity.epoch&&hand.recenter==state.identity.recenter;
     }
     float item[12];return EquipmentMount(EquipmentLayout::MeleeKnife,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::MeleeKnife),item,true)

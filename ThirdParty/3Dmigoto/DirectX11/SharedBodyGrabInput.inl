@@ -1,7 +1,7 @@
 static bool UpdateSharedBodyRightRoute(bool grip,bool leftGrip,bool blocked){
     static SharedBodyGrab::RightPress input;
     EquipmentSnapshot snapshot{};
-    const bool valid=!VRMenu::GetSettings().leftHandedMode&&!VRMenu::GetSettings().gamepadMode
+    const bool valid=!VRMenu::GetSettings().gamepadMode
         &&IsGameplayModeActive()&&!IsPauseMenuExpected()&&!VRMenu::IsOpen()&&!IsJournalPresented()
         &&IsNativePrimaryEmptyForFreeHand()&&GetEquipmentSnapshot(snapshot)&&snapshot.rightValid;
     bool contact=false;auto pickup=SharedBodyGrab::Pickup::None;int syringe=-1;
@@ -20,9 +20,7 @@ static bool UpdateSharedBodyRightRoute(bool grip,bool leftGrip,bool blocked){
             const bool throwableContact=AvailableBodyThrowablePickup(snapshot,1,nullptr)>=0;
 #endif
             if(!sGasMaskVisualWorn&&TouchesVisibleGasMask(snapshot,true))pickup=SharedBodyGrab::Pickup::Mask;
-            else if(sGasMaskVisualWorn){
-                if(TouchesVisibleFilter(snapshot,true))pickup=SharedBodyGrab::Pickup::Filter;
-            }
+            else if(TouchesVisibleFilter(snapshot,true))pickup=SharedBodyGrab::Pickup::Filter;
             if(pickup==SharedBodyGrab::Pickup::None&&InterlockedCompareExchange(&sHealingVisualReady,0,0)){
                 void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
                 unsigned bits=0;

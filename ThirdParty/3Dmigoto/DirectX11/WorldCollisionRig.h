@@ -60,12 +60,26 @@ inline bool WorldFromHeadChart(const float view[12],const float eye[3],Affine& o
 }
 // Extract a proper rigid frame at a chosen anatomical point, with the original
 // uniform scale carried by the measured proxies rather than the physics pose.
-inline bool Root(const Affine& parent,Vec anchor,float scale,Affine& out){
+inline bool Root(const Affine& parent,Vec anchor,float scale,Affine& out,bool reflected=false){
     if(!HandFingerPose::Finite(parent)||!WorldCollisionQuery::Finite(anchor)
         ||!std::isfinite(scale)||scale<=0)return false;
     out=parent;for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)out.m[r*4+c]/=scale;
+    if(reflected)NativeVisualReplay::ReflectLocalX(out.m);
     const auto point=Point(parent,anchor);out.m[3]=point.x;out.m[7]=point.y;out.m[11]=point.z;
     return HandFingerPose::Rigid(out);
+}
+// Native shape poses must be proper rotations. Reflect the box in its own
+// chart while the root uses the corresponding proper basis.
+inline bool Bounds(Vec low,Vec high,Vec anchor,float scale,bool reflected,Proxy& out){
+    low=Mul(Sub(low,anchor),scale);high=Mul(Sub(high,anchor),scale);
+    if(reflected){const float x=low.x;low.x=-high.x;high.x=-x;}
+    return FromBounds(low,high,out);
+}
+inline void ReflectProxy(Proxy& proxy){
+    // The capsule is symmetric under a local-X reflection, so conjugating its
+    // pose mirrors its occupied volume and keeps a valid native rotation.
+    NativeVisualReplay::ReflectLocalX(proxy.local.m);
+    for(unsigned c=0;c<4;++c)proxy.local.m[c]=-proxy.local.m[c];
 }
 inline bool HeadCorrection(const Affine& worldFromHead,const Affine& worldCorrection,Affine& out){
     Affine inverse;if(!NativeVisualReplay::MountInverse(worldFromHead.m,inverse.m))return false;

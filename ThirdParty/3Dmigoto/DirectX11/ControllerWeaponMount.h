@@ -85,7 +85,7 @@ inline bool InFirstEyeChart(const float headAffine[12],const float firstEye[3],f
 // runtime's named aim axes (-Z forward), with its origin at the accepted
 // primary palm. Both facts are independent of startup and equip orientation.
 inline bool FromBarrelPose(const float headBarrel[12],const float nativePalm[12],
-    const float supportHead[9],float units,float scale,float out[12]) {
+    const float supportHead[9],float units,float scale,float out[12],bool mirrored=false) {
     if(!out||!ControllerGripPose::Rigid(headBarrel)
         ||!NativeVisualReplay::MountFinite(nativePalm,12)
         ||!std::isfinite(units)||units<=0||!std::isfinite(scale)||scale<=0)return false;
@@ -108,6 +108,7 @@ inline bool FromBarrelPose(const float headBarrel[12],const float nativePalm[12]
             -rotated[r*4]*nativePalm[3]-rotated[r*4+1]*nativePalm[7]-rotated[r*4+2]*nativePalm[11];
         std::memcpy(result,rotated,sizeof(result));
     }
+    if(mirrored)NativeVisualReplay::ReflectLocalX(result,nativePalm[3]);
     if(!NativeVisualReplay::MountFinite(result,12))return false;
     std::memcpy(out,result,sizeof(result));return true;
 }

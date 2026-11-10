@@ -63,8 +63,14 @@ inline bool AcquireClavicles(const HandArmNativeReference::Sample& sample,const 
     }
     memcpy(clavicleBody,staged,sizeof(staged));clavicleReference=true;return true;
 }
+struct SeatedBend {
+    const Vector* previous;
+    double seconds;
+    Vector next;
+};
 inline bool SolveSide(unsigned side,const float wrist[12],const float rest[3],
-    const float bodyRotation[12],const float* clavicle,float out[4][12],bool* adjusted=nullptr){
+    const float bodyRotation[12],const float* clavicle,float out[4][12],bool* adjusted=nullptr,
+    SeatedBend* seated=nullptr){
     if(side>1||!wrist||!rest||!bodyRotation||!out)return false;
     const auto& rig=Rig();const auto body=A(bodyRotation),target=A(wrist);
     if(!rig.valid||!HandFingerPose::Rigid(body)||!HandFingerPose::Rigid(target))return false;
@@ -81,6 +87,7 @@ inline bool SolveSide(unsigned side,const float wrist[12],const float rest[3],
     if(!Normalize(Subtract(P(target),shoulder),direction)&&!Normalize(reach,direction))return false;
     if(!StablePole(pole,direction,body,bend))return false;
     bend=WristBendHint(bend,direction,Subtract(Point(target,rig.palmElbowDirection[side]),P(target)));
+    if(seated&&!SeatedElbowBend(pole,bend,direction,body,side,seated->previous,seated->seconds,bend,seated->next))return false;
     const HandArmIK::Chain chain={shoulder,Length(rig.upper[side])*lengthScale,Length(rig.lower[side])*lengthScale,reach,bend};
     HandArmIK::Result solved;StretchDeltas delta;
     if(!HandArmIK::Solve(chain,P(target),bend,solved))return false;

@@ -1,5 +1,10 @@
 # Metro 2033 Redux — VR Mod Status Log
 
+November 6-10 continuation: [the miscellaneous-fixes closeout](HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md)
+indexes the full chat and dated subsystem handoffs, including later corrections
+to incomplete earlier verification, diagnostic cleanup and local integration.
+Use that record for the current installed state; the log below is historical.
+
 Reference file for seeding a new session. Dense by design.
 Last updated through 2026-09-12. The original summary header was written on
 2026-08-23 and the dated investigation entries after it were appended in order.

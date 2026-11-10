@@ -16,14 +16,20 @@ Working areas include:
 - VR presentation for the main menu, HUD, journal, watch, lighter, charger, weapons, hands, and scopes
 - proportional grip/trigger fingers, runtime-based hand alignment and one common gun calibration
 - shoulder holster/draw, native outfit IK arms and a sleeve-mounted watch
+- left-handed weapon and support roles, with independent movement and turning stick selection
+- seated mode with stabilized elbow bending, optional hand/weapon collision with scene-depth occlusion, and native gamepad vibration routed to VR controllers
+- two-hand stationary and trolley turret aiming with rigid handle poses
 - movable equipment on the body or either arm, with either-controller placement
 - head-aimed native grenade/knife throws, wick ignition by trigger or lighter, and physical melee
 - world collision for hands/weapons and full-blade knife contact with a minor arm gesture
+- tap the weapon-hand trigger while holding the regular melee knife to switch between normal and reverse grips, with fitted finger poses around its wooden handle
 - compatibility-oriented render resolution and frame-pacing controls
 - automatic Steam install discovery and explicit rejection of the incompatible Epic build
 
 Important limitations:
 
+- The master Quality preset is protected at Medium. Support for Low, High and Very High is deferred, not established to be impossible; accidental selections are converted back to Medium. Native SSAA (0.5×, Off, 2×, 3×, 4×) and Texture Filtering (4×, 16×) remain selectable; higher SSAA still increases GPU cost. See [video settings verification](docs/VIDEO_SETTINGS_COMPATIBILITY_2026-11-08.md) for coverage and remaining limits.
+- VR gameplay prompt replacement is an unfinished, disabled-by-default prototype; the installed build does not replace all native prompts.
 - Rendering both eyes is expensive. A true single-pass stereo path is not finished.
 - NVIDIA GPUs are the most-tested path; AMD compatibility still needs real hardware testing.
 - The verified executable is the Steam release of Metro 2033 Redux 1.0.0.3 with SHA-256 `183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15`. The tested Epic Games Store version is incompatible and is rejected by the installer.
@@ -34,11 +40,17 @@ Important limitations:
 
 See [project status](docs/STATUS.md), [performance work](docs/PERFORMANCE.md), and [initial source provenance](docs/PROVENANCE.md) before starting a fix.
 
+Hold both thumbsticks for one second to open the VR menu. Enable **Left-Handed Mode** under **Controls** and restart Metro to make the left hand aim, fire, and draw from the left shoulder. **Seated Mode** also requires a restart. **Swap Analog Sticks** independently changes which stick moves and which stick turns; **Hand and Weapon Collision** applies live.
+
 New maintainers and coding agents should begin with the [maintainer/AI handoff](docs/AI_HANDOFF.md). The sanitized [full development log](docs/DEVELOPMENT_LOG.md) preserves the chronological investigation history and failed approaches, while the [historical engineering notes](docs/history/README.md) retain deeper subsystem handoffs cited by the log.
 
-The [October 24 collision release handoff](docs/HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md)
+The [November 10 consolidated handoff](docs/HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md)
+records the current installed build, full Legacy miscellaneous-fixes work,
+diagnostic cleanup, embedded defaults, verification limits and recovery.
+
+The historical [October 24 collision release handoff](docs/HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md)
 records accepted collision/knife behavior, diagnostic cleanup, required assets,
-verification limits and recovery for the latest local integration.
+verification limits and recovery for that local integration.
 
 The [October 21 integrated handoff](docs/HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md)
 records current controls, embedded defaults, local installation/recovery and

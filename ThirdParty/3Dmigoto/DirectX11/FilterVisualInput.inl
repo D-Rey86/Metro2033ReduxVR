@@ -81,12 +81,14 @@ static bool UpdateFilterVisualInput(bool grip,bool blocked,int pickup=-1,bool ri
     void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
     AcquireSRWLockExclusive(&sFilterVisualLock);
     sFilterInventorySeconds=known?ReadFilterInventorySeconds(player):-1;
-    if(!allowed||!known||!player||!grip||!worn||blocked||snapshot.body.epoch!=epoch||player!=previousPlayer
+    if(!allowed||!known||!player||!grip||blocked||snapshot.body.epoch!=epoch||player!=previousPlayer
         ||snapshot.recenter!=recenter||handDevice!=device||handChanged){
         state=Idle;reachedMouth=false;sFilterAttachment.Reset();
     }
     epoch=snapshot.body.epoch;previousPlayer=player;recenter=snapshot.recenter;device=handDevice;
-    if(worn&&allowed&&grip&&!blocked){
+    // A visible spare can be picked up before putting the mask on. Wearing
+    // the mask gates insertion/replacement, not the physical carrying state.
+    if(allowed&&known&&player&&grip&&!blocked){
         if(state==Idle&&pressed&&(rightHand||!IsLeftHandNearWeapon())
             &&(pickup<0?TouchesVisibleFilter(snapshot,rightHand):pickup!=0)){
             float item[12];
@@ -102,11 +104,11 @@ static bool UpdateFilterVisualInput(bool grip,bool blocked,int pickup=-1,bool ri
                 &&NativeVisualReplay::MountInverse(snapshot.head,inverse);
             if(poseOK)NativeVisualReplay::MountMultiply(inverse,item,relative);
             // Test the held filter anchor, including the actual acquisition offset.
-            const bool mouth=poseOK&&fabsf(relative[3])<=.22f&&relative[7]>=-.17f&&relative[7]<=.03f
+            const bool mouth=worn&&poseOK&&fabsf(relative[3])<=.22f&&relative[7]>=-.17f&&relative[7]<=.03f
                 &&relative[11]>=-.42f&&relative[11]<=-.08f;
             // A 5cm approach/retention band allows one continuous insertion and
             // twist. Completion still requires reaching the inner mouth volume.
-            const bool nearMouth=poseOK&&fabsf(relative[3])<=.27f&&relative[7]>=-.22f&&relative[7]<=.08f
+            const bool nearMouth=worn&&poseOK&&fabsf(relative[3])<=.27f&&relative[7]>=-.22f&&relative[7]<=.08f
                 &&relative[11]>=-.47f&&relative[11]<=-.03f;
             float current[9];
             for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)current[r*3+c]=hand[r*4+c];

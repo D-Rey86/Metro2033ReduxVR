@@ -421,7 +421,7 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
         &&equipment.recenter==current.owner.recenter;
     const bool menus=VRMenu::IsOpen()||IsPauseMenuExpected()||IsNativeMainMenuCached()||IsInventoryMenuHeld()||IsJournalPresented();
     const bool safe=tracked&&!menus&&IsGameplayModeActive()&&!ScriptedHandPerformanceActive()
-        &&!VRMenu::GetSettings().gamepadMode&&!VRMenu::GetSettings().leftHandedMode;
+        &&!VRMenu::GetSettings().gamepadMode;
     const bool qualified=enabled&&safe&&GetTickCount64()-tick<=250&&current.allowed&&drawReady&&contents
         &&ManualReloadDropsRuntime::Available()&&active;
     const bool available=qualified&&!blocked;

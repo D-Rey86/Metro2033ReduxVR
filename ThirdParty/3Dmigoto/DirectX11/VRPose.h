@@ -84,7 +84,7 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
     void SetThrowableHandProfilesReady(bool left,unsigned readyMask);
     bool GetThrowableHoldingProfile(bool left,unsigned* item);
     bool GetThrowableHeldPose(float submitted[12],unsigned* item,bool* prepared=nullptr);
-    bool GetMeleeHoldingProfile(bool left);
+    bool GetMeleeHoldingProfile(bool left,bool* reverse=nullptr);
     void SetMeleeKnifeVisualReady(bool ready);
     bool GetMeleeKnifePoses(float stored[12],float held[12],bool* holding);
 #endif
@@ -493,7 +493,7 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
     bool ApplyNativeSupportHand(unsigned family, const float weaponAffine[12], float* palette, float out[12]);
 #endif
     void SetWorldCollisionWeaponScale(float scale);
-    bool IsWorldCollisionEnabled();
+    bool UseTrackedViewmodelWorldDepth();
     bool GetWorldHandBounds(unsigned family,bool left,const float* palette,unsigned floats,float out[6]);
     bool ConstrainWorldHandInEyeChart(bool left,float parent[12],const float bounds[6],const float reference[12],unsigned family,float outDelta[12]);
     bool GetSharedWeaponLegacyCorrection(float out[12]);
@@ -631,6 +631,15 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	bool NativeScriptedHandAssemblyActive();
 	bool NativeScriptedSeparateHandsActive();
 	bool NativeUnarmedControllerHands();
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+    bool MountedTurretControllerHandsActive();
+    bool MountedTurretHandHeld(bool left);
+    bool ApplyMountedTurretHandPose(unsigned family,bool left,float* palette,unsigned floats,float* parent);
+#else
+    inline bool MountedTurretControllerHandsActive(){return false;}
+    inline bool MountedTurretHandHeld(bool){return false;}
+    inline bool ApplyMountedTurretHandPose(unsigned,bool,float*,unsigned,float*){return false;}
+#endif
 	bool ScriptedHandPerformanceActive();
 
 	// Writes the controller's aim direction straight into the game's own

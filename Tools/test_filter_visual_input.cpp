@@ -64,7 +64,15 @@ int main(int argc,char** argv){
  check(tick(true));menu=true;check(!tick(true));menu=false;check(!tick(true));check(!tick(false));
  check(tick(true));sample.body.epoch=2;sRenderedContact.epoch=2;check(!tick(true));check(!tick(false));
  check(tick(true));sGasMaskVisualKnown=false;check(!tick(true));sGasMaskVisualKnown=true;check(!tick(true));check(!tick(false));
- sGasMaskVisualWorn=false;check(!tick(true));check(sPendingNativeFilterAction==0);
+ sGasMaskVisualKnown=false;check(!tick(true));check(!tick(false));
+ sGasMaskVisualKnown=true;sGasMaskStatePlayer=nullptr;check(!tick(true));check(!tick(false));
+ sGasMaskStatePlayer=(void*)1;
+ sGasMaskVisualWorn=false;check(tick(true));check(sPendingNativeFilterAction==0);
+ check(GetFilterVisualTransform(pose,&held)&&held);
+ sample.left[7]=1.6f;sample.left[11]=-.2f;check(tick(true));
+ sample.left[0]=sample.left[10]=cosf(angle);sample.left[2]=sinf(angle);sample.left[8]=-sinf(angle);
+ check(tick(true));check(sPendingNativeFilterAction==0); // bare face cannot consume a spare
+ check(!tick(false));check(GetFilterVisualTransform(pose,&held)&&!held);
  sGasMaskVisualWorn=true;
  auto reset=[&](){tick(false);sPendingNativeFilterAction=0;memcpy(sample.head,h,sizeof(h));chest();contactDepth=0;};
  auto turn=[](float* m,float degrees){const float a=degrees*3.14159265f/180.f;m[0]=m[10]=cosf(a);m[2]=sinf(a);m[8]=-sinf(a);};

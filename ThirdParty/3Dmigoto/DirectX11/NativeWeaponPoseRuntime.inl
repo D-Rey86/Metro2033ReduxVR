@@ -18,7 +18,7 @@ static bool SharedWeaponAdjustmentAllowed() {
         &&!ScriptedHandPerformanceActive();
 }
 static bool NativeWeaponPalmAllowed() {
-    return SharedWeaponAdjustmentAllowed()&&!VRMenu::GetSettings().leftHandedMode;
+    return SharedWeaponAdjustmentAllowed();
 }
 static bool ReadWeaponGraspPose(bool left,float out[12]) {
     // Hand calibration is defined only in HandModel space. If the driver has
@@ -69,7 +69,7 @@ bool GetControllerWeaponAffine(float out[12],float meshScale) {
             if(ControllerWeaponMount::SupportRotationDelta(sTwoHandActive&&sCachedRotValid,
                 sCachedRot,sCachedOneHandRot,support))
                 sNativeWeaponAffineValid=ControllerWeaponMount::FromBarrelPose(adjusted,source,support,
-                    GetTrackingWorldScale(),1.f,sNativeWeaponAffine);
+                    GetTrackingWorldScale(),1.f,sNativeWeaponAffine,VRMenu::LeftHandedActive());
             if(sNativeWeaponAffineValid)ConstrainWorldWeaponAffine(sNativeWeaponAffine,source,generation,handBoundsValid?handBounds:nullptr);
         }
     }
@@ -110,6 +110,6 @@ bool GetSharedWeaponLegacyCorrection(float out[12]) {
     // The common file is aim-local on every route, including legacy base
     // placement and the left-handed compatibility path. Missing aim metadata
     // must not reinterpret it in palm axes or guessed raw-controller axes.
-    return ReadWeaponBarrelPose(barrel,VRMenu::GetSettings().leftHandedMode)
+    return ReadWeaponBarrelPose(barrel)
         &&ControllerWeaponMount::LocalCorrection(barrel,offset,GetTrackingWorldScale(),out);
 }

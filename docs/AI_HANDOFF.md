@@ -1,4 +1,13 @@
-## Current Legacy baseline — November 6, 2026
+## Current Legacy baseline — November 10, 2026
+
+Start with [the consolidated miscellaneous-fixes closeout](HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md)
+and [the final charger/filter correction](LEFT_HANDED_CHARGER_FILTER_2026-11-10.md).
+The closeout records the full chat, installed correction-05, diagnostic cleanup,
+embedded defaults, local branch integration, rollback and verification limits.
+VR prompts remain a disabled prototype; other Quality presets and live handedness
+are deferred. Older installed/session statements below are historical.
+
+## Previous Legacy baseline — November 6, 2026
 
 Start with [the manual reload release handoff](HANDOFF_MANUAL_RELOAD_RELEASE_2026-11-06.md).
 Local `main` now includes the manual reload work and associated Legacy fixes.

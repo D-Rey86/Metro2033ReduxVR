@@ -56,16 +56,28 @@ inline bool PouchContact(const Context& c){
 inline bool RigidScale(const float m[12],float& scale){
     if(!MountFinite(m,12))return false;scale=Scale(m);if(!std::isfinite(scale)||scale<.25f||scale>4)return false;
     auto normalized=Affine(m);for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)normalized.m[r*4+c]/=scale;
+    if(NativeVisualReplay::ReversesWinding(m))NativeVisualReplay::ReflectLocalX(normalized.m);
     return HandFingerPose::Rigid(normalized);
+}
+inline float RotationAngle(WorldContact::Affine a,WorldContact::Affine b){
+    const bool reflected=NativeVisualReplay::ReversesWinding(a.m);
+    if(reflected!=NativeVisualReplay::ReversesWinding(b.m))return std::numeric_limits<float>::infinity();
+    if(reflected){NativeVisualReplay::ReflectLocalX(a.m);NativeVisualReplay::ReflectLocalX(b.m);}
+    return WorldContact::RotationAngle(a,b);
 }
 // Both magazine endpoints retain the same uniform native mesh scale. Rotation
 // interpolation operates on proper rotations rather than normalizing scaled
 // matrices as if they were quaternions.
 inline bool Blend(const float a[12],const float b[12],float t,float out[12]){
     float sa=0,sb=0;if(!RigidScale(a,sa)||!RigidScale(b,sb)||std::abs(sa-sb)>.0001f||!out)return false;
+    const bool reflected=NativeVisualReplay::ReversesWinding(a);
+    if(reflected!=NativeVisualReplay::ReversesWinding(b))return false;
     if(t<=0){std::memcpy(out,a,48);return true;}if(t>=1){std::memcpy(out,b,48);return true;}
     auto x=Affine(a),y=Affine(b);for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){x.m[r*4+c]/=sa;y.m[r*4+c]/=sb;}
-    auto result=WorldContact::Interpolate(x,y,t);for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)result.m[r*4+c]*=sa;
+    if(reflected){NativeVisualReplay::ReflectLocalX(x.m);NativeVisualReplay::ReflectLocalX(y.m);}
+    auto result=WorldContact::Interpolate(x,y,t);
+    if(reflected)NativeVisualReplay::ReflectLocalX(result.m);
+    for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)result.m[r*4+c]*=sa;
     std::memcpy(out,result.m,48);return MountFinite(out,12);
 }
 inline bool NearPose(const float a[12],const float b[12],float positionTolerance,float angleTolerance=.025f){
@@ -73,7 +85,7 @@ inline bool NearPose(const float a[12],const float b[12],float positionTolerance
     float distance=0;for(unsigned r=0;r<3;++r){const float e=a[r*4+3]-b[r*4+3];distance+=e*e;}
     if(distance>positionTolerance*positionTolerance)return false;
     auto x=Affine(a),y=Affine(b);for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){x.m[r*4+c]/=sa;y.m[r*4+c]/=sb;}
-    return WorldContact::RotationAngle(x,y)<=angleTolerance;
+    return RotationAngle(x,y)<=angleTolerance;
 }
 // Dustin approved a 6 cm / 60 degree automatic snap. Compare the measured
 // feed-lip top in one shared chart, independent of the palm acquisition radius.
@@ -101,7 +113,7 @@ inline bool InSocket(const float seat[12],const float magazine[12],float unitsPe
     if(squared>std::nextafter(radius*radius,(std::numeric_limits<float>::infinity)()))return false;
     auto a=Affine(seat),b=Affine(magazine);const float sa=Scale(seat),sb=Scale(magazine);
     for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){a.m[r*4+c]/=sa;b.m[r*4+c]/=sb;}
-    return WorldContact::RotationAngle(a,b)<=std::nextafter(1.0471975511965977f,(std::numeric_limits<float>::infinity)());
+    return RotationAngle(a,b)<=std::nextafter(1.0471975511965977f,(std::numeric_limits<float>::infinity)());
 }
 struct Render {
     float reference[12]={},magazine[12]={};
@@ -433,7 +445,7 @@ public:
             for(unsigned r=0;r<3;++r)for(unsigned col=0;col<3;++col)reference[r*4+col]=rawReference[r*4+col];
             std::memcpy(out.targetReference,reference,48);
             float error=0;for(unsigned r=0;r<3;++r){const float e=reference[r*4+3]-rawReference[r*4+3];error+=e*e;}
-            out.positionError=std::sqrt(error);out.rotationError=WorldContact::RotationAngle(Affine(reference),Affine(rawReference));
+            out.positionError=std::sqrt(error);out.rotationError=RotationAngle(Affine(reference),Affine(rawReference));
             const float escape=1-Smooth((out.positionError-.04f*units_)/(.04f*units_));
             out.valid=Blend(rawReference,reference,out.blend*escape,out.reference);out.hand=out.guide=out.valid;
         }

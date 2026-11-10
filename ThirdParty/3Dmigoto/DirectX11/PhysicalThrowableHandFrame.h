@@ -30,7 +30,9 @@ struct HandFrame {
         if(!bodyEpoch||!renderGeneration||controller==~0u||!RigidAffine(head)
             ||!MountFinite(firstEyeOffset,3)||!std::isfinite(gameUnitsPerMetre)||gameUnitsPerMetre<=0)return false;
         float native[16],world[12],eyeFromModel[12],tracking[12],worldFromEye[12];
-        if(!SubmittedItemToWorld(firstEyeView,correction,submitted,native,worldFromEye))return false;
+        // This frame also carries render geometry. Native release poses below
+        // still require a proper rotation before crossing into engine physics.
+        if(!SubmittedItemToWorld(firstEyeView,correction,submitted,native,worldFromEye,true))return false;
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)world[r*4+c]=native[c*4+r];
         // Contact can move a visible hand without physical controller motion.
         // Qualifying a melee stroke/throw must retain the unblocked tracking
@@ -67,6 +69,9 @@ struct HandFrame {
         MountMultiply(worldFromModel,modelFromItem,world);
         MountMultiply(trackingFromModel,modelFromItem,tracking);
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)native[c*4+r]=world[r*4+c];
+        // Keep the item's origin and forward axis on release. Remove the
+        // reflection from the lateral axis before sending the native pose.
+        if(ReversesWinding(world))for(unsigned r=0;r<3;++r)native[4+r]=-native[4+r];
         if(!RigidNativePose(native)||!MountFinite(render,12)||!MountFinite(tracking,12))return false;
         std::memcpy(submittedItem,render,sizeof(render));std::memcpy(nativePose,native,sizeof(native));
         for(unsigned r=0;r<3;++r)physicalOrigin[r]=tracking[r*4+3];
