@@ -148,13 +148,8 @@ namespace StereoTwin {
 	extern bool gBisectRunning;
 	const char *SkipCategoryName(int category);
 
-	// Ask to switch between true stereo and alternate-eye. The change is
-	// applied at the next frame boundary, never mid-frame: flipping partway
-	// through would leave one frame with some passes doubled and some not.
-	void RequestStereoModeToggle();
-
-	// Applied from Present. Returns true if the mode changed this frame.
-	bool ApplyPendingStereoModeToggle();
+	// Applied after Present's VR submission. Returns true if the mode changed.
+	bool ApplyStereoMode(bool doubleDraw);
 
 	// The swap chain's back buffer is made by DXGI, not by CreateTexture2D,
 	// so it needs registering by hand - and it must be twinned like

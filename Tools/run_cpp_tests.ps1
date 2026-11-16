@@ -77,6 +77,7 @@ $tests = @(
     @{ Source = 'test_flame_pump.cpp'; Extra = @() },
     @{ Source = 'test_helsing_pump.cpp'; Extra = @() },
     @{ Source = 'test_gas_mask_damage.cpp'; Extra = @() },
+    @{ Source = 'test_gas_mask_wipe_gesture.cpp'; Extra = @() },
     @{ Source = 'test_gas_mask_removal_mount.cpp'; Extra = @() },
     @{ Source = 'test_lighter_body_input.cpp'; Extra = @() },
     @{ Source = 'test_temple_tap.cpp'; Extra = @() },
@@ -106,10 +107,12 @@ $tests = @(
     @{ Source = 'test_native_visibility_adapter.cpp'; Extra = @('/wd4505') },
     @{ Source = 'test_native_camera_command_credits.cpp'; Extra = @() },
     @{ Source = 'test_native_camera_credit_adapter.cpp'; Extra = @('/wd4505') },
+    @{ Source = 'test_alternate_eye_actor_pose.cpp'; Extra = @('d3d11.lib') },
     @{ Source = 'test_native_body_turn.cpp'; Extra = @() },
     @{ Source = 'test_native_vendor_camera_owner.cpp'; Extra = @('/wd4505') },
     @{ Source = 'test_monitor_independent_resolution.cpp'; Extra = @() },
-    @{ Source = 'test_vr_compatibility.cpp'; Extra = @() }
+    @{ Source = 'test_vr_compatibility.cpp'; Extra = @() },
+    @{ Source = 'test_vr_scene_antialiasing.cpp'; Extra = @('d3d11.lib','d3dcompiler.lib') }
 )
 
 foreach ($test in $tests) {

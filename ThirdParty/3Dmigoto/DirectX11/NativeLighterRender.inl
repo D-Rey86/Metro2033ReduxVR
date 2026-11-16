@@ -27,7 +27,7 @@
         float mount[12];
         lighterPoseValid=lighter&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid
             &&VRPose::GetLighterVisualTransform(mount)
-            &&ComposeHeadCenteredMount(mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],
+            &&ComposeHeadCenteredMount(mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],
                 LighterVisual::MeshToMount(),lighterParent);
     }
     const bool allowed=lighterPoseValid&&generation==current;
@@ -45,7 +45,7 @@
                     &&camera.eye0Bytes.size()>=160&&camera.eye0Bytes.size()==camera.eye1Bytes.size()
                     &&camera.eye1PSBytes.size()==camera.eye0Bytes.size();
                 routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,eyes);
-                for(unsigned e=0;e<2;++e){auto&eye=eyes[e];eye.frame=frame;eye.generation=current;
+                for(unsigned e=0;e<EquipmentEyeCount();++e){auto&eye=eyes[e];eye.frame=frame;eye.generation=current;
                     eye.instance=instance;eye.viewport=sRSViewport;
                     if(lighterForeground){eye.viewport.MinDepth=lighterMin;eye.viewport.MaxDepth=lighterMax;}
                     eye.scissor={0,0,LONG(sRSViewport.Width),LONG(sRSViewport.Height)};
@@ -56,7 +56,7 @@
                     eye.liveTextures[3]=textures[0].Get(baseDevice.Get(),frame,phase,current);
                 }
                 memcpy(instance,lighterParent,sizeof(lighterParent));
-                passed=cameraOK&&lighter->ForReplay(0)->ReplayStereo(context,eyes,0,0,nullptr,
+                passed=cameraOK&&lighter->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,
                     VRMenu::LeftHandedActive()&&ReversesWinding(instance));
             }
             lighterGate.Complete(permission,passed);

@@ -70,8 +70,11 @@ int main(int argc,char** argv){
         for(unsigned r=0;r<3;++r)local[r*4+3]=socket[r]-tip[r];MountMultiply(barrel,local,unit);
         if(bundle){float inverse[12];assert(MountInverse(Q::Relative(slot),inverse));MountMultiply(unit,inverse,held);}else std::memcpy(held,unit,48);
         assert(Q::SeatNear(receiver,ManualReloadDuplet::OpenAngle,held,rounds,bundle,1u<<slot));
-        for(unsigned r=0;r<3;++r)held[r*4+3]+=.061f*receiver[r*4];
-        assert(!Q::SeatNear(receiver,ManualReloadDuplet::OpenAngle,held,rounds,bundle,1u<<slot));checks+=2;
+        const float offset=bundle?.059f:.074f;
+        for(unsigned r=0;r<3;++r)held[r*4+3]+=offset*receiver[r*4];
+        assert(Q::SeatNear(receiver,ManualReloadDuplet::OpenAngle,held,rounds,bundle,1u<<slot));
+        for(unsigned r=0;r<3;++r)held[r*4+3]+=.002f*receiver[r*4];
+        assert(!Q::SeatNear(receiver,ManualReloadDuplet::OpenAngle,held,rounds,bundle,1u<<slot));checks+=3;
     }
     for(unsigned slot=0;slot<4;++slot){
         ReloadMagazineDrop::Body body;float pose[12];std::memcpy(pose,Q::Relative(slot),48);

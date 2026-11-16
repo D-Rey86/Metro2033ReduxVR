@@ -129,7 +129,7 @@ static bool PumpContactInRoot(const EquipmentSnapshot& snapshot,const HandContac
     MountMultiply(right,controllerFromRoot,root);
     if(!MountInverse(root,inverse))return false;
     MountMultiply(left,contact.controllerFromModel,model);
-    for(unsigned r=0;r<3;++r)model[r*4+3]+=G->vrEyeOffsetView[0][r];
+    for(unsigned r=0;r<3;++r)model[r*4+3]+=contact.eyeOffset[r];
     MountMultiply(model,ChargerHandleGrab::ModelFromContactBox(contact.prologue),box);
     MountMultiply(inverse,box,relative);
     if(gripRelative){float reference[12];MountMultiply(model,HealingVisual::ModelFromGrip(),reference);MountMultiply(inverse,reference,gripRelative);}
@@ -420,7 +420,7 @@ static bool ConstrainHellbreathChargeHand(float hand[12],float watch[12]){
     float right[12],root[12],reference[12],raw[12],inverseGrip[12],inverseHand[12],desired[12],delta[12],movedWatch[12];
     if(!TrackingItemToHead(snapshot.head,snapshot.right,TrackingWorldScale(),right)||!MountInverse(HealingVisual::ModelFromGrip(),inverseGrip)||!MountInverse(hand,inverseHand))return false;
     MountMultiply(right,controller,root);MountMultiply(root,HellbreathChargeGeometry::RootFromGrip(),reference);MountMultiply(hand,HealingVisual::ModelFromGrip(),raw);
-    float distance=0;for(unsigned r=0;r<3;++r){reference[r*4+3]-=G->vrEyeOffsetView[0][r];const float d=reference[r*4+3]-raw[r*4+3];distance+=d*d;}
+    float distance=0;for(unsigned r=0;r<3;++r){reference[r*4+3]-=G->vrEyeOffsetView[PrimaryRenderEye()][r];const float d=reference[r*4+3]-raw[r*4+3];distance+=d*d;}
     const float units=GetTrackingWorldScale(),blend=1-ManualReloadHandling::Smooth((sqrtf(distance)-.04f*units)/(.04f*units));
     if(!ManualReloadHandling::Blend(raw,reference,blend,reference))return false;MountMultiply(reference,inverseGrip,desired);MountMultiply(desired,inverseHand,delta);MountMultiply(delta,watch,movedWatch);
     memcpy(hand,desired,48);memcpy(watch,movedWatch,48);return true;
@@ -462,7 +462,7 @@ static bool ConstrainFlamePumpHand(float hand[12],float watch[12]){
     if(!TrackingItemToHead(snapshot.head,snapshot.right,TrackingWorldScale(),right)||!MountInverse(HealingVisual::ModelFromGrip(),inverseGrip)||!MountInverse(hand,inverseHand))return false;
     MountMultiply(right,controller,root);FlamePump::Lever(angle,lever);MountMultiply(root,lever,target);MountMultiply(target,grab,reference);
     MountMultiply(hand,HealingVisual::ModelFromGrip(),raw);float distance=0;
-    for(unsigned r=0;r<3;++r){reference[r*4+3]-=G->vrEyeOffsetView[0][r];for(unsigned c=0;c<3;++c)reference[r*4+c]=raw[r*4+c];const float d=reference[r*4+3]-raw[r*4+3];distance+=d*d;}
+    for(unsigned r=0;r<3;++r){reference[r*4+3]-=G->vrEyeOffsetView[PrimaryRenderEye()][r];for(unsigned c=0;c<3;++c)reference[r*4+c]=raw[r*4+c];const float d=reference[r*4+3]-raw[r*4+3];distance+=d*d;}
     const float units=GetTrackingWorldScale(),blend=1-ManualReloadHandling::Smooth((sqrtf(distance)-.04f*units)/(.04f*units));
     if(!ManualReloadHandling::Blend(raw,reference,blend,reference))return false;MountMultiply(reference,inverseGrip,desired);MountMultiply(desired,inverseHand,delta);MountMultiply(delta,watch,movedWatch);
     memcpy(hand,desired,48);memcpy(watch,movedWatch,48);return true;

@@ -28,6 +28,7 @@ struct PassSpec {
     bool preserveTessellation=false;
     UINT materialTextures = 0, liveTextures = 0, samplers = 0;
     UINT indexCount = 0, startIndex = 0, startInstance = 0;
+    UINT instanceCapacity = 1;
     INT baseVertex = 0;
     UINT outputCount = 0;
     // Opaque proven render-phase identity, NOT just the number of outputs.
@@ -68,6 +69,7 @@ struct EyeBindings {
     ID3D11ShaderResourceView* liveTextures[16] = {};
     ConstantWrite vsConstants[14], psConstants[14],dsConstants[14];
     const float* instance = nullptr; // full 64-byte private instance matrix
+    UINT instanceCount = 1;
 };
 
 // A restricted VS/PS triangle-list pass, matching the measured charger passes.
@@ -125,7 +127,8 @@ class Pass {
             ||eye.viewport.MinDepth<0||eye.viewport.MaxDepth>1
             ||eye.viewport.MaxDepth<=eye.viewport.MinDepth))return false;
         if (!ready_ || eye.phase != spec_.phase || eye.outputCount != spec_.outputCount
-            || !eye.instance || eye.viewport.Width <= 0 || eye.viewport.Height <= 0)
+            || !eye.instance || !eye.instanceCount || eye.instanceCount > spec_.instanceCapacity
+            || eye.viewport.Width <= 0 || eye.viewport.Height <= 0)
             return false;
         for (UINT i=0;i<eye.outputCount;++i) if (!eye.outputs[i]) return false;
         for (UINT i=0;i<16;++i)
@@ -153,6 +156,8 @@ public:
     HRESULT Capture(ID3D11Device1* device,ID3D11DeviceContext1* context,const PassSpec& spec,
         const CaptureOverrides* overrides = nullptr) {
         if (!device || !context || attempted_ || !spec.phase || !spec.indexCount
+            || !spec.instanceCapacity || spec.instanceCapacity > 1024
+            || (spec.instanceCapacity > 1 && spec.startInstance)
             || !spec.outputCount || spec.outputCount>8
             || (spec.vsConstants|spec.psConstants|spec.dsConstants)>>14
             || (spec.materialTextures|spec.liveTextures|spec.samplers|spec.dsMaterialTextures|spec.dsSamplers)>>16
@@ -217,7 +222,7 @@ public:
         ComPtr<ID3D11Buffer> ownVB,ownIB;
         HRESULT hr=CloneInputBuffer(device,context,vb.Get(),ownVB); if(FAILED(hr))return hr;
         hr=CloneInputBuffer(device,context,ib.Get(),ownIB); if(FAILED(hr))return hr;
-        D3D11_BUFFER_DESC instanceDesc={}; instanceDesc.ByteWidth=64;
+        D3D11_BUFFER_DESC instanceDesc={}; instanceDesc.ByteWidth=64*spec.instanceCapacity;
         instanceDesc.BindFlags=D3D11_BIND_VERTEX_BUFFER; instanceDesc.Usage=D3D11_USAGE_DEFAULT;
         hr=device->CreateBuffer(&instanceDesc,nullptr,instance_.GetAddressOf()); if(FAILED(hr))return hr;
 
@@ -447,22 +452,31 @@ public:
         if(!original)return E_FAIL;
         foregroundPS_=shader;originalPS_=original;foregroundCB_=buffer;foregroundMappingValid_=false;return S_OK;
     }
+    bool CanReplayEyes(ID3D11DeviceContext1* context,const EyeBindings (&eyes)[2],unsigned eyeCount)const {
+        return context&&context==captureContext_.Get()&&(eyeCount==1||eyeCount==2)
+            &&ValidEye(eyes[0])&&(eyeCount==1||ValidEye(eyes[1]));
+    }
     bool CanReplayStereo(ID3D11DeviceContext1* context,const EyeBindings (&eyes)[2])const {
-        return context&&context==captureContext_.Get()&&ValidEye(eyes[0])&&ValidEye(eyes[1]);
+        return CanReplayEyes(context,eyes,2);
     }
     bool ReplayStereo(ID3D11DeviceContext1* context,const EyeBindings (&eyes)[2],UINT first=0,UINT count=0,
         ID3D11ShaderResourceView* baseColor=nullptr,bool reflected=false) {
+        return ReplayEyes(context,eyes,2,first,count,baseColor,reflected);
+    }
+    bool ReplayEyes(ID3D11DeviceContext1* context,const EyeBindings (&eyes)[2],unsigned eyeCount,
+        UINT first=0,UINT count=0,ID3D11ShaderResourceView* baseColor=nullptr,bool reflected=false) {
         if(first>spec_.indexCount)return false;
         if(!count)count=spec_.indexCount-first;
         if(!count||count>spec_.indexCount-first||first>UINT_MAX-spec_.startIndex)return false;
-        // Validate BOTH eyes before any draw or input upload.
-        if(!CanReplayStereo(context,eyes))return false;
+        // Validate every active route before any draw or input upload.
+        if(!CanReplayEyes(context,eyes,eyeCount))return false;
         if(baseColor&&!(spec_.materialTextures&1))return false;
         Scope scope(context,state_); if(!scope.Active())return false;
         if(reflected&&!rasterParity_.Begin(context,device_.Get(),hull_.Get()))return false;
         if(baseColor)context->PSSetShaderResources(0,1,&baseColor);
-        const bool remapping=eyes[0].remapForegroundDepth||eyes[1].remapForegroundDepth;
-        for(const EyeBindings& eye:eyes) {
+        const bool remapping=eyes[0].remapForegroundDepth||(eyeCount==2&&eyes[1].remapForegroundDepth);
+        for(unsigned e=0;e<eyeCount;++e) {
+            const auto& eye=eyes[e];
             if(remapping){
                 context->PSSetShader(eye.remapForegroundDepth?foregroundPS_.Get():originalPS_.Get(),nullptr,0);
                 if(eye.remapForegroundDepth){
@@ -493,16 +507,20 @@ public:
             }
             for(UINT i=0;i<16;++i) if(spec_.liveTextures & (1u<<i))
                 context->PSSetShaderResources(i,1,&eye.liveTextures[i]);
-            context->UpdateSubresource(instance_.Get(),0,nullptr,eye.instance,0,0);
-            context->DrawIndexedInstanced(count,1,spec_.startIndex+first,spec_.baseVertex,spec_.startInstance);
+            if(spec_.instanceCapacity==1)context->UpdateSubresource(instance_.Get(),0,nullptr,eye.instance,0,0);
+            else {
+                const D3D11_BOX range={0,0,0,64*eye.instanceCount,1,1};
+                context->UpdateSubresource(instance_.Get(),0,&range,eye.instance,0,0);
+            }
+            context->DrawIndexedInstanced(count,eye.instanceCount,spec_.startIndex+first,spec_.baseVertex,spec_.startInstance);
         }
         // Never retain transient scene inputs or eye targets in an asset state.
         if(remapping){context->PSSetShader(originalPS_.Get(),nullptr,0);
             ID3D11Buffer*b=nullptr;context->PSSetConstantBuffers(13,1,&b);}
         for(UINT i=0;i<14;++i){
-            if(eyes[0].dsConstants[i].gpu||eyes[1].dsConstants[i].gpu){auto* b=dsCB_[i].Get();context->DSSetConstantBuffers(i,1,&b);}
-            if(eyes[0].vsConstants[i].gpu||eyes[1].vsConstants[i].gpu){ID3D11Buffer*b=vsCB_[i].Get();context->VSSetConstantBuffers(i,1,&b);}
-            if(eyes[0].psConstants[i].gpu||eyes[1].psConstants[i].gpu){ID3D11Buffer*b=psCB_[i].Get();context->PSSetConstantBuffers(i,1,&b);}
+            if(eyes[0].dsConstants[i].gpu||(eyeCount==2&&eyes[1].dsConstants[i].gpu)){auto* b=dsCB_[i].Get();context->DSSetConstantBuffers(i,1,&b);}
+            if(eyes[0].vsConstants[i].gpu||(eyeCount==2&&eyes[1].vsConstants[i].gpu)){ID3D11Buffer*b=vsCB_[i].Get();context->VSSetConstantBuffers(i,1,&b);}
+            if(eyes[0].psConstants[i].gpu||(eyeCount==2&&eyes[1].psConstants[i].gpu)){ID3D11Buffer*b=psCB_[i].Get();context->PSSetConstantBuffers(i,1,&b);}
         }
         context->OMSetRenderTargets(0,nullptr,nullptr);
         ID3D11ShaderResourceView* nullView=nullptr;

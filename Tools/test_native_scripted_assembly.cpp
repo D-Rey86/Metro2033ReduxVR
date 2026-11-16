@@ -43,6 +43,18 @@ int main()
         || NativeScriptedAssembly::IdleHandEffect(0x1978) || NativeScriptedAssembly::IdleHandEffect(0x0E3C)
         || NativeScriptedAssembly::IdleHandEffect(0x0E08) || NativeScriptedAssembly::IdleHandEffect(0x0F38)
         || NativeScriptedAssembly::IdleHandEffect(0)) return 6;
-    std::printf("PASS: %u captured control/transition cases, 5 native look cases, 16 camera-state cases and 4 performance-camera cases\n", checks);
+    // Native footstep camera tracks can coexist with a locked inventory.
+    // A track beside the eight slots and a missing track must be rejected.
+    int tracks[9] = {};
+    const void *configured[9] = {
+        &tracks[0], &tracks[1], &tracks[2], &tracks[3],
+        &tracks[4], &tracks[5], &tracks[6], &tracks[7], &tracks[8]
+    };
+    for (unsigned i = 0; i < 8; ++i)
+        if (!NativeScriptedAssembly::FootstepTrack(&tracks[i], configured)) return 7;
+    if (NativeScriptedAssembly::FootstepTrack(&tracks[8], configured)
+        || NativeScriptedAssembly::FootstepTrack(nullptr, configured)
+        || NativeScriptedAssembly::FootstepTrack(&tracks[0], nullptr)) return 7;
+    std::printf("PASS: %u control/transition cases, 5 look cases, 16 camera-state cases, 4 performance-camera cases, 11 footstep track cases\n", checks);
     return 0;
 }

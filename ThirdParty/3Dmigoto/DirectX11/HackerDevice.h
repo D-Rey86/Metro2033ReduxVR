@@ -4,6 +4,7 @@
 
 #include <d3d11_1.h>
 #include <INITGUID.h>
+#include <wrl/client.h>
 
 #include "nvstereo.h"
 #include "HackerContext.h"
@@ -55,6 +56,8 @@ private:
 
 	HackerContext *mHackerContext;
 	HackerSwapChain *mHackerSwapChain;
+	Microsoft::WRL::ComPtr<ID3D11PixelShader> mGhostsWallAlbedoPS;
+	ID3D11PixelShader *mGhostsWallNativePS = nullptr;
 
 	// Utility routines
 	char *_ReplaceShaderFromShaderFixes(UINT64 hash, const wchar_t *shaderType, const void *pShaderBytecode,
@@ -170,6 +173,10 @@ public:
 	HackerSwapChain* GetHackerSwapChain();
 	ID3D11Device1* GetPossiblyHookedOrigDevice1();
 	ID3D11Device1* GetPassThroughOrigDevice1();
+	ID3D11PixelShader *GhostsWallAlbedoShader(ID3D11PixelShader *native) const
+	{
+		return native == mGhostsWallNativePS ? mGhostsWallAlbedoPS.Get() : nullptr;
+	}
 	ID3D11DeviceContext1* GetPossiblyHookedOrigContext1();
 	ID3D11DeviceContext1* GetPassThroughOrigContext1();
 	IUnknown* GetIUnknown();

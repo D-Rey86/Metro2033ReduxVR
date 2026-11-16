@@ -1061,19 +1061,12 @@ namespace StereoTwin {
 		LeaveCriticalSection(&sLock);
 	}
 
-	static volatile LONG sModeTogglePending = 0;
-
-	void RequestStereoModeToggle()
+	bool ApplyStereoMode(bool doubleDraw)
 	{
-		InterlockedExchange(&sModeTogglePending, 1);
-	}
-
-	bool ApplyPendingStereoModeToggle()
-	{
-		if (InterlockedExchange(&sModeTogglePending, 0) == 0)
+		if (gDoubleDraw == doubleDraw)
 			return false;
 
-		gDoubleDraw = !gDoubleDraw;
+		gDoubleDraw = doubleDraw;
 
 		// The twin targets stay allocated in both modes. They measured free
 		// when nothing draws into them - 72fps with the second eye's draws

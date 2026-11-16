@@ -8,8 +8,9 @@ static void Require(bool value,const char* text){++checks;if(!value){std::fprint
 struct Shape {const void* const* table;std::uint64_t base=0;const void* owner=nullptr;std::uint8_t flags=3;FilterData data;};
 static std::uint8_t* Flags(const void* object,std::uint8_t* out){*out=static_cast<const Shape*>(object)->flags;return out;}
 static FilterData* Data(const void* object,FilterData* out){*out=static_cast<const Shape*>(object)->data;return out;}
-struct Controller {const void* const* table;bool character=false;};
-static bool Character(const void* owner){return static_cast<const Controller*>(owner)->character;}
+struct ActorReference {const void* controllerType;bool character;std::uint8_t faction=0;};
+struct Controller {const void* const* table;const ActorReference* reference=nullptr;};
+static const void* ControllerReference(const void* owner){return static_cast<const Controller*>(owner)->reference;}
 struct Body {const void* const* table;const void* reference;};
 static const void* BodyReference(const void* owner,const void* type){
     const auto* body=static_cast<const Body*>(owner);
@@ -17,10 +18,13 @@ static const void* BodyReference(const void* owner,const void* type){
 }
 static const void* manipulationReference=nullptr;
 static bool Manipulation(const void* reference,unsigned role){return reference==manipulationReference&&role==0;}
-struct ActorReference {const void* controllerType;bool character;};
 static bool CharacterReference(const void* reference,const void* type){
     const auto* actor=static_cast<const ActorReference*>(reference);
     return actor&&actor->character&&actor->controllerType==type;
+}
+static bool CharacterHostility(const void* player,const void* other){
+    return player&&other&&HostileFactions(static_cast<const ActorReference*>(player)->faction,
+        static_cast<const ActorReference*>(other)->faction);
 }
 static unsigned sweepCalls=0,lockCalls=0,unlockCalls=0;
 static bool bad=false;
@@ -44,13 +48,22 @@ static void NativeLock(const void*,const char* file,unsigned line){Require(!file
 static void NativeUnlock(const void*){++unlockCalls;}
 int main(){
     const void* shapeTable[34]={};shapeTable[19]=reinterpret_cast<void*>(&Data);shapeTable[33]=reinterpret_cast<void*>(&Flags);
-    const void* controllerTable[1]={};Controller player{controllerTable},npc{controllerTable,true},prop{shapeTable};
-    Shape shape{shapeTable};Filter filter;filter.shapeFlags=Flags;filter.shapeFilter=Data;filter.controller=&player;filter.controllerVtable=controllerTable;filter.characterOwner=Character;
+    const void* controllerTable[1]={};
+    ActorReference playerReference{controllerTable,true,2},npcReference{controllerTable,true,2};
+    Controller player{controllerTable,&playerReference},npc{controllerTable,&npcReference},prop{shapeTable};
+    Shape shape{shapeTable};Filter filter;filter.shapeFlags=Flags;filter.shapeFilter=Data;filter.controller=&player;filter.controllerVtable=controllerTable;filter.controllerReference=ControllerReference;
     std::uint16_t flags=7;
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"solid blocks");
     shape.flags=6;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"trigger excluded");
     shape.flags=2;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"query-only shape excluded");
     shape.flags=3;shape.owner=&player;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"player excluded by native ownership");
+    const void* restrictorTable[1]={};Controller restrictor{restrictorTable};
+    filter.restrictorVtable=restrictorTable;shape.owner=&restrictor;shape.data.words[0]=0x8a;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"solid movement restrictor does not block tracked hands or guns");
+    shape.owner=&prop;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"ordinary geometry with matching filter bits still blocks");
+    shape.owner=&restrictor;shape.data.words[0]=0x0a;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"restrictor exception requires its verified shape flags");
     shape.owner=&npc;shape.data.words[0]=70;
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"NPC blocks ordinary hand or gun");
     filter.blade=true;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"blade NPC exception");
@@ -58,9 +71,9 @@ int main(){
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"knife-holding hand and grip pass NPC controller");
     shape.owner=&prop;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"knife rig still collides with category-6 props");
     shape.owner=&npc;filter.knifeRig=false;filter.blade=true;
-    npc.character=false;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"native actor ownership is also required");npc.character=true;
+    npc.reference=nullptr;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"native actor ownership is also required");npc.reference=&npcReference;
     shape.owner=&prop;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"group alone cannot exempt prop");
-    const void* bodyTable[1]={};ActorReference playerReference{controllerTable,true},npcReference{controllerTable,true};
+    const void* bodyTable[1]={};
     filter.playerReference=&playerReference;filter.bodyVtable=bodyTable;filter.bodyReference=BodyReference;
     Body body{bodyTable,&playerReference};shape.owner=&body;shape.data.words[0]=4;
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"local animated body cannot block the blade");
@@ -81,6 +94,25 @@ int main(){
     body.reference=&playerReference;body.table=shapeTable;
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"local reference alone cannot exempt an unknown shape owner");
     filter.blade=false;filter.knifeRig=false;
+    body.table=bodyTable;body.reference=&npcReference;
+    filter.characterHostility=CharacterHostility;
+    filter.gunRig=true;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"allied body parts still block the gun");
+    npcReference.faction=1;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"hostile animated body parts do not block the gun");
+    filter.gunRig=false;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"hostile animated body parts still block free hands");
+    filter.gunRig=true;shape.owner=&npc;shape.data.words[0]=6;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"hostile character capsule does not block the gun");
+    npcReference.faction=0;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"neutral character capsule still blocks the gun");
+    npcReference.faction=5;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"always-hostile faction does not block the gun");
+    filter.characterHostility=nullptr;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"an unverified hostility predicate preserves collision");
+    shape.owner=&prop;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"a non-character category-6 prop still blocks the gun");
+    filter.gunRig=false;shape.owner=&body;npcReference.faction=2;
     ActorReference turretReference{nullptr,false};body.table=static_cast<const void* const*>(filter.bodyVtable);body.reference=&turretReference;
     manipulationReference=&turretReference;filter.manipulation=Manipulation;filter.manipulationRole=0;
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"qualified handle contact excludes only the manipulated native body");

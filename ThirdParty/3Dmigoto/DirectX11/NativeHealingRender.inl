@@ -32,7 +32,7 @@
             &&VRPose::GetHealingVisualTransforms(mount,&healingVisible,&healingGrabbed,&rightHand);
         healingRightHand=rightHand;
         for(unsigned i=0;i<5;++i)if(healingVisible&(1u<<i)){
-            if(!ComposeHeadCenteredMount(mount[i],G->vrViewCorrection3x4,G->vrEyeOffsetView[0],
+            if(!ComposeHeadCenteredMount(mount[i],G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],
                 HealingVisual::MeshToMount(),healingParent[i]))healingVisible&=~(1u<<i);
         }
     }
@@ -56,7 +56,9 @@
                     {
                     handOK=sLeftHandCompletedInstanceFrame==frame;
                     if(handOK){
-                        float grip[12];MountMultiply(sLeftHandCompletedInstance,HealingVisual::ModelFromGrip(),grip);
+                        float grip[12];
+                        MountMultiply(sLeftHandCompletedInstance,
+                            HealingVisual::ModelFromGripForHand(sLeftHandCompletedInstanceIsPrologue),grip);
                         MountMultiply(grip,HealingVisual::MeshToMount(),healingParent[healingGrabbed]);
                     }
                     }
@@ -67,7 +69,7 @@
                     &&camera.eye0Bytes.size()>=160&&camera.eye0Bytes.size()==camera.eye1Bytes.size()
                     &&camera.eye1PSBytes.size()==camera.eye0Bytes.size();
                 routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,eyes);
-                for(unsigned e=0;e<2;++e){auto&eye=eyes[e];eye.frame=frame;eye.generation=current;
+                for(unsigned e=0;e<EquipmentEyeCount();++e){auto&eye=eyes[e];eye.frame=frame;eye.generation=current;
                     eye.instance=instance;eye.viewport=sRSViewport;
                     if(healingForeground){eye.viewport.MinDepth=healingMin;eye.viewport.MaxDepth=healingMax;}
                     eye.scissor={0,0,LONG(sRSViewport.Width),LONG(sRSViewport.Height)};
@@ -80,7 +82,7 @@
                 passed=cameraOK&&handOK;
                 for(unsigned i=0;i<5&&passed;++i)if(healingVisible&(1u<<i)){
                     memcpy(instance,healingParent[i],sizeof(healingParent[i]));
-                    passed=healing->ForReplay(0)->ReplayStereo(context,eyes,0,0,nullptr,
+                    passed=healing->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,
                         VRMenu::LeftHandedActive()&&ReversesWinding(instance));
                 }
             }

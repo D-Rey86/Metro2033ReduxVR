@@ -68,7 +68,7 @@ static void Acquire(){
     float head[12],view[12],inverse[12];unsigned long long epoch;unsigned tracked;
     const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
     if(!VRPose::GetArmBodyFrameHeadRelative(head,&epoch,&tracked)
-        ||!NativeVisualReplay::ComposeHeadCenteredMount(head,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],identity,view)
+        ||!NativeVisualReplay::ComposeHeadCenteredMount(head,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],identity,view)
         ||!NativeVisualReplay::MountInverse(view,inverse))return;
     ++pairs;
     auto& fit=shoulderFits[static_cast<unsigned>(ArmGeometryCore06::family)];

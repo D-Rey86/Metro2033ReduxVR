@@ -1,4 +1,5 @@
 #pragma once
+#include "ManualReload.h"
 #include "NativeVisualMount.h"
 #include "WorldContact.h"
 #include <algorithm>
@@ -129,6 +130,6 @@ inline bool SeatNear(const float receiver[12],const float shell[12],float* squar
     if(squared)*squared=d;
     const float a=std::sqrt(target[2]*target[2]+target[6]*target[6]+target[10]*target[10]),b=std::sqrt(shell[2]*shell[2]+shell[6]*shell[6]+shell[10]*shell[10]);
     const float alignment=(shell[2]*target[2]+shell[6]*target[6]+shell[10]*target[10])/(a*b);
-    return MountFinite(shell,12)&&MountFinite(target,12)&&std::isfinite(d)&&a>.25f&&b>.25f&&std::abs(a-b)<.0001f&&d<=.0036f*a*a&&alignment>=.5f;
+    return MountFinite(shell,12)&&MountFinite(target,12)&&std::isfinite(d)&&a>.25f&&b>.25f&&std::abs(a-b)<.0001f&&d<=ManualReload::LooseRoundSeatRadiusSquared*a*a&&alignment>=.5f;
 }
 }

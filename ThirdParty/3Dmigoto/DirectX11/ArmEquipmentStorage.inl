@@ -103,7 +103,7 @@ bool PublishArmEquipmentFrame(unsigned side,const ArmEquipment::Frame& arm){
     AcquireSRWLockExclusive(&sEquipmentLayoutLock);auto& s=sEquipmentMountState;auto& a=s.arms[side];
     if(a.valid&&a.pose.frame==arm.frame&&a.pose.reference==arm.reference){ReleaseSRWLockExclusive(&sEquipmentLayoutLock);return true;}
     a.pose=arm;a.valid=true;memcpy(a.head,snapshot.head,48);memcpy(a.correction,G->vrViewCorrection3x4,48);
-    memcpy(a.eye,G->vrEyeOffsetView[0],sizeof(a.eye));a.units=TrackingWorldScale();
+    memcpy(a.eye,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],sizeof(a.eye));a.units=TrackingWorldScale();
     if(s.request.frame==arm.frame&&s.usable)ProcessEquipmentPlacementLocked();
     ReleaseSRWLockExclusive(&sEquipmentLayoutLock);InterlockedIncrement(&sArmKnifeRevision);return true;
 }

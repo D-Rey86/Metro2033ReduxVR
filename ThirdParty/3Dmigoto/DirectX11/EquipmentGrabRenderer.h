@@ -133,8 +133,8 @@ public:
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
     bool DrawCounts(ID3D11DeviceContext1* context,ID3D11RenderTargetView* const targets[2],
-        const D3D11_VIEWPORT& viewport,const float eyeMatrix[2][16],const VRPose::ThrowableHolder holders[4]){
-        if(!ready_||!holders||!targets[0]||!targets[1])return false;
+        const D3D11_VIEWPORT& viewport,const float eyeMatrix[2][16],const VRPose::ThrowableHolder holders[4],unsigned eyeCount=2){
+        if(!ready_||!holders||(eyeCount!=1&&eyeCount!=2)||!targets[0]||(eyeCount==2&&!targets[1]))return false;
         bool any=false;for(unsigned i=0;i<4;++i)if(holders[i].counter){glyphs_[i].Set(holders[i].count);any=true;}
         if(!any)return true;
         NativeVisualReplay::Scope scope(context,state_);if(!scope.Active())return false;
@@ -145,7 +145,7 @@ public:
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context->OMSetDepthStencilState(depth_.Get(),0);context->OMSetBlendState(nullptr,nullptr,~0u);
         context->RSSetState(raster_.Get());context->RSSetViewports(1,&viewport);
-        for(unsigned e=0;e<2;++e){Vertex vertices[4*426];unsigned n=0;
+        for(unsigned e=0;e<eyeCount;++e){Vertex vertices[4*426];unsigned n=0;
             for(unsigned i=0;i<4;++i)if(holders[i].counter){
                 // Head-facing label, fixed to its holder's 3D position. Both
                 // eyes retain independent projection and their relative offset.
@@ -166,8 +166,8 @@ public:
 #endif
     bool Draw(ID3D11DeviceContext1* context,ID3D11RenderTargetView* const targets[2],
         const D3D11_VIEWPORT& viewport,const float eyeMatrix[2][16],
-        const VRPose::EquipmentGrabBox* boxes,unsigned count){
-        if(!ready_||!count||count>EquipmentGrab::MaxBoxes||!targets[0]||!targets[1])return false;
+        const VRPose::EquipmentGrabBox* boxes,unsigned count,unsigned eyeCount=2){
+        if(!ready_||!count||count>EquipmentGrab::MaxBoxes||(eyeCount!=1&&eyeCount!=2)||!targets[0]||(eyeCount==2&&!targets[1]))return false;
         NativeVisualReplay::Scope scope(context,state_);if(!scope.Active())return false;
         context->VSSetShader(vs_.Get(),nullptr,0);context->PSSetShader(ps_.Get(),nullptr,0);
         context->GSSetShader(nullptr,nullptr,0);context->HSSetShader(nullptr,nullptr,0);context->DSSetShader(nullptr,nullptr,0);
@@ -176,7 +176,7 @@ public:
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
         context->OMSetDepthStencilState(depth_.Get(),0);context->OMSetBlendState(nullptr,nullptr,~0u);
         context->RSSetState(raster_.Get());context->RSSetViewports(1,&viewport);
-        for(unsigned eye=0;eye<2;++eye){Vertex vertices[EquipmentGrab::MaxBoxes*30];unsigned n=0;
+        for(unsigned eye=0;eye<eyeCount;++eye){Vertex vertices[EquipmentGrab::MaxBoxes*30];unsigned n=0;
             for(unsigned i=0;i<count;++i){const auto& b=boxes[i];float mvp[16];
                 VRPose::Multiply4x4Affine3x4(eyeMatrix[eye],b.mount,mvp);
                 auto vertex=[&](const float point[3],unsigned axis){Vertex& v=vertices[n++];
@@ -201,8 +201,8 @@ public:
     }
 #if defined(METRO_MANUAL_RELOAD)
     bool DrawReloadHelp(ID3D11DeviceContext1* context,ID3D11RenderTargetView* const targets[2],
-        const D3D11_VIEWPORT& viewport,const float eyeMatrix[2][16],const ManualReloadHelp::Geometry& geometry){
-        if(!ready_||!geometry.count||geometry.count>ManualReloadHelp::Geometry::Capacity||!targets[0]||!targets[1])return false;
+        const D3D11_VIEWPORT& viewport,const float eyeMatrix[2][16],const ManualReloadHelp::Geometry& geometry,unsigned eyeCount=2){
+        if(!ready_||!geometry.count||geometry.count>ManualReloadHelp::Geometry::Capacity||(eyeCount!=1&&eyeCount!=2)||!targets[0]||(eyeCount==2&&!targets[1]))return false;
         NativeVisualReplay::Scope scope(context,state_);if(!scope.Active())return false;
         context->VSSetShader(vs_.Get(),nullptr,0);context->PSSetShader(ps_.Get(),nullptr,0);
         context->GSSetShader(nullptr,nullptr,0);context->HSSetShader(nullptr,nullptr,0);context->DSSetShader(nullptr,nullptr,0);
@@ -211,7 +211,7 @@ public:
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
         context->OMSetDepthStencilState(depth_.Get(),0);context->OMSetBlendState(nullptr,nullptr,~0u);
         context->RSSetState(raster_.Get());context->RSSetViewports(1,&viewport);
-        for(unsigned eye=0;eye<2;++eye){Vertex vertices[ManualReloadHelp::Geometry::Capacity];
+        for(unsigned eye=0;eye<eyeCount;++eye){Vertex vertices[ManualReloadHelp::Geometry::Capacity];
             for(unsigned i=0;i<geometry.count;++i){const auto& source=geometry.vertices[i];auto& v=vertices[i];
                 for(unsigned r=0;r<4;++r){v.p[r]=eyeMatrix[eye][r*4+3];for(unsigned k=0;k<3;++k)v.p[r]+=eyeMatrix[eye][r*4+k]*source.point[k];}
                 memcpy(v.color,source.color,12);v.color[3]=1;

@@ -17,9 +17,10 @@ void PublishLighterIgnitionQuad(const float eyeQuad[4][3],unsigned variant){
     if(variant>=4||(variant&1u)||!IsGameplayModeActive()||VRMenu::IsOpen()||IsPauseMenuExpected()
         ||IsEquipmentCalibrationActive()||IsJournalPresented())return;
     EquipmentSnapshot snapshot;
-    if(!GetEquipmentSnapshot(snapshot)||!snapshot.leftValid)return;
+    const bool right=IsLighterHeldInDominantHand();
+    if(!GetEquipmentSnapshot(snapshot)||!(right?snapshot.rightValid:snapshot.leftValid))return;
     RenderedLighterFlame next;next.frame=snapshot.frame;next.recenter=snapshot.recenter;
-    next.device=sChargerInputLeftIndex;next.epoch=snapshot.body.epoch;
+    next.device=right?sHealingInputRightIndex:sChargerInputLeftIndex;next.epoch=snapshot.body.epoch;
     next.generation=unsigned(InterlockedCompareExchange(&StereoTwin::gViewGeneration,0,0));
     next.player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
     AcquireSRWLockShared(&sLighterIgnitionLock);
@@ -32,25 +33,25 @@ void PublishLighterIgnitionQuad(const float eyeQuad[4][3],unsigned variant){
     const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
     next.valid=next.player&&next.generation;
     for(unsigned n=0;n<4&&next.valid;++n)next.valid=LighterFuseIgnition::TrackingPoint(eyeQuad[n],snapshot.head,
-        identity,G->vrEyeOffsetView[0],TrackingWorldScale(),next.quad[n]);
+        identity,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],TrackingWorldScale(),next.quad[n]);
     next.time=GetTickCount64();
     AcquireSRWLockExclusive(&sLighterIgnitionLock);sRenderedLighterFlame=next;ReleaseSRWLockExclusive(&sLighterIgnitionLock);
 }
 static bool LighterTouchesHeldFuse(const PhysicalThrowables::Context& c,
     const PhysicalThrowables::HandFrame* hand,unsigned frame){
     const int owner=sHeadAimedThrowInteraction.Owner(),item=sHeadAimedThrowInteraction.HeldItem();
-    // The existing native lighter is retained in the left hand. Do not invent
-    // a right-hand lighter or light grenades still stored on the body.
-    const bool enabled=c.enabled&&owner==1&&item>0&&item<4&&!sHeadAimedThrowInteraction.Armed()
-        &&!sHeadAimedThrowInteraction.Pending()&&c.hands[1].valid&&c.hands[1].free&&c.hands[1].grip
-        &&sLighterVisualKnown&&sLighterVisualOut&&sLighterVisualFrame==frame&&!MeleeOwnsHand(0)
+    const unsigned lighter=IsLighterHeldInDominantHand()?1u:0u;
+    const unsigned grenade=1u-lighter;
+    const bool enabled=c.enabled&&owner==int(grenade)&&item>0&&item<4&&!sHeadAimedThrowInteraction.Armed()
+        &&!sHeadAimedThrowInteraction.Pending()&&c.hands[grenade].valid&&c.hands[grenade].free&&c.hands[grenade].grip
+        &&sLighterVisualKnown&&sLighterVisualOut&&sLighterVisualFrame==frame&&!MeleeOwnsHand(lighter)
         &&hand&&hand->referenceValid;
     if(!enabled){sLighterFuseContact.Reset();return false;}
     RenderedLighterFlame flame;
     AcquireSRWLockShared(&sLighterIgnitionLock);flame=sRenderedLighterFlame;ReleaseSRWLockShared(&sLighterIgnitionLock);
     const auto now=GetTickCount64();
     const bool current=flame.valid&&flame.player==(void*)(uintptr_t)c.player&&flame.epoch==c.epoch
-        &&flame.recenter==c.recenter&&flame.generation==hand->generation&&flame.device==c.devices[0]
+        &&flame.recenter==c.recenter&&flame.generation==hand->generation&&flame.device==c.devices[lighter]
         &&frame-flame.frame<=1&&now>=flame.time&&now-flame.time<=LighterFuseIgnition::MaximumGap;
     const float* bounds=ThrowableFuseGeometry::WickBounds(unsigned(item));
     if(!current||!bounds){sLighterFuseContact.Reset();return false;}
@@ -62,6 +63,6 @@ static bool LighterTouchesHeldFuse(const PhysicalThrowables::Context& c,
         LighterFuseIgnition::ContactSlack*TrackingWorldScale());
     LighterFuseIgnition::Identity identity;
     identity.player=c.player;identity.epoch=c.epoch;identity.generation=hand->generation;identity.recenter=c.recenter;
-    identity.lighterDevice=c.devices[0];identity.grenadeDevice=c.devices[1];identity.hand=unsigned(owner);identity.item=unsigned(item);
+    identity.lighterDevice=c.devices[lighter];identity.grenadeDevice=c.devices[grenade];identity.hand=grenade;identity.item=unsigned(item);
     return sLighterFuseContact.Update(touching,identity);
 }

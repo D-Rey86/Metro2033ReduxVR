@@ -37,7 +37,7 @@ static bool JournalPlacement(ID3D11DeviceContext1* context,float scale,float out
                 }
             }
         }
-        if(!ControllerWeaponMount::InFirstEyeChart(journalAffine,G->vrEyeOffsetView[0],journalAffine))return false;
+        if(!ControllerWeaponMount::InFirstEyeChart(journalAffine,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],journalAffine))return false;
         journalScale=scale;
     }
     memcpy(out,journalAffine,sizeof(journalAffine));

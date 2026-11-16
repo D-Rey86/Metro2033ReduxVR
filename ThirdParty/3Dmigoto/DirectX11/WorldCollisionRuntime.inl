@@ -91,6 +91,7 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
     // collision path that already protects walls, dynamic props and characters.
     const bool haveStaticGeometry=staticGeometry.GatherGuarded(native,G->frame_no,region,key.scale);
     native.filter.knifeRig=knifeRig;
+    native.filter.gunRig=role==2;
 #if defined(METRO_WEAPON_HOLSTER)
     native.filter.manipulation=role<2?MountedTurretCollision:nullptr;
     native.filter.manipulationRole=role;
@@ -128,7 +129,7 @@ static void Weapon(float affine[12],const float palm[12],unsigned long long gene
             const auto* hud=static_cast<const BYTE*>(WeaponLocomotionNative::cache[1].hud);
             WorldCollisionRig::Identity key;Proxy proxy;
             if(generation&&NativeVisualReplay::MountInverse(G->vrViewCorrection3x4,inverse.m)
-                &&WorldCollisionRig::WorldFromHeadChart(G->vrCachedView3x4,G->vrEyeOffsetView[0],worldFromHead)){
+                &&WorldCollisionRig::WorldFromHeadChart(G->vrCachedView3x4,G->vrCachedViewEyeOffset,worldFromHead)){
                 nativeView=Product(inverse,view);
                 const float units=GetTrackingWorldScale();
                 const void* excludedAttachment=nullptr;const std::uint32_t* excludedBones=nullptr;

@@ -4,9 +4,13 @@
 static volatile LONG sLighterVisualReady=0;
 static SRWLOCK sLighterVisualLock=SRWLOCK_INIT;
 static bool sLighterVisualKnown=false,sLighterVisualOut=false;
+static bool sLighterItemAvailable=false;
 static unsigned sLighterVisualFrame=~0u;
 static volatile PVOID sLighterRequestedPlayer=nullptr;
 static volatile LONG sLighterRequestedDirection=0;
+static volatile LONG sLighterRequestedRight=0,sLighterHeldRight=0;
+static volatile LONG sLighterDominantPresented=0;
+bool IsLighterHeldInDominantHand(){return InterlockedCompareExchange(&sLighterDominantPresented,0,0)!=0;}
 void SetLighterVisualReady(bool ready){InterlockedExchange(&sLighterVisualReady,ready?1:0);}
 // Equipment's native cached primary-item lookup (types 1,2,16,6); no list scan.
 // action 0x42 -> +4FAE20 -> item event 0x13 -> +2AB820. That routine
@@ -65,7 +69,14 @@ static void DispatchPendingLighterAction(){
     __try {
         BYTE* equipment=*(BYTE**)((BYTE*)player+0xB70);
         if(OwnsStandaloneLighter(equipment)||EmptyPrimaryLighterItem(player,equipment)){
-            if(DispatchStandaloneLighter(player,equipment,!out))NotifyLighterButton(G->frame_no);
+            if(DispatchStandaloneLighter(player,equipment,!out)){
+                if(!out){
+                    const LONG right=InterlockedCompareExchange(&sLighterRequestedRight,0,0);
+                    InterlockedExchange(&sLighterHeldRight,right);
+                    InterlockedExchange(&sLighterDominantPresented,right);
+                }
+                NotifyLighterButton(G->frame_no);
+            }
             return;
         }
         const BYTE* target=(*(const BYTE***)equipment)[0x48/8];
@@ -74,6 +85,10 @@ static void DispatchPendingLighterAction(){
         // Run on the existing native input dispatch thread. Full native guards,
         // weapon animation, flame, audio and scripted restrictions remain intact.
         ((bool(*)(void*,int,int))target)(equipment,0x42,1);
+        if(!out){
+            InterlockedExchange(&sLighterHeldRight,0);
+            InterlockedExchange(&sLighterDominantPresented,0);
+        }
         NotifyLighterButton(G->frame_no);
     }__except(EXCEPTION_EXECUTE_HANDLER){}
 }
@@ -96,41 +111,70 @@ static bool TouchesVisibleLighter(const EquipmentSnapshot& snapshot){
         &&NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller)
         &&EquipmentMount(EquipmentLayout::Lighter,snapshot.body,LighterVisual::Anchor(),item)
         &&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount)
-        &&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue)){
+        &&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue)){
         return EquipmentGrabHit(EquipmentLayout::Lighter,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
     }
     return false;
 }
-static bool UpdateLighterVisualInput(bool grip,bool blocked=false){
-    static LighterVisual::Input input;static unsigned long long epoch=0;
-    static void* previousPlayer=nullptr;static unsigned recenter=0,device=~0u;
-    EquipmentSnapshot snapshot{};void* player=nullptr;bool out=false,itemAvailable=false;
-    const bool known=IsGameplayModeActive()&&!VRMenu::IsOpen()&&!IsPauseMenuExpected()
+static bool LighterStowArea(const EquipmentSnapshot& snapshot,bool rightHand){
+    const float* pose=rightHand?snapshot.right:snapshot.left;
+    const auto p=snapshot.body.ToLocal({pose[3],pose[7],pose[11]});
+    return fabsf(p.x)<=.40f&&p.y<=-.12f&&p.y>=-.90f&&p.z>=-.30f&&p.z<=.35f;
+}
+static bool RightLighterContact(const EquipmentSnapshot& snapshot){
+    if(!InterlockedCompareExchange(&sLighterVisualReady,0,0)||!sLighterVisualKnown||!sLighterItemAvailable)return false;
+    return sLighterVisualOut?IsLighterHeldInDominantHand()&&LighterStowArea(snapshot,true)
+        :SharedRightBodyContactHit(snapshot,EquipmentLayout::Lighter,LighterVisual::Anchor());
+}
+static bool UpdateLighterVisualInput(bool grip,bool blocked=false,bool rightHand=false){
+    struct Press {
+        LighterVisual::Input input;
+        unsigned long long epoch=0;
+        void* player=nullptr;
+        unsigned recenter=0,device=~0u;
+    };
+    static Press presses[2];
+    static EquipmentSnapshot snapshot;
+    static void* player=nullptr;
+    static void* ownerPlayer=nullptr;
+    static bool known=false,out=false,itemAvailable=false;
+    if(!rightHand){
+        snapshot={};player=nullptr;out=false;itemAvailable=false;
+        known=IsGameplayModeActive()&&!VRMenu::IsOpen()&&!IsPauseMenuExpected()
         &&!VRMenu::GetSettings().gamepadMode&&GetEquipmentSnapshot(snapshot)
         &&ResolveMetroPlayer(&player)&&ReadLighterOut(player,&out,&itemAvailable);
-    const bool changed=epoch!=snapshot.body.epoch||player!=previousPlayer
-        ||recenter!=snapshot.recenter||device!=sChargerInputLeftIndex;
-    if(changed){input.previous=grip;input.owns=false;InterlockedExchangePointer(&sLighterRequestedPlayer,nullptr);}
-    epoch=snapshot.body.epoch;previousPlayer=player;recenter=snapshot.recenter;device=sChargerInputLeftIndex;
+        if(known){
+            if(ownerPlayer!=player||!out)InterlockedExchange(&sLighterHeldRight,0);
+            ownerPlayer=player;
+            InterlockedExchange(&sLighterDominantPresented,out?InterlockedCompareExchange(&sLighterHeldRight,0,0):0);
+        }
+        AcquireSRWLockExclusive(&sLighterVisualLock);
+        sLighterVisualKnown=known;sLighterVisualOut=out;sLighterItemAvailable=itemAvailable;sLighterVisualFrame=G->frame_no;
+        ReleaseSRWLockExclusive(&sLighterVisualLock);
+    }
+    auto& press=presses[rightHand?1:0];
+    auto& input=press.input;
+    const unsigned device=rightHand?sHealingInputRightIndex:sChargerInputLeftIndex;
+    const bool changed=press.epoch!=snapshot.body.epoch||player!=press.player
+        ||press.recenter!=snapshot.recenter||press.device!=device;
+    if(changed){
+        input.previous=grip;input.owns=false;
+        if(!rightHand)InterlockedExchangePointer(&sLighterRequestedPlayer,nullptr);
+    }
+    press.epoch=snapshot.body.epoch;press.player=player;press.recenter=snapshot.recenter;press.device=device;
     bool touching=false,body=false;
-    const bool allowed=!blocked&&known&&itemAvailable&&snapshot.leftValid&&!IsInventoryMenuHeld()
+    const bool allowed=!blocked&&known&&itemAvailable&&(rightHand?snapshot.rightValid:snapshot.leftValid)
+        &&(!out||IsLighterHeldInDominantHand()==rightHand)&&!IsInventoryMenuHeld()
         &&InterlockedCompareExchange(&sLighterVisualReady,0,0)!=0;
     if(allowed&&grip&&!input.previous){
-        touching=TouchesVisibleLighter(snapshot);
-        // The existing body-local controller point covers torso/waist/hips;
-        // every side is valid for stowing, but the face and free space are not.
-        float local[3],controllerPose[12],headPose[12];
-        body=GetLeftHandBodyLocalMeters(local,controllerPose,headPose)
-            &&fabsf(local[0])<=.40f&&local[1]<=-.12f&&local[1]>=-.90f
-            &&local[2]>=-.30f&&local[2]<=.35f;
+        touching=!out&&(rightHand||TouchesVisibleLighter(snapshot));
+        body=out&&LighterStowArea(snapshot,rightHand);
     }
     const bool journal=IsJournalPresented()||IsJournalLighterRecentlyActive();
     if(input.Update(grip,allowed,out,journal,touching,body)){
         InterlockedExchange(&sLighterRequestedDirection,out?0:1);
+        InterlockedExchange(&sLighterRequestedRight,rightHand?1:0);
         InterlockedExchangePointer(&sLighterRequestedPlayer,player);
     }
-    AcquireSRWLockExclusive(&sLighterVisualLock);
-    sLighterVisualKnown=known;sLighterVisualOut=out;sLighterVisualFrame=G->frame_no;
-    ReleaseSRWLockExclusive(&sLighterVisualLock);
     return input.owns;
 }

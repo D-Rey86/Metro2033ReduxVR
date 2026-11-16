@@ -684,6 +684,10 @@ struct Globals
 	std::map<UINT64, ShaderInfoData> mPixelShaderInfo;			// std::map so that ShaderUsage.txt is sorted - lookup time is O(log N)
 	std::map<UINT64, ShaderInfoData> mComputeShaderInfo;		// std::map so that ShaderUsage.txt is sorted - lookup time is O(log N)
 
+	// The eye translation used by vrCachedView3x4. Input can read that view
+	// after Present has already advanced vrCurrentEye to the next frame.
+	float vrCachedViewEyeOffset[3] = {};
+
 	Globals() :
 
 		mSelectedRenderTargetSnapshot(0),

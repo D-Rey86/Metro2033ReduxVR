@@ -3,6 +3,7 @@
 #include "ManualReloadGuide.h"
 #include "ManualReloadGrip.h"
 #include "ManualReloadBolt.h"
+#include "ReloadPouchReserve.h"
 #include "WorldContact.h"
 
 // One deliberate support-hand owner. The adapter supplies completed visible
@@ -23,6 +24,7 @@ struct Sample {
     float releaseVelocity[3]={},releaseAngular[3]={};
     float contactHandBox[12]={};
     EquipmentBody::Point contactHandHalf={};
+    ReloadPouchReserve::GrabVolume pouch;
 };
 struct Context {
     ManualReload::Owner owner;
@@ -46,6 +48,7 @@ inline float Smooth(float t){t=ManualReloadGuide::Clamp(t,0,1);return t*t*(3-2*t
 inline float Scale(const float m[12]){return std::sqrt(m[0]*m[0]+m[4]*m[4]+m[8]*m[8]);}
 inline bool PouchContact(const Context& c){
     const auto& s=c.sample;
+    if(s.supplyValid&&s.pouch.Contains(s.visibleReference,.025f*c.unitsPerMetre))return true;
     float local[3];
     if(!s.supplyValid||!ManualReloadGuide::ReferenceInMagazine(s.supply,s.visibleReference,local))return false;
     const float distance=ManualReloadGuide::MagazineDistanceSquared(local,s.strip,s.bullpup,s.beltBox,s.vsv,s.tikhar,s.helsing,s.hellbreath,s.flame,s.extended);

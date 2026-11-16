@@ -46,7 +46,7 @@ int main(){
     for(float scale:{.5f,1.f,1.5f}){
         float receiver[12],shell[12];std::memcpy(receiver,identity,48);for(unsigned r=0;r<3;++r)receiver[r*4+r]*=scale;
         NativeVisualReplay::MountMultiply(receiver,Port(),shell);assert(SeatNear(receiver,shell));
-        shell[3]+=.059f*scale;assert(SeatNear(receiver,shell));shell[3]+=.002f*scale;assert(!SeatNear(receiver,shell));
+        shell[3]+=.074f*scale;assert(SeatNear(receiver,shell));shell[3]+=.002f*scale;assert(!SeatNear(receiver,shell));
         NativeVisualReplay::MountMultiply(receiver,Port(),shell);const auto* tip=Tip();float worldTip[3]={};
         for(unsigned r=0;r<3;++r){worldTip[r]=shell[r*4+3];for(unsigned c=0;c<3;++c)worldTip[r]+=shell[r*4+c]*tip[c];}
         for(unsigned r=0;r<3;++r){shell[r*4]*=-1;shell[r*4+1]*=-1;shell[r*4+3]=worldTip[r];for(unsigned c=0;c<3;++c)shell[r*4+3]-=shell[r*4+c]*tip[c];}assert(SeatNear(receiver,shell)); // Axial roll about the shell is free.

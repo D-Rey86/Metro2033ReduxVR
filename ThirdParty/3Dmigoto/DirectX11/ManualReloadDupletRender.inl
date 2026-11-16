@@ -6,9 +6,10 @@ using ManualReloadDuplet::BarrelAttachment;
 struct Presentation {
     Owner owner;
     unsigned affineFrame=~0u,handFrame=~0u,receiverFrame=~0u,paletteFrame=~0u,dupletDrawFrame=~0u,eyes[4]={},barrelEyes=0,suppressorEyes=0;
-    float affine[12]={},nativeGun[12]={},receiver[12]={},rawHand[12]={},reference[12]={},supply[12]={};
+    float affine[12]={},nativeGun[12]={},receiver[12]={},rawHand[12]={},reference[12]={},supply[12]={},carrierRound[12]={};
     float rigidTolerance[3]={};
     bool affineValid=false,valid=false,receiverValid=false,supplyValid=false;
+    ReloadPouchReserve::GrabVolume pouch;
 };
 struct Interaction {
     Owner owner;
@@ -27,7 +28,13 @@ static float PouchContactDistance(const Presentation& shown,const float grip[12]
         const float d=shown.reference[r*4+3]-target[r*4+3];
         squared+=d*d;
     }
-    return squared;
+    MountMultiply(shown.carrierRound,inverse,target);
+    float carrierSquared=0;
+    for(unsigned r=0;r<3;++r){
+        const float d=shown.reference[r*4+3]-target[r*4+3];
+        carrierSquared+=d*d;
+    }
+    return (std::min)(squared,carrierSquared);
 }
 static Presentation presentation;
 static Interaction interaction;
@@ -83,10 +90,11 @@ static void ResetBarrelEyesLocked(){
     memset(presentation.eyes,0,sizeof(presentation.eyes));
 }
 static void UpdateBarrelRenderReadyLocked(){
-    const bool barrelReady=barrelBindings[0].kind==BarrelAttachment::None||presentation.barrelEyes==3;
-    const bool suppressorReady=barrelBindings[1].kind==BarrelAttachment::None||presentation.suppressorEyes==15;
-    if(barrelReady&&suppressorReady&&presentation.eyes[0]==3&&presentation.eyes[1]==3&&presentation.eyes[2]==3
-        &&(!native.shambler||presentation.eyes[3]==3)){
+    const unsigned routes=RequiredReloadDrawRoutes();
+    const bool barrelReady=barrelBindings[0].kind==BarrelAttachment::None||presentation.barrelEyes==routes;
+    const bool suppressorReady=barrelBindings[1].kind==BarrelAttachment::None||presentation.suppressorEyes==(routes|(routes<<2));
+    if(barrelReady&&suppressorReady&&presentation.eyes[0]==routes&&presentation.eyes[1]==routes&&presentation.eyes[2]==routes
+        &&(!native.shambler||presentation.eyes[3]==routes)){
         renderReady=true;
         renderOwner=native.owner;
     }
@@ -305,7 +313,23 @@ static void NoteHand(const float hand[12],const float* modelFromGrip){
     if(next.receiverFrame!=G->frame_no||!next.receiverValid){if(!Receiver(current,next))return;}
     memcpy(next.rawHand,hand,48);MountMultiply(hand,modelFromGrip,next.reference);
     next.supplyValid=Pouch(pouch);
-    if(next.supplyValid){const float scale=ManualReloadHandling::Scale(next.receiver);ManualReloadLoose::Supply(current.revolver,scale,supply,current.shambler,current.bigun,current.quad);MountMultiply(pouch,supply,next.supply);}
+    next.pouch.valid=false;
+    if(next.supplyValid){
+        const float scale=ManualReloadHandling::Scale(next.receiver);
+        ManualReloadLoose::Supply(current.revolver,scale,supply,current.shambler,current.bigun,current.quad);
+        MountMultiply(pouch,supply,next.supply);
+        memcpy(next.carrierRound,next.supply,48);
+        float bounds[12],lo[3],hi[3];
+        ReloadPouchGeometry::CarrierRound(scale,current.revolver,current.shambler,current.bigun,supply);
+        ReloadPouchGeometry::RoundBounds(current.revolver,current.shambler,current.bigun,bounds);
+        ReloadPouchGeometry::TransformedBounds(supply,bounds,lo,hi);
+        const auto carrier=ReloadPouchGeometry::CarrierFor(lo,hi,scale,true);
+        if(carrier.Slots()){
+            ReloadPouchGeometry::GrabVolume(pouch,carrier,scale,lo,hi,true,next.pouch);
+            ReloadPouchGeometry::FirstSlot(carrier,scale,lo,hi,true,supply);
+            MountMultiply(pouch,supply,next.carrierRound);
+        }
+    }
     next.handFrame=G->frame_no;next.valid=MountFinite(next.reference,12)&&MountFinite(next.receiver,12);
     AcquireSRWLockExclusive(&lock);if(native.owner==next.owner)presentation=next;ReleaseSRWLockExclusive(&lock);
 }
@@ -401,7 +425,8 @@ static bool GunCollision(const void* hud,const void** attachment,std::uint32_t e
     *attachment=nullptr;excluded[0]=current.revolver?(ejected&63u)<<3:((ejected&1)?1u<<14:0u)|((ejected&2)?1u<<16:0u)|((current.quad&&(ejected&4))?1u<<15:0u)|((current.quad&&(ejected&8))?1u<<17:0u);
     excluded[1]=excluded[2]=excluded[3]=0;return true;
 }
-static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked){
+static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
+    DupletGraspContact& dupletGrasp){
     if(InterlockedCompareExchange(&bigunActive,0,0))return UpdateBigunInput(grip,trigger,blocked);
     static bool wasActive=false;
     Native current;Presentation shown;Interaction held;Session state;ManualReloadShambler::Mechanism mechanism;ManualReloadShambler::Pose pump;float opening=0;bool enabled=false,drawReady=false,contents=false;ULONGLONG tick=0;
@@ -441,12 +466,17 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
         &&!state.Held()&&!state.Pending().Valid()&&!held.barrel&&!buttonMoving
         &&ManualReloadFlick::ClosingAxis(equipment.head,shown.receiver,current.revolver,closingAxis)
         &&ManualReloadFlick::ClosingAxis(equipment.head,shown.receiver,false,receiverRight);
-    opening=held.closingFlick.Update(flickAllowed,current.revolver,GetTickCount64(),G->frame_no,
+    // GetTickCount64 shares timestamps across consecutive headset frames.
+    // Time the directional velocity with the high-resolution monotonic clock.
+    const auto flickNow = flickAllowed
+        ? std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count() : 0;
+    opening=held.closingFlick.Update(flickAllowed,current.revolver,flickNow,G->frame_no,
         equipment.right,closingAxis,opening,ManualReloadLoose::UsableAngle(current.revolver),receiverRight);
     const bool flickMoving=held.closingFlick.Closing()||opening!=beforeFlick;
     const bool flickClosed=flickMoving&&opening==0&&state.Open()&&state.SetOpen(false);
 
-    PhysicalThrowables::HandFrame hand;const bool haveHand=GetPhysicalThrowableHand(false,&hand,true);
+    PhysicalThrowables::HandFrame hand;const bool haveHand=GetPhysicalThrowableHand(false,&hand);
     float shellWorld[12]={};bool worldValid=false;
     ManualReloadHandling::Sample motionSample;motionSample.shell=true;motionSample.bullet=current.revolver;motionSample.shambler=current.shambler;
     if(state.Held()&&haveHand&&ShellWorld(hand,current,shellWorld,state.Bundle())){
@@ -498,12 +528,27 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
             const float scale=ManualReloadHandling::Scale(shown.receiver),units=GetTrackingWorldScale();
             const float distance=PouchContactDistance(shown,ManualReloadLoose::Grip(current.revolver,current.shambler,current.bigun,current.quad&&current.ammo.reserve>1));
             const float radius=.028f*units/scale;
+            const bool duplet=!current.revolver&&!current.shambler;
+            const auto weapon=reinterpret_cast<const void*>(current.owner.weapon);
+            const bool sharedGrasp=duplet&&dupletGrasp.weapon==weapon;
+            float contact[12];
+            memcpy(contact,relative,sizeof(contact));
+            // The rendered reload hand can carry the other eye's offset in
+            // AER. Use the same head-relative grasp for both contact tests.
+            if(sharedGrasp)
+                for(unsigned r=0;r<3;++r)contact[r*4+3]=dupletGrasp.point[r];
+            const float contactScale=sharedGrasp?dupletGrasp.unitsPerMetre:units/scale;
+            const bool woodContact=duplet&&ManualReloadDuplet::NearHingedForeEnd(contact,opening,
+                ControllerWeaponMount::SupportReach*contactScale);
+            if(woodContact&&opening==0.f&&!sharedGrasp)
+                dupletGrasp={weapon,{contact[3],contact[7],contact[11]},contactScale};
             const bool mechanismContact=current.shambler
                 ?mechanism.needed&&ManualReloadShambler::NearPump(relative,pump,radius)
-                :ManualReloadLoose::Near(current.revolver,relative,opening,radius)
-                    ||(InterlockedCompareExchange(&barrelAttachmentMask,0,0)&&NearBarrelAttachment(current,relative,opening,radius));
-            const bool supply=distance<=.01f*scale*scale
-                ||(!mechanismContact&&current.ammo.reserve&&distance<=.14f*.14f*units*units&&ReloadPouchAssistClear());
+                :!woodContact
+                    &&(ManualReloadLoose::Near(current.revolver,contact,opening,.028f*contactScale)
+                    ||(InterlockedCompareExchange(&barrelAttachmentMask,0,0)&&NearBarrelAttachment(current,contact,opening,.028f*contactScale)));
+            const bool supply=!woodContact&&(shown.pouch.Contains(shown.reference,.025f*units)||distance<=.01f*scale*scale
+                ||(!mechanismContact&&current.ammo.reserve&&distance<=.14f*.14f*units*units&&ReloadPouchAssistClear()));
             if(current.shambler){
                 if(supply&&!mechanism.needed&&state.SetOpen(true)&&state.PickUp()){held.worldValid=false;cue=700;}
                 else if(mechanismContact){
@@ -559,6 +604,19 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
 }
 }
 
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+static bool DupletActionOpen(const void* weapon)
+{
+    using namespace ManualReloadLooseRuntime;
+    AcquireSRWLockShared(&lock);
+    const bool open = valid
+        && reinterpret_cast<const void*>(native.owner.weapon) == weapon
+        && (angle > 0.f || session.Open() || interaction.openingButton.Running());
+    ReleaseSRWLockShared(&lock);
+    return open;
+}
+#endif
+
 bool IsDupletBarrelAttachmentDraw(unsigned indices){
     using namespace ManualReloadLooseRuntime;
     const LONG part=BarrelKindBit(ManualReloadDuplet::AttachmentKind(indices));
@@ -593,14 +651,21 @@ void SetLooseReloadVisualReady(std::uint64_t lifetime,std::uintptr_t asset,bool 
     using namespace ManualReloadLooseRuntime;AcquireSRWLockExclusive(&lock);
     shellLifetime=lifetime;shellAsset=asset;shellReady=ready;ReleaseSRWLockExclusive(&lock);
 }
-static bool GetLooseReloadAppearance(bool held,ReloadMagazineAppearance::Snapshot* out){
+static bool GetLooseReloadAppearance(bool held,ReloadMagazineAppearance::Snapshot* out,unsigned pouchAmount){
     using namespace ManualReloadLooseRuntime;if(!out)return false;
     Native current;
     AcquireSRWLockShared(&lock);
     const bool ready=valid&&(held?session.Held()&&heldAppearance.mask==ReloadMagazineAppearance::RequiredMask(heldAppearance)&&heldAppearance.lifetime==native.owner.lifetime:
         shellReady&&shellLifetime==native.owner.lifetime&&shellAsset==reinterpret_cast<std::uintptr_t>(native.resource)
         &&shellAppearance.mask==ReloadMagazineAppearance::RequiredMask(shellAppearance)&&native.ammo.reserve!=0);
-    current=native;if(ready)*out=held?heldAppearance:shellAppearance;ReleaseSRWLockShared(&lock);return ready&&(held||Owns(current));
+    current=native;if(ready)*out=held?heldAppearance:shellAppearance;ReleaseSRWLockShared(&lock);
+    if(!ready||(!held&&!Owns(current)))return false;
+    if(!held&&current.quad&&pouchAmount){
+        out->dupletBundle=pouchAmount>1;
+        return ManualReloadDupletQuad::Palette(ManualReloadDupletQuad::SupplyMask(pouchAmount),
+            out->dupletBundle,out->palette[0],ReloadMagazineAppearance::PaletteFloats);
+    }
+    return true;
 }
 static bool GetLooseHeldPose(const float worldToSubmitted[12],float out[12]){
     using namespace ManualReloadLooseRuntime;
@@ -609,15 +674,18 @@ static bool GetLooseHeldPose(const float worldToSubmitted[12],float out[12]){
     if(!held||!VRMenu::ManualReloadActive()||!IsGameplayModeActive()||IsNativeMainMenuCached()||IsPauseMenuExpected()||VRMenu::IsOpen()
         ||current.owner.lifetime!=CurrentManualReloadEngineLifetime())return false;
     PhysicalThrowables::HandFrame hand;float world[12];
-    if(!GetPhysicalThrowableHand(false,&hand,true)||!ShellWorld(hand,current,world,bundle))return false;
+    if(!GetPhysicalThrowableHand(false,&hand)||!ShellWorld(hand,current,world,bundle))return false;
     MountMultiply(worldToSubmitted,world,out);return MountFinite(out,12);
 }
-bool GetLoosePouchPose(float mount[12],bool* fresh,float* scale,bool* bullet,bool* shambler,bool* bigun,bool* quad){
+bool GetLoosePouchPose(float mount[12],bool* fresh,float* scale,unsigned& reserve,
+    bool* bullet,bool* shambler,bool* bigun,bool* quad){
     using namespace ManualReloadLooseRuntime;if(!mount||!fresh||!scale||!VRMenu::ManualReloadActive()
         ||!IsGameplayModeActive()||IsNativeMainMenuCached()||IsPauseMenuExpected()||IsInventoryMenuHeld()||IsJournalPresented()
         ||VRMenu::IsOpen()||VRMenu::GetSettings().gamepadMode)return false;
     Native current;Presentation shown;bool enabled=false,ready=false;
-    AcquireSRWLockShared(&lock);current=native;shown=presentation;enabled=valid;ready=shellReady&&shellLifetime==current.owner.lifetime&&shellAsset==reinterpret_cast<std::uintptr_t>(current.resource);ReleaseSRWLockShared(&lock);
+    AcquireSRWLockShared(&lock);current=native;shown=presentation;enabled=valid;ready=shellReady&&shellLifetime==current.owner.lifetime&&shellAsset==reinterpret_cast<std::uintptr_t>(current.resource);
+    const unsigned held=session.Identity()==current.owner ? session.HeldAmount() : 0;
+    ReleaseSRWLockShared(&lock);
     if(!enabled||!Owns(current)||!Pouch(mount))return false;
     if(bullet)*bullet=current.revolver;if(shambler)*shambler=current.shambler;if(bigun)*bigun=current.bigun;if(quad)*quad=current.quad;
     const bool receiverReady=shown.owner==current.owner&&shown.receiverValid
@@ -626,7 +694,8 @@ bool GetLoosePouchPose(float mount[12],bool* fresh,float* scale,bool* bullet,boo
         shown.owner==current.owner&&shown.valid&&G->frame_no-shown.handFrame<=1;
     const bool scaleReady=current.shambler?receiverReady:shown.valid&&shown.owner==current.owner;
     *scale=scaleReady?ManualReloadHandling::Scale(shown.receiver):1;
-    *fresh=ready&&current.ammo.reserve!=0&&supplyReady;
+    reserve=current.ammo.reserve-(std::min)(current.ammo.reserve,held);
+    *fresh=ready&&reserve!=0&&supplyReady;
     return std::isfinite(*scale)&&*scale>=.25f&&*scale<=4;
 }
 bool GetLooseCollisionSkin(const void* hud,float out[27*12],unsigned* count){

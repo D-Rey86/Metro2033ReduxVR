@@ -27,6 +27,36 @@ inline bool RenderProfile(const float* cb,std::uint64_t pixelShader){
     static const float transition[12]={.25f,.5f,4,6,0,1,1,0,0,0,0,0};
     return MatchesProfile(cb,glow)||MatchesProfile(cb,transition);
 }
+inline bool SmokeProfile(const float* cb,std::uint64_t pixelShader){
+    static const float nearSmoke[12]={.5f,1.f/3,2,6,0,1,1,0,.1f,.1f,0,0};
+    static const float farSmoke[12]={.5f,1.f/3,2,6,0,.15f,1,0,.1f,.1f,0,0};
+    if(pixelShader==0xC7170B0AB238E3ECull)return MatchesProfile(cb,nearSmoke);
+    if(pixelShader==0xFB0FCA1B2C641F6Eull)return MatchesProfile(cb,farSmoke);
+    return false;
+}
+inline bool MatchesSmokeEmitter(const float world[12],const float view[12],
+    const float correction[12],const float lighter[12]){
+    // The smoke profiles are shared. The native lighter emitter is 0.1285
+    // units up the lighter's local Y axis in the authored viewmodel transform.
+    // Compare origins in the same eye space. The tolerance covers the float
+    // world/view round trip, including large chapter coordinates.
+    static constexpr double emitterY=.1285;
+    static constexpr double tolerance=.001;
+    double emitter[3];
+    for(unsigned i=0;i<3;++i)emitter[i]=lighter[i*4+3]+lighter[i*4+1]*emitterY;
+    double squaredDistance=0;
+    for(unsigned row=0;row<3;++row){
+        const unsigned offset=row*4;
+        double actual=view[offset+3], expected=correction[offset+3];
+        for(unsigned col=0;col<3;++col){
+            actual+=double(view[offset+col])*world[col*4+3];
+            expected+=double(correction[offset+col])*emitter[col];
+        }
+        const double error=actual-expected;
+        squaredDistance+=error*error;
+    }
+    return squaredDistance<=tolerance*tolerance;
+}
 inline float Packed(const unsigned char* bytes,unsigned offset){
     std::uint16_t value;std::memcpy(&value,bytes+offset,2);return value/65535.f;
 }

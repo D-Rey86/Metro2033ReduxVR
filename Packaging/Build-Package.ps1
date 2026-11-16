@@ -5,7 +5,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$OutputDirectory,
     [string]$ReleaseName = 'Metro2033ReduxVR-Test',
-    [string]$SourceCommit
+    [string]$SourceCommit,
+    [switch]$IncludeVRLauncher,
+    [switch]$IncludeMetroOFXR
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,6 +81,29 @@ $requiredFiles = @(
     'ShaderFixes\fbb33c62c13b8556-ps_replace.bin'
 )
 
+if ($IncludeVRLauncher) {
+    $requiredFiles += @('Metro 2033 Redux VR.exe', 'metrovr_steamvr.dll', 'metrovr_openxr.dll')
+    $bridgeSource = Join-Path $runtimeRoot 'OpenComposite-source.zip'
+    if (-not (Test-Path -LiteralPath $bridgeSource -PathType Leaf)) {
+        throw 'The VR launcher package requires OpenComposite-source.zip for its bundled bridge.'
+    }
+}
+
+if ($IncludeMetroOFXR) {
+    if (-not $IncludeVRLauncher) {
+        throw 'Metro OFXR requires the OpenXR runtime launcher and dispatcher.'
+    }
+    $requiredFiles += @(
+        'MetroOFXR\ofxr.json',
+        'MetroOFXR\ofxr_bridge.ini',
+        'MetroOFXR\XR_APILAYER_XRFrameBridge_diagnostic.dll'
+    )
+    $ofxrSource = Join-Path $runtimeRoot 'OFXR-Bridge-source.zip'
+    if (-not (Test-Path -LiteralPath $ofxrSource -PathType Leaf)) {
+        throw 'The Metro OFXR package requires OFXR-Bridge-source.zip for its bundled layer.'
+    }
+}
+
 # The body renderer loads these immutable meshes/materials at initialization.
 # Copy only the reviewed runtime list, never the development capture directory.
 $equipmentFileList = Join-Path $scriptRoot 'visual-equipment-runtime-files.txt'
@@ -151,6 +176,12 @@ $licenseRoot = Join-Path $outputRoot 'Licenses'
 New-Item -ItemType Directory -Path $licenseRoot | Out-Null
 Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LICENSE') -Destination (Join-Path $licenseRoot '3Dmigoto-GPL-3.0.txt')
 Copy-Item -LiteralPath (Join-Path $repositoryRoot 'ThirdParty\openvr\LICENSE') -Destination (Join-Path $licenseRoot 'OpenVR-LICENSE.txt')
+if ($IncludeVRLauncher) {
+    Copy-Item -LiteralPath $bridgeSource -Destination (Join-Path $outputRoot 'OpenComposite-source.zip')
+}
+if ($IncludeMetroOFXR) {
+    Copy-Item -LiteralPath $ofxrSource -Destination (Join-Path $outputRoot 'OFXR-Bridge-source.zip')
+}
 
 Write-Host "Created verified package directory: $outputRoot"
 Write-Host 'Inspect and test this directory before creating a public archive.'

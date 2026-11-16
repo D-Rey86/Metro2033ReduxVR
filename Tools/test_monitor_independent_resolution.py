@@ -63,17 +63,30 @@ capture_end = POSE.index("bool GetHighResolutionOverlayTarget", capture_start)
 capture = POSE[capture_start:capture_end]
 require(
     capture,
-    "VRMenu::EffectiveSceneResolutionScale() <= 1.0001f",
-    "1x must preserve the accepted final-backbuffer submission path",
+    "const bool highResolution = VRMenu::EffectiveSceneResolutionScale() > 1.0001f;",
+    "scene capture must check the effective scene scale",
+)
+require(
+    capture,
+    "(!highResolution && requestedAA == VRSceneAA::Mode::Off)",
+    "1x with custom antialiasing off must retain final-backbuffer submission",
+)
+require(
+    capture,
+    "const auto requestedAA = IsGameplayModeActive() && !IsCinemaFrame() &&\n"
+    "\t\t\t!IsNativeMainMenuCached() && !IsPauseMenuExpected() && !IsInventoryMenuHeld()",
+    "custom antialiasing must be limited to gameplay",
 )
 
-submission_start = POSE.index("const bool highResolutionFrameReady")
+submission_start = POSE.index("const bool highResolutionEnabled")
 submission_end = POSE.index("ID3D11Texture2D *submissionSourceLeft", submission_start)
 submission = POSE[submission_start:submission_end]
 require(
     submission,
-    "VRMenu::EffectiveSceneResolutionScale() > 1.0001f",
-    "isolated scene submission must remain restricted to the proven above-1x path",
+    "(highResolutionEnabled || customAACaptured) &&\n"
+    "\t\t\tsHighResolutionFrame + 1u == G->frame_no &&\n"
+    "\t\t\tsHighResolutionEyeTexture[0] && sHighResolutionEyeTexture[1]",
+    "isolated scene submission requires a complete current above-1x or custom-AA frame",
 )
 require(
     submission,
@@ -84,8 +97,8 @@ require(
 )
 require(
     submission,
-    "const bool sourceIsHighResolution = useHighResolutionScene ||\n"
-    "\t\t\tuseHighResolutionLoadingScreen;",
+    "const bool sourceIsHighResolution =\n"
+    "\t\t\tuseHighResolutionScene || useHighResolutionLoadingScreen;",
     "loading cinema and gameplay must share the completed high-resolution source gate",
 )
 

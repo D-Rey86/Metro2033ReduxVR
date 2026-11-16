@@ -6,6 +6,16 @@ namespace NativeScriptedAssembly {
         return flags == 0x040C || flags == 0x060C;
     }
 
+    inline bool FootstepTrack(const void *track, const void *const *configuredTracks)
+    {
+        if (!track || !configuredTracks)
+            return false;
+        for (unsigned i = 0; i < 8; ++i)
+            if (track == configuredTracks[i])
+                return true;
+        return false;
+    }
+
     // +2878B0 selects native camera state 5; +287A70 resets it to state 0.
     // This controls the source camera independently of the actor's forced-look
     // bit and of inventory restrictions. States 0..4 keep their existing routes.

@@ -54,16 +54,53 @@ inline const float* ShellGrip(){
 inline void ShellCurls(float out[5]){
     static constexpr float curls[]={.075817629695f,.726461291313f,.341129392385f,0,0};std::memcpy(out,curls,sizeof(curls));
 }
-inline bool NearBarrel(const float localReference[12],float currentAngle,float radius){
-    float hinge[12],inverse[12],relative[12];
-    if(!MountFinite(localReference,12)||!std::isfinite(radius)||radius<=0
-        ||!ManualReloadBreakAction::Hinge(currentAngle,hinge)||!MountInverse(hinge,inverse))return false;
-    MountMultiply(inverse,localReference,relative);
+inline bool NearClosedBarrels(const float point[3], float radius){
+    if(!MountFinite(point,3)||!std::isfinite(radius)||radius<=0)return false;
     static constexpr float low[]={-.0435791015625f,.022705078125f,.1029052734375f},high[]={.043212890625f,.123779296875f,.5064697265625f};
     float distance=0;
-    for(unsigned r=0;r<3;++r){const float value=relative[r*4+3];
+    for(unsigned r=0;r<3;++r){const float value=point[r];
         const float delta=value<low[r]?low[r]-value:value>high[r]?value-high[r]:0;distance+=delta*delta;}
     return distance<=radius*radius;
+}
+inline bool ClosedBarrelPoint(const float localReference[12], float currentAngle, float point[3]){
+    if(!MountFinite(localReference,12))return false;
+    if(currentAngle==0.f){
+        for(unsigned r=0;r<3;++r)point[r]=localReference[r*4+3];
+        return true;
+    }
+    float hinge[12],inverse[12],relative[12];
+    if(!ManualReloadBreakAction::Hinge(currentAngle,hinge)||!MountInverse(hinge,inverse))return false;
+    MountMultiply(inverse,localReference,relative);
+    for(unsigned r=0;r<3;++r)point[r]=relative[r*4+3];
+    return true;
+}
+inline bool NearBarrel(const float localReference[12],float currentAngle,float radius){
+    float point[3];
+    return ClosedBarrelPoint(localReference,currentAngle,point)&&NearClosedBarrels(point,radius);
+}
+inline const float* ForeEndGrip(){
+    // Centre of the native under-barrel grip at the receiver's 214.6–221.9 mm section.
+    static constexpr float centre[] = {-.00018310546875f, .0435791015625f, .21826171875f};
+    return centre;
+}
+inline bool NearForeEndGrip(const float point[3], float radius){
+    // Bounds of the welded wooden fore-end mesh on native barrel bone 24.
+    // The barrel tubes start above the wood, so keep that face a hard limit.
+    static constexpr float low[] = {-.019775390625f, .0362548828125f, .13623046875f};
+    static constexpr float high[] = {.0194091796875f, .0794677734375f, .2691650390625f};
+    if (!MountFinite(point, 3) || !std::isfinite(radius) || radius <= 0.f || point[1] > high[1])
+        return false;
+    float distance = 0;
+    for (unsigned r = 0; r < 3; ++r) {
+        const float nearest = (std::max)(low[r], (std::min)(point[r], high[r]));
+        const float delta = point[r] - nearest;
+        distance += delta * delta;
+    }
+    return distance <= radius * radius;
+}
+inline bool NearHingedForeEnd(const float localReference[12], float angle, float radius){
+    float point[3];
+    return ClosedBarrelPoint(localReference,angle,point)&&NearForeEndGrip(point,radius);
 }
 inline void ShellSupply(float scale,float out[12]){
     // The native cartridge's +Z is its insertion direction. Stand that axis
@@ -87,7 +124,7 @@ inline bool SeatNear(const float receiver[12],float angle,const float shell[12],
         const float error=point-socket[r*4+3];distance+=error*error;}
     float a=0,b=0,dot=0;
     for(unsigned r=0;r<3;++r){a+=receiver[r*4]*receiver[r*4];b+=shell[r*4+2]*shell[r*4+2];dot+=barrel[r*4+2]*shell[r*4+2];}
-    const bool within=a>0&&b>0&&distance<=.0036f*a&&dot>=.5f*std::sqrt(a*b);
+    const bool within=a>0&&b>0&&distance<=ManualReload::LooseRoundSeatRadiusSquared*a&&dot>=.5f*std::sqrt(a*b);
     if(within&&squaredDistance)*squaredDistance=distance/a;return within;
 }
 inline bool Patch(unsigned indices,float* palette,unsigned size,const float root[12],float angle,unsigned ejected,unsigned live,bool quad=false){

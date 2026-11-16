@@ -117,7 +117,7 @@ int main(){
     // This rotation maps the native diagonal projectile-facing axis to+Z.
     for(unsigned side=0;side<6;++side){std::memcpy(shell,alignment,48);const auto* chamber=Chamber(side);
         for(unsigned r=0;r<3;++r){shell[r*4+3]=chamber[r];for(unsigned c=0;c<3;++c)shell[r*4+3]-=shell[r*4+c]*Tip()[c];}
-        assert(SeatNear(identity,shell,side));shell[3]+=.05f;assert(SeatNear(identity,shell,side));shell[3]+=.02f;assert(!SeatNear(identity,shell,side));
+        assert(SeatNear(identity,shell,side));shell[3]+=.074f;assert(SeatNear(identity,shell,side));shell[3]+=.002f;assert(!SeatNear(identity,shell,side));
     }
     std::puts("PASS: Bigun41 native packed ranges distinguish incoming/loaded/spent shells; owner, frame, bounds and binding guards; finite measured grip");
 }

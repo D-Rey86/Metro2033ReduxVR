@@ -67,9 +67,9 @@ namespace {
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[] = { 8, 9, 6, 16, 9, 3 };
+		static const int rows[] = { 10, 9, 7, 16, 9, 3 };
 #else
-		static const int rows[] = { 8, 9, 6, 16, 6, 3 };
+		static const int rows[] = { 10, 9, 7, 16, 6, 3 };
 #endif
 		return rows[sCurrentTab];
 	}
@@ -120,6 +120,15 @@ namespace {
 			else if (sSelectedRow == 4) s.brightness = max(0.0f, min(1.0f, s.brightness + direction * 0.05f));
 			else if (sSelectedRow == 5) s.brightnessCorrection = !s.brightnessCorrection;
 			else if (sSelectedRow == 6) s.expandedVisibility = !s.expandedVisibility;
+			else if (sSelectedRow == 7) {
+				ToggleRenderMode();
+				return;
+			}
+			else if (sSelectedRow == 8) {
+				const int count = static_cast<int>(VRSceneAA::Mode::Count);
+				const int mode = static_cast<int>(s.customAA);
+				s.customAA = VRSceneAA::FromValue((mode + (direction > 0 ? 1 : count - 1)) % count);
+			}
 			else ResetCurrentCategory();
 			break;
 		case 1:
@@ -141,7 +150,9 @@ namespace {
 			else if (sSelectedRow == 2) s.hudPosition[1] += direction * 0.01f;
 			else if (sSelectedRow == 3) s.hudSize = max(0.25f, min(2.0f, s.hudSize + direction * 0.05f));
 			else if (sSelectedRow == 4) s.ammoCounterEnabled = !s.ammoCounterEnabled;
-			else if (sSelectedRow == 5) ResetCurrentCategory();
+			else if (sSelectedRow == 5)
+				s.reticleStyle = s.reticleStyle == ReticleStyle::Classic ? ReticleStyle::Cross : ReticleStyle::Classic;
+			else if (sSelectedRow == 6) ResetCurrentCategory();
 			// These are angular sight-zero offsets, not unrestricted HUD
 			// translation. Keep calibration fine-grained and bounded for now.
 			s.hudPosition[0] = max(-1.0f, min(1.0f, s.hudPosition[0]));
@@ -241,6 +252,7 @@ namespace {
 #endif
 		s.ikShoulderHeightCm = -3.f;
 		s.reticleEnabled = true;
+		s.reticleStyle = ReticleStyle::Classic;
 		s.ammoCounterEnabled = true;
 		s.hudSize = 1.0f;
 	}
@@ -323,6 +335,8 @@ void Save()
 	fprintf(f, "turning=%d\nsnap_angle=%d\nreticle_enabled=%d\nammo_counter_enabled=%d\nhud_size=%.4f\n",
 		(int)s.turning, s.snapAngle, s.reticleEnabled ? 1 : 0,
 		s.ammoCounterEnabled ? 1 : 0, s.hudSize);
+	fprintf(f, "reticle_style=%d\n", static_cast<int>(s.reticleStyle));
+	fprintf(f, "custom_aa=%d\n", static_cast<int>(s.customAA));
 	fprintf(f, "equipment_turn_degrees=%.4f\n", s.equipmentTurnDegrees);
 	fprintf(f, "ik_arms=%d\n", s.ikArms ? 1 : 0);
 	fprintf(f, "ik_shoulder_height_cm=%.2f\n", s.ikShoulderHeightCm);
@@ -403,6 +417,9 @@ void Initialize()
 		ReadFloat(f, "world_scale", &sSettings.worldScale);
 		ReadFloat(f, "resolution_scale", &sSettings.resolutionScale);
 		ReadInt(f, "resolution_preset", &sSettings.resolutionPreset);
+		int customAA = 0;
+		ReadInt(f, "custom_aa", &customAA);
+		sSettings.customAA = VRSceneAA::FromValue(customAA);
 		ReadFloat(f, "brightness", &sSettings.brightness);
 		ReadBool(f, "brightness_correction", &sSettings.brightnessCorrection);
 		ReadBool(f, "expanded_visibility", &sSettings.expandedVisibility);
@@ -425,6 +442,10 @@ void Initialize()
 		ReadBool(f, "ik_arms", &sSettings.ikArms);
 		ReadFloat(f, "ik_shoulder_height_cm", &sSettings.ikShoulderHeightCm);
 		ReadBool(f, "reticle_enabled", &sSettings.reticleEnabled);
+		float reticleStyle = 0.0f;
+		ReadFloat(f, "reticle_style", &reticleStyle);
+		if (reticleStyle == static_cast<float>(ReticleStyle::Cross))
+			sSettings.reticleStyle = ReticleStyle::Cross;
 		ReadBool(f, "ammo_counter_enabled", &sSettings.ammoCounterEnabled);
 		ReadFloat(f, "hud_size", &sSettings.hudSize);
 		ReadVec3(f, "weapon_position", sSettings.weaponPosition);
@@ -435,9 +456,8 @@ void Initialize()
 	sInitialized = true;
 	if (!std::isfinite(sSettings.ikShoulderHeightCm)) sSettings.ikShoulderHeightCm = -3.f;
 	sSettings.ikShoulderHeightCm = max(-15.f, min(15.f, sSettings.ikShoulderHeightCm));
-	// AER is not exposed because the current implementation is broken. Migrate
-	// any older saved selection back to the only supported render mode.
-	sSettings.renderMode = RenderMode::TrueStereo;
+	if (sSettings.renderMode != RenderMode::AlternateEye)
+		sSettings.renderMode = RenderMode::TrueStereo;
 	// The primary package is now exclusively the 6DOF controller mod. Keep the
 	// old implementation dormant for extraction into a separate gamepad build,
 	// but never allow a persisted setting from an older build to enter that
@@ -472,6 +492,16 @@ void Initialize()
 }
 
 const Settings &GetSettings() { Initialize(); return sSettings; }
+
+void ToggleRenderMode()
+{
+	if (!VRPose::CanRenderAlternateEye())
+		return;
+	Initialize();
+	sSettings.renderMode = sSettings.renderMode == RenderMode::TrueStereo
+		? RenderMode::AlternateEye : RenderMode::TrueStereo;
+	Save();
+}
 bool SeatedModeActive() { Initialize(); return sAppliedSeatedMode; }
 bool LeftHandedActive() { Initialize(); return sAppliedLeftHandedMode; }
 bool LeftHandedChangePending() { return GetSettings().leftHandedMode != LeftHandedActive(); }
@@ -666,6 +696,7 @@ void ResetCurrentCategory()
 	SetDefaults(defaults);
 	switch (sCurrentTab) {
 	case 0:
+		sSettings.renderMode = defaults.renderMode;
 		sSettings.stereoSeparationMm = defaults.stereoSeparationMm;
 		sSettings.resolutionScale = defaults.resolutionScale;
 		sSettings.resolutionPreset = defaults.resolutionPreset;
@@ -673,6 +704,7 @@ void ResetCurrentCategory()
 		sSettings.brightness = defaults.brightness;
 		sSettings.brightnessCorrection = defaults.brightnessCorrection;
 		sSettings.expandedVisibility = defaults.expandedVisibility;
+		sSettings.customAA = defaults.customAA;
 		break;
 	case 1:
 		sSettings.gamepadMode = defaults.gamepadMode;
@@ -688,6 +720,7 @@ void ResetCurrentCategory()
 		break;
 	case 2:
 		sSettings.reticleEnabled = defaults.reticleEnabled;
+		sSettings.reticleStyle = defaults.reticleStyle;
 		sSettings.ammoCounterEnabled = defaults.ammoCounterEnabled;
 		memcpy(sSettings.hudPosition, defaults.hudPosition,
 			sizeof(sSettings.hudPosition));

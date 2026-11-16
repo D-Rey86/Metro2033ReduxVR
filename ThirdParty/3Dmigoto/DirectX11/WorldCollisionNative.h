@@ -14,19 +14,29 @@ inline const void* BodyReference(const void* owner,const void* type){
         return *reinterpret_cast<const void*const*>(p+0x20);
     }__except(1){return nullptr;}
 }
-inline bool Character(const void* owner){
-    if(!owner)return false;
+inline const void* ControllerReference(const void* owner){
+    if(!owner)return nullptr;
     __try {
         // The native CCT base constructor stores the actor's managed reference
         // at +80. Both live non-local humanoids and the local player round-trip
         // through actor+4F8 -> wrapper+8 to this exact controller. Ordinary
         // rigid props have a different concrete type and never enter this read.
         const auto c=static_cast<const unsigned char*>(owner);
-        const auto reference=*reinterpret_cast<const unsigned char* const*>(c+0x80);if(!reference)return false;
-        const auto object=*reinterpret_cast<const unsigned char* const*>(reference);if(!object)return false;
+        const auto reference=*reinterpret_cast<const unsigned char* const*>(c+0x80);if(!reference)return nullptr;
+        const auto object=*reinterpret_cast<const unsigned char* const*>(reference);if(!object)return nullptr;
         const auto actor=object-0xa0;
         const auto wrapper=*reinterpret_cast<const unsigned char* const*>(actor+0x4f8);
-        return wrapper&&*reinterpret_cast<const void* const*>(wrapper+8)==owner;
+        return wrapper&&*reinterpret_cast<const void* const*>(wrapper+8)==owner?reference:nullptr;
+    }__except(1){return nullptr;}
+}
+inline bool CharacterHostility(const void* playerReference,const void* otherReference){
+    if(!playerReference||!otherReference||playerReference==otherReference)return false;
+    __try {
+        const auto player=*static_cast<const unsigned char*const*>(playerReference);
+        const auto other=*static_cast<const unsigned char*const*>(otherReference);
+        // The native hostility predicate reads friend_type at actor+321 after
+        // resolving the target actor. The managed references point to actor+A0.
+        return player&&other&&WorldCollisionQuery::HostileFactions(player[0x281],other[0x281]);
     }__except(1){return false;}
 }
 inline bool CharacterReference(const void* reference,const void* controllerType){
@@ -78,10 +88,24 @@ inline bool Read(Context& out,const unsigned char* game,const unsigned char* phy
         value.filter.controllerVtable=game+0xbfde30;
         value.filter.shapeFlags=reinterpret_cast<WorldCollisionQuery::ShapeFlags>(const_cast<unsigned char*>(physics)+0x7f8a0);
         value.filter.shapeFilter=reinterpret_cast<WorldCollisionQuery::ShapeFilter>(const_cast<unsigned char*>(physics)+0x7ece0);
-        value.filter.characterOwner=Character;
+        value.filter.controllerReference=ControllerReference;
         value.filter.playerReference=actorReference;value.filter.bodyVtable=game+0xbfe8a0;
         value.filter.bodyReference=BodyReference;
         value.filter.characterReference=CharacterReference;
+        static const unsigned char hostilitySignature[]={
+            0x0f,0xb6,0x88,0x21,0x03,0,0,0x0f,0xb6,0x83,0x21,0x03,0,0,
+            0x84,0xc9,0x74,0x1c,0x84,0xc0,0x74,0x18,0x80,0xf9,0x05,0x74,0x08,
+            0x3c,0x05,0x74,0x04,0x3a,0xc8,0x74,0x0b
+        };
+        if(!std::memcmp(game+0x235ac4,hostilitySignature,sizeof(hostilitySignature)))
+            value.filter.characterHostility=CharacterHostility;
+        // This owner callback binds the shape user data and assigns group 10
+        // (group 5 for trigger shapes) in the supported native restrictor.
+        const auto restrictorType=reinterpret_cast<const void* const*>(game+0xbfafa0);
+        static const unsigned char restrictorSignature[]={0x40,0x53,0x48,0x83,0xec,0x40,0x48,0x8b,0x02};
+        if(restrictorType[6]==game+0x731760
+            &&!std::memcmp(game+0x731760,restrictorSignature,sizeof(restrictorSignature)))
+            value.filter.restrictorVtable=restrictorType;
         out=value;return true;
     }__except(1){return false;}
 }

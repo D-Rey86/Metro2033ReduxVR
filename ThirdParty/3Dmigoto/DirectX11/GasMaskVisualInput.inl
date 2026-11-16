@@ -56,10 +56,11 @@ static bool TouchesVisibleGasMask(const EquipmentSnapshot& snapshot,bool rightHa
         ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount))return false;
     // Exact selected body's half extents (packed native units * 3/8192),
     // plus 2.5 cm palm-contact tolerance. Same centre as the rendered model.
-    return ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue)
+    return ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue)
         &&EquipmentGrabHit(EquipmentLayout::Mask,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
 }
-static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts& chest,bool rightHand=false)
+static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts& chest,
+    bool rightHand=false,GasMaskWipe::AvailableHands swipeAllowed={})
 {
     enum State{Idle,Held,Removing,PendingOn,PendingOff,Consumed};
     static State state=Idle;static bool previous=false,previousRight=false;static unsigned requested=0;
@@ -105,6 +106,7 @@ static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts&
     };
     const bool known=stateAllowed&&ResolveMetroPlayer(&player)&&player&&QueryNativeGasMaskWorn(player,&worn,&nativeState);
     const bool cracked=known&&ReadGasMaskCracked(player);
+    UpdateGasMaskWipe(snapshot,player,known&&worn?swipeAllowed:GasMaskWipe::AvailableHands{});
     // Keep presentation ownership through native transition states and grip
     // release. Native equip callbacks/protection still run normally.
     InterlockedExchange(&sGasMaskPhysicalPresentation,stateAllowed&&player?1:0);

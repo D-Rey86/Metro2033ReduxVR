@@ -598,11 +598,6 @@ STDMETHODIMP HackerSwapChain::Present(THIS_
 	if (mHackerContext)
 		mHackerContext->FlushSecondEye();
 
-	// Apply any requested stereo-mode change HERE, at the frame boundary and
-	// after the second eye has been flushed. Switching mid-frame would leave
-	// one frame with some passes doubled and some not.
-	if (StereoTwin::ApplyPendingStereoModeToggle() && mHackerContext)
-		mHackerContext->ResetStereoModeState();
 	if (vrPerfFrame)
 		VRPerf::Stamp(VRPerf::kAfterFlushSecondEye);
 
@@ -611,13 +606,13 @@ STDMETHODIMP HackerSwapChain::Present(THIS_
 	if ((Flags & DXGI_PRESENT_TEST) || !mHackerDevice || !mHackerContext)
 		VRPose::HideUILayerOverlay();
 	if (!(Flags & DXGI_PRESENT_TEST) && mHackerDevice) {
+		// A preceding DXGI_PRESENT_TEST can hide the overlay. Publish this
+		// frame's late 2D before OpenComposite assembles its OpenXR layers.
+		if (mHackerContext)
+			mHackerContext->PresentUILayer();
 		VRPose::SubmitFrameToCompositor(mOrigSwapChain1,
 			mHackerDevice->GetPassThroughOrigDevice1(),
 			mHackerDevice->GetPassThroughOrigContext1());
-		// The late-2D UI layer of this frame (non-gameplay screens) goes to its
-		// own compositor quad; must run before the overlay redirect is reset.
-		if (mHackerContext)
-			mHackerContext->PresentUILayer();
 		if (mHackerContext)
 			mHackerContext->EndHighResolutionOverlayFrame();
 
@@ -625,6 +620,12 @@ STDMETHODIMP HackerSwapChain::Present(THIS_
 		// drawn from that eye's viewpoint. Must come after submission,
 		// which needs to know which eye the frame just drawn belongs to.
 		VRPose::AdvanceStereoEye();
+		// Submit using the mode that rendered this frame. Start the new mode
+		// with empty eye history before the next frame samples its pose.
+		if (mHackerContext && StereoTwin::ApplyStereoMode(
+			!VRPose::CanRenderAlternateEye() ||
+			VRMenu::GetSettings().renderMode == VRMenu::RenderMode::TrueStereo))
+			mHackerContext->ResetStereoModeState();
 		VRPerf::Stamp(VRPerf::kAfterSubmit);
 
 		// Profiler reports, only while the profiler is active (vr_perf.txt).

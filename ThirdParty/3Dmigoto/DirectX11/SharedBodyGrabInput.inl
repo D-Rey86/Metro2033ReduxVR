@@ -1,9 +1,11 @@
 static bool UpdateSharedBodyRightRoute(bool grip,bool leftGrip,bool blocked){
     static SharedBodyGrab::RightPress input;
     EquipmentSnapshot snapshot{};
+    const auto retained=HeldRightBodyEquipment();
     const bool valid=!VRMenu::GetSettings().gamepadMode
         &&IsGameplayModeActive()&&!IsPauseMenuExpected()&&!VRMenu::IsOpen()&&!IsJournalPresented()
-        &&IsNativePrimaryEmptyForFreeHand()&&GetEquipmentSnapshot(snapshot)&&snapshot.rightValid;
+        &&(IsNativePrimaryEmptyForFreeHand()||retained!=SharedBodyGrab::Pickup::None)
+        &&GetEquipmentSnapshot(snapshot)&&snapshot.rightValid;
     bool contact=false;auto pickup=SharedBodyGrab::Pickup::None;int syringe=-1;
     if(valid&&!blocked&&input.NeedsContact(grip)){
         // Existing left acquisitions retain priority. No contact queries occur
@@ -15,12 +17,17 @@ static bool UpdateSharedBodyRightRoute(bool grip,bool leftGrip,bool blocked){
             blocked=chest.Any()||TouchesVisibleGasMask(snapshot)
                 ||(sGasMaskVisualWorn&&IsLeftHandNearHead());
         }
-        if(!blocked){
+        if(!blocked&&retained!=SharedBodyGrab::Pickup::None){
+            if((retained==SharedBodyGrab::Pickup::Lighter&&RightLighterContact(snapshot))
+                ||(retained==SharedBodyGrab::Pickup::Charger&&RightChargerContact(snapshot)))pickup=retained;
+        }else if(!blocked){
 #if defined(METRO_PHYSICAL_THROWABLES)
             const bool throwableContact=AvailableBodyThrowablePickup(snapshot,1,nullptr)>=0;
 #endif
             if(!sGasMaskVisualWorn&&TouchesVisibleGasMask(snapshot,true))pickup=SharedBodyGrab::Pickup::Mask;
             else if(TouchesVisibleFilter(snapshot,true))pickup=SharedBodyGrab::Pickup::Filter;
+            else if(RightLighterContact(snapshot))pickup=SharedBodyGrab::Pickup::Lighter;
+            else if(RightChargerContact(snapshot))pickup=SharedBodyGrab::Pickup::Charger;
             if(pickup==SharedBodyGrab::Pickup::None&&InterlockedCompareExchange(&sHealingVisualReady,0,0)){
                 void* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
                 unsigned bits=0;
@@ -39,8 +46,8 @@ static bool UpdateSharedBodyRightRoute(bool grip,bool leftGrip,bool blocked){
 #endif
                 &&BodyHandNearHead(snapshot,true,.32f)&&!BodyRightNearChest(snapshot)
                 &&!WeaponShoulderDrawAreaOwned(snapshot))pickup=SharedBodyGrab::Pickup::Face;
-            contact=pickup!=SharedBodyGrab::Pickup::None;
         }
+        contact=pickup!=SharedBodyGrab::Pickup::None;
     }
     const auto identity=(std::uint64_t)(uintptr_t)InterlockedCompareExchangePointer(&sWeaponHolsterEquipment,nullptr,nullptr);
     const bool owns=input.Update(grip,valid,blocked,contact,sHealingInputRightIndex,snapshot.recenter,snapshot.body.epoch,identity);

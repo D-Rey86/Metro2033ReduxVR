@@ -1,6 +1,22 @@
 # Metro 2033 Redux VR project handoff
 
-Dustin's permanent global AGENTS.md applies. Start with
+## Storage boundary
+
+Keep agent-created project files, builds, temporary files, captures, logs, and
+diagnostics under `D:\Projects`. Dustin's explicit permission is required to
+place those files on `C:`. Windows, Steam, SteamVR, and other installed software
+may use their normal locations on `C:` for routine automatic writes during
+authorized use. Monitor both drives and bound diagnostic retention. Dustin's
+permanent global storage rule also applies.
+
+For campaign acceptance tests, enter the game through Continue, the chapter
+list, or New Game. Use a named save when a specific setup requires it.
+
+Start with [the November 16 campaign and OpenXR handoff](docs/HANDOFF_LEGACY_CAMPAIGN_OPENXR_2026-11-16.md)
+for the integrated Legacy branch, installed and rollback hashes, campaign
+findings, AER, OpenXR/SteamVR selector, and optional Metro OFXR release packaging.
+
+Dustin's permanent global AGENTS.md applies. For earlier Legacy work, continue with
 [the November 10 consolidated closeout](docs/HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md)
 for the full chat, cleanup, embedded defaults, verification limits, and local
 integration of `codex/legacy-misc-fixes` into `main`. The feature branch is retained;

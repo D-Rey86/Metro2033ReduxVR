@@ -1,10 +1,36 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeBodyTurnIntent.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/AlternateEyeTurn.h"
 #include <stdio.h>
 #include <stdlib.h>
 static unsigned checks;
 static void Check(bool value) {
     ++checks;
     if (!value) { fprintf(stderr, "FAIL %u\n", checks); exit(1); }
+}
+static void TestAlternateEyeTurn()
+{
+    using namespace AlternateEyeTurn;
+    constexpr float dead = 0.33f;
+    Check(SmoothUnits(dead, dead, 1.0 / 90) == 0.0f);
+    Check(SmoothUnits(1.0f, dead, 0.0) == 0.0f);
+    Check(SmoothUnits(1.0f, dead, 0.1) == 30.0f);
+    Check(SmoothUnits(1.0f, dead, 1.0 / 90) == 10.0f);
+    Check(SmoothUnits(-1.0f, dead, 1.0 / 120) == -7.5f);
+    Check(SmoothUnits(dead + 0.01f, dead, 1.0 / 90) < 0.2f);
+    Check(SmoothUnits(0.75f, dead, 1.0 / 72) * 72 == SmoothUnits(0.75f, dead, 1.0 / 144) * 144);
+    NativeBodyTurn::Intent input;
+    input.Publish(-7.5f, true, false);
+    Check(input.Take() == -7.5f && input.Take() == 0.0f);
+
+    const float first[9] = {0,0,-1, 0,1,0, 1,0,0};
+    float second[9] = {1,0,0, 0,0.8f,-0.6f, 0,0.6f,0.8f};
+    Heading heading;
+    Check(GetHeading(first, &heading));
+    MatchHeading(second, heading);
+    Check(std::fabs(second[6] - 0.8f) < 0.0001f && std::fabs(second[8]) < 0.0001f);
+    Check(second[1] == 0.0f && second[4] == 0.8f && second[7] == 0.6f);
+    const float vertical[9] = {1,0,0, 0,0,-1, 0,1,0};
+    Check(!GetHeading(vertical, &heading));
 }
 int main() {
     NativeBodyTurn::Intent intent;
@@ -40,6 +66,7 @@ int main() {
     for (unsigned i = 0; i < 10000; ++i) intent.Publish(30, true, false);
     Check(intent.Take() == 30); // producer-only stall remains bounded
     Check(intent.Take() == 0);
+    TestAlternateEyeTurn();
     printf("PASS: %u native body-turn intent checks\n", checks);
     return 0;
 }

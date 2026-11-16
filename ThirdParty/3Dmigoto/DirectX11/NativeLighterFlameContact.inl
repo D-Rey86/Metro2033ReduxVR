@@ -27,8 +27,12 @@ static bool Observe(ID3D11DeviceContext1* ctx){
     }
     return valid;
 }
-static bool CanReparent(ID3D11DeviceContext1* ctx,UINT64 pixelShader){
-    return Observe(ctx)&&LighterFlameGeometry::RenderProfile(parameters,pixelShader);
+static bool CanReparent(ID3D11DeviceContext1* ctx,UINT64 pixelShader,const float* currentLighter){
+    if(!Observe(ctx))return false;
+    if(LighterFlameGeometry::RenderProfile(parameters,pixelShader))return true;
+    return currentLighter&&LighterFlameGeometry::SmokeProfile(parameters,pixelShader)
+        &&LighterFlameGeometry::MatchesSmokeEmitter(sLastObjectW,G->vrCachedView3x4,
+            G->vrViewCorrection3x4,currentLighter);
 }
 static void Publish(ID3D11DeviceContext1* ctx,UINT firstInstance,unsigned variant,
     const float desiredEye[3],const float inverseProjection[16],float scale){
