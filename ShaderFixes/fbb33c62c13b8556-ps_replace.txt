@@ -50,6 +50,34 @@ Texture1D<float4> IniParams : register(t120);
 Texture2D<float4> StereoParams : register(t125);
 
 
+cbuffer FlashlightCookieProjection : register(b13)
+{
+  float4 cookieClipX;
+  float4 cookieClipY;
+  uint cookieProjectionTag;
+};
+
+float2 FlashlightCookieOffset(float4 pixel, float3 viewPosition)
+{
+  float2 offset;
+  // Both eyes project the flashlight pattern from Metro's native view space.
+  [branch]
+  if (cookieProjectionTag == 0x4d465043 && viewPosition.z > 0.0001)
+  {
+    float4 position = float4(viewPosition, 1);
+    offset = float2(dot(cookieClipX, position), dot(cookieClipY, position)) / viewPosition.z;
+  }
+  else
+  {
+    // Retain the original 3D Vision mapping when the VR projection is unavailable.
+    float4 stereo = StereoParams.Load(int3(0, 0, 0));
+    offset = pixel.xy * rtdim.xy - 0.5;
+    offset.x -= stereo.x * (1.0 - stereo.y * Ldynamic_pos.w) * 0.5;
+    offset.x *= rtdim.y / rtdim.x;
+  }
+  return offset;
+}
+
 void main(
   float4 v0 : SV_Position0,
   float4 v1 : TEXCOORD0,
@@ -72,20 +100,7 @@ void main(
   r0.xyzw = v1.xyzw * r0.xyzw;
   r1.x = cmp(r1.x < 0);
   if (r1.x != 0) discard;
-  r1.x = v0.x * rtdim.x + -0.5;
-  
-  float4 stereo = StereoParams.Load(0);
-  float depth = Ldynamic_pos.w;
-  
-  // Apply fix here. Also slightly moves spiderwebs, but mainly light reflection
-  r1.x -= stereo.x*(1.0 - stereo.y * depth)*0.5;
-  
-  
-  
-  r1.y = rtdim.y / rtdim.x;
-  r1.x = r1.x * r1.y;
-  r1.z = rtdim.y * v0.y;
-  r1.xy = float2(0,-0.5) + r1.xz;
+  r1.xy = FlashlightCookieOffset(v0, v2.xyz);
   r1.z = 15 + -v2.z;
   r1.z = 0.0666666701 * r1.z;
   r1.w = r1.z * r1.z;

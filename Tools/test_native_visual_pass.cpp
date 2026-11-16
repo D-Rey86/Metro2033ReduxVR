@@ -181,6 +181,17 @@ int main(int argc,char**argv){
     }
     Check(body.ReplayStereo(c.Get(),eyes));
     for(unsigned eye=0;eye<2;++eye)for(unsigned t=0;t<3;++t)Pixel(d.Get(),c.Get(),targets[eye][t].Get(),colors[eye]);
+    const EyeBindings savedSecondEye=eyes[1];
+    eyes[1]={};
+    for(auto& eye:views)for(auto& view:eye)c->ClearRenderTargetView(view.Get(),black);
+    Check(!body.ReplayStereo(c.Get(),eyes));
+    for(auto& target:targets[0])Pixel(d.Get(),c.Get(),target.Get(),black);
+    Check(!body.ReplayEyes(c.Get(),eyes,0));
+    Check(!body.ReplayEyes(c.Get(),eyes,3));
+    Check(body.ReplayEyes(c.Get(),eyes,1));
+    for(auto& target:targets[0])Pixel(d.Get(),c.Get(),target.Get(),colors[0]);
+    for(auto& target:targets[1])Pixel(d.Get(),c.Get(),target.Get(),black);
+    eyes[1]=savedSecondEye;
     ComPtr<ID3D11RenderTargetView>restored;c->OMGetRenderTargets(1,restored.GetAddressOf(),nullptr);Check(restored.Get()==original);
     D3D11_VIEWPORT restoredViewport={};UINT count=1;c->RSGetViewports(&count,&restoredViewport);
     Check(std::memcmp(&restoredViewport,&originalViewport,sizeof(originalViewport))==0);

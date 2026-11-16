@@ -95,26 +95,19 @@ static bool Build(const View& v,Step step,ManualReloadHelp::Geometry& g){
     const float color[]={brightness,.85f*brightness,.12f};
     const float ghost[]={.18f,.65f,1.f};
     if(step==Step::Pouch){
-        // Same calibrated body/arm mount and canvas extent as the actual pouch.
-        float pouch[12],canvas[12],m[12];
-        if(!ManualReloadLooseRuntime::Pouch(pouch))return false;
-        for(unsigned r=0;r<3;++r)pouch[r*4+3]-=G->vrEyeOffsetView[0][r];
-        const float scale=ManualReloadHandling::Scale(v.state.loose?v.loose.receiver:v.sample.seat);
-        const bool quad=v.state.loose&&v.native.quad;
-        if(quad)ReloadPouchGeometry::DupletQuadCanvas(scale,canvas);
-        else if(v.profile.helsing)ReloadPouchGeometry::HelsingCanvas(scale,canvas);
-        else if(v.profile.hellbreath)ReloadPouchGeometry::HellbreathCanvas(scale,canvas);
-        else if(v.profile.flame)ReloadPouchGeometry::FlameCanvas(scale,canvas);
-        else if(v.profile.tikhar)ReloadPouchGeometry::TikharCanvas(scale,canvas);
-        else if(v.profile.vsv)ReloadPouchGeometry::VSVCanvas(scale,canvas);
-        else if(v.profile.extended)ReloadPouchGeometry::ExtendedCanvas(scale,canvas);
-        else {const auto identity=HandFingerPose::Identity();memcpy(canvas,identity.m,48);
-            if(v.profile.beltBox){const auto* b=ManualReloadAbzats::BoxBounds();canvas[0]=(b[3]-b[0]+.01f)*scale/(2*ReloadPouchGeometry::HalfWidth);canvas[5]=scale;canvas[10]=(b[5]-b[2]+.01f)*scale/(2*ReloadPouchGeometry::HalfDepth);}
+        // Highlight the first occupied slot, using the same full-size
+        // magazine or shell pose that the pickup path uses.
+        float bounds[6],round[12];
+        if(v.state.loose){
+            if(!v.loose.supplyValid)return false;
+            ReloadPouchGeometry::RoundBounds(v.native.revolver,v.native.shambler,v.native.bigun,round);
+            g.Box(v.loose.carrierRound,round,color);
+        }else{
+            if(!v.sample.supplyValid)return false;
+            MagazineBounds(v,bounds);
+            g.Box(v.sample.supply,bounds,color);
         }
-        MountMultiply(pouch,canvas,m);
-        const float bounds[]={-ReloadPouchGeometry::HalfWidth,ReloadPouchGeometry::Bottom,-ReloadPouchGeometry::HalfDepth,
-            ReloadPouchGeometry::HalfWidth,ReloadPouchGeometry::Mouth,ReloadPouchGeometry::HalfDepth};
-        g.Box(m,bounds,color);return true;
+        return true;
     }
     if(!v.state.loose){
         const auto& s=v.sample;const auto& p=v.profile;float bounds[6];MagazineBounds(v,bounds);

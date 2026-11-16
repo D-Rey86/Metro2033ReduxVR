@@ -9,6 +9,7 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/SharedBodyGrab.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentGrabGeometry.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/GasMaskDamage.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/GasMaskWipeGesture.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/GasMaskVisualMount.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/FilterTime.h"
 struct Globals { unsigned frame_no=1;float vrEyeOffsetView[2][3]={}; } global,*G=&global;
@@ -18,7 +19,9 @@ static bool IsEquipmentCalibrationActive(){return false;}
 static bool IsGameplayModeActive(){return true;}
 static bool IsPauseMenuExpected(){return false;}
 static bool IsJournalPresented(){return false;}
-static bool IsNativePrimaryEmptyForFreeHand(){return true;}
+static void UpdateGasMaskWipe(const EquipmentSnapshot&, void*, GasMaskWipe::AvailableHands){}
+static bool fixturePrimaryEmpty=true;
+static bool IsNativePrimaryEmptyForFreeHand(){return fixturePrimaryEmpty;}
 static bool fixtureShoulderReady=false;
 static bool WeaponShoulderDrawAreaOwned(const EquipmentSnapshot&){return fixtureShoulderReady;}
 static bool GetEquipmentSnapshot(EquipmentSnapshot& out){out=sample;return true;}
@@ -26,7 +29,7 @@ static float TrackingWorldScale(){return 1;}
 static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point,float out[12]){
     EquipmentLayout::Layout layout;return EquipmentLayout::Pose(layout,id,body,EquipmentLayout::Anchor(id),out);
 }
-struct HandContactDescriptor { bool prologue=false,valid=false;unsigned frame=1,recenter=1,device=1;unsigned long long epoch=1;float controllerFromModel[12]={}; } sRenderedContact;
+struct HandContactDescriptor { bool prologue=false,valid=false;unsigned frame=1,recenter=1,device=1;unsigned long long epoch=1;float controllerFromModel[12]={};float eyeOffset[3]={}; } sRenderedContact;
 static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
 static unsigned sChargerInputLeftIndex=1,sHealingInputRightIndex=2;
 static volatile LONG sGasMaskWornStateKnown=0,sGasMaskAssumedWorn=0,sPendingNativeFilterAction=0;
@@ -67,6 +70,11 @@ static int FindSharedHealingPickup(const EquipmentSnapshot&,unsigned){return fix
 static bool fixtureThrowable=false,fixtureThrowableCloser=false;
 static int AvailableBodyThrowablePickup(const EquipmentSnapshot&,unsigned,float*){return fixtureThrowable?0:-1;}
 static bool ThrowableWinsSyringeContact(const EquipmentSnapshot&,unsigned,int){return fixtureThrowable&&fixtureThrowableCloser;}
+static bool fixtureLighter=false,fixtureCharger=false;
+static auto fixtureHeld=SharedBodyGrab::Pickup::None;
+static bool RightLighterContact(const EquipmentSnapshot&){return fixtureLighter;}
+static bool RightChargerContact(const EquipmentSnapshot&){return fixtureCharger;}
+static SharedBodyGrab::Pickup HeldRightBodyEquipment(){return fixtureHeld;}
 #include "../ThirdParty/3Dmigoto/DirectX11/SharedBodyGrabInput.inl"
 static unsigned checks=0;
 static void check(bool value){++checks;if(!value){std::printf("FAIL %u\n",checks);std::exit(1);}}
@@ -152,5 +160,20 @@ int main(){
     fixtureSyringe=-1;check(!tick(true));check(!sSharedBodyRightOwns&&maskActions==beforeSyringeMaskActions);check(!tick(false));
     ChestPickupContacts contact;contact.filter=0;contact.syringe=-1;check(!contact.Any());
     contact.throwable=0;check(contact.Any());
+    fixtureWorn=false;fixtureHealing=false;fixtureThrowable=false;
+    fixtureLighter=true;fixturePrimaryEmpty=false;
+    check(!tick(true));check(!sSharedBodyRightOwns);
+    fixturePrimaryEmpty=true;check(!tick(true));check(!sSharedBodyRightOwns);check(!tick(false));
+    check(!tick(true));check(SharedBodyRightPickup()==SharedBodyGrab::Pickup::Lighter);check(!tick(false));
+    fixtureLighter=false;fixtureCharger=true;
+    check(!tick(true));check(SharedBodyRightPickup()==SharedBodyGrab::Pickup::Charger);
+    // Metro marks the primary unsettled when the charger is presented. The
+    // original hand still owns that press and can stow after a fresh edge.
+    fixturePrimaryEmpty=false;fixtureHeld=SharedBodyGrab::Pickup::Charger;
+    filterHit=true;
+    check(!tick(true));check(SharedBodyRightPickup()==SharedBodyGrab::Pickup::Charger);
+    check(!tick(false));check(!tick(true));check(SharedBodyRightPickup()==SharedBodyGrab::Pickup::Charger);
+    check(!tick(false));fixtureCharger=false;
+    check(!tick(true));check(!sSharedBodyRightOwns);
     std::printf("PASS %u actual shared route / mask / filter arbitration checks\n",checks);
 }

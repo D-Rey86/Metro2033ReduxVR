@@ -4,6 +4,8 @@
 #include <intrin.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <atomic>
+#include "../ThirdParty/3Dmigoto/DirectX11/AlternateEyeActorCommands.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeCameraCommandCredits.h"
 static unsigned checks;
 static void Check(bool v) { ++checks; if (!v) { fprintf(stderr, "FAIL %u\n", checks); exit(1); } }
@@ -17,9 +19,22 @@ static bool NativeStateFollowSelected() { return selected; }
 static float GetCullingCancellation() { return mockYaw; }
 static float GetCullingCancellationPitch() { return mockPitch; }
 static void LogInfo(const char *, ...) {}
+static bool scriptedHandAssembly;
+static bool NativeScriptedHandAssemblyActive() { return scriptedHandAssembly; }
+static bool scriptedHandPerformance;
+static bool ScriptedHandPerformanceActive() { return scriptedHandPerformance; }
+static bool scriptedCamera;
+static bool NativeScriptedReplacementCameraActive() { return scriptedCamera; }
+template<size_t N>
+static bool NativeEntityNameEquals(const BYTE *name, const char (&expected)[N])
+{
+    return name && *reinterpret_cast<const DWORD *>(name + 0xC) == N - 1
+        && memcmp(name + 0x14, expected, N - 1) == 0;
+}
 struct MockHookManager {
     DWORD Hook(SIZE_T *, LPVOID *, LPVOID, LPVOID) { return 1; }
 } cHookMgr;
+#include "../ThirdParty/3Dmigoto/DirectX11/AlternateEyeActorAdapter.inl"
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeCameraCreditAdapter.inl"
 #undef _ReturnAddress
 
@@ -98,6 +113,166 @@ static void BufferCamera() {
     Copy(image + 0xD23230, image + 0xD076F0);
     Copy(image + 0xD22EE0, image + 0xD23230);
 }
+
+static void TestActorReplayScope()
+{
+    using namespace AlternateEyeActors;
+    using namespace ActorCommandAdapter;
+    ActorCommandAdapter::module = image;
+    const Packet packet = {{Packet::kOpcode, 0x840025fe, 895352, 5544, 2656524, 6528, 0x00400001}};
+    const uintptr_t address = reinterpret_cast<uintptr_t>(stream);
+    memcpy(stream, &packet, sizeof(packet));
+    const Owner expected = {0x1100, 0x2100, 0x3100, 59, false, HandSuit::Basic};
+    const Draw draw = {29178, 2656524, 6528, 895352};
+    uintptr_t drawStack[10] = {};
+    drawStack[8] = reinterpret_cast<uintptr_t>(image + 0x7ee9d9);
+    drawStack[9] = address + Packet::kBytes;
+    Owner actual = {};
+    SetRecording(true);
+    ActorCommandAdapter::commands.Record(address, 0, packet, expected);
+    {
+        ReplayScope scope(stream);
+        Check(FindAlternateEyeActorOwner(image + 0x7e294f, drawStack, draw, &actual) && actual == expected);
+        scriptedHandAssembly = true;
+        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        Check(!FindAlternateEyeActorOwner(image + 0x7e294e, drawStack, draw, &actual));
+        ++drawStack[8];
+        Check(!FindAlternateEyeActorOwner(image + 0x7e294f, drawStack, draw, &actual));
+        --drawStack[8];
+        {
+            ReplayScope nested(stream + 64);
+            Check(!FindAlternateEyeActorOwner(image + 0x7e294f, drawStack, draw, &actual));
+        }
+        Check(FindAlternateEyeActorOwner(image + 0x7e294f, drawStack, draw, &actual));
+    }
+    {
+        ReplayScope recycled(stream);
+        Check(!FindAlternateEyeActorOwner(image + 0x7e294f, drawStack, draw, &actual));
+    }
+    Owner animated = {0x1200, 0x2200, 0x3200, 59, false, HandSuit::None, HandSuit::Basic};
+    memcpy(stream + Packet::kBytes, &packet, sizeof(packet));
+    ActorCommandAdapter::commands.Record(address, 0, packet, expected);
+    ActorCommandAdapter::commands.Record(address, Packet::kBytes, packet, animated);
+    {
+        ReplayScope scope(stream);
+        Check(IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        scriptedHandAssembly = false;
+        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        scriptedHandAssembly = true;
+        stream[Packet::kBytes] ^= 1;
+        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+    }
+    memcpy(stream + Packet::kBytes, &packet, sizeof(packet));
+    animated.requiresScriptedCamera = true;
+    ActorCommandAdapter::commands.Record(address, 0, packet, expected);
+    ActorCommandAdapter::commands.Record(address, Packet::kBytes, packet, animated);
+    {
+        ReplayScope scope(stream);
+        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        scriptedCamera = true;
+        Check(IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+    }
+    scriptedCamera = false;
+    scriptedHandAssembly = false;
+    Owner stealth = expected;
+    stealth.playerHands = HandSuit::Stealth;
+    ActorCommandAdapter::commands.Record(address, 0, packet, stealth);
+    {
+        ReplayScope scope(stream);
+        scriptedCamera = true;
+        scriptedHandPerformance = true;
+        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        scriptedHandAssembly = true;
+        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+    }
+    scriptedCamera = false;
+    scriptedHandPerformance = false;
+    scriptedHandAssembly = false;
+    SetRecording(false);
+}
+
+static unsigned FakeWriteHandsPacket(void *, const BYTE *)
+{
+    const AlternateEyeActors::Packet packet = {{0x7000000e, 0x84001c56,
+        22096, 4193, 130725, 5248, 0x00400001}};
+    memcpy(stream, &packet, sizeof(packet));
+    *reinterpret_cast<BYTE **>(image + 0xd22920) = stream;
+    *reinterpret_cast<unsigned *>(image + 0xd22928) = 7;
+    return 7;
+}
+
+static void TestAuthoredHandsInTrueStereo()
+{
+    using namespace AlternateEyeActors;
+    using namespace ActorCommandAdapter;
+    alignas(8) BYTE batch[0x808] = {}, entry[0x18] = {}, visual[0xa0] = {};
+    alignas(8) BYTE mesh[0x28] = {}, entity[0x1b8] = {}, name[0x28] = {};
+    *reinterpret_cast<BYTE **>(batch) = entry;
+    *reinterpret_cast<uint16_t *>(batch + 0x800) = 1;
+    *reinterpret_cast<BYTE **>(entry) = visual;
+    *reinterpret_cast<BYTE **>(entry + 8) = entity + 0x60;
+    visual[0x60] = 5;
+    *reinterpret_cast<BYTE **>(visual + 0x78) = mesh;
+    *reinterpret_cast<uintptr_t *>(visual + 0x80) = 0x1100;
+    *reinterpret_cast<uintptr_t *>(visual + 0x90) = 0x3100;
+    *reinterpret_cast<uint16_t *>(visual + 0x9a) = 40;
+    *reinterpret_cast<unsigned *>(mesh + 0x24) = 7254;
+    *reinterpret_cast<BYTE **>(entity) = image + 0xabefa0;
+    *reinterpret_cast<BYTE **>(entity + 0x1b0) = name;
+    *reinterpret_cast<unsigned *>(name + 0xc) = 12;
+    memcpy(name + 0x14, "effect_hands", 12);
+
+    ActorCommandAdapter::module = image;
+    writePacket = FakeWriteHandsPacket;
+    SetRecording(false);
+    uintptr_t drawStack[10] = {};
+    drawStack[8] = reinterpret_cast<uintptr_t>(image + 0x7ee9d9);
+    drawStack[9] = reinterpret_cast<uintptr_t>(stream) + Packet::kBytes;
+    const Draw draw = {21762, 130725, 5248, 22096};
+    Owner actual = {};
+    Check(Write(nullptr, batch) == 7);
+    {
+        ReplayScope scope(stream);
+        Check(FindAlternateEyeActorOwner(image + 0x7e294f, drawStack, draw, &actual) &&
+            actual.detachedScriptedHands);
+    }
+    name[0x14] = 'x';
+    Check(Write(nullptr, batch) == 7);
+    {
+        ReplayScope scope(stream);
+        Check(!FindAlternateEyeActorOwner(image + 0x7e294f, drawStack, draw, &actual));
+    }
+}
+
+static void TestNearbyCrossSuitReplacement()
+{
+    using namespace AlternateEyeActors;
+    alignas(8) BYTE playerRoot[0x40] = {}, player[0x1b8] = {}, actor[0x1b8] = {}, visual[0xa0] = {};
+    alignas(8) BYTE name[0x28] = {}, asset[0x38] = {};
+    *reinterpret_cast<BYTE **>(image + 0xd01ea8) = playerRoot;
+    *reinterpret_cast<BYTE **>(playerRoot + 0x38) = player;
+    *reinterpret_cast<BYTE **>(player) = image + 0xa28e70;
+    *reinterpret_cast<BYTE **>(actor) = image + 0xabefa0;
+    *reinterpret_cast<BYTE **>(actor + 0x1b0) = name;
+    *reinterpret_cast<BYTE **>(visual + 0x70) = asset;
+    const char effectName[] = "fake_hand", assetName[] = "dynamic\\hud\\hand\\ranger_suit:1";
+    *reinterpret_cast<DWORD *>(name + 0xc) = sizeof(effectName) - 1;
+    *reinterpret_cast<DWORD *>(asset + 0xc) = sizeof(assetName) - 1;
+    memcpy(name + 0x14, effectName, sizeof(effectName));
+    memcpy(asset + 0x14, assetName, sizeof(assetName));
+
+    const float pose[] = {.40f, 1.70f, -.1f};
+    memcpy(actor + 0xf0, pose, sizeof(pose));
+    Owner local = {1, 2, 3, 46};
+    ActorCommandAdapter::ClassifyScriptedHands(actor, visual, 17784, local);
+    Check(local.replacesPlayerHands == HandSuit::Heavy && local.replacementPart == BothHands);
+    *reinterpret_cast<float *>(actor + 0xf0) = 31.f;
+    Owner distant = {1, 2, 3, 46};
+    ActorCommandAdapter::ClassifyScriptedHands(actor, visual, 17784, distant);
+    Check(distant.replacesPlayerHands == HandSuit::None);
+    *reinterpret_cast<BYTE **>(image + 0xd01ea8) = nullptr;
+}
+
 int main() {
     Init(); Publish(); BufferCamera();
     Recorder rec = {}; rec.buffer = stream;
@@ -159,6 +334,9 @@ int main() {
     for (unsigned i = 0; i < 80; ++i) {
         Check(!GetNativeCameraRenderCredit(view, &testYaw, &testPitch));
     }
+    TestActorReplayScope();
+    TestAuthoredHandsInTrueStereo();
+    TestNearbyCrossSuitReplacement();
     printf("PASS: %u native adapter checks (mocked engine, actual C++ adapters)\n", checks);
     return 0;
 }

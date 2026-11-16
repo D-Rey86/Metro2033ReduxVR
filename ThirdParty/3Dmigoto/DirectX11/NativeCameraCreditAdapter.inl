@@ -121,6 +121,7 @@ static uintptr_t __fastcall Record(void *recorder, const float *matrix)
 static void __fastcall Execute(void *buffer)
 {
     if (!InterlockedCompareExchange(&ready, 0, 0)) { execute(buffer); return; }
+    ActorCommandAdapter::ReplayScope actorReplay(buffer);
     if (depth >= 8) {
         Replay *outer = replay;
         replay = NULL;
@@ -214,5 +215,6 @@ static void InstallNativeCameraCreditAdapter()
         }
     }
     InterlockedExchange(&ready, 1);
+    ActorCommandAdapter::Install(module);
     LogInfo("VRPose camera-credit integration: generation/copy/command/replay adapters installed\n");
 }

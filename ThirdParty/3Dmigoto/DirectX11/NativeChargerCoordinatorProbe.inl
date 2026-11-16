@@ -12,6 +12,8 @@
 #include "BodyThrowableGeometry.h"
 #include "ReloadPouchGeometry.h"
 #if defined(METRO_MANUAL_RELOAD)
+#include "ReloadPouchReserve.h"
+#include "ReloadMagazineDrop.h"
 #include "ReloadContentsReplay.h"
 #endif
 #include "GrenadeCountTexture.h"
@@ -369,7 +371,14 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
     const unsigned phase=unsigned(routes.Match(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV));
     auto lockToRenderedHand=[&](float parent[12]){
         if(!heldPoseValid)return true;
-        float hand[12];memcpy(hand,sLeftHandCompletedInstance,sizeof(hand));
+        float hand[12];
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_CONTROLLER_GRIP_HANDS)
+        if(VRPose::IsChargerHeldInDominantHand()){
+            const bool ready=sBodyEquipmentSubmittedGrip[1].Get(frame,hand);
+            return renderedHandAttachment.Apply(frame,current,ready,hand,parent);
+        }
+#endif
+        memcpy(hand,sLeftHandCompletedInstance,sizeof(hand));
         for(unsigned r=0;r<3;++r)hand[r*4+3]=sLeftHandSubmittedWristPivot[r];
         return renderedHandAttachment.Apply(frame,current,
             sLeftHandCompletedInstanceFrame==frame&&sLeftHandSubmittedWristPivotFrame==frame,hand,parent);
@@ -386,7 +395,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
                 ||std::abs(VRMenu::GetSettings().worldScale-1.f)>=.00001f)return false;
             float parent[12];
             if(!G->vrCachedViewValid||!G->vrStereoParamsValid
-                ||!ComposeHeadCenteredMount(heldMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],anchorFromCapture,parent)
+                ||!ComposeHeadCenteredMount(heldMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],anchorFromCapture,parent)
                 ||!lockToRenderedHand(parent))return false;
             for(unsigned i=0;i<6;++i){
                 auto*p=cached->ForReplay(i);
@@ -463,7 +472,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
             if(heldPoseValid){memcpy(mount,heldMount,sizeof(mount));grabbed=true;}
             const bool mountOK=cameraOK&&(heldPoseValid||VRPose::GetHolsteredChargerVisualTransform(mount,&grabbed))
                 &&(!grabbed||VRPose::IsChargerAttachmentPreviewEnabled())
-                &&ComposeHeadCenteredMount(mount,camera.correction,G->vrEyeOffsetView[0],anchorFromCapture,parent);
+                &&ComposeHeadCenteredMount(mount,camera.correction,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],anchorFromCapture,parent);
             const bool handOK=mountOK&&lockToRenderedHand(parent);
             if(!cameraOK)reasonMask|=1u<<0;
             else if(!mountOK)reasonMask|=1u<<1;
@@ -476,7 +485,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
             for(unsigned i=0;i<6;++i){const auto spec=AcquisitionProbe::Spec(i);if(spec.phase!=phase)continue;
                 routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,inputs[i]);
                 if(handOK)ReparentInstance(parent,canonicalInstances[i],instances[i]);
-                for(unsigned e=0;e<2;++e){auto&eye=inputs[i][e];eye.frame=frame;eye.generation=current;
+                for(unsigned e=0;e<EquipmentEyeCount();++e){auto&eye=inputs[i][e];eye.frame=frame;eye.generation=current;
                     eye.instance=handOK?instances[i]:nullptr;eye.viewport=sRSViewport;
                     if(foregroundThisFrame){eye.viewport.MinDepth=foregroundMin;eye.viewport.MaxDepth=foregroundMax;
                         eye.remapForegroundDepth=i==3;}
@@ -497,12 +506,12 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
                     else if(i!=0&&i!=3&&i!=5&&!eye.liveTextures[1])reasonMask|=1u<<10;
                 }
                 if(!production){
-                    Pass*p=cold?cached->ForReplay(i):acquisition.ForReplay(i);if(p&&p->CanReplayStereo(context,inputs[i]))passMasks[phase-1]|=1u<<i;
+                    Pass*p=cold?cached->ForReplay(i):acquisition.ForReplay(i);if(p&&p->CanReplayEyes(context,inputs[i],EquipmentEyeCount()))passMasks[phase-1]|=1u<<i;
                     else partMask|=1u<<i;
                 }
             }
-            bool passed=assembly.Preflight(phase,frame,current,inputs);
-            if(passed&&render){const auto result=assembly.Replay(phase,frame,current,inputs);
+            bool passed=assembly.Preflight(phase,frame,current,inputs,EquipmentEyeCount());
+            if(passed&&render){const auto result=assembly.Replay(phase,frame,current,inputs,EquipmentEyeCount());
                 if(!production)draws[phase-1]+=result.draws;passed=result.complete;
                 if(!passed)reasonMask|=1u<<12;}
             if(!production&&!passed){

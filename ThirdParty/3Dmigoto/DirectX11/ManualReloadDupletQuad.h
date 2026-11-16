@@ -48,7 +48,10 @@ inline bool SeatNear(const float receiver[12],float angle,const float held[12],u
     float distance=0,a=0,b=0,dot=0;
     for(unsigned r=0;r<3;++r){float target=barrel[r*4+3],point=unit[r*4+3];for(unsigned c=0;c<3;++c){target+=barrel[r*4+c]*socket[c];point+=unit[r*4+c]*tip[c];}
         distance+=(point-target)*(point-target);a+=barrel[r*4+2]*barrel[r*4+2];b+=unit[r*4+2]*unit[r*4+2];dot+=barrel[r*4+2]*unit[r*4+2];}
-    const bool withinCapture=a>0&&b>0&&distance<=.0036f*a&&dot>=.5f*std::sqrt(a*b);if(withinCapture&&squared)*squared=distance/a;return withinCapture;
+    // A bundle must still withdraw past the original capture radius between
+    // barrel pairs. Apply the loose-round assist only to an individual shell.
+    const float radiusSquared = bundle ? .0036f : ManualReload::LooseRoundSeatRadiusSquared;
+    const bool withinCapture=a>0&&b>0&&distance<=radiusSquared*a&&dot>=.5f*std::sqrt(a*b);if(withinCapture&&squared)*squared=distance/a;return withinCapture;
 }
 inline bool Palette(unsigned slots,bool bundle,float* out,unsigned count){
     if(!out||count<100||!slots||(slots&~15u))return false;

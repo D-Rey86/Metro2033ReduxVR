@@ -1,4 +1,5 @@
 #pragma once
+#include "ManualReload.h"
 #include "ManualReloadVisual.h"
 #include "NativeVisualMount.h"
 #include "WorldContact.h"
@@ -279,6 +280,6 @@ inline bool SeatNear(const float barrel[12],const float shell[12],unsigned side)
     for(unsigned r=0;r<3;++r){float source=shell[r*4+3],target=barrel[r*4+3],direction=0;
         for(unsigned c=0;c<3;++c){source+=shell[r*4+c]*tip[c];target+=barrel[r*4+c]*chamber[c];direction+=shell[r*4+c]*axis[c];}
         const float d=source-target;distance+=d*d;dot+=barrel[r*4+2]*direction;a+=barrel[r*4+2]*barrel[r*4+2];b+=direction*direction;}
-    return a>0&&b>0&&distance<=.0036f*a&&dot>=.5f*std::sqrt(a*b);
+    return a>0&&b>0&&distance<=ManualReload::LooseRoundSeatRadiusSquared*a&&dot>=.5f*std::sqrt(a*b);
 }
 }

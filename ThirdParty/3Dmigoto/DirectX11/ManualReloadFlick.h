@@ -56,11 +56,13 @@ public:
 };
 class Gesture {
     float previous_[9]={},travel_=0,peak_=0,from_=0;
+    float approach_=0;
     std::uint64_t sampled_=0,quietAt_=0,began_=0,closingAt_=0;
+    std::uint64_t approachAt_=0;
     unsigned frame_=~0u;
     bool seeded_=false,armed_=false,stroke_=false,closing_=false;
     SideStroke side_;
-    void ForgetStroke(){travel_=peak_=0;stroke_=false;began_=0;}
+    void ForgetStroke(){travel_=peak_=approach_=0;stroke_=false;began_=approachAt_=0;}
 public:
     bool Closing()const{return closing_;}
     void Reset(){*this=Gesture{};}
@@ -98,14 +100,25 @@ public:
         // Measure the rotation that would close this hinge. A real wrist
         // snap can include pitch, yaw and roll in the same stroke.
         const float closingSpeed=speed*along;
+        // A short downward Duplet snap still has enough hinge rotation to
+        // close it. Keep the revolver's existing roll thresholds.
+        const float onsetSpeed=isRevolver?2.5f:1.7f;
+        const float closingTravel=isRevolver?.24f:.15f;
         if(!armed_){if(speed>.8f)quietAt_=now;else if(now-quietAt_>=80)armed_=true;return angle;}
         if(!stroke_){
-            if(closingSpeed>=2.5f){stroke_=true;began_=now;travel_=step*along;peak_=closingSpeed;}
+            // The onset can straddle two samples. Keep the short directional
+            // approach so the speed gate does not discard part of the stroke.
+            if(closingSpeed<=1.2f||now-approachAt_>35){
+                approach_=0;
+                approachAt_=now;
+            }
+            if(closingSpeed>1.2f)approach_+=step*along;
+            if(closingSpeed>=onsetSpeed){stroke_=true;began_=now;travel_=approach_;peak_=closingSpeed;}
             return angle;
         }
         if(now-began_>220||closingSpeed< -1.2f){armed_=false;quietAt_=now;ForgetStroke();return angle;}
         travel_+=step*along;peak_=(std::max)(peak_,closingSpeed);
-        if(travel_>=.24f&&(closingSpeed<1.2f||closingSpeed<peak_*.45f)){
+        if(travel_>=closingTravel&&(closingSpeed<1.2f||closingSpeed<peak_*.45f)){
             closing_=true;closingAt_=now;from_=angle;armed_=false;ForgetStroke();return angle;
         }
         return angle;

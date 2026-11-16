@@ -297,6 +297,28 @@ static Stock AlternateRifleStock(const Owner& owner,BYTE* weapon,unsigned type,b
         ||stockTable[0xe78/8]!=base+0x1ce444||stockTable[0xe70/8]!=base+0x2b2720)return {};
     return {reinterpret_cast<std::uintptr_t>(stock),*reinterpret_cast<const unsigned*>(stock+0x4f4)};
 }
+// Exhibition's training setup forces the Bastard into the active slot while
+// expressly allowing that primary slot. Reloading can use the held weapon
+// without taking over the authored equipment selection.
+static bool TrainingAllowsHeldReload(const BYTE* player,const BYTE* equipment,unsigned slot){
+    const auto* record=equipment+0x100+(slot-1)*0x1e0;
+    if(*reinterpret_cast<const WORD*>(record+0x12)!=3||*reinterpret_cast<const WORD*>(equipment+0x6c2)!=3)
+        return false;
+    const auto count=*reinterpret_cast<const volatile WORD*>(player+0x15d2);
+    const auto capacity=*reinterpret_cast<const volatile WORD*>(player+0x15d0);
+    const auto entries=*reinterpret_cast<const BYTE* volatile const*>(player+0x15c8);
+    if(!entries||!count||count>capacity)return false;
+    const auto* entry=entries+(count-1)*24;
+    const auto owner=*reinterpret_cast<const BYTE* volatile const*>(entry);
+    if(!owner||*reinterpret_cast<const BYTE* const*>(owner)!=base+0xb5c020
+        ||*reinterpret_cast<const volatile DWORD*>(entry+8)!=1||owner[0x81]!=1||owner[0x6a]!=1)
+        return false;
+    MemoryBarrier();
+    return *reinterpret_cast<const volatile LONG*>(player+0x15dc)==0
+        &&count==*reinterpret_cast<const volatile WORD*>(player+0x15d2)
+        &&entries==*reinterpret_cast<const BYTE* volatile const*>(player+0x15c8)
+        &&owner==*reinterpret_cast<const BYTE* volatile const*>(entry);
+}
 static ReadResult Read(void* hud,NativeState& out){
     if(!base||!hud)return ReadResult::Ignore;
     __try {
@@ -344,7 +366,15 @@ static ReadResult Read(void* hud,NativeState& out){
         if(shared.capacityOwner==owner&&shared.capacityVisualIdentity==visualIdentity)maximum=shared.capacity;ReleaseSRWLockShared(&lock);
         if(!maximum){int mode=1;maximum=capacity(weapon,&mode);if(!mode||!spec.AcceptsCapacity(maximum))return ReadResult::Unsupported;
             AcquireSRWLockExclusive(&lock);shared.capacityOwner=owner;shared.capacity=maximum;shared.capacityVisualIdentity=visualIdentity;ReleaseSRWLockExclusive(&lock);}
-        const bool allowed=equipment.quiet&&equipment.kind==spec.kind&&equipment.pendingKind==spec.kind&&equipment.state==1&&equipment.pendingState==1;
+        // These are the same embedded descriptor and per-weapon unlimited
+        // flag used by the Bastard's native transfer. That branch deliberately
+        // clears the finite stock reference and loads directly into the gun.
+        const unsigned ammoType=spec.ordinaryAmmo?0:weapon[0xca8];
+        const bool unlimited=bastard&&weapon[0xbe0]!=0&&vt[0x13d8/8]==base+0x2e6060
+            &&!(weapon[(ammoType==2||ammoType==3?0xbf8:0xa88)+0x7c]&8);
+        const bool allowed=equipment.kind==spec.kind&&equipment.pendingKind==spec.kind
+            &&equipment.state==1&&equipment.pendingState==1
+            &&(equipment.quiet||(unlimited&&equipment.settled&&TrainingAllowsHeldReload(player,e,slot)));
         BYTE* stock=nullptr;
         if(helsing){
             // Only bind a new item for the local gun once the firing state is
@@ -358,7 +388,7 @@ static ReadResult Read(void* hud,NativeState& out){
             }
             stock=ArrowStock(owner,weapon,shotSettled);if(!stock)return ReadResult::Unsupported;
         }
-        else{
+        else if(!unlimited){
             const auto stockReference=*reinterpret_cast<BYTE**>(weapon+0xa50);if(!stockReference)return ReadResult::Unsupported;
             const auto stockObject=*reinterpret_cast<BYTE**>(stockReference);if(!stockObject)return ReadResult::Unsupported;
             stock=stockObject-0xa0;const auto stockTable=*reinterpret_cast<const BYTE* const**>(stock);
@@ -366,10 +396,14 @@ static ReadResult Read(void* hud,NativeState& out){
             if(stockTable[0xe78/8]!=base+0x1ce444||stockTable[0xe70/8]!=base+0x2b2720)return ReadResult::Unsupported;
         }
         NativeState next;next.owner=owner;next.extended=!bastard&&!bullpup&&!beltBox&&!vsv&&!tikhar&&!helsing&&!hellbreath&&!flame&&maximum==45;next.hud=hud;next.bastard=bastard;next.bullpup=bullpup;next.beltBox=beltBox;next.vsv=vsv;next.tikhar=tikhar;next.helsing=helsing;next.hellbreath=hellbreath;next.flame=flame;next.current=weapon[0x708];next.target=weapon[0x70a]&127;next.pending=weapon[0x70b]&127;
-        next.ammo.stock=reinterpret_cast<std::uintptr_t>(stock);next.ammo.magazine=*reinterpret_cast<unsigned*>(weapon+0x448);
-        next.ammo.chamber=weapon[0xb38];next.ammo.reserve=*reinterpret_cast<unsigned*>(stock+(helsing?0x18c:0x4f4));
-        next.ammo.fuel=flame;next.ammo.capacity=maximum;next.ammo.cycleWhenEmpty=spec.cycleWhenEmpty;next.ammo.type=spec.ordinaryAmmo?0:weapon[0xca8];
-        next.ammo.selectable=!spec.ordinaryAmmo&&vt[0x14c0/8]==base+0x2e6aa0&&vt[0x14c8/8]==base+0x2e6af0
+        // The gun identity is an opaque pool token in unlimited mode. A fresh
+        // magazine can supply up to one capacity without using finite stock.
+        next.ammo.stock=unlimited?owner.weapon:reinterpret_cast<std::uintptr_t>(stock);
+        next.ammo.magazine=*reinterpret_cast<unsigned*>(weapon+0x448);
+        next.ammo.chamber=weapon[0xb38];next.ammo.reserve=unlimited?maximum:*reinterpret_cast<unsigned*>(stock+(helsing?0x18c:0x4f4));
+        next.ammo.fuel=flame;next.ammo.capacity=maximum;next.ammo.cycleWhenEmpty=spec.cycleWhenEmpty;next.ammo.type=ammoType;
+        next.ammo.unlimited=unlimited;
+        next.ammo.selectable=!unlimited&&!spec.ordinaryAmmo&&vt[0x14c0/8]==base+0x2e6aa0&&vt[0x14c8/8]==base+0x2e6af0
             &&vt[0xed8/8]==base+0x1dc144;
         if(next.ammo.selectable&&(next.ammo.type==0||next.ammo.type==3)){
             next.ammo.alternate=AlternateRifleStock(owner,weapon,next.ammo.type==0?3:0);
@@ -472,7 +506,7 @@ static bool TransferCommand(const Command& command,const NativeState& before,Ack
             reinterpret_cast<Unload>(base+entry)(reinterpret_cast<void*>(before.owner.weapon),0);
         }else (before.beltBox?reinterpret_cast<Transfer>(base+0x302700):commandTransfer)(reinterpret_cast<void*>(before.owner.weapon),command.action==Action::Unload?0x7fffffff:int(command.amount),1,command.action==Action::Unload?1:0);
         NativeState after;if(Read(before.hud,after)!=ReadResult::Valid||after.owner!=before.owner||!after.quiet)return false;
-        ack.after=after.ammo;ack.verified=ack.before.SamePool(ack.after)&&ack.before.Total()==ack.after.Total();
+        ack.after=after.ammo;ack.verified=ack.before.TransferPreservedSupply(ack.after);
         return ack.verified;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }

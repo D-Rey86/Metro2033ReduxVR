@@ -17,25 +17,39 @@ public:
 private:
     unsigned frame_=~0u;
     unsigned long long generation_=0;
-public:
-    bool Capture(unsigned frame,unsigned long long generation,const void* source,
-        bool mainPerspective,const void* native,unsigned bytes,
-        const void* left,const void* right,const void* rightPS,
+    bool Publish(unsigned frame,unsigned long long generation,const void* source,
+        bool mainPerspective,const void* native,unsigned bytes,const void* primary,
         const float* viewCorrection) {
-        if(!mainPerspective||!source||!native||!left||!right||!rightPS||!viewCorrection
+        if(!mainPerspective||!source||!native||!primary||!viewCorrection
             ||bytes!=ByteWidth||!generation)return false;
         const float* v=static_cast<const float*>(native);
-        // A planar reflected camera reverses handedness even though its
-        // projection passes the ordinary main-perspective classifier.
+        // Planar reflection passes reverse handedness despite using a main perspective.
         const float determinant=v[0]*(v[5]*v[10]-v[6]*v[9])
             -v[1]*(v[4]*v[10]-v[6]*v[8])+v[2]*(v[4]*v[9]-v[5]*v[8]);
         if(!std::isfinite(determinant)||!(determinant>0))return false;
         for(unsigned i=0;i<12;++i)
             if(!std::isfinite(v[i])||!std::isfinite(viewCorrection[i]))return false;
-        memcpy(eye0Bytes.data(),left,ByteWidth);memcpy(eye1Bytes.data(),right,ByteWidth);
-        memcpy(eye1PSBytes.data(),rightPS,ByteWidth);memcpy(correction,viewCorrection,sizeof(correction));
+        memcpy(eye0Bytes.data(),primary,ByteWidth);
+        memcpy(correction,viewCorrection,sizeof(correction));
         buffer=source;frame_=frame;generation_=generation;
         return true;
+    }
+public:
+    bool Capture(unsigned frame,unsigned long long generation,const void* source,
+        bool mainPerspective,const void* native,unsigned bytes,
+        const void* left,const void* right,const void* rightPS,
+        const float* viewCorrection) {
+        if(!right||!rightPS||!Publish(frame,generation,source,mainPerspective,native,bytes,left,viewCorrection))
+            return false;
+        memcpy(eye1Bytes.data(),right,ByteWidth);
+        memcpy(eye1PSBytes.data(),rightPS,ByteWidth);
+        return true;
+    }
+    // The primary route is the physical eye currently being rendered in AER.
+    bool CapturePrimary(unsigned frame,unsigned long long generation,const void* source,
+        bool mainPerspective,const float* native,unsigned bytes,const void* primary,
+        const float* viewCorrection) {
+        return Publish(frame,generation,source,mainPerspective,native,bytes,primary,viewCorrection);
     }
     bool Matches(unsigned frame,unsigned long long generation,const void* source)const {
         return source&&buffer==source&&frame_==frame&&generation&&generation_==generation;

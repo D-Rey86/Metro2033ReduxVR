@@ -42,7 +42,7 @@
                 ,&rightHand
 #endif
                 )
-            &&ComposeHeadCenteredMount(mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],centre,filterParent);
+            &&ComposeHeadCenteredMount(mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],centre,filterParent);
         if(!filterPoseValid||!filterGrabbed)filterHandAttachment.Reset();
 #if defined(METRO_SHARED_BODY_GRAB)
         if(filterRightHand!=rightHand)filterHandAttachment.Reset();filterRightHand=rightHand;
@@ -78,7 +78,7 @@
                     &&camera.eye0Bytes.size()>=160&&camera.eye0Bytes.size()==camera.eye1Bytes.size()
                     &&camera.eye1PSBytes.size()==camera.eye0Bytes.size();
                 routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,eyes);
-                for(unsigned e=0;e<2;++e){auto&eye=eyes[e];eye.frame=frame;eye.generation=current;
+                for(unsigned e=0;e<EquipmentEyeCount();++e){auto&eye=eyes[e];eye.frame=frame;eye.generation=current;
                     eye.instance=instance;eye.viewport=sRSViewport;
                     if(filterForeground){eye.viewport.MinDepth=filterMin;eye.viewport.MaxDepth=filterMax;}
                     eye.scissor={0,0,LONG(sRSViewport.Width),LONG(sRSViewport.Height)};
@@ -91,7 +91,7 @@
                 }
                 passed=cameraOK&&handOK;
                 const bool reflected=VRMenu::LeftHandedActive()&&ReversesWinding(instance);
-                for(unsigned part=0;part<2&&passed;++part)passed=filter->ForReplay(part)->ReplayStereo(context,eyes,0,0,nullptr,reflected);
+                for(unsigned part=0;part<2&&passed;++part)passed=filter->ForReplay(part)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,reflected);
             }
             filterGate.Complete(permission,passed);
         }

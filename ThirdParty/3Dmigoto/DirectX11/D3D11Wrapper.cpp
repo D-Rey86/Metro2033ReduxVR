@@ -6,6 +6,7 @@
 #include "HookedDXGI.h"
 #include "DLLMainHook.h"
 #include "LegacyGraphicsCompatibility.h"
+#include <intrin.h>
 
 #include "nvprofile.h"
 
@@ -897,6 +898,29 @@ static HackerDevice* wrap_d3d11_device_and_context(ID3D11Device **ppDevice, ID3D
 //    external tool (DLL exports or public COM methods).
 
 namespace {
+
+bool IsOpenXRObsMirrorDeviceCaller(const void *returnAddress)
+{
+	HMODULE module = nullptr;
+	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+		| GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		reinterpret_cast<LPCWSTR>(returnAddress), &module))
+		return false;
+
+	wchar_t path[MAX_PATH];
+	const DWORD length = GetModuleFileNameW(module, path, ARRAYSIZE(path));
+	if (!length || length >= ARRAYSIZE(path))
+		return false;
+
+	const wchar_t *name = wcsrchr(path, L'\\');
+	name = name ? name + 1 : path;
+	constexpr wchar_t prefix[] = L"XR_APILAYER_NOVENDOR_OBSMirror.";
+	if (_wcsnicmp(name, prefix, ARRAYSIZE(prefix) - 1) != 0)
+		return false;
+	const wchar_t *extension = wcsrchr(name, L'.');
+	return extension && _wcsicmp(extension, L".dll") == 0;
+}
+
 using QualityExecute = void (*)(void*, const char*);
 QualityExecute originalQualityExecute = nullptr;
 void* legacyQualityCommand = nullptr;
@@ -953,6 +977,17 @@ HRESULT WINAPI D3D11CreateDevice(
 	}
 
 	InitD311();
+	// OBS Mirror creates its own offscreen device. Wrapping its context lets
+	// mirror draws overwrite Metro's tracked game bindings between Presents.
+	if (G->bIntendedTargetExe && IsOpenXRObsMirrorDeviceCaller(_ReturnAddress())) {
+		LogInfo("D3D11: OpenXR OBS Mirror device uses the native context\n");
+		get_tls()->hooking_quirk_protection = true;
+		const HRESULT result = _D3D11CreateDevice(pAdapter, DriverType, Software,
+			Flags, pFeatureLevels, FeatureLevels, SDKVersion,
+			ppDevice, pFeatureLevel, ppImmediateContext);
+		get_tls()->hooking_quirk_protection = false;
+		return result;
+	}
 	if (G->bIntendedTargetExe) InstallLegacyQualityGuard();
 
 	LogInfo("\n\n *** D3D11CreateDevice called with\n");

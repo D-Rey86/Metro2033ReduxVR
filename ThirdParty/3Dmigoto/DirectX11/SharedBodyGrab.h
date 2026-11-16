@@ -2,7 +2,7 @@
 #include "NativeVisualMount.h"
 #include <cstdint>
 namespace SharedBodyGrab {
-enum class Pickup : unsigned { None, Mask, Filter, Face, Syringe };
+enum class Pickup : unsigned { None, Mask, Filter, Face, Syringe, Lighter, Charger };
 class OtherHandRelease {
     bool held_=false;
 public:

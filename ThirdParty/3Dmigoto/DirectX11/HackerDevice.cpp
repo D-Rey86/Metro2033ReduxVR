@@ -1557,6 +1557,128 @@ char* HackerDevice::_ReplaceShaderFromShaderFixes(UINT64 hash, const wchar_t *sh
 // not candidates for the auto patch engine.
 //
 // When hunting is enabled we always save off the original shader because the
+static std::vector<byte> BuildPointShadowTileShader(const void *bytecode, SIZE_T length)
+{
+	// The Medium unprojected point-light shader uses a 90-degree cube face.
+	// Its PCF taps can cross the tile edge on tracked weapons, so atlas repacking
+	// changes the sampled shadow even when the light and receiver are stationary.
+	if (length != 3632 || fnv_64_buf(bytecode, length) != 0xc506926e8da10a90ull)
+		return {};
+
+	// Recover the face center and half extents from the shadow projection. Its
+	// W row points along the face axis. The orthogonal parts of the U and V rows
+	// give the half extents. Inset by half a texel for comparison filtering.
+	static const char bounds[] =
+		"dp3 r4.x, cb12[6].xyzx, cb12[6].xyzx\n"
+		"rcp r4.x, r4.x\n"
+		"dp3 r4.y, cb12[3].xyzx, cb12[6].xyzx\n"
+		"dp3 r4.z, cb12[4].xyzx, cb12[6].xyzx\n"
+		"mul r4.yz, r4.xyzw, r4.xxxx\n"
+		"mad r5.xyz, -r4.yyyy, cb12[6].xyzx, cb12[3].xyzx\n"
+		"mad r6.xyz, -r4.zzzz, cb12[6].xyzx, cb12[4].xyzx\n"
+		"dp3 r7.x, r5.xyzx, r5.xyzx\n"
+		"dp3 r7.y, r6.xyzx, r6.xyzx\n"
+		"mul r7.xy, r7.xyxx, r4.xxxx\n"
+		"sqrt r7.xy, r7.xyxx\n"
+		"add r5.xy, r4.yzyy, -r7.xyxx\n"
+		"add r6.xy, r4.yzyy, r7.xyxx\n"
+		"resinfo_indexable(texture2d)(float,float,float,float)_uint r4.xy, l(0), t2.xyzw\n"
+		"utof r4.xy, r4.xyxx\n"
+		"div r4.xy, l(0.500000, 0.500000, 0.000000, 0.000000), r4.xyxx\n"
+		"add r5.xy, r5.xyxx, r4.xyxx\n"
+		"add r6.xy, r6.xyxx, -r4.xyxx\n";
+	static const char taps[] = "add r3.xyzw, r2.xyxy, l(";
+	static const char clamp[] =
+		"max r3.xyzw, r3.xyzw, r5.xyxy\n"
+		"min r3.xyzw, r3.xyzw, r6.xyxy\n";
+
+	std::string text = BinaryToAsmText(bytecode, length, false);
+	const auto declaration = text.find("dcl_temps 4");
+	auto position = text.find(taps);
+	if (declaration == std::string::npos || position == std::string::npos)
+		return {};
+	text[declaration + sizeof("dcl_temps ") - 1] = '8';
+	text.insert(position, bounds);
+	for (unsigned pair = 0; pair < 6; ++pair) {
+		position = text.find(taps, position);
+		if (position == std::string::npos)
+			return {};
+		position = text.find('\n', position);
+		if (position == std::string::npos)
+			return {};
+		text.insert(++position, clamp);
+		position += sizeof(clamp) - 1;
+	}
+	if (text.find(taps, position) != std::string::npos)
+		return {};
+
+	std::vector<char> assembly(text.begin(), text.end());
+	std::vector<byte> patched;
+	try {
+		std::vector<AssemblerParseError> errors;
+		if (SUCCEEDED(AssembleFluganWithSignatureParsing(&assembly, &patched, &errors)) && errors.empty())
+			return patched;
+	} catch (const std::exception &) {
+		return {};
+	}
+	return {};
+}
+
+static std::vector<byte> BuildGhostsWallAlbedoShader(const void *bytecode, SIZE_T length)
+{
+	// Preserve the wall's native material and its position and normal outputs.
+	// The appended instructions apply the original multiplicative decal to
+	// albedo while the wall writes its own depth.
+	static const char bindings[] =
+		"dcl_constantbuffer CB13[3], immediateIndexed\n"
+		"dcl_sampler s2, mode_default\n"
+		"dcl_resource_texture2d (float,float,float,float) t4\n";
+	static const char stain[] =
+		"dp3 r1.x, v2.xyzx, cb13[0].xyzx\n"
+		"dp3 r1.y, v2.xyzx, cb13[1].xyzx\n"
+		"dp3 r1.z, v2.xyzx, cb13[2].xyzx\n"
+		"add r1.x, r1.x, cb13[0].w\n"
+		"add r1.y, r1.y, cb13[1].w\n"
+		"add r1.z, r1.z, cb13[2].w\n"
+		"deriv_rtx_coarse r3.xy, r1.xyxx\n"
+		"deriv_rty_coarse r3.zw, r1.xxxy\n"
+		"lt r2.xy, r1.xyxx, l(0.0, 0.0, 0.0, 0.0)\n"
+		"lt r2.zw, l(0.0, 0.0, 0.4725, 1.0), r1.xxxy\n"
+		"or r2.xy, r2.xyxx, r2.zwzz\n"
+		"lt r2.z, r1.z, l(-0.013)\n"
+		"lt r2.w, l(-0.001), r1.z\n"
+		"or r2.xy, r2.xyxx, r2.zwzz\n"
+		"or r2.x, r2.x, r2.y\n"
+		"if_z r2.x\n"
+		"sample_d_indexable(texture2d)(float,float,float,float) r1.xyzw, r1.xyxx, t4.xyzw, s2, r3.xyxx, r3.zwzz\n"
+		"add r1.xyz, r1.xyzx, l(-0.5, -0.5, -0.5, 0.0)\n"
+		"mad r1.xyz, r1.wwww, r1.xyzx, l(0.5, 0.5, 0.5, 0.0)\n"
+		"add r1.xyz, r1.xyzx, r1.xyzx\n"
+		"mul r0.xyz, r0.xyzx, r1.xyzx\n"
+		"endif\n";
+	const std::string output = "add o2.xyz, r0.xyzx, r0.xyzx";
+	std::string text = BinaryToAsmText(bytecode, length, false);
+	const auto declarations = text.find("dcl_temps 4");
+	if (declarations == std::string::npos)
+		return {};
+	text.insert(declarations, bindings);
+	const auto albedo = text.find(output);
+	if (albedo == std::string::npos || text.find(output, albedo + output.size()) != std::string::npos)
+		return {};
+	text.insert(albedo, stain);
+
+	std::vector<char> assembly(text.begin(), text.end());
+	std::vector<byte> patched;
+	try {
+		std::vector<AssemblerParseError> errors;
+		if (SUCCEEDED(AssembleFluganWithSignatureParsing(&assembly, &patched, &errors)) && errors.empty())
+			return patched;
+	} catch (const std::exception &) {
+		return {};
+	}
+	return {};
+}
+
 // answer to "do we need the original?" is "...maybe?"
 template <class ID3D11Shader,
 	 HRESULT (__stdcall ID3D11Device::*OrigCreateShader)(THIS_
@@ -1653,10 +1775,16 @@ HRESULT HackerDevice::ProcessShaderNotFoundInShaderFixes(UINT64 hash,
 		ID3D11ClassLinkage *pClassLinkage, ID3D11Shader **ppShader,
 		wchar_t *shaderType)
 {
-	HRESULT hr;
+	HRESULT hr = E_FAIL;
 
 	*ppShader = NULL; // Appease the static analysis gods
-	hr = (mOrigDevice1->*OrigCreateShader)(pShaderBytecode, BytecodeLength, pClassLinkage, ppShader);
+	if (!pClassLinkage && wcscmp(shaderType, L"ps") == 0 && !G->hunting && shader_regex_groups.empty()) {
+		const auto clamped = BuildPointShadowTileShader(pShaderBytecode, BytecodeLength);
+		if (!clamped.empty())
+			hr = (mOrigDevice1->*OrigCreateShader)(clamped.data(), clamped.size(), nullptr, ppShader);
+	}
+	if (FAILED(hr))
+		hr = (mOrigDevice1->*OrigCreateShader)(pShaderBytecode, BytecodeLength, pClassLinkage, ppShader);
 	if (FAILED(hr))
 		return hr;
 
@@ -3253,7 +3381,8 @@ static void AttachReflectedHull(ID3D11Device1*, ID3D11DeviceChild*, const void*,
 static void AttachReflectedHull(ID3D11Device1* device, ID3D11HullShader* native,
 	const void* bytecode, SIZE_T length)
 {
-	if ((length != 2944 && length != 2896) || !VRMenu::LeftHandedActive()) return;
+	// Either handedness mode can submit a reflected held lighter or charger.
+	if (length != 2944 && length != 2896) return;
 	const auto fingerprint = fnv_64_buf(bytecode, length);
 	if (fingerprint != 0x8bf3cc0ac76e07c4ull && fingerprint != 0x4389a2e733604e09ull
 		&& fingerprint != 0x6e0328052087da12ull) return;
@@ -3434,9 +3563,23 @@ STDMETHODIMP HackerDevice::CreatePixelShader(THIS_
 	// Metro2033ReduxVR single-pass stereo: record which texture slots this
 	// shader really samples, so a draw can be judged on what it reads rather
 	// than on what happens to be left bound from an earlier pass.
-	if (SUCCEEDED(hr) && ppPixelShader && *ppPixelShader)
+	if (SUCCEEDED(hr) && ppPixelShader && *ppPixelShader) {
 		StereoSinglePass::OnCreatePixelShader(mOrigDevice1, pShaderBytecode,
 			BytecodeLength, *ppPixelShader);
+		if (!pClassLinkage) {
+			const auto shader = lookup_shader_hash(*ppPixelShader);
+			if (shader != G->mShaders.end() && shader->second == 0x099BAE35166C6DC5ull) {
+				if (!mGhostsWallAlbedoPS) {
+					const auto patched = BuildGhostsWallAlbedoShader(pShaderBytecode, BytecodeLength);
+					if (!patched.empty())
+						mOrigDevice1->CreatePixelShader(patched.data(), patched.size(),
+							nullptr, mGhostsWallAlbedoPS.GetAddressOf());
+				}
+				if (mGhostsWallAlbedoPS)
+					mGhostsWallNativePS = *ppPixelShader;
+			}
+		}
+	}
 
 	return hr;
 }

@@ -44,7 +44,7 @@
                 ,&rightHand
 #endif
                 )
-            &&ComposeHeadCenteredMount(mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],centre,maskParent);
+            &&ComposeHeadCenteredMount(mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],centre,maskParent);
         if(!maskPoseValid||!maskGrabbed)maskHandAttachment.Reset();
 #if defined(METRO_SHARED_BODY_GRAB)
         if(maskRightHand!=rightHand)maskHandAttachment.Reset();maskRightHand=rightHand;
@@ -80,7 +80,7 @@
                     &&camera.eye0Bytes.size()>=160&&camera.eye0Bytes.size()==camera.eye1Bytes.size()
                     &&camera.eye1PSBytes.size()==camera.eye0Bytes.size();
                 routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,eyes);
-                for(unsigned e=0;e<2;++e){auto&eye=eyes[e];eye.frame=frame;eye.generation=current;
+                for(unsigned e=0;e<EquipmentEyeCount();++e){auto&eye=eyes[e];eye.frame=frame;eye.generation=current;
                     eye.instance=instance;eye.viewport=sRSViewport;
                     if(maskForeground){eye.viewport.MinDepth=maskMin;eye.viewport.MaxDepth=maskMax;}
                     eye.scissor={0,0,LONG(sRSViewport.Width),LONG(sRSViewport.Height)};
@@ -93,7 +93,7 @@
                         eye.liveTextures[1]=textures[1].Get(baseDevice.Get(),frame,phase,current);
                         if(screenSeen&&!screenConflict)eye.psConstants[2].gpu=&screen;}
                 }
-                passed=cameraOK&&handOK&&mask->ForReplay(part)->ReplayStereo(context,eyes,0,0,nullptr,
+                passed=cameraOK&&handOK&&mask->ForReplay(part)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,
                     VRMenu::LeftHandedActive()&&ReversesWinding(instance));
             }
             maskGate.Complete(permission,passed);

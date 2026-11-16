@@ -38,7 +38,7 @@ static bool twistHeld[2]={},clavicleAdjusted[2]={};
 static bool Body(const float identity[12]){
     float head[12],view[12],inverse[12];unsigned long long epoch=0;unsigned hands=0;
     if(!VRPose::GetArmBodyFrameHeadRelative(head,&epoch,&hands)
-        ||!NativeVisualReplay::ComposeHeadCenteredMount(head,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],identity,view)
+        ||!NativeVisualReplay::ComposeHeadCenteredMount(head,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],identity,view)
         ||!NativeVisualReplay::MountInverse(view,inverse)){bodyReady=false;return false;}
     if(VRMenu::LeftHandedActive()){
         float reflected[12];memcpy(reflected,view,48);

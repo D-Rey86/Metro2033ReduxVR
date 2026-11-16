@@ -1,4 +1,5 @@
 #pragma once
+#include "ReloadPouchReserve.h"
 #include "NativeVisualAcquisition.h"
 #include "ReloadMagazineAppearance.h"
 #include "ManualReloadAbzats.h"
@@ -458,6 +459,7 @@ static void CaptureShell(ID3D11DeviceContext1* context,const ViewmodelRasterPari
     if(vertexBegin>vd.ByteWidth||vertexBytes>vd.ByteWidth-vertexBegin||indexBegin>id.ByteWidth||(shambler?(part?48u:4176u):indexCount)*2>id.ByteWidth-indexBegin)return;
     auto spec=AcquisitionProbe::Spec(0);
     spec.indexCount=indexCount;
+    spec.instanceCapacity=ReloadPouchReserve::MaxCarrierSlots;
     // Both Shambler shell parts use the measured detailed domain shader.
     if(shambler&&!ConfigureSurface(context,spec,DetailedSurface))return;
     ComPtr<ID3D11Buffer> copiedVertices,copiedIndices;
@@ -513,6 +515,7 @@ static void CaptureBigun(ID3D11DeviceContext1* context,const ViewmodelRasterPari
     if(FAILED(result))return;
     CaptureOverrides compact;compact.vertices=vertices.Get();compact.indices=indices.Get();compact.stride=32;compact.indexFormat=DXGI_FORMAT_R16_UINT;
     auto spec=AcquisitionProbe::Spec(0);spec.indexCount=indexCount;spec.vsConstants&=~(1u<<8);
+    spec.instanceCapacity=ReloadPouchReserve::MaxCarrierSlots;
     asset->attempted|=1u<<part;result=asset->parts[part].Capture(device.Get(),context,spec,&compact);
     if(SUCCEEDED(result))asset->ready|=1u<<part;
     VRPose::SetLooseReloadVisualReady(lifetime,identity,asset->ready==3);
@@ -571,6 +574,7 @@ static void Capture(ID3D11DeviceContext1* context,const ViewmodelRasterParity& p
     if(SUCCEEDED(result)){
         if(slot&&(strip||bullpup||vsv||(!beltBox&&!tikhar&&!helsing&&!hellbreath&&!flame)))PrepareBrassColor(device.Get());
         auto spec=AcquisitionProbe::Spec(0);spec.indexCount=slot?indices:flame?FlameIndexCount:hellbreath?HellbreathIndexCount:helsing?HelsingIndexCount:tikhar?TikharIndexCount:vsv?VSVIndexCount:beltBox?BeltBoxIndexCount:bullpup?BullpupIndexCount:strip?StripIndexCount:SpringIndexCount;
+        spec.instanceCapacity=ReloadPouchReserve::MaxCarrierSlots;
         // The exact rigid Tikhar, Helsing and Abzats parts have no VS b8.
         if(((tikhar||helsing)&&slot==1)||(beltBox&&slot==2))spec.vsConstants&=~(1u<<8);
         // VSV tips and the Abzats box use the detailed pair also used by
@@ -592,22 +596,39 @@ static void Capture(ID3D11DeviceContext1* context,const ViewmodelRasterParity& p
     VRPose::SetReloadContentsVisualReady(lifetime,identity,asset->ready);
 }
 static bool Replay(ID3D11DeviceContext1* context,const ReloadMagazineAppearance::Snapshot& appearance,
-    const EyeBindings (&eyes)[2],bool reflected=false){
+    const EyeBindings (&eyes)[2],unsigned eyeCount,bool reflected=false){
     const auto* asset=Find(appearance.lifetime,appearance.asset);
     if(!asset||asset->shell!=appearance.shell||asset->bullet!=appearance.bullet||asset->ready!=ReloadMagazineAppearance::RequiredMask(appearance)
         ||appearance.mask!=ReloadMagazineAppearance::RequiredMask(appearance)||asset->strip!=appearance.strip||asset->bullpup!=appearance.bullpup||asset->beltBox!=appearance.beltBox||asset->vsv!=appearance.vsv||asset->shambler!=appearance.shambler||asset->tikhar!=appearance.tikhar||asset->helsing!=appearance.helsing||asset->hellbreath!=appearance.hellbreath||asset->bigun!=appearance.bigun||asset->flame!=appearance.flame||asset->aksu!=appearance.aksu)return false;
     auto* mutableAsset=last;
+    const unsigned count=eyes[0].instanceCount;
+    if(!count||count>ReloadPouchReserve::MaxCarrierSlots)return false;
     for(unsigned slot=0;slot<((appearance.hellbreath||appearance.flame)?1u:(appearance.helsing||appearance.shambler||appearance.bigun||appearance.tikhar)?2u:appearance.shell?1u:3u);++slot){
-        float instance[16];memcpy(instance,eyes[0].instance,12*sizeof(float));
-        if(appearance.beltBox&&slot==2)MountMultiply(instance,ManualReloadAbzats::BoxBridge(),instance);
-        memcpy(instance+12,appearance.material[slot],4*sizeof(float));
-        EyeBindings partEyes[2]={eyes[0],eyes[1]};for(auto& eye:partEyes){eye.instance=instance;
+        float instances[ReloadPouchReserve::MaxCarrierSlots][16];
+        for(unsigned i=0;i<count;++i){
+            auto& instance=instances[i];
+            memcpy(instance,eyes[0].instance+16*i,12*sizeof(float));
+            if(appearance.beltBox&&slot==2)MountMultiply(instance,ManualReloadAbzats::BoxBridge(),instance);
+            memcpy(instance+12,appearance.material[slot],4*sizeof(float));
+        }
+        EyeBindings partEyes[2]={eyes[0],eyes[1]};for(auto& eye:partEyes){eye.instance=instances[0];
             if(asset->tessellated[slot])eye.dsConstants[1]=eye.vsConstants[1];}
         auto& pass=mutableAsset->parts[slot];
         const bool rigid=appearance.bigun||((appearance.tikhar||appearance.helsing)&&slot==1)
             ||(appearance.beltBox&&slot==2);
-        if((!rigid&&!pass.UploadSharedVSConstant(context,8,appearance.palette[slot],sizeof(appearance.palette[slot])))
-            ||!pass.ReplayStereo(context,partEyes,0,0,slot&&appearance.military?brassColor.Get():nullptr,reflected))return false;
+        if(!rigid){
+            const float* palette=appearance.palette[slot];
+            float sharedPalette[ReloadMagazineAppearance::PaletteFloats];
+            if(count>1){
+                // Native skinning indexes cb8 with InstanceID * sbones_istep.x.
+                // All copies of this weapon part use the same cartridge pose.
+                memcpy(sharedPalette,palette,sizeof(sharedPalette));
+                sharedPalette[0]=0;
+                palette=sharedPalette;
+            }
+            if(!pass.UploadSharedVSConstant(context,8,palette,sizeof(sharedPalette)))return false;
+        }
+        if(!pass.ReplayEyes(context,partEyes,eyeCount,0,0,slot&&appearance.military?brassColor.Get():nullptr,reflected))return false;
     }
     return true;
 }

@@ -31,7 +31,7 @@ struct WeaponNativeSnapshot {
     void* equipment;
     WORD kind,pendingKind;
     BYTE state,pendingState;
-    bool quiet;
+    bool quiet,settled;
 };
 static bool ReadWeaponNative(void* player,WeaponNativeSnapshot* out,const BYTE* nativeBase=nullptr){
     if(!player||!out)return false;
@@ -44,15 +44,16 @@ static bool ReadWeaponNative(void* player,WeaponNativeSnapshot* out,const BYTE* 
         const WORD slot=*(WORD*)(e+0x6A0);
         if(slot<1||slot>3)return false;
         const BYTE* record=e+0x100+(slot-1)*0x1E0;
-        WeaponNativeSnapshot next={e,*(WORD*)record,*(WORD*)(e+0x6B0),record[2],e[0x6B2],true};
-        // Authored inventory restrictions take precedence, including towns.
-        next.quiet=*(WORD*)((BYTE*)player+0x15D2)==0&&*(LONG*)((BYTE*)player+0x15DC)==0
-            &&*(WORD*)(record+0x12)==0&&*(WORD*)(e+0x6C2)==0&&*(void**)(e+0x6E0)==NULL;
+        WeaponNativeSnapshot next={e,*(WORD*)record,*(WORD*)(e+0x6B0),record[2],e[0x6B2],false,false};
+        next.settled=*(LONG*)((BYTE*)player+0x15DC)==0&&*(void**)(e+0x6E0)==NULL;
         BYTE* manager=*(BYTE**)(base+0xD01E50);
         BYTE* menu=manager?*(BYTE**)(manager+8):NULL;
-        next.quiet=next.quiet&&menu&&*(DWORD*)(menu+0x128)==0;
+        next.settled=next.settled&&menu&&*(DWORD*)(menu+0x128)==0;
         for(unsigned i=0x1A;i<=0x21;++i)
-            if(i==0x1A?(record[i]!=0xFF||e[0x6B0+i]!=0xFF):(record[i]!=0||e[0x6B0+i]!=0))next.quiet=false;
+            if(i==0x1A?(record[i]!=0xFF||e[0x6B0+i]!=0xFF):(record[i]!=0||e[0x6B0+i]!=0))next.settled=false;
+        // Holstering and other equipment changes still honor authored restrictions.
+        next.quiet=next.settled&&*(WORD*)((BYTE*)player+0x15D2)==0
+            &&*(WORD*)(record+0x12)==0&&*(WORD*)(e+0x6C2)==0;
         if(e!=*(BYTE**)((BYTE*)player+0xB70)||slot!=*(WORD*)(e+0x6A0))return false;
         *out=next;return true;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}

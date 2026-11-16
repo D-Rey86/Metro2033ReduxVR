@@ -24,7 +24,14 @@ if "static const unsigned char font" in menu or "BeginTwinPass(false)" in menu:
     raise AssertionError("retired 5x7/two-eye scene menu path is still active")
 
 require(POSE, '"metro2033reduxvr.settings_menu"', "menu needs a stable OpenVR overlay key")
-require(POSE, "SetOverlayTransformTrackedDeviceRelative(sMenuOverlay", "menu overlay must be head-relative")
+require(POSE, "UpdateRoomOverlayPlacement(overlay, sMenuOverlay", "menu must use shared room anchoring")
+require(POSE, "UpdateRoomOverlayPlacement(overlay, sVideoOverlay", "cinema must use shared room anchoring")
+placement_start = POSE.index("void UpdateRoomOverlayPlacement")
+placement_end = POSE.index("void HideVideoOverlay", placement_start)
+placement = POSE[placement_start:placement_end]
+require(placement, "if (visible && roomFixed)\n\t\t\treturn;", "a visible anchored screen must stay in place")
+require(placement, "SetOverlayTransformAbsolute(handle, vr::TrackingUniverseStanding", "tracked overlays must be placed in the room")
+require(placement, "SetOverlayTransformTrackedDeviceRelative(handle", "initial placement must work before tracking is available")
 require(POSE, "SetOverlayTexture(sMenuOverlay", "menu texture must be submitted directly to OpenVR")
 
 capture_start = POSE.index("bool CaptureHighResolutionScene")

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+namespace AlternateEyeActors { struct Draw; struct Owner; }
 #if defined(METRO_MANUAL_RELOAD)
 #include "ReloadMagazineAppearance.h"
 #endif
@@ -38,6 +39,7 @@ struct ID3D11Device;
 struct ID3D11DeviceContext;
 struct ID3D11Texture2D;
 struct ID3D11RenderTargetView;
+struct ID3D11ShaderResourceView;
 #if defined(METRO_MANUAL_RELOAD)
 namespace ManualReloadVisual {struct PackedWeaponDraw;}
 namespace ManualReloadHelp {struct Geometry;}
@@ -47,8 +49,11 @@ namespace WorldCollisionNative {struct AttachmentSkin;}
 namespace VRPose {
 #if defined(METRO_MANUAL_RELOAD)
     void SetReloadPouchVisualReady(bool ready);
-    bool GetReloadPouchPose(float mount[12],bool* fresh,float* magazineScale,bool* strip=nullptr,bool* bullpup=nullptr,bool* beltBox=nullptr,bool* vsv=nullptr,bool* tikhar=nullptr,bool* helsing=nullptr,bool* hellbreath=nullptr,bool* flame=nullptr,bool* extended=nullptr);
-bool GetLoosePouchPose(float mount[12],bool* fresh,float* scale,bool* bullet,bool* shambler=nullptr,bool* bigun=nullptr,bool* quad=nullptr);
+    bool GetReloadPouchPose(float mount[12], bool* fresh, float* scale, unsigned& reserve, unsigned& capacity,
+        bool* strip, bool* bullpup, bool* beltBox, bool* vsv, bool* tikhar, bool* helsing, bool* hellbreath,
+        bool* flame, bool* extended);
+bool GetLoosePouchPose(float mount[12], bool* fresh, float* scale, unsigned& reserve,
+    bool* bullet, bool* shambler, bool* bigun, bool* quad);
 bool GetLooseReloadIdentity(std::uint64_t* lifetime,std::uintptr_t* asset,bool* bullet=nullptr,bool* shambler=nullptr,unsigned part=0);
 void SetLooseReloadVisualReady(std::uint64_t lifetime,std::uintptr_t asset,bool ready);
 bool GetLooseCollisionSkin(const void* hud,float skin[27*12],unsigned* count);
@@ -59,7 +64,7 @@ unsigned GetDupletBarrelCollisionSkins(const void* hud,WorldCollisionNative::Att
 unsigned GetDroppedReloadPoses(const float worldToSubmitted[12],float* poses,unsigned first,unsigned capacity,ReloadMagazineAppearance::Snapshot* appearance=nullptr);
 bool GetHeldReloadPose(const float worldToSubmitted[12],float out[12]);
 bool GetReloadHoldingCurls(float out[5]);
-bool GetReloadContentsSnapshot(bool held,ReloadMagazineAppearance::Snapshot* out);
+bool GetReloadContentsSnapshot(bool held,ReloadMagazineAppearance::Snapshot* out,unsigned pouchAmount=0);
 void SetReloadExtendedVisualReady(bool ready);
 bool SetReloadExtendedPoses(const ReloadMagazineAppearance::ExtendedPoses* poses);
 bool SetReloadFreshPoses(const ReloadMagazineAppearance::FreshPoses* poses);
@@ -79,7 +84,7 @@ bool GetReloadContentsIdentity(unsigned slot,std::uint64_t* lifetime,std::uintpt
 void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,unsigned mask);
 #endif
 #if defined(METRO_PHYSICAL_THROWABLES)
-    bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out,bool includeReloadOnly=false);
+    bool GetPhysicalThrowableHand(bool right,PhysicalThrowables::HandFrame* out);
     void PublishLighterIgnitionQuad(const float eyeQuad[4][3],unsigned variant);
     void SetThrowableHandProfilesReady(bool left,unsigned readyMask);
     bool GetThrowableHoldingProfile(bool left,unsigned* item);
@@ -145,14 +150,23 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	// OpenVR isn't initialised or the compositor is unavailable, so
 	// flat-screen play is completely unaffected. See Notes/11.
 	void SubmitFrameToCompositor(IDXGISwapChain *swapChain, ID3D11Device *device, ID3D11DeviceContext *context);
-	// Converts Metro's completed two-slice sRGB scene target into independent
-	// high-resolution UNORM eye textures without touching the game backbuffer.
+	bool CanRenderAlternateEye();
+	unsigned PrimaryRenderEye();
+	void ShareAlternateEyeGameCamera(float position[3], float rotation[9]);
+	bool GetAlternateEyeActorPairFrame(unsigned *firstFrame);
+	bool FindAlternateEyeActorOwner(const void *caller, const void *returnSlot,
+		const AlternateEyeActors::Draw &draw, AlternateEyeActors::Owner *owner);
+	bool IsRedundantScriptedHandDraw(const void *caller, const void *returnSlot,
+		const AlternateEyeActors::Draw &draw);
+	bool NativeScriptedReplacementCameraActive();
+	void ResetStereoSubmissionHistory();
+	// Converts Metro's completed sRGB scene into independent high-resolution
+	// eye textures without touching the game backbuffer.
 	bool CaptureHighResolutionScene(ID3D11Texture2D *sceneTexture,
-		ID3D11DeviceContext *context, unsigned frame);
-	// These outputs are registered in StereoTwin; invalidate them whenever
-	// its resource/view records are reset, even if the D3D device survives.
-	void InvalidateHighResolutionScene();
-	bool GetHighResolutionOverlayTarget(ID3D11RenderTargetView **leftView,
+		ID3D11ShaderResourceView *sceneView, ID3D11DeviceContext *context,
+		unsigned frame);
+	void InvalidateHighResolutionScene(bool deviceReplaced);
+	bool GetHighResolutionOverlayTarget(ID3D11RenderTargetView **view,
 		unsigned *width, unsigned *height);
 	// Returns the valid per-eye dimensions requested by the active OpenVR
 	// runtime. These are the final submission dimensions, not Metro's internal
@@ -464,6 +478,7 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	// frustum/portal visibility for the next frame. The rendered projection is
 	// still replaced with the real HMD projection in HackerContext.
 	void ForceWideCullingFov();
+	void PublishLightDepthCamera(const float viewProjection[16], unsigned width, unsigned height);
 	// The engine's own camera position in world space, read straight from the
 	// camera object found in Notes/14. Used to tell player-attached geometry
 	// from world geometry: only the latter moves in view space when this does.
@@ -538,6 +553,7 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 	bool IsChargerAttachmentPreviewEnabled();
 	bool GetPersistentChargerAttachment(float out[12], bool nativeOut);
+	bool IsChargerHeldInDominantHand();
 	void ResetPersistentChargerAttachment();
 	void ResetEquipmentBodyFrame();
 	bool WantsChargerHandleContactHand();
@@ -564,6 +580,7 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	void SetHealingVisualReady(bool ready);
 	void SetLighterVisualReady(bool ready);
 	bool GetLighterVisualTransform(float out[12]);
+	bool IsLighterHeldInDominantHand();
 	void PublishHealingRightHand(const float parent[12],const float* palette,unsigned floats);
 #if defined(METRO_SHARED_BODY_GRAB)
     void PublishHealingLeftHand(const float* palette,unsigned floats,bool lateVisible);
@@ -630,6 +647,7 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	bool NativeScriptedViewmodelActive();
 	bool NativeScriptedHandAssemblyActive();
 	bool NativeScriptedSeparateHandsActive();
+	bool NativeTrolleyBoardingHandsActive();
 	bool NativeUnarmedControllerHands();
 #if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
     bool MountedTurretControllerHandsActive();

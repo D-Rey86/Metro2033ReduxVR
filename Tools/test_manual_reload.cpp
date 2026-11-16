@@ -1,4 +1,5 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/ManualReload.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/ReloadPouchReserve.h"
 #include <cassert>
 #include <cstdio>
 using namespace ManualReload;
@@ -12,6 +13,37 @@ static void Remove(Session& s){
 }
 int main(){
     const auto owner=OwnerOne();
+    { // Pouch contents follow physical ownership until the native debit.
+        using namespace ReloadPouchReserve;
+        Session s;assert(s.Observe(owner,Rounds(20,1,76)));
+        Remove(s);
+        auto ammo=s.NativeAmmo();
+        assert(Available(ammo,ammo.StockFor(0),s,owner)==76);
+        assert(s.Stow()&&s.PickUpFresh());
+        assert(Available(ammo,ammo.StockFor(0),s,owner)==66);
+        assert(s.BeginInsertion()&&s.FinishInsertion());
+        assert(Available(ammo,ammo.StockFor(0),s,owner)==66);
+        assert(Available(ammo,{8,17},s,owner)==17);
+        const auto after=Rounds(30,1,66);
+        assert(s.Acknowledge(NativeAck(s,ammo,after)));
+        assert(Available(after,after.StockFor(0),s,owner)==66);
+        const auto packed=Split(66,30);
+        assert(packed.full==2&&packed.partial==6&&Split(66,1).full==66&&Split(0,30).full==0);
+        const auto magazines=Arrange(.028f,.125f,.189f,1,false);
+        const auto shells=Arrange(.03113f,.03113f,.07288f,1,true);
+        assert(magazines.Slots()==5&&shells.Slots()==21);
+        for(const auto& carrier:{magazines,shells}){
+            assert(carrier.Slots()<=MaxCarrierSlots);
+            for(unsigned i=0;i<carrier.Slots();++i){
+                float x,y,z;carrier.Slot(i,x,y,z);
+                assert(std::abs(x)<=carrier.spacing*(carrier.columns-1)*.5f&&y<=0&&z>=0);
+                for(unsigned j=0;j<i;++j){
+                    float otherX,otherY,otherZ;carrier.Slot(j,otherX,otherY,otherZ);
+                    assert(x!=otherX||y!=otherY||z!=otherZ);
+                }
+            }
+        }
+    }
     { // A pending transaction cannot follow a replacement owner or view.
         for(unsigned member=0;member<9;++member){
             auto stale=owner;
@@ -119,5 +151,25 @@ int main(){
         auto bad=Rounds(5,0,0);bad.cycleWhenEmpty=false;bad.selectable=true;bad.alternate={8,19};
         assert(!s.Acknowledge(NativeAck(s,military,bad))&&s.NativeAmmo().type==3);
     }
-    std::puts("PASS: reload native acknowledgements, per-pool conservation, empty cycling, stow, stale-owner rejection and one-time command claims");
+    { // Practice magazines use native unlimited stock and retain a live chamber.
+        auto loaded=Rounds(23,1,30);loaded.stock=owner.weapon;loaded.unlimited=true;
+        auto removed=loaded;removed.magazine=0;
+        Session s;assert(s.Observe(owner,loaded)&&s.BeginExtraction(false)&&s.FinishExtraction());
+        assert(s.Acknowledge(NativeAck(s,loaded,removed))&&s.Carried().amount==23);
+        assert(s.Stow()&&s.PickUpFresh()&&s.Carried().amount==30);
+        assert(s.BeginInsertion()&&s.FinishInsertion()&&s.State()==Phase::AwaitLoad);
+        auto filled=loaded;filled.magazine=29;
+        assert(s.Acknowledge(NativeAck(s,removed,filled))&&s.NativeAmmo().reserve==30);
+
+        auto empty=removed;empty.chamber=0;
+        assert(s.Observe(owner,empty)&&s.RestoreEmptyMagazine()&&s.PickUpFresh());
+        assert(s.BeginInsertion()&&s.FinishInsertion()&&s.State()==Phase::NeedsCycle);
+        assert(s.FinishCycle()&&s.Acknowledge(NativeAck(s,empty,filled)));
+
+        assert(s.BeginExtraction(false)&&s.FinishExtraction());
+        const auto late=NativeAck(s,filled,removed);
+        auto finite=filled;finite.unlimited=false;
+        assert(s.Observe(owner,finite)&&!s.Acknowledge(late)&&!s.Busy());
+    }
+    std::puts("PASS: reload acknowledgements, finite and unlimited stock, cycling, stow, stale-owner rejection and one-time command claims");
 }

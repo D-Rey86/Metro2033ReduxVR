@@ -46,9 +46,15 @@ static_assert(sizeof(Buffer)==96&&offsetof(Buffer,block)==8&&offsetof(Buffer,has
 
 using ShapeFlags = std::uint8_t* (*)(const void*,std::uint8_t*);
 using ShapeFilter = FilterData* (*)(const void*,FilterData*);
-using CharacterOwner = bool (*)(const void*);
+using ControllerReferenceFn = const void* (*)(const void*);
 using BodyReferenceFn = const void* (*)(const void*,const void*);
 using CharacterReferenceFn = bool (*)(const void*,const void*);
+using CharacterHostilityFn = bool (*)(const void*,const void*);
+
+inline bool HostileFactions(std::uint8_t player,std::uint8_t target) {
+    return player&&target&&(player!=target||player==5);
+}
+
 struct Filter {
     const void* const* vtable;
     void* controller=nullptr;
@@ -56,17 +62,23 @@ struct Filter {
     const void* controllerVtable=nullptr;
     ShapeFlags shapeFlags=nullptr;
     ShapeFilter shapeFilter=nullptr;
-    CharacterOwner characterOwner=nullptr;
+    ControllerReferenceFn controllerReference=nullptr;
     const void* playerReference=nullptr;
     const void* bodyVtable=nullptr;
     BodyReferenceFn bodyReference=nullptr;
     CharacterReferenceFn characterReference=nullptr;
+    CharacterHostilityFn characterHostility=nullptr;
+    const void* restrictorVtable=nullptr;
     // Optional manipulation exception, qualified by the adapter against a
     // retained native body reference and this hand's raw handle contact.
     bool (*manipulation)(const void*,unsigned)=nullptr;
     unsigned manipulationRole=~0u;
-    bool blade=false,knifeRig=false,faulted=false;
+    bool blade=false,knifeRig=false,gunRig=false,faulted=false;
     Filter() : vtable(Table()) {}
+    bool IgnoresCharacter(const void* reference) const {
+        return reference&&(blade||knifeRig||
+            (gunRig&&characterHostility&&characterHostility(playerReference,reference)));
+    }
     static int Pre(Filter* self,const void*,const void* shape,const void*,std::uint16_t*) {
         if(!shape||!self->shapeFlags||!self->shapeFilter){self->faulted=true;return 0;}
         const auto table=*static_cast<const void* const* const*>(shape);
@@ -81,27 +93,31 @@ struct Filter {
         if(!(flags&1)||(flags&4))return 0;
         const void* owner=*reinterpret_cast<const void* const*>(static_cast<const std::uint8_t*>(shape)+16);
         if(shape==self->playerShape||(self->controller&&owner==self->controller))return 0;
+        // Metro marks solid cform_restrictor shapes as category 10 with bit
+        // 7 set. They limit character movement through otherwise open space.
+        // Exclude them only from the tracked rig's scene queries.
+        if(owner&&self->restrictorVtable&&*static_cast<const void* const*>(owner)==self->restrictorVtable){
+            FilterData data;
+            if(self->shapeFilter(shape,&data)!=&data){self->faulted=true;return 0;}
+            if((data.words[0]&0x9f)==0x8a)return 0;
+        }
         // Native animated body parts have separate shapes/userData from the
         // character controller. Exclude only the concrete body-part type whose
         // managed actor reference is the current local player's reference.
         const auto body=self->bodyReference?self->bodyReference(owner,self->bodyVtable):nullptr;
         if(body&&body==self->playerReference)return 0;
         if(body&&self->manipulation&&self->manipulation(body,self->manipulationRole))return 0;
-        // The complete knife-holding rig must pass NPCs: a hand/grip blocker
-        // otherwise holds back the shared parent and prevents blade entry.
-        // Free hands and guns retain ordinary character collision.
-        // A concrete body-part type alone does not identify a character: its
-        // managed actor must round-trip to a native character controller.
-        if((self->blade||self->knifeRig)&&body&&self->characterReference
-            &&self->characterReference(body,self->controllerVtable))return 0;
-        if((self->blade||self->knifeRig)&&owner&&self->controllerVtable){
-            FilterData data;
-            if(self->shapeFilter(shape,&data)!=&data){self->faulted=true;return 0;}
-            // Metro's category-6 physical controller owns its shape through
-            // userData. Require its concrete engine type as well as the group;
-            // ordinary dynamic props must never become an NPC exception.
-            if((data.words[0]&31)==6&&*static_cast<const void* const*>(owner)==self->controllerVtable
-                &&self->characterOwner&&self->characterOwner(owner))return 0;
+        // Both the controller capsule and the animated body parts can block
+        // the shared grip. Resolve their managed actor before applying a rig policy.
+        if(self->blade||self->knifeRig||self->gunRig){
+            if(body&&self->characterReference&&self->characterReference(body,self->controllerVtable)
+                &&self->IgnoresCharacter(body))return 0;
+            if(owner&&self->controllerVtable&&self->controllerReference
+                &&*static_cast<const void* const*>(owner)==self->controllerVtable){
+                FilterData data;
+                if(self->shapeFilter(shape,&data)!=&data){self->faulted=true;return 0;}
+                if((data.words[0]&31)==6&&self->IgnoresCharacter(self->controllerReference(owner)))return 0;
+            }
         }
         return 2; // Closest blocking solid; no touch collection or actor mutation.
     }

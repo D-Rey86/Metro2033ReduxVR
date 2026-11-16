@@ -17,24 +17,36 @@ static PhysicalThrowables::Context context(){
     return c;
 }
 int main(){
-    { // Captured native materials share VS/layout/pass; only lighter effects
-      // may take its pivot. The held wick and world smoke must fall through.
-        struct Draw {std::uint64_t ps;float material[12];bool lighter;};
+    { // Flame materials identify the lighter. Smoke also needs emitter ownership.
+        struct Draw {std::uint64_t ps;float material[12];bool lighter;bool smoke=false;};
         const Draw draws[]={
             {0x252FCE3C8790BFBCull,{.125f,1.f/3,8,18,1,.5f,1,0,0,0,0,0},true},
             {0xFB0FCA1B2C641F6Eull,{.125f,.5f,8,16,0,1,0,0,0,0,0,0},true},
             {0xFB0FCA1B2C641F6Eull,{.25f,.5f,4,6,0,1,1,0,0,0,0,0},true},
             {0x252FCE3C8790BFBCull,{.25f,.25f,4,16,1,2,1,0,0,.03f,0,0},false},
-            {0xC7170B0AB238E3ECull,{.5f,1.f/3,2,6,0,1,1,0,.1f,.1f,0,0},false},
-            {0xFB0FCA1B2C641F6Eull,{.5f,1.f/3,2,6,0,.15f,1,0,.1f,.1f,0,0},false},
+            {0xC7170B0AB238E3ECull,{.5f,1.f/3,2,6,0,1,1,0,.1f,.1f,0,0},false,true},
+            {0xFB0FCA1B2C641F6Eull,{.5f,1.f/3,2,6,0,.15f,1,0,.1f,.1f,0,0},false,true},
             {0x252FCE3C8790BFBCull,{.25f,.5f,4,6,1,1,1,0,0,0,0,0},false}
         };
         for(const auto& draw:draws)for(float t:{0.f,.5f,1.f}){
             float cb[28]={};cb[3]=100;cb[7]=t;std::memcpy(cb+12,draw.material,sizeof(draw.material));
             check(LighterFlameGeometry::RenderProfile(cb,draw.ps)==draw.lighter);
+            check(LighterFlameGeometry::SmokeProfile(cb,draw.ps)==draw.smoke);
             check(!LighterFlameGeometry::RenderProfile(cb,0));
             cb[3]=0;check(!LighterFlameGeometry::RenderProfile(cb,draw.ps));
+            check(!LighterFlameGeometry::SmokeProfile(cb,draw.ps));
         }
+    }
+    {
+        const float view[12]={0,0,1,250,0,1,0,12,-1,0,0,725};
+        const float correction[12]={0,-1,0,.03f,1,0,0,-.02f,0,0,1,.01f};
+        const float lighter[12]={0,-1,0,.25f,1,0,0,-.12f,0,0,1,.60f};
+        float world[12]={1,0,0,724.39f,0,1,0,-11.8985f,0,0,1,-249.85f};
+        check(LighterFlameGeometry::MatchesSmokeEmitter(world,view,correction,lighter));
+        world[11]+=.02f;
+        check(!LighterFlameGeometry::MatchesSmokeEmitter(world,view,correction,lighter));
+        const float fuseChart[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+        check(!LighterFlameGeometry::MatchesSmokeEmitter(fuseChart,view,correction,lighter));
     }
     for(unsigned item=1;item<4;++item){Contact contact;auto id=identity(item);
         check(!contact.Update(false,id));check(contact.Update(true,id));

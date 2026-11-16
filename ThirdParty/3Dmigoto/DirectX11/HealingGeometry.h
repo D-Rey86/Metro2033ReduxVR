@@ -1,6 +1,8 @@
 #pragma once
 #include "EquipmentBodyFrame.h"
 #include "NativeVisualMount.h"
+#include "PrologueHandContact.h"
+#include <array>
 namespace HealingVisual {
 constexpr float Scale=2.f;
 // UX layout in the existing inferred body frame. Units are metres.
@@ -20,6 +22,18 @@ inline const float* ModelFromGrip(){
     static const float m[12]={-0.184848984f,0.438388807f,-0.879571547f,0.155633005f-.879571547f*clearance,
         0.803772754f,-0.447547927f,-0.391982415f,-0.115690457f-.391982415f*clearance,
         -0.565491126f,-0.779433196f,-0.269636199f,0.647530201f-.269636199f*clearance};return m;
+}
+inline const float* ModelFromGripForHand(bool prologue)
+{
+    if (!prologue)
+        return ModelFromGrip();
+    static const auto grip = [] {
+        std::array<float, 12> result{};
+        NativeVisualReplay::MountMultiply(PrologueHandContact::ModelFromNormalPalm(),
+            ModelFromGrip(), result.data());
+        return result;
+    }();
+    return grip.data();
 }
 // Reverse the whole held syringe around its existing grip centre. The native
 // needle is mount +Y; a half-turn about mount +X reverses it without mirroring

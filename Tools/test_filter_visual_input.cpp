@@ -25,7 +25,7 @@ static bool GetEquipmentSnapshot(EquipmentSnapshot& s){s=sample;return true;}
 static float TrackingWorldScale(){return 1;}
 static bool IsLeftHandNearWeapon(){return false;}
 static bool UpdateNativeFilterGesture(bool){return false;}
-struct HandContactDescriptor{bool prologue=false;bool valid=true;unsigned frame=1,recenter=1,device=1;unsigned long long epoch=1;float controllerFromModel[12]={};};
+struct HandContactDescriptor{bool prologue=false;bool valid=true;unsigned frame=1,recenter=1,device=1;unsigned long long epoch=1;float controllerFromModel[12]={};float eyeOffset[3]={};};
 static HandContactDescriptor sRenderedContact;
 static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
 static unsigned sChargerInputLeftIndex=1,sHealingInputRightIndex=2,sGasMaskVisualFrame=1;

@@ -55,10 +55,10 @@ static int FindThrowablePickupUncached(const EquipmentSnapshot& snapshot,unsigne
     if(hand){if(!SharedRightHandBox(snapshot,box,half))return -1;}
     else{
         AcquireSRWLockShared(&sRenderedContactLock);left=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
-        if(!left.valid||left.prologue||snapshot.frame-left.frame>1||left.epoch!=snapshot.body.epoch
+        if(!left.valid||snapshot.frame-left.frame>1||left.epoch!=snapshot.body.epoch
             ||left.recenter!=snapshot.recenter||left.device!=sChargerInputLeftIndex
             ||!TrackingItemToHead(snapshot.head,snapshot.left,scale,controller))return -1;
-        half=ChargerHandleGrab::ContactHalfSize();
+        half=ChargerHandleGrab::ContactHalfSize(left.prologue);
     }
     const unsigned ready=unsigned(InterlockedCompareExchange(&sThrowableProfilesReady[hand],0,0));
     int best=-1;float nearest=1e9f;
@@ -69,7 +69,7 @@ static int FindThrowablePickupUncached(const EquipmentSnapshot& snapshot,unsigne
         if(hand){float inverse[12];if(!MountInverse(item,inverse))continue;
             MountMultiply(inverse,box,relative);for(float& value:relative)value*=scale;}
         else{float mount[12];if(!TrackingItemToHead(snapshot.head,item,scale,mount)
-            ||!ChargerHandleGrab::ContactInHandle(controller,left.controllerFromModel,mount,G->vrEyeOffsetView[0],relative))continue;}
+            ||!ChargerHandleGrab::ContactInHandle(controller,left.controllerFromModel,mount,left.eyeOffset,relative,left.prologue))continue;}
         if(!EquipmentGrabHit(EquipmentLayout::Knife+i,relative,half))continue;
         // Native grenade meshes have different authored origins. Rank actual
         // contacted bodies rather than unrelated mount translations.
@@ -132,7 +132,7 @@ static bool ThrowableWinsSyringeContact(const EquipmentSnapshot& snapshot,unsign
         float controller[12],mount[12];
         if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller)
             ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
-            ||!ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,G->vrEyeOffsetView[0],relative,contact.prologue))return false;
+            ||!ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue))return false;
     }
     const float syringeDistance=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
     return throwableDistance<syringeDistance;
@@ -183,7 +183,7 @@ static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,
             ||(sHeadAimedThrowInteraction.Owner()==int(h)&&!hand.grip)))hand.contact=FindThrowablePickup(snapshot,h,stock);
     }
     if(LighterTouchesHeldFuse(c,haveFuseHand?&fuseHand:nullptr,have?snapshot.frame:G->frame_no))
-        c.hands[1].ignition=true;
+        c.hands[sHeadAimedThrowInteraction.Owner()].ignition=true;
     const auto event=sHeadAimedThrowInteraction.Update(c);
 #if defined(METRO_IK_DIAGNOSTICS)
     if(event.action==Action::Cancel){

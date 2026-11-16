@@ -1,10 +1,73 @@
-// Included inside VRPose. Bounded native reads are shared once per render frame;
-// no hooks, scans, allocations, input injection, or release diagnostics.
+// Included inside VRPose. Bounded native reads are shared once per render frame.
+using NativeReparentEntity = void *(__fastcall *)(BYTE *, void *, void *, const BYTE *);
+static NativeReparentEntity sNativeReparentEntity = nullptr;
+static PVOID volatile sTrolleyBoardingPlayer = nullptr;
+static volatile LONG sTrolleyBoardingDetachFrame = -1;
+
+template<size_t N>
+static bool NativeEntityNameEquals(const BYTE *name, const char (&expected)[N])
+{
+    return name && *reinterpret_cast<const DWORD *>(name + 0xC) == N - 1
+        && memcmp(name + 0x14, expected, N - 1) == 0;
+}
+
+static void * __fastcall ObserveNativeTrolleyBoardingHands(BYTE *child,
+    void *result, void *parentRef, const BYTE *flags)
+{
+    void *nativeResult = sNativeReparentEntity(child, result, parentRef, flags);
+    __try {
+        const BYTE *base = sNativeCameraOwnershipBase;
+        if (!child || *reinterpret_cast<const BYTE **>(child) != base + 0xA175B0
+            || !NativeEntityNameEquals(*reinterpret_cast<const BYTE **>(child + 0x1B0),
+                "players_hands_0012"))
+            return nativeResult;
+        const BYTE *visual = *reinterpret_cast<const BYTE **>(child + 0x100);
+        if (!visual || !NativeEntityNameEquals(*reinterpret_cast<const BYTE *const *>(visual + 0x70),
+                "dynamic\\hud\\hand\\stealth_suit_cs"))
+            return nativeResult;
+
+        // Read the parent published by the native attachment operation. The
+        // managed reference points at the entity's embedded payload (+0xA0).
+        const BYTE *const *ref = *reinterpret_cast<const BYTE *const **>(child + 0x118);
+        const BYTE *parent = ref && *ref ? *ref - 0xA0 : nullptr;
+        void *player = nullptr;
+        if (parent && *reinterpret_cast<const BYTE *const *>(parent) == base + 0xA1B030
+            && NativeEntityNameEquals(*reinterpret_cast<const BYTE *const *>(parent + 0x1B0),
+                "actor_drezina")
+            && ResolveMetroPlayer(&player) && player) {
+            InterlockedExchange(&sTrolleyBoardingDetachFrame, -1);
+            InterlockedExchangePointer(&sTrolleyBoardingPlayer, player);
+        } else if (G && InterlockedCompareExchangePointer(&sTrolleyBoardingPlayer, nullptr, nullptr)) {
+            // The backend can still draw the queued world hands one frame
+            // after the native detach. Later reparent operations must not
+            // extend this render handoff.
+            InterlockedCompareExchange(&sTrolleyBoardingDetachFrame, LONG(G->frame_no), -1);
+        }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {}
+    return nativeResult;
+}
+
+static void InstallNativeTrolleyBoardingHandsObserver(BYTE *base)
+{
+    static const BYTE signature[] = {
+        0x40,0x53,0x55,0x56,0x57,0x41,0x54,0x41,0x57,0x48,0x83,0xEC,0x38
+    };
+    BYTE *reparent = base + 0x6B1040;
+    if (memcmp(reparent, signature, sizeof(signature)) != 0)
+        return;
+    SIZE_T hookId = 0;
+    cHookMgr.Hook(&hookId, reinterpret_cast<LPVOID *>(&sNativeReparentEntity),
+        reparent, ObserveNativeTrolleyBoardingHands);
+}
+
 struct NativeScriptedAssemblySnapshot {
     bool hands;
     bool forcedLook;
     bool scriptedCamera;
     bool unarmedControllerHands;
+    bool trolleyBoardingHands;
+    bool scriptedCameraState;
 };
 
 static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
@@ -28,6 +91,7 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
         lastPlayer = NULL;
         quietFrames = 0;
         cached = next;
+        InterlockedExchangePointer(&sTrolleyBoardingPlayer, nullptr);
         return cached;
     }
     if (lastPlayer != player) {
@@ -93,23 +157,23 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
         next = NativeScriptedAssemblySnapshot();
         weaponRestrictionWithoutTarget = false;
     }
-    next.scriptedCamera = ReadNativeScriptedCameraState(player);
+    next.scriptedCameraState = ReadNativeScriptedCameraState(player);
     // Match the existing three-frame ownership handoff without carrying it into
     // another player/level. Camera release remains in the existing camera latch.
     if (next.hands)
         quietFrames = 0;
     else if (cached.hands && ++quietFrames < 3)
         next.hands = true;
-    next.scriptedCamera = next.scriptedCamera
+    next.scriptedCamera = next.scriptedCameraState
         || NativeScriptedAssembly::OwnsPerformanceCamera(next.hands,
             InterlockedCompareExchange(&sObservedNativePerformanceCamera, 0, 0) != 0);
 #if defined(METRO_WEAPON_HOLSTER)
     // Hunter, Chase and Black Station can retain an inventory restriction
     // after the authored hand effect has gone. An empty primary and only
-    // the measured idle effects let the controller render the free hands.
-    const LONG idleEffects = InterlockedCompareExchange(&sIdleHandEffectsFrame, 0, 0);
+    // the measured idle/footstep effects let the controller render the free hands.
+    const LONG controllerEffects = InterlockedCompareExchange(&sControllerHandEffectsFrame, 0, 0);
     if (weaponRestrictionWithoutTarget && !next.forcedLook && !next.scriptedCamera
-        && idleEffects != -1 && G->frame_no - unsigned(idleEffects) <= 2
+        && controllerEffects != -1 && G->frame_no - unsigned(controllerEffects) <= 2
         && !VRMenu::GetSettings().gamepadMode) {
         WeaponNativeSnapshot weapon = {};
         EquipmentSnapshot equipment = {};
@@ -120,6 +184,12 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
             && GetEquipmentSnapshot(equipment, 1) && (equipment.leftValid || equipment.rightValid);
     }
 #endif
+    if (next.hands && InterlockedCompareExchangePointer(&sTrolleyBoardingPlayer, nullptr, nullptr) == player) {
+        const LONG detached = InterlockedCompareExchange(&sTrolleyBoardingDetachFrame, 0, 0);
+        next.trolleyBoardingHands = detached == -1 || G->frame_no - unsigned(detached) <= 1;
+        if (!next.trolleyBoardingHands)
+            InterlockedCompareExchangePointer(&sTrolleyBoardingPlayer, nullptr, player);
+    }
     cached = next;
     return cached;
 }
@@ -140,4 +210,14 @@ bool NativeScriptedSeparateHandsActive()
     const LONG trackFrame = sNativeSeparateHandsFrame;
     return G && trackFrame != -1 && G->frame_no - unsigned(trackFrame) <= 1
         && NativeScriptedHandAssemblyActive();
+}
+
+bool NativeTrolleyBoardingHandsActive()
+{
+    return ReadNativeScriptedAssembly().trolleyBoardingHands;
+}
+
+bool NativeScriptedReplacementCameraActive()
+{
+    return ReadNativeScriptedAssembly().scriptedCameraState;
 }

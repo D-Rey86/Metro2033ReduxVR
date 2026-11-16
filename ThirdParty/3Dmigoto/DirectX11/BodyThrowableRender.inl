@@ -12,8 +12,13 @@
     static float throwableParent[8][12];
 #if defined(METRO_MANUAL_RELOAD)
     static std::unique_ptr<CachedHealing> reloadPouch,reloadMagazine,reloadExtendedMagazine;
-    static bool pouchValid=false,pouchFresh=false,pouchStrip=false,pouchBullpup=false,pouchBeltBox=false,pouchVSV=false,pouchTikhar=false,pouchHelsing=false,pouchHellbreath=false,pouchFlame=false,pouchExtended=false,pouchShell=false,pouchBullet=false,pouchShambler=false,pouchBigun=false,pouchQuad=false,attemptedPouch=false;
-    static float pouchParent[12],pouchMagazineParent[12];
+    static bool pouchValid=false,pouchFresh=false,pouchStrip=false,pouchBullpup=false,pouchBeltBox=false,pouchVSV=false,pouchTikhar=false,pouchHelsing=false,pouchHellbreath=false,pouchFlame=false,pouchExtended=false,pouchShell=false,pouchBullet=false,pouchShambler=false,pouchBigun=false,attemptedPouch=false;
+    static float pouchMountParent[12],pouchUnitLocal[12],pouchUnitLow[3],pouchUnitHigh[3];
+    static unsigned pouchReserve=0,pouchCapacity=0;
+    static float pouchInstances[ReloadPouchReserve::MaxCarrierSlots][16];
+    static float sleeveInstances[ReloadPouchReserve::MaxCarrierSlots+1][16];
+    static ReloadPouchReserve::Carrier pouchCarrier;
+    static float pouchModelScale=1;
 #endif
 #if defined(METRO_PHYSICAL_THROWABLES)
     static bool heldThrowableValid=false,heldThrowablePrepared=false;static unsigned heldThrowableItem=0;
@@ -70,9 +75,10 @@
             &&BuildVisualChargerPath(L"cached-native-charger\\shaders",shaders)
             &&BuildVisualChargerPath(L"cached-native-charger\\pipeline",recipes)){
             pouchResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,
-                ReloadPouchGeometry::VertexCount,ReloadPouchGeometry::IndexCount,reloadPouch);
+                ReloadPouchGeometry::VertexCount,ReloadPouchGeometry::IndexCount,reloadPouch,false,ARRAYSIZE(sleeveInstances));
             if(SUCCEEDED(pouchResult)&&BuildVisualChargerPath(L"manual-reload\\magazine",geometry))
-                pouchResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,676,2184,reloadMagazine);
+                pouchResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,676,2184,
+                    reloadMagazine,false,ReloadPouchReserve::MaxCarrierSlots);
             if(SUCCEEDED(pouchResult)&&BuildVisualChargerPath(L"manual-reload\\contents\\spring-indices.bin",geometry)
                 &&BuildVisualChargerPath(L"manual-reload\\contents\\fresh-poses.bin",fresh))
                 pouchResult=ReloadContentsReplay::Initialize(device.Get(),geometry,fresh);
@@ -124,7 +130,8 @@
             &&BuildVisualChargerPath(L"cached-native-charger\\shaders",shaders)
             &&BuildVisualChargerPath(L"cached-native-charger\\pipeline",recipes))
             extendedResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,
-                ManualReloadExtendedKalash::VertexCount,ManualReloadExtendedKalash::IndexCount,reloadExtendedMagazine);
+                ManualReloadExtendedKalash::VertexCount,ManualReloadExtendedKalash::IndexCount,
+                reloadExtendedMagazine,false,ReloadPouchReserve::MaxCarrierSlots);
         if(SUCCEEDED(extendedResult)&&BuildVisualChargerPath(L"manual-reload\\kalash-extended\\fresh-poses.bin",fresh))
             extendedResult=ReloadContentsReplay::LoadExtendedPoses(fresh);
         VRPose::SetReloadExtendedVisualReady(SUCCEEDED(extendedResult));
@@ -137,45 +144,48 @@
         throwableArmRevision=armRevision;
 #if defined(METRO_MANUAL_RELOAD)
         float pouchMount[12],magazineScale=1;const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
-        pouchShell=VRPose::GetLoosePouchPose(pouchMount,&pouchFresh,&magazineScale,&pouchBullet,&pouchShambler,&pouchBigun,&pouchQuad);
+        pouchReserve=0;pouchCapacity=1;
+        pouchShell=VRPose::GetLoosePouchPose(pouchMount,&pouchFresh,&magazineScale,pouchReserve,
+            &pouchBullet,&pouchShambler,&pouchBigun,nullptr);
+        if(pouchShell){
+            pouchStrip=pouchBullpup=pouchBeltBox=pouchVSV=pouchTikhar=pouchHelsing=false;
+            pouchHellbreath=pouchFlame=pouchExtended=false;
+        }else pouchBullet=pouchShambler=pouchBigun=false;
         pouchValid=reloadPouch&&reloadMagazine&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid
-            &&G->vrStereoParamsValid&&(pouchShell||VRPose::GetReloadPouchPose(pouchMount,&pouchFresh,&magazineScale,&pouchStrip,&pouchBullpup,&pouchBeltBox,&pouchVSV,&pouchTikhar,&pouchHelsing,&pouchHellbreath,&pouchFlame,&pouchExtended))
-            &&ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],identity,pouchParent);
-        if(pouchValid&&pouchExtended&&!pouchShell){float canvas[12];ReloadPouchGeometry::ExtendedCanvas(magazineScale,canvas);
-            pouchValid=reloadExtendedMagazine&&ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],canvas,pouchParent);}
-        if(pouchValid&&pouchShell&&pouchQuad){float canvas[12];ReloadPouchGeometry::DupletQuadCanvas(magazineScale,canvas);
-            pouchValid=ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],canvas,pouchParent);}
-        if(pouchValid&&pouchHelsing&&!pouchShell){float canvas[12];ReloadPouchGeometry::HelsingCanvas(magazineScale,canvas);
-            pouchValid=ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],canvas,pouchParent);}
-        if(pouchValid&&pouchFlame&&!pouchShell){float canvas[12];ReloadPouchGeometry::FlameCanvas(magazineScale,canvas);
-            pouchValid=ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],canvas,pouchParent);}
-        if(pouchValid&&pouchHellbreath&&!pouchShell){float canvas[12];ReloadPouchGeometry::HellbreathCanvas(magazineScale,canvas);
-            pouchValid=ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],canvas,pouchParent);}
-        if(pouchValid&&pouchTikhar&&!pouchShell){float canvas[12];ReloadPouchGeometry::TikharCanvas(magazineScale,canvas);
-            pouchValid=ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],canvas,pouchParent);}
-        if(pouchValid&&pouchVSV&&!pouchShell){
-            float canvas[12];ReloadPouchGeometry::VSVCanvas(magazineScale,canvas);
-            pouchValid=ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],canvas,pouchParent);
+            &&G->vrStereoParamsValid&&(pouchShell||VRPose::GetReloadPouchPose(pouchMount,&pouchFresh,&magazineScale,
+                pouchReserve,pouchCapacity,&pouchStrip,&pouchBullpup,&pouchBeltBox,&pouchVSV,&pouchTikhar,&pouchHelsing,
+                &pouchHellbreath,&pouchFlame,&pouchExtended))
+            &&(!pouchExtended||reloadExtendedMagazine)
+            &&ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],identity,pouchMountParent);
+        if(pouchValid){
+            pouchModelScale=magazineScale;
+            float bounds[12];
+            if(pouchShell){
+                // A quad reload may pick up a bundle, but each reserve
+                // cartridge has its own loop. The belt shows brass first.
+                ReloadPouchGeometry::CarrierRound(magazineScale,pouchBullet,pouchShambler,pouchBigun,pouchUnitLocal);
+                ReloadPouchGeometry::RoundBounds(pouchBullet,pouchShambler,pouchBigun,bounds);
+            }else{
+                ReloadMagazineDrop::BoundsFor(pouchStrip,bounds,false,false,pouchBullpup,pouchBeltBox,pouchVSV,
+                    false,pouchTikhar,pouchHelsing,pouchHellbreath,false,pouchFlame,pouchExtended);
+                ReloadPouchGeometry::CarrierMagazine(magazineScale,pouchUnitLocal,pouchStrip,pouchBullpup,
+                    pouchBeltBox,pouchVSV,pouchTikhar,pouchHelsing,pouchHellbreath,pouchFlame,pouchExtended);
+            }
+            ReloadPouchGeometry::TransformedBounds(pouchUnitLocal,bounds,pouchUnitLow,pouchUnitHigh);
+            pouchCarrier=ReloadPouchGeometry::CarrierFor(pouchUnitLow,pouchUnitHigh,magazineScale,pouchShell);
+            pouchValid=pouchCarrier.Slots()!=0;
         }
-        if(pouchValid&&pouchBeltBox&&!pouchShell){
-            const auto* b=ManualReloadAbzats::BoxBounds();const float width=(b[3]-b[0]+.01f)*magazineScale/(2*ReloadPouchGeometry::HalfWidth);
-            const float depth=(b[5]-b[2]+.01f)*magazineScale/(2*ReloadPouchGeometry::HalfDepth);
-            for(unsigned r=0;r<3;++r){pouchParent[r*4]*=width;pouchParent[r*4+1]*=magazineScale;pouchParent[r*4+2]*=depth;}
-        }
-        if(pouchValid){float magazine[12];if(pouchShell)ManualReloadLoose::Supply(pouchBullet,magazineScale,magazine,pouchShambler,pouchBigun,pouchQuad);
-            else ReloadPouchGeometry::Magazine(magazineScale,magazine,pouchStrip,pouchBullpup,pouchBeltBox,pouchVSV,pouchTikhar,pouchHelsing,pouchHellbreath,pouchFlame,pouchExtended);
-            pouchValid=ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],magazine,pouchMagazineParent);}
 #endif
         throwablePoseValid=throwable[4]&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid
             &&VRPose::GetThrowableHolders(holders);
         for(unsigned i=0;i<4&&throwablePoseValid;++i){
             if(!holders[i].valid)continue;
             float mesh[12];BodyThrowableGeometry::MeshToMount(i,mesh);
-            throwablePoseValid=ComposeHeadCenteredMount(holders[i].mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],mesh,throwableParent[i]);
+            throwablePoseValid=ComposeHeadCenteredMount(holders[i].mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],mesh,throwableParent[i]);
             if(!i){BodyThrowableGeometry::MeshToMount(4,mesh);
                 mesh[11]+=BodyThrowableGeometry::HolderBacking(0);
                 throwablePoseValid=throwablePoseValid&&ComposeHeadCenteredMount(holders[0].mount,G->vrViewCorrection3x4,
-                    G->vrEyeOffsetView[0],mesh,throwableParent[4]);}
+                    G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],mesh,throwableParent[4]);}
         }
 #if defined(METRO_PHYSICAL_THROWABLES)
         heldThrowablePrepared=false;
@@ -184,7 +194,7 @@
         float storedMelee[12];bool holdingMelee=false;
         meleePoseValid=throwable[5]&&throwablePoseValid&&VRPose::GetMeleeKnifePoses(storedMelee,meleeParent,&holdingMelee);
         if(meleePoseValid&&!holdingMelee){float mesh[12];MeleeKnifeGeometry::MeshToMount(mesh);
-            meleePoseValid=ComposeHeadCenteredMount(storedMelee,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],mesh,meleeParent);}
+            meleePoseValid=ComposeHeadCenteredMount(storedMelee,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],mesh,meleeParent);}
 #endif
     }
     const bool allowed=throwablePoseValid&&generation==current;
@@ -200,7 +210,7 @@
                 const bool cameraOK=camera.Matches(frame,current,cameraSource.Get())&&camera.eye0Bytes.size()>=160
                     &&camera.eye0Bytes.size()==camera.eye1Bytes.size()&&camera.eye1PSBytes.size()==camera.eye0Bytes.size();
                 passed=cameraOK&&routes.BindMatched(current,0,sBoundRTVCount,sBoundRTVs,sBoundDSV,eyes);
-                for(unsigned e=0;e<2&&passed;++e){auto& eye=eyes[e];eye.frame=frame;eye.generation=current;
+                for(unsigned e=0;e<EquipmentEyeCount()&&passed;++e){auto& eye=eyes[e];eye.frame=frame;eye.generation=current;
                     eye.instance=instance;eye.viewport=sRSViewport;
                     if(foreground){eye.viewport.MinDepth=nearMin;eye.viewport.MaxDepth=nearMax;}
                     eye.scissor={0,0,LONG(sRSViewport.Width),LONG(sRSViewport.Height)};
@@ -211,11 +221,11 @@
                 }
                 for(unsigned i=0;i<4&&passed;++i){
                     if(!i&&holders[i].valid){memcpy(instance,throwableParent[4],12*sizeof(float));
-                        passed=throwable[4]->ForReplay(0)->ReplayStereo(context,eyes);}
+                        passed=throwable[4]->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount());}
                     if(passed&&holders[i].item){memcpy(instance,throwableParent[i],12*sizeof(float));
                         if(i){grenadeCounts[i-1].Update(context,holders[i].count,holders[i].counter);
                             for(auto& eye:eyes)eye.liveTextures[0]=grenadeCounts[i-1].View();}
-                        passed=throwable[i]->ForReplay(0)->ReplayStereo(context,eyes);}
+                        passed=throwable[i]->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount());}
                 }
 #if defined(METRO_PHYSICAL_THROWABLES)
                 if(passed&&heldThrowableValid){
@@ -223,27 +233,75 @@
                     // Reuse the same cached mesh and count texture. The ink is
                     // contextual to the holder, including while picking it up.
                     for(auto& eye:eyes)eye.liveTextures[0]=heldThrowableItem?grenadeCounts[heldThrowableItem-1].View():nullptr;
-                    passed=throwable[heldThrowableItem]->ForReplay(0)->ReplayStereo(context,eyes,0,0,nullptr,
+                    passed=throwable[heldThrowableItem]->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,
                         VRMenu::LeftHandedActive()&&ReversesWinding(heldThrowableParent));
 
                 }
                 if(passed&&meleePoseValid){
                     memcpy(instance,meleeParent,12*sizeof(float));
                     for(auto& eye:eyes)eye.liveTextures[0]=nullptr;
-                    passed=throwable[5]->ForReplay(0)->ReplayStereo(context,eyes,0,0,nullptr,
+                    passed=throwable[5]->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,
                         VRMenu::LeftHandedActive()&&ReversesWinding(meleeParent));
                 }
 #endif
 #if defined(METRO_MANUAL_RELOAD)
                 if(passed&&pouchValid){
                     for(auto& eye:eyes)eye.liveTextures[0]=nullptr;
-                    memcpy(instance,pouchParent,12*sizeof(float));
-                    passed=reloadPouch->ForReplay(0)->ReplayStereo(context,eyes);
-                    if(passed&&pouchFresh){memcpy(instance,pouchMagazineParent,12*sizeof(float));
-                        if(!pouchStrip&&!pouchBullpup&&!pouchBeltBox&&!pouchVSV&&!pouchTikhar&&!pouchHelsing&&!pouchHellbreath&&!pouchFlame&&!pouchShell)passed=(pouchExtended?reloadExtendedMagazine:reloadMagazine)->ForReplay(0)->ReplayStereo(context,eyes);
+                    const auto supply=ReloadPouchReserve::Split(pouchReserve,pouchCapacity);
+                    const unsigned slots=pouchCarrier.Slots();
+                    const unsigned visible=(std::min)(supply.full+unsigned(supply.partial!=0),slots);
+                    const unsigned full=(std::min)(supply.full,visible);
+                    const float width=pouchUnitHigh[0]-pouchUnitLow[0];
+                    const float height=pouchUnitHigh[1]-pouchUnitLow[1];
+                    const float depth=pouchUnitHigh[2]-pouchUnitLow[2];
+                    const float clearance=.003f*pouchModelScale;
+                    const float lip=ReloadPouchGeometry::Mouth*pouchModelScale;
+                    const float exposed=ReloadPouchGeometry::Exposed(height,pouchShell);
+                    const float floor=lip+exposed-height-clearance;
+                    for(unsigned i=0;i<slots;++i){
+                        float x,y,z,local[12];
+                        pouchCarrier.Slot(i,x,y,z);
+                        ReloadPouchGeometry::Sleeve(width+2*clearance,depth+2*clearance,
+                            lip+y,floor+y,x,z,local);
+                        MountMultiply(pouchMountParent,local,sleeveInstances[i]);
+                        sleeveInstances[i][15]=1;
+                        if(i>=visible)continue;
+                        memcpy(local,pouchUnitLocal,sizeof(local));
+                        ReloadPouchGeometry::CentreAtSlot(x,y,z,lip,pouchUnitLow,pouchUnitHigh,pouchShell,local);
+                        MountMultiply(pouchMountParent,local,pouchInstances[i]);
+                        pouchInstances[i][15]=1;
+                    }
+                    unsigned canvasParts=slots;
+                    if(!pouchShell&&slots>1){
+                        // A continuous outer pocket covers the separate
+                        // sleeves below the exposed dividers.
+                        float outer[12];
+                        ReloadPouchGeometry::Sleeve(pouchCarrier.spacing*slots+2*clearance,
+                            depth+4*clearance,lip-clearance,floor-2*clearance,0,0,outer);
+                        MountMultiply(pouchMountParent,outer,sleeveInstances[canvasParts]);
+                        sleeveInstances[canvasParts++][15]=1;
+                    }
+                    EyeBindings carrierEyes[2]={eyes[0],eyes[1]};
+                    for(auto& eye:carrierEyes){eye.instance=sleeveInstances[0];eye.instanceCount=canvasParts;}
+                    passed=reloadPouch->ForReplay(0)->ReplayEyes(context,carrierEyes,EquipmentEyeCount());
+                    if(passed&&pouchFresh&&visible){
+                        EyeBindings supplyEyes[2]={eyes[0],eyes[1]};
+                        const bool rigidHousing=!pouchShell&&!pouchStrip&&!pouchBullpup&&!pouchBeltBox&&!pouchVSV
+                            &&!pouchTikhar&&!pouchHelsing&&!pouchHellbreath&&!pouchFlame;
+                        for(auto& eye:supplyEyes){eye.instance=pouchInstances[0];eye.instanceCount=visible;}
+                        if(passed&&visible&&rigidHousing)
+                            passed=(pouchExtended?reloadExtendedMagazine:reloadMagazine)->ForReplay(0)
+                                ->ReplayEyes(context,supplyEyes,EquipmentEyeCount());
                         ReloadMagazineAppearance::Snapshot appearance;
-                        if(passed&&VRPose::GetReloadContentsSnapshot(false,&appearance))
-                            passed=ReloadContentsReplay::Replay(context,appearance,eyes);}
+                        if(passed&&full&&VRPose::GetReloadContentsSnapshot(false,&appearance,pouchCapacity)){
+                            for(auto& eye:supplyEyes)eye.instanceCount=full;
+                            passed=ReloadContentsReplay::Replay(context,appearance,supplyEyes,EquipmentEyeCount());
+                        }
+                        if(passed&&visible>full&&VRPose::GetReloadContentsSnapshot(false,&appearance,supply.partial)){
+                            for(auto& eye:supplyEyes){eye.instance=pouchInstances[full];eye.instanceCount=1;}
+                            passed=ReloadContentsReplay::Replay(context,appearance,supplyEyes,EquipmentEyeCount());
+                        }
+                    }
                 }
                 if(passed&&reloadMagazine){
                     // Same world projection, stereo surfaces and depth result.
@@ -257,8 +315,8 @@
                         const auto& housing=appearance.extended?reloadExtendedMagazine:reloadMagazine;
                         return (appearance.strip||appearance.bullpup||appearance.beltBox||appearance.vsv
                             ||appearance.tikhar||appearance.helsing||appearance.hellbreath||appearance.flame||appearance.shell
-                            ||(housing&&housing->ForReplay(0)->ReplayStereo(context,eyes,0,0,nullptr,reflected)))
-                            &&ReloadContentsReplay::Replay(context,appearance,eyes,reflected);
+                            ||(housing&&housing->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,reflected)))
+                            &&ReloadContentsReplay::Replay(context,appearance,eyes,EquipmentEyeCount(),reflected);
                     };
                     passed=camera.WorldToSubmitted(worldToSubmitted);
                     if(passed&&VRPose::GetHeldReloadPose(worldToSubmitted,dropped)&&VRPose::GetReloadContentsSnapshot(true,&appearance))

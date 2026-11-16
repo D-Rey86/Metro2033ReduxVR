@@ -8,11 +8,12 @@ static void RevokeManualReloadInput(){
     ManualReloadRenderRuntime::handling.Reset();ReleaseSRWLockExclusive(&ManualReloadRenderRuntime::lock);
 }
 static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
-    bool ammoSelect,bool& ammoSelectConsumed){
+    bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp){
     static bool selectUntilRelease=false;
     if(!ammoSelect)selectUntilRelease=false;
     ammoSelectConsumed=selectUntilRelease;
-    if(ManualReloadLooseRuntime::UpdateInput(grip,trigger,blocked,releaseButton,releaseBlocked))return true;
+    if(ManualReloadLooseRuntime::UpdateInput(grip,trigger,blocked,releaseButton,releaseBlocked,
+        dupletGrasp))return true;
     using namespace ManualReloadRuntime;
     static bool wasActive=false;
     if(!installed||!VRMenu::ManualReloadActive()){
@@ -99,8 +100,9 @@ static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bo
 }
 
 static bool UpdateManualReloadInput(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
-    bool ammoSelect,bool& ammoSelectConsumed){
-    const bool consumed=UpdateManualReloadInteraction(grip,trigger,blocked,releaseButton,releaseBlocked,ammoSelect,ammoSelectConsumed);
+    bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp){
+    const bool consumed=UpdateManualReloadInteraction(grip,trigger,blocked,releaseButton,releaseBlocked,
+        ammoSelect,ammoSelectConsumed,dupletGrasp);
     ManualReloadHelpRuntime::Update(releaseButton,releaseBlocked||trigger);
     return consumed;
 }

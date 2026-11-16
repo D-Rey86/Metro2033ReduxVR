@@ -39,7 +39,7 @@ static bool UpdateBigunInput(bool grip,bool trigger,bool blocked){
     const bool available=enabled&&safe&&!blocked&&GetTickCount64()-tick<=250&&current.allowed&&drawReady&&contents&&ManualReloadDropsRuntime::Available()&&active;
     const bool physical=available&&current.quiet&&shown.valid&&shown.owner==current.owner&&G->frame_no-shown.handFrame<=1&&haveParts;
     const auto now=GetTickCount64();if(safe)mechanism.Advance(now);
-    PhysicalThrowables::HandFrame hand;const bool haveHand=GetPhysicalThrowableHand(false,&hand,true);
+    PhysicalThrowables::HandFrame hand;const bool haveHand=GetPhysicalThrowableHand(false,&hand);
     ManualReloadHandling::Sample motionSample;motionSample.shell=true;motionSample.bigun=true;
     float world[12];if(state.Held()&&haveHand&&ShellWorld(hand,current,world)){
         held.worldValid=true;memcpy(held.worldShell,world,48);ManualReloadDropsRuntime::SampleMotion(hand,current.owner,ManualReloadBigun::Grip(),motionSample);
@@ -89,7 +89,7 @@ static bool UpdateBigunInput(bool grip,bool trigger,bool blocked){
             const bool loop=!hammer&&(mechanism.opening>0||!mechanism.needsCock)&&!mechanism.returning
                 &&ManualReloadBigun::NearPart(parts[0],shown.reference,ManualReloadBigun::LoopBounds(),radius);
             const float distance=PouchContactDistance(shown,ManualReloadBigun::Grip());
-            const bool supply=distance<=.01f*scale*scale
+            const bool supply=shown.pouch.Contains(shown.reference,.025f*units)||distance<=.01f*scale*scale
                 ||(!hammer&&!loop&&mechanism.CanLoad()&&current.ammo.reserve
                     &&distance<=.14f*.14f*units*units&&ReloadPouchAssistClear());
             if(supply&&mechanism.CanLoad()&&state.PickUp()){held.worldValid=false;cue=700;}

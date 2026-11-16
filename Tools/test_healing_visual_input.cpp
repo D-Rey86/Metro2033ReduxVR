@@ -23,7 +23,7 @@ static bool IsGameplayModeActive(){return gameplay;}
 static bool GetEquipmentSnapshot(EquipmentSnapshot& s){s=sample;return true;}
 static float testScale=1;static float TrackingWorldScale(){return testScale;}
 static bool IsLeftHandNearWeapon(){return false;}
-struct HandContactDescriptor{bool prologue=false;bool valid=true;unsigned frame=1,recenter=1,device=1;unsigned long long epoch=1;float controllerFromModel[12]={};};
+struct HandContactDescriptor{bool prologue=false;bool valid=true;unsigned frame=1,recenter=1,device=1;unsigned long long epoch=1;float controllerFromModel[12]={};float eyeOffset[3]={};};
 static HandContactDescriptor sRenderedContact;
 static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
 static unsigned sChargerInputLeftIndex=1,sHealingInputRightIndex=2,sGasMaskVisualFrame=1;
@@ -50,6 +50,7 @@ static bool ThrowableWinsSyringeContact(const EquipmentSnapshot&,unsigned hand,i
     if(hand!=0||slot<0)std::abort();++throwableQueries;return fixtureThrowableWins;
 }
 #endif
+static unsigned PrimaryRenderEye(){return 0;}
 #include "../ThirdParty/3Dmigoto/DirectX11/HealingVisualInput.inl"
 #if defined(METRO_SHARED_BODY_GRAB)
 static bool PublishHealingRightGrip(const float parent[12],const float modelGrip[12]){
@@ -105,16 +106,28 @@ int main(){
     const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
     memcpy(sRenderedContact.controllerFromModel,identity,sizeof(identity));
     for(float scale : {0.75f,1.f,1.5f}){
-        testScale=scale;G->vrEyeOffsetView[0][0]=.032f;
+        testScale=scale;sRenderedContact.eyeOffset[0]=.032f;
         float grip[12],headGrip[12],controller[12],expected[12];
         check(HealingFixedGrip(sample,grip));
         check(NativeVisualReplay::TrackingItemToHead(sample.head,grip,scale,headGrip));
         check(NativeVisualReplay::TrackingItemToHead(sample.head,sample.left,scale,controller));
         NativeVisualReplay::MountMultiply(controller,HealingVisual::ModelFromGrip(),expected);
-        for(unsigned r=0;r<3;++r)expected[r*4+3]+=G->vrEyeOffsetView[0][r];
+        for(unsigned r=0;r<3;++r)expected[r*4+3]+=sRenderedContact.eyeOffset[r];
         for(unsigned j=0;j<12;++j)check(fabsf(expected[j]-headGrip[j])<1e-5f);
     }
-    testScale=1;G->vrEyeOffsetView[0][0]=0;
+    {
+        sRenderedContact.prologue=true;
+        float grip[12],headGrip[12],controller[12],prologueHand[12],expected[12];
+        check(HealingFixedGrip(sample,grip));
+        check(NativeVisualReplay::TrackingItemToHead(sample.head,grip,testScale,headGrip));
+        check(NativeVisualReplay::TrackingItemToHead(sample.head,sample.left,testScale,controller));
+        NativeVisualReplay::MountMultiply(controller,PrologueHandContact::ModelFromNormalPalm(),prologueHand);
+        NativeVisualReplay::MountMultiply(prologueHand,HealingVisual::ModelFromGrip(),expected);
+        expected[3]+=sRenderedContact.eyeOffset[0];
+        for(unsigned j=0;j<12;++j)check(fabsf(expected[j]-headGrip[j])<1e-5f);
+        sRenderedContact.prologue=false;
+    }
+    testScale=1;sRenderedContact.eyeOffset[0]=0;
     memcpy(sRenderedContact.controllerFromModel,savedContact,sizeof(savedContact));
     check(!tick(false));float poses[5][12];unsigned mask=0;int held=-1;
     check(GetHealingVisualTransforms(poses,&mask,&held)&&mask==31&&held==-1);
@@ -330,17 +343,17 @@ int main(){
     const float rotatedHead[12]={.8f,0,.6f,.2f,0,1,0,1.7f,-.6f,0,.8f,-.3f};
     const float rotatedLeft[12]={.6f,0,-.8f,.4f,0,1,0,.7f,.8f,0,.6f,-.8f};
     memcpy(sample.head,rotatedHead,sizeof(savedHead));memcpy(sample.left,rotatedLeft,sizeof(savedLeft));
-    G->vrEyeOffsetView[0][0]=.0315f;G->vrEyeOffsetView[0][1]=.005f;G->vrEyeOffsetView[0][2]=-.002f;
+    sRenderedContact.eyeOffset[0]=.0315f;sRenderedContact.eyeOffset[1]=.005f;sRenderedContact.eyeOffset[2]=-.002f;
     for(float scale : {.75f,1.f,1.5f}){
         testScale=scale;float p[3]={};const float native[3]={-.97f,-.03f,.02f};
-        const float* eye=G->vrEyeOffsetView[0];
+        const float* eye=sRenderedContact.eyeOffset;
         for(unsigned r=0;r<3;++r)p[r]=sample.left[r*4+3]
             +(sample.left[r*4]*native[0]+sample.left[r*4+1]*native[1]+sample.left[r*4+2]*native[2]
             +sample.head[r*4]*eye[0]+sample.head[r*4+1]*eye[1]-sample.head[r*4+2]*eye[2])/scale;
         check(HealingLeftContact(sample,{p[0],p[1],p[2]}));
     }
     testScale=1;memcpy(sample.head,savedHead,sizeof(savedHead));memcpy(sample.left,savedLeft,sizeof(savedLeft));
-    memset(G->vrEyeOffsetView,0,sizeof(G->vrEyeOffsetView));
+    memset(sRenderedContact.eyeOffset,0,sizeof(sRenderedContact.eyeOffset));
     ++G->frame_no;sample.frame=sRenderedContact.frame=G->frame_no;
     PublishHealingLeftHand(nullptr,512,false);check(!HealingLeftContact(sample,tip));
     ++G->frame_no;sample.frame=sRenderedContact.frame=G->frame_no;

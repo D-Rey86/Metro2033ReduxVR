@@ -12,7 +12,7 @@
 #define require(x) do{if(!(x)){std::fprintf(stderr,"line %d: %s\n",__LINE__,#x);std::abort();}}while(0)
 struct TestGlobals {
     unsigned frame_no=0;bool vrCachedViewValid=true,vrStereoParamsValid=true;
-    float vrCachedView3x4[12]={},vrEyeOffsetView[2][3]={};
+    float vrCachedView3x4[12]={},vrCachedViewEyeOffset[3]={};
 } globals;
 static TestGlobals* G=&globals;
 namespace StereoTwin {static LONG gViewGeneration=1;}
@@ -112,6 +112,18 @@ int main(){
     require(!bounds[0].valid&&!bounds[1].valid);
     for(auto& p:pose.grips)p=identity;
     for(auto& p:pose.skin)p=identity;
+
+    // Input may run before the next alternate eye's camera is written.
+    // Both cached eye views must produce the same world-space hand point.
+    points[0]=points[1]={.12f,.08f,.15f};
+    for(float offset:{-.0315f,.0315f}){
+        G->vrCachedViewEyeOffset[0]=offset;
+        G->vrCachedView3x4[3]=-offset;
+        Tick(false,false);
+        for(const auto& point:input.point)
+            require(std::fabs(point.x-.12f)<1e-6f&&std::fabs(point.y-.08f)<1e-6f&&std::fabs(point.z-.15f)<1e-6f);
+    }
+    G->vrCachedViewEyeOffset[0]=G->vrCachedView3x4[3]=0;
 
     // The recorded .09-.22m approach must clear this gun before acquisition.
     points[0]=points[1]={0,0,.15f};Tick(false,false);

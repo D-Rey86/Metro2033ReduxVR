@@ -321,7 +321,11 @@ try {
     Write-Host "Metro config: $graphicsConfigPath"
     Write-Host 'Metro graphics: Medium quality, Very High tessellation, VSync Off, SSAA Off, 16x texture filtering'
     Write-Host ''
-    Write-Host 'Start SteamVR first, then launch Metro 2033 Redux normally through your game launcher.'
+    if ($payloadManifest.files.path -contains 'Metro 2033 Redux VR.exe') {
+        Write-Host 'Open Metro 2033 Redux VR.exe in the game folder and choose SteamVR or OpenXR.'
+    } else {
+        Write-Host 'Start SteamVR first, then launch Metro 2033 Redux normally through your game launcher.'
+    }
     Write-Host 'Hold both stick clicks for about one second to open the VR menu.'
     if (-not $NonInteractive) {
         Write-Host ''

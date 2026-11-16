@@ -4,11 +4,11 @@
 #include "HandFingerPose.h"
 
 namespace ControllerWeaponMount {
+constexpr float SupportReach = .045f; // Palm-to-palm reach in tracked metres.
 inline bool SupportContact(const float hand[3],const float grip[3])
 {
-    constexpr float reach = .045f; // Palm-to-palm reach in tracked metres.
     const float x = hand[0] - grip[0], y = hand[1] - grip[1], z = hand[2] - grip[2];
-    return x*x + y*y + z*z <= reach*reach;
+    return x*x + y*y + z*z <= SupportReach*SupportReach;
 }
 
 inline bool SupportPoseSettled(const float first[12],const float second[12])

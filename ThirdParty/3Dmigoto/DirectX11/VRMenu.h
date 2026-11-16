@@ -1,4 +1,5 @@
 #pragma once
+#include "VRSceneAntialiasing.h"
 
 // Persistent state and input ownership for the in-game VR menu.  Rendering
 // deliberately lives in HackerContext so it can share the already-proven
@@ -21,6 +22,11 @@ enum class AERPhase {
 enum class TurningMode {
 	Smooth = 0,
 	Snap = 1,
+};
+
+enum class ReticleStyle {
+	Classic = 0,
+	Cross = 1,
 };
 
 struct Settings {
@@ -55,11 +61,14 @@ struct Settings {
 	float hudSize;
 	bool seatedMode;
 	bool worldCollision;
+	ReticleStyle reticleStyle;
+	VRSceneAA::Mode customAA;
 };
 
 void Initialize();
 const Settings &GetSettings();
 Settings &MutableSettings();
+void ToggleRenderMode();
 // ResolutionScale is the scale latched from disk during Initialize(). Menu
 // edits update Settings::resolutionScale for the next launch, but never change
 // this applied value in the running process.

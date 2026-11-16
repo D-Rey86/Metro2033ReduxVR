@@ -6,6 +6,11 @@
 // Interaction and transaction state only. Engine pointers are opaque identity
 // tokens here; only the qualified native HUD adapter may dereference them.
 namespace ManualReload {
+// Loose rounds snap when their tip comes within this distance of the port in
+// the weapon's unscaled space. The cartridge still has to face the chamber.
+constexpr float LooseRoundSeatRadius = .075f;
+constexpr float LooseRoundSeatRadiusSquared = LooseRoundSeatRadius * LooseRoundSeatRadius;
+
 struct Owner {
     std::uintptr_t player=0,equipment=0,weapon=0,configuration=0,inventoryReference=0;
     std::uint64_t epoch=0;
@@ -28,6 +33,7 @@ struct Ammo {
     bool cycleWhenEmpty=true;
     bool fuel=false;
     bool selectable=false;
+    bool unlimited=false;
     Stock alternate;
     Stock StockFor(unsigned requested)const{
         if(requested==type)return {stock,reserve};
@@ -38,9 +44,12 @@ struct Ammo {
         return returned.reserve==before.Total()&&(returned.item==before.stock||(!returned.item&&!before.Total()));
     }
     bool Valid()const{return stock&&capacity&&(fuel?(capacity==200&&!cycleWhenEmpty&&!chamber&&!type):capacity<=128)&&magazine<=capacity&&chamber<=1
-        &&reserve<=0x7fffffffu&&(type==0||type==3);}
-    bool SamePool(const Ammo& b)const{return stock==b.stock&&type==b.type&&capacity==b.capacity&&cycleWhenEmpty==b.cycleWhenEmpty&&fuel==b.fuel;}
+        &&(unlimited?(!fuel&&!selectable&&reserve==capacity):reserve<=0x7fffffffu)&&(type==0||type==3);}
+    bool SamePool(const Ammo& b)const{return stock==b.stock&&type==b.type&&capacity==b.capacity&&cycleWhenEmpty==b.cycleWhenEmpty&&fuel==b.fuel&&unlimited==b.unlimited;}
     std::uint64_t Total()const{return std::uint64_t(magazine)+chamber+reserve;}
+    bool TransferPreservedSupply(const Ammo& after)const{
+        return SamePool(after)&&(unlimited?reserve==after.reserve:Total()==after.Total());
+    }
 };
 enum class Phase { Ready, Extracting, AwaitUnload, Held, Empty, Inserting, NeedsCycle, AwaitLoad };
 enum class Action { None, Unload, Load };
@@ -184,17 +193,18 @@ public:
                 ||!loaded||loaded>command.amount||after.Total()!=incoming.reserve){Abort();return false;}
             ammo_=after;Abort();return true;
         }
-        if(!before.SamePool(after)||before.Total()!=after.Total()){Abort();return false;}
+        if(!before.TransferPreservedSupply(after)){Abort();return false;}
         ammo_=after;
         if(command.action==Action::Unload){
             if(after.magazine||after.chamber!=before.chamber
-                ||std::uint64_t(after.reserve)!=std::uint64_t(before.reserve)+before.magazine){Abort();return false;}
+                ||(!before.unlimited&&std::uint64_t(after.reserve)!=std::uint64_t(before.reserve)+before.magazine)){Abort();return false;}
             unit_.stock=after.stock;unit_.type=after.type;unit_.amount=before.magazine;
             unit_.fresh=false;phase_=Phase::Held;return true;
         }
         const auto loadedBefore=before.magazine+before.chamber,loadedAfter=after.magazine+after.chamber;
         if(loadedAfter<loadedBefore||loadedAfter-loadedBefore>command.amount
-            ||before.reserve<after.reserve||before.reserve-after.reserve!=loadedAfter-loadedBefore){Abort();return false;}
+            ||(before.unlimited?loadedAfter==loadedBefore:
+                (before.reserve<after.reserve||before.reserve-after.reserve!=loadedAfter-loadedBefore))){Abort();return false;}
         phase_=Phase::Ready;unit_=Unit{};handHeld_=false;return true;
     }
 };

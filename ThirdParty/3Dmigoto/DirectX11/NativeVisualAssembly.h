@@ -21,22 +21,23 @@ public:
         context_=context;generation_=generation;return true;
     }
     struct Result { bool complete=false;unsigned draws=0; };
-    bool Preflight(unsigned phase,unsigned frame,unsigned long long generation,const EyeBindings (&inputs)[6][2])const{
-        if(!context_||generation!=generation_||phase<1||phase>3)return false;
+    bool Preflight(unsigned phase,unsigned frame,unsigned long long generation,const EyeBindings (&inputs)[6][2],unsigned eyeCount=2)const{
+        if(!context_||generation!=generation_||phase<1||phase>3||(eyeCount!=1&&eyeCount!=2))return false;
         const unsigned begin=phase==1?0:phase==2?1:5,end=phase==1?1:phase==2?5:6;
-        // Validate every pass and BOTH eyes before the first state swap/upload.
+        // Validate every pass and active eye before the first state swap/upload.
         for(unsigned i=begin;i<end;++i){
-            for(const auto&eye:inputs[i])if(eye.frame!=frame||eye.generation!=generation)return false;
-            if(!passes_[i]->CanReplayStereo(context_,inputs[i]))return false;
+            for(unsigned e=0;e<eyeCount;++e)
+                if(inputs[i][e].frame!=frame||inputs[i][e].generation!=generation)return false;
+            if(!passes_[i]->CanReplayEyes(context_,inputs[i],eyeCount))return false;
         }
         return true;
     }
-    Result Replay(unsigned phase,unsigned frame,unsigned long long generation,const EyeBindings (&inputs)[6][2]){
-        Result result;if(!Preflight(phase,frame,generation,inputs))return result;
+    Result Replay(unsigned phase,unsigned frame,unsigned long long generation,const EyeBindings (&inputs)[6][2],unsigned eyeCount=2){
+        Result result;if(!Preflight(phase,frame,generation,inputs,eyeCount))return result;
         const unsigned begin=phase==1?0:phase==2?1:5,end=phase==1?1:phase==2?5:6;
         for(unsigned i=begin;i<end;++i){
-            if(!passes_[i]->ReplayStereo(context_,inputs[i]))return result;
-            result.draws+=2;
+            if(!passes_[i]->ReplayEyes(context_,inputs[i],eyeCount))return result;
+            result.draws+=eyeCount;
         }
         result.complete=true;return result;
     }

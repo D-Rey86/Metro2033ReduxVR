@@ -79,9 +79,9 @@ class JournalBookPage {
 		return SUCCEEDED(device->CreateBuffer(&desc, NULL, local.GetAddressOf()));
 	}
 public:
-	bool Ready(ID3D11DeviceContext *ctx, unsigned frame) const {
+	bool Ready(ID3D11DeviceContext *ctx, unsigned frame, bool pairedDraw) const {
 		return sourceContext.Get() == ctx && shader && local
-			&& eyes[0].frame == frame && eyes[1].frame == frame;
+			&& eyes[0].frame == frame && (!pairedDraw || eyes[1].frame == frame);
 	}
 	bool Capture(ID3D11DeviceContext *ctx, unsigned frame, unsigned eye) {
 		eye &= 1;
@@ -117,8 +117,9 @@ public:
 		ctx->CopyResource(e.bones.Get(), bones.Get()); ctx->CopyResource(e.camera.Get(), camera.Get());
 		e.frame = frame; return true;
 	}
-	bool Bind(ID3D11DeviceContext *ctx, unsigned frame, unsigned eye, const float page[16]) {
-		if (!Ready(ctx, frame)) return false;
+	bool Bind(ID3D11DeviceContext *ctx, unsigned frame, unsigned route,
+		const float page[16], bool pairedDraw) {
+		if (route >= (pairedDraw ? 2u : 1u) || !Ready(ctx, frame, pairedDraw)) return false;
 		if (!active) {
 			ctx->VSGetShader(savedShader.GetAddressOf(), NULL, NULL);
 			ID3D11Buffer *buffers[3] = {}; ctx->VSGetConstantBuffers(11, 3, buffers);
@@ -126,8 +127,9 @@ public:
 			ctx->VSGetShaderResources(15, 1, savedView.GetAddressOf()); active = true;
 		}
 		ctx->UpdateSubresource(local.Get(), 0, NULL, page, 0, 0);
-		ID3D11Buffer *buffers[] = { local.Get(), eyes[eye&1].bones.Get(), eyes[eye&1].camera.Get() };
-		ID3D11ShaderResourceView *view = eyes[eye&1].instanceView.Get();
+		const Eye &eye = eyes[route];
+		ID3D11Buffer *buffers[] = { local.Get(), eye.bones.Get(), eye.camera.Get() };
+		ID3D11ShaderResourceView *view = eye.instanceView.Get();
 		ctx->VSSetConstantBuffers(11, 3, buffers); ctx->VSSetShaderResources(15, 1, &view);
 		ctx->VSSetShader(shader.Get(), NULL, 0); return true;
 	}

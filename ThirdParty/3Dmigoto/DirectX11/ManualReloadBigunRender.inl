@@ -142,7 +142,8 @@ int ObserveBigunReloadRigid(const ManualReloadBigun::Range& range,unsigned eye,u
             bigunFrame.sourceIndex[source]=range.indexByte-part->indexByte+(source?91152u:89874u);
         }
     }
-    if(bigunFrame.rootEyes==3&&bigunFrame.shellEyes[0]==3&&bigunFrame.shellEyes[1]==3){renderReady=true;renderOwner=current.owner;bigunReadyFrame=G->frame_no;}
+    const unsigned routes=RequiredReloadDrawRoutes();
+    if(bigunFrame.rootEyes==routes&&bigunFrame.shellEyes[0]==routes&&bigunFrame.shellEyes[1]==routes){renderReady=true;renderOwner=current.owner;bigunReadyFrame=G->frame_no;}
     ReleaseSRWLockExclusive(&lock);return source;
 }
 bool GetBigunReloadCapture(unsigned part,std::uint64_t* lifetime,std::uintptr_t* asset,std::uint64_t* vertexByte,std::uint64_t* indexByte){

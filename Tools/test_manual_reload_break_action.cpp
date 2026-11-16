@@ -48,11 +48,46 @@ static void FlickTests(){
             for(unsigned i=0;i<5;++i){angle=flick.Update(mode!=3,rev,now,frame++,pose,axis,angle,1.4f);now+=11;}
             assert(!flick.Closing()&&angle==1.8f);
         }
+        // Part of a short flick falls before the first full-speed sample.
+        // That leading travel is required to reach the distance threshold.
+        Gesture splitOnset;unsigned frame=0;std::uint64_t now=1000;float angle=1.8f,pose[12];
+        auto sample=[&](float radians){
+            Rotation(axis,radians,pose);
+            angle=splitOnset.Update(true,rev,now,frame++,pose,axis,angle,1.4f);
+            now+=10;
+        };
+        for(unsigned i=0;i<15;++i)sample(0);
+        sample(.022f);sample(.046f);
+        for(unsigned i=1;i<=8;++i)sample(.046f+.027f*i);
+        sample(.265f);sample(.265f);
+        assert(splitOnset.Closing());
         for(unsigned t=0;t<=Duration(rev);++t){const float f=ClosingFraction(rev,t);assert(std::isfinite(f)&&f>=0&&f<=1);}
         // Changing the head/virtual view changes the mapped hinge direction,
         // but a stationary tracking-space controller never forms a gesture.
         Gesture still;float head[12],receiver[12],mapped[3];
         for(unsigned i=0;i<200;++i){const float y[]={0,1,0};Rotation(y,float(i)*.04f,head);Rotation(y,-float(i)*.04f,receiver);assert(ClosingAxis(head,receiver,rev,mapped));assert(still.Update(true,rev,1000+i*11,i,identity,mapped,1.8f,1.4f)==1.8f&&!still.Closing());}
+    }
+    // Reproduce the short Duplet snap that fell below the shared thresholds.
+    // Small bumps, slow rotations and strokes opposite the hinge stay open.
+    for(unsigned dt:{8u,11u,14u,20u,33u})for(unsigned mode=0;mode<5;++mode){
+        const bool revolver=mode==4;
+        const float axis[]={revolver?0.f:1.f,0.f,revolver?-1.f:0.f};
+        const float limit=mode==1?.10f:.19f;
+        const float rate=mode==2?1.f:1.9f;
+        Gesture flick;float pose[12],angle=1.8f;unsigned frame=0;std::uint64_t now=1000;
+        auto sample=[&](float rotation){
+            Rotation(axis,rotation,pose);
+            angle=flick.Update(true,revolver,now,frame++,pose,axis,angle,1.4f);
+            now+=dt;
+        };
+        for(unsigned i=0;i<16;++i)sample(0);
+        float travel=0;
+        while(travel<limit){
+            travel=(std::min)(limit,travel+rate*float(dt)/1000.f);
+            sample(mode==3?-travel:travel);
+        }
+        for(unsigned i=0;i<4;++i)sample(mode==3?-travel:travel);
+        assert((flick.Closing()||angle==0)==(mode==0));
     }
     // An elbow-led rightward sweep contains translation without barrel roll.
     // Test acceptance and rejection independently of the angular path, at
@@ -153,12 +188,30 @@ int main(){
     float closed[12];std::memcpy(closed,identity,48);
     assert(ManualReloadDuplet::Part(11229,0x79BA9F1ECFAF0CA1ull,0x6597099FD3B895DBull));
     assert(!ManualReloadDuplet::Part(11229,0,0));
+    const float foreEnd[]{0.f,.065f,.26f}, idlePalm[]{.039f,-.251f,.049f};
+    assert(ManualReloadDuplet::NearClosedBarrels(foreEnd,.045f));
+    assert(!ManualReloadDuplet::NearClosedBarrels(idlePalm,.045f));
+    const float underside[]={0.f,.02f,.218f}, bareBarrel[]={0.f,.095f,.38f};
+    assert(ManualReloadDuplet::NearForeEndGrip(underside,.045f));
+    assert(ManualReloadDuplet::NearForeEndGrip(foreEnd,.045f));
+    const float rearWood[]={0.f,.052f,.15f}, woodSide[]={-.03f,.063f,.236f}, aboveWood[]={0.f,.109f,.21f};
+    assert(ManualReloadDuplet::NearForeEndGrip(rearWood,.045f));
+    assert(ManualReloadDuplet::NearForeEndGrip(woodSide,.045f));
+    assert(!ManualReloadDuplet::NearForeEndGrip(aboveWood,.045f));
+    assert(!ManualReloadDuplet::NearForeEndGrip(bareBarrel,.045f));
+    assert(ManualReloadDuplet::NearClosedBarrels(bareBarrel,.045f));
     float barrel[12];Hinge(ManualReloadDuplet::OpenAngle,barrel);
+    float woodReference[12], openedWoodReference[12];
+    std::memcpy(woodReference,identity,48);
+    for(unsigned r=0;r<3;++r)woodReference[r*4+3]=rearWood[r];
+    NativeVisualReplay::MountMultiply(barrel,woodReference,openedWoodReference);
+    assert(ManualReloadDuplet::NearHingedForeEnd(openedWoodReference,ManualReloadDuplet::OpenAngle,.045f));
     for(unsigned side:{0u,1u}){
         float local[12],shell[12];std::memcpy(local,identity,48);local[3]=side?.0391845703125f:0;local[11]=-.0728759765625f;
         NativeVisualReplay::MountMultiply(barrel,local,shell);
         assert(ManualReloadDuplet::SeatNear(identity,ManualReloadDuplet::OpenAngle,shell,side));
-        shell[3]+=.061f;assert(!ManualReloadDuplet::SeatNear(identity,ManualReloadDuplet::OpenAngle,shell,side));
+        shell[3]+=.074f;assert(ManualReloadDuplet::SeatNear(identity,ManualReloadDuplet::OpenAngle,shell,side));
+        shell[3]+=.002f;assert(!ManualReloadDuplet::SeatNear(identity,ManualReloadDuplet::OpenAngle,shell,side));
     }
     float palette[1000]={};for(unsigned i=0;i<11;++i)std::memcpy(palette+4+i*12,identity,48);
     float original[1000];std::memcpy(original,palette,sizeof(palette));
@@ -193,7 +246,8 @@ int main(){
         socket[3]-=-.000732421875f;socket[7]-=.10015869140625f;socket[11]-=.0230712890625f;
         NativeVisualReplay::MountMultiply(open,socket,unit);
         assert(ManualReloadRevolver::SeatNear(identity,ManualReloadRevolver::OpenAngle,unit,side));
-        unit[11]+=.061f;assert(!ManualReloadRevolver::SeatNear(identity,ManualReloadRevolver::OpenAngle,unit,side));
+        unit[11]+=.074f;assert(ManualReloadRevolver::SeatNear(identity,ManualReloadRevolver::OpenAngle,unit,side));
+        unit[11]+=.002f;assert(!ManualReloadRevolver::SeatNear(identity,ManualReloadRevolver::OpenAngle,unit,side));
     }
     for(unsigned part:{1224u,6273u,6840u}){
         std::memset(palette,0,sizeof(palette));const auto bones=ManualReloadRevolver::Bones(part);

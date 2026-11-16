@@ -59,7 +59,7 @@ inline bool SeatNear(const float receiver[12],float angle,const float bullet[12]
     float distance=0,a=0,b=0,dot=0;
     for(unsigned r=0;r<3;++r){float p=bullet[r*4+3];for(unsigned c=0;c<3;++c)p+=bullet[r*4+c]*tip[c];
         const float d=p-socket[r*4+3];distance+=d*d;a+=receiver[r*4]*receiver[r*4];b+=bullet[r*4+2]*bullet[r*4+2];dot+=barrel[r*4+2]*bullet[r*4+2];}
-    const bool within=a>0&&b>0&&distance<=.0036f*a&&dot>=.5f*std::sqrt(a*b);
+    const bool within=a>0&&b>0&&distance<=ManualReload::LooseRoundSeatRadiusSquared*a&&dot>=.5f*std::sqrt(a*b);
     if(within&&squaredDistance)*squaredDistance=distance/a;return within;
 }
 inline bool Patch(unsigned indices,float* palette,unsigned size,const float root[12],float angle,unsigned ejected,unsigned live,const float* cylinder=nullptr){

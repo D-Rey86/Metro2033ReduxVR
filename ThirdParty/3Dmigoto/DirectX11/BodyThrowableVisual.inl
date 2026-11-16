@@ -93,7 +93,7 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
         const EquipmentBody::Point p={item[3],item[7],item[11]};
         float relative[12];
         const bool leftClose=leftValid&&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,
-            out[i].mount,G->vrEyeOffsetView[0],relative,contact.prologue)
+            out[i].mount,contact.eyeOffset,relative,contact.prologue)
             &&BodyThrowableGeometry::Near({relative[3]/scale,relative[7]/scale,relative[11]/scale},{},(nearMask&(1u<<i))!=0);
         const bool close=leftClose||(rightValid&&BodyThrowableGeometry::Near(rightPalm,p,(nearMask&(1u<<i))!=0));
         if(close)nearMask|=1u<<i;else nearMask&=~(1u<<i);

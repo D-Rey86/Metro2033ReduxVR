@@ -7,13 +7,110 @@
 #include "ManualReloadVSV.h"
 #include "NativeVisualMount.h"
 #include "ManualReloadAbzats.h"
+#include "ManualReloadRevolver.h"
 #include "ManualReloadDupletQuad.h"
+#include "ReloadPouchReserve.h"
+#include <limits>
 
 // A canvas sleeve around the measured Kalash magazine. The mount is the
 // magazine's palm contact, shared by BODY calibration, rendering and pickup.
 namespace ReloadPouchGeometry {
 constexpr unsigned VertexCount=258,IndexCount=1728;
 constexpr float HalfWidth=188*3.f/8192,HalfDepth=57*3.f/8192,Bottom=-238*3.f/8192,Mouth=96*3.f/8192;
+inline void TransformedBounds(const float transform[12], const float bounds[12], float lo[3], float hi[3])
+{
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        lo[axis] = std::numeric_limits<float>::infinity();
+        hi[axis] = -lo[axis];
+        for (unsigned section = 0; section < 2; ++section) {
+            const float* b = bounds + 6 * section;
+            float low = transform[axis*4+3], high = low;
+            for (unsigned dim = 0; dim < 3; ++dim) {
+                const float a = transform[axis*4+dim] * b[dim];
+                const float z = transform[axis*4+dim] * b[dim+3];
+                low += (std::min)(a,z);
+                high += (std::max)(a,z);
+            }
+            lo[axis] = (std::min)(lo[axis],low);
+            hi[axis] = (std::max)(hi[axis],high);
+        }
+    }
+}
+inline void TurnContentsAcrossDepth(float transform[12])
+{
+    // Rotate about the open mouth's up axis so thin magazine edges can sit side by side.
+    for (unsigned column = 0; column < 4; ++column) {
+        const float x = transform[column];
+        transform[column] = transform[8 + column];
+        transform[8 + column] = -x;
+    }
+}
+inline void Sleeve(float width, float depth, float lip, float floor, float x, float z, float out[12])
+{
+    const float heightScale = (lip - floor) / (Mouth - Bottom);
+    const float canvas[] = {width / (2 * HalfWidth), 0, 0, x,
+        0, heightScale, 0, lip - Mouth * heightScale,
+        0, 0, depth / (2 * HalfDepth), z};
+    std::memcpy(out, canvas, sizeof(canvas));
+}
+inline float Exposed(float height, bool loose) { return height * (loose ? .45f : .30f); }
+
+inline void CarrierRound(float scale, bool bullet, bool shambler, bool bigun, float out[12])
+{
+    ManualReloadLoose::Supply(bullet,scale,out,shambler,bigun);
+    // Roll the native cartridge over to expose its brass base.
+    for(unsigned column=0;column<3;++column){out[4+column]=-out[4+column];out[8+column]=-out[8+column];}
+}
+
+inline void CentreAtSlot(float x, float y, float z, float lip, const float lo[3], const float hi[3],
+    bool loose, float out[12])
+{
+    out[3] += x - .5f*(lo[0]+hi[0]);
+    out[7] += lip+y+Exposed(hi[1]-lo[1],loose)-hi[1];
+    out[11] += z - .5f*(lo[2]+hi[2]);
+}
+inline void RoundBounds(bool bullet, bool shambler, bool bigun, float out[12])
+{
+    const float revolver[] = {-.00732421875f,.09375f,-.02490234375f,.005859375f,.1065673828125f,.0230712890625f};
+    const float* bounds = bigun ? ManualReloadBigun::ShellBounds() : shambler ? ManualReloadShambler::ShellBounds()
+        : bullet ? revolver : ManualReloadDupletQuad::Bounds(0);
+    std::memcpy(out,bounds,6*sizeof(float));
+    std::memcpy(out+6,bounds,6*sizeof(float));
+}
+inline ReloadPouchReserve::Carrier CarrierFor(const float lo[3], const float hi[3], float scale, bool loose)
+{
+    return ReloadPouchReserve::Arrange(hi[0]-lo[0],hi[2]-lo[2],hi[1]-lo[1],scale,loose);
+}
+
+inline void FirstSlot(const ReloadPouchReserve::Carrier& carrier, float scale, const float lo[3],
+    const float hi[3], bool loose, float out[12])
+{
+    float x,y,z;
+    carrier.Slot(0,x,y,z);
+    CentreAtSlot(x,y,z,Mouth*scale,lo,hi,loose,out);
+}
+inline void GrabVolume(const float mount[12], const ReloadPouchReserve::Carrier& carrier,
+    float scale, const float lo[3], const float hi[3], bool loose, ReloadPouchReserve::GrabVolume& out)
+{
+    out.valid = false;
+    if (!carrier.Slots())
+        return;
+    std::memcpy(out.mount, mount, sizeof(out.mount));
+    // The rendered columns are centered as a group. Include the brass or
+    // magazine tops, the lowest stepped sleeve, and the outer canvas pocket.
+    const float lip = Mouth * scale, clearance = .003f * scale;
+    const float height = hi[1] - lo[1], depth = hi[2] - lo[2];
+    const float exposed = Exposed(height, loose);
+    const float halfWidth = .5f * carrier.spacing * carrier.columns + clearance;
+    const float halfDepth = .5f * depth + 2 * clearance;
+    out.low[0] = -halfWidth;
+    out.high[0] = halfWidth;
+    out.low[1] = lip + exposed - height - 3 * clearance - (carrier.rows - 1) * carrier.drop;
+    out.high[1] = lip + exposed;
+    out.low[2] = -halfDepth;
+    out.high[2] = halfDepth + (carrier.rows - 1) * carrier.step;
+    out.valid = true;
+}
 inline void DupletQuadCanvas(float scale,float out[12]){
     static_assert(Mouth==ManualReloadDupletQuad::SupplyMouth,"Shared calibrated pouch mouth");
     const auto* b=ManualReloadDupletQuad::BundleBounds();const float x=(b[3]-b[0]+.01f)/(2*HalfWidth),z=(b[4]-b[1]+.01f)/(2*HalfDepth);
@@ -70,5 +167,11 @@ inline void Magazine(float scale,float out[12],bool strip=false,bool bullpup=fal
     // Turn the broad side across the waist; keep the measured grasp at origin.
     const float m[12]={0,0,scale,-.035f*scale,0,scale,0,.11f*scale,-scale,0,0,0};
     std::memcpy(out,m,sizeof(m));
+}
+inline void CarrierMagazine(float scale,float out[12],bool strip,bool bullpup,bool beltBox,bool vsv,
+    bool tikhar,bool helsing,bool hellbreath,bool flame,bool extended)
+{
+    Magazine(scale,out,strip,bullpup,beltBox,vsv,tikhar,helsing,hellbreath,flame,extended);
+    if(!beltBox&&!helsing&&!tikhar&&!hellbreath&&!flame)TurnContentsAcrossDepth(out);
 }
 }

@@ -5,7 +5,7 @@ This directory is the installer template used in generated test packages. A pack
 ## Requirements
 
 - Steam version of Metro 2033 Redux x64 on Windows 10 or 11
-- SteamVR/OpenVR configured and working before Metro starts
+- SteamVR or a compatible OpenXR runtime configured for your headset
 - a tracked headset and two motion controllers
 
 The installer accepts only the verified Steam Metro executable version 1.0.0.3 with SHA-256 `183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15`. The Epic Games Store executable has been tested and is not compatible with this build.
@@ -15,9 +15,42 @@ The installer accepts only the verified Steam Metro executable version 1.0.0.3 w
 1. Extract the complete ZIP to a normal folder; do not run it inside the ZIP.
 2. Close Metro 2033 Redux.
 3. Double-click `Install.cmd`.
-4. Start SteamVR, then launch Metro normally.
+4. If the package includes the VR launcher, open **Metro 2033 Redux VR.exe** in the Steam game folder. Choose **Play with SteamVR** or **Play with OpenXR**. Both use the same Steam saves. For packages without the launcher, start SteamVR and launch Metro from Steam.
 
 The installer verifies the payload, backs up every replaced file, records the installation, and applies the renderer combination used to validate the VR mod: Medium quality, Very High tessellation, VSync Off, SSAA Off, and 16x texture filtering. It updates the active profile under `%LOCALAPPDATA%\4A Games\Metro 2033`, not a stale game-folder copy. Steam's most-recent profile can be derived before `user.cfg` exists. The installer does not replace saves or personal VR settings, and it refuses unrecognized or Epic executables.
+
+For OpenXR, set your headset software as the active OpenXR runtime and connect your headset before starting Metro. The launcher displays the active runtime. Launching directly from Steam uses the last selected mode. The initial mode is SteamVR.
+
+### Optional Metro OFXR frame generation
+
+If the package includes a `Payload/MetroOFXR` folder, the launcher offers
+**Metro OFXR frame generation**. Turn it on, choose **Play with OpenXR**, and
+use **True Stereo** in the VR menu. The launcher saves the choice for future
+Steam launches. Turn the checkbox off before the next launch to disable the
+bundled layer.
+
+Metro OFXR uses its own settings in `MetroOFXR/ofxr_bridge.ini` beside the
+game. NVIDIA optical flow is selected by default, with FidelityFX used when
+the NVIDIA engine is unavailable. To select FidelityFX directly, close Metro
+and change `backend=nvidia` to `backend=fidelityfx` in that file. The bundled
+layer runs inside Metro's OpenXR process and takes precedence over a
+registered OFXR layer there. Its implementation is based on OFXR V439
+release 34 and preserves the 16-bit eye output at higher render scales.
+
+## Manual installation
+
+1. Install Steam Metro 2033 Redux x64 version **1.0.0.3** and the runtime for your headset. Use the matching mod ZIP for that game version. The ZIP contains the mod's runtime libraries.
+2. In Steam's library, right-click **Metro 2033 Redux**, choose **Manage → Browse local files**, then close the game. In File Explorer, back up any files in this folder that have the same names and relative paths as files in the ZIP's `Payload` folder. Back up your active `user.cfg` from `%LOCALAPPDATA%\4A Games\Metro 2033` if you intend to change the game's graphics settings.
+3. Extract the ZIP. Copy the **contents** of `Payload` beside `metro.exe` and merge the included folders with their matching folders. Keep any backups outside the game folder.
+4. Use the launcher as described above. For the factory-tested video setup, set **Quality** to Medium, **Tessellation** to Very High, **VSync** to Off, **SSAA** to Off and **Texture Filtering** to 16× in the game's video options.
+5. To reverse the manual install, close Metro, remove the files added from `Payload`, and copy the backed-up originals to their previous paths. If created, `metro2033vr-runtime.ini` can be removed to clear the last runtime choice. Restore your backed-up `user.cfg` if you changed graphics settings and want to revert them.
+
+For manual OFXR setup, copy the included `MetroOFXR` folder from `Payload`
+beside `metro.exe` with the rest of the package. To set the choice with a text
+editor, add `EnableMetroOFXR=1` under `[Metro2033ReduxVR]` in
+`metro2033vr-runtime.ini` and set `Runtime=OpenXR` in the same section.
+Use `EnableMetroOFXR=0` to disable the bundled layer. The matching layer and
+source are included in the same mod ZIP.
 
 ## VR Controls
 

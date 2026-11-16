@@ -52,6 +52,10 @@ struct DrawContext
 	float oldSeparation;
 	ID3D11PixelShader *oldPixelShader;
 	ID3D11VertexShader *oldVertexShader;
+	bool flashlightCookieBound = false;
+	ID3D11Buffer *savedFlashlightCookieBuffer;
+	UINT savedFlashlightCookieFirst;
+	UINT savedFlashlightCookieCount;
 	CommandList *post_commands[5];
 	DrawCallInfo call_info;
 
@@ -306,7 +310,7 @@ private:
 	// is ever "in flight" at a time on this immediate context.
 	void BeginUniversalUICB(bool matches, UINT indexCount, bool watchDigits = false,
 		bool reticle = false, bool interactionPrompt = false,
-		float promptDeltaX = 0.0f, float promptDeltaY = 0.0f);
+		float promptDeltaX = 0.0f, float promptDeltaY = 0.0f, float pickupIconDepth = 0.0f);
 	void EndUniversalUICB();
 	ID3D11Buffer *mUICB;
 	ID3D11Buffer *mUISavedCB;
@@ -338,6 +342,7 @@ private:
 	bool mUIInteractionPromptMode;
 	float mUIInteractionPromptDeltaX;
 	float mUIInteractionPromptDeltaY;
+	float mUIPickupIconDepth = 0.0f;
 	float mUIGameCB[68];
 
 	// Metro's weapon-selection previews are real 3D meshes, not members of

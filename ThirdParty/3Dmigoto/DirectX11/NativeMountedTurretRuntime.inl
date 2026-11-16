@@ -311,7 +311,7 @@ static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftD
     WorldContact::Affine worldFromHead;
     const bool context=ResolveMetroPlayer(&player)&&GetEquipmentSnapshot(snapshot,1)&&snapshot.body.valid
         &&G->vrCachedViewValid&&G->vrStereoParamsValid&&std::isfinite(next.units)&&next.units>0
-        &&WorldCollisionRig::WorldFromHeadChart(G->vrCachedView3x4,G->vrEyeOffsetView[0],worldFromHead);
+        &&WorldCollisionRig::WorldFromHeadChart(G->vrCachedView3x4,G->vrCachedViewEyeOffset,worldFromHead);
     next.player=static_cast<const BYTE*>(player);next.epoch=context?snapshot.body.epoch:0;
     const bool have[]={haveLeft,haveRight};
     if(context)for(unsigned side=0;side<2;++side){float grip[12];

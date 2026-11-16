@@ -11,7 +11,7 @@ static SharedBodyGrab::Pickup SharedBodyRightPickup(){
 static SharedBodyGrab::OtherHandRelease sSharedLeftRelease;
 static bool StoreHealingRightGrip(const SharedBodyGrab::Contact& identity,const float controllerModel[12],const float modelGrip[12],float scale);
 bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds,const float* modelGrip){
-    if(!IsNativePrimaryEmptyForFreeHand()
+    if((!IsNativePrimaryEmptyForFreeHand()&&!IsChargerHeldInDominantHand())
         ||!G->vrCachedViewValid||!G->vrStereoParamsValid)return false;
     AcquireSRWLockShared(&sSharedRightContactLock);
     const bool published=sSharedRightContact.valid&&sSharedRightContact.frame==G->frame_no;
@@ -20,7 +20,7 @@ bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const
     EquipmentSnapshot snapshot{};SharedBodyGrab::Contact contact;SharedBodyGrab::Volume volume;
     float controllerModel[12]={};const float scale=TrackingWorldScale();
     if(GetEquipmentSnapshot(snapshot)&&snapshot.rightValid&&SharedBodyGrab::ControllerPoint(
-        snapshot.right,snapshot.head,G->vrViewCorrection3x4,G->vrEyeOffsetView[0],scale,parent,palm,contact.point,controllerModel)){
+        snapshot.right,snapshot.head,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],scale,parent,palm,contact.point,controllerModel)){
         contact.valid=true;contact.frame=snapshot.frame;contact.epoch=snapshot.body.epoch;
         contact.recenter=snapshot.recenter;contact.device=sHealingInputRightIndex;
         if(bounds)volume.Store(controllerModel,bounds);
@@ -43,6 +43,16 @@ static bool SharedRightHandBox(const EquipmentSnapshot& snapshot,float trackingB
     half={volume.half[0],volume.half[1],volume.half[2]};
     return NativeVisualReplay::MountFinite(trackingBox,12);
 }
+static bool SharedRightBodyVolumeHit(const EquipmentSnapshot& snapshot,unsigned item,EquipmentBody::Point anchor){
+    float box[12],mount[12],inverse[12],relative[12];
+    EquipmentBody::Point half;
+    if(!SharedRightHandBox(snapshot,box,half)||!EquipmentMount(item,snapshot.body,anchor,mount)
+        ||!NativeVisualReplay::MountInverse(mount,inverse))return false;
+    NativeVisualReplay::MountMultiply(inverse,box,relative);
+    const float scale=TrackingWorldScale();
+    for(float& value:relative)value*=scale;
+    return EquipmentGrabHit(item,relative,half);
+}
 static bool SharedRightBodyContactHit(const EquipmentSnapshot& snapshot,unsigned item,EquipmentBody::Point anchor){
     if(!snapshot.rightValid)return false;
     SharedBodyGrab::Contact contact;
@@ -56,8 +66,8 @@ static bool SharedRightBodyContactHit(const EquipmentSnapshot& snapshot,unsigned
     const float scale=TrackingWorldScale();if(!std::isfinite(scale)||scale<=0)return false;
     for(unsigned r=0;r<3;++r)relative[r*4+3]=scale*(inverse[r*4]*trackingPoint[0]+inverse[r*4+1]*trackingPoint[1]
         +inverse[r*4+2]*trackingPoint[2]+inverse[r*4+3]);
-    // These two items use a palm-centre hit, not the SAT hand-volume policy.
-    if(item!=EquipmentLayout::Mask&&item!=EquipmentLayout::Filter)return false;
+    // Mask, filter and lighter all use the centre of the measured hand.
+    if(item!=EquipmentLayout::Mask&&item!=EquipmentLayout::Filter&&item!=EquipmentLayout::Lighter)return false;
     return EquipmentGrabHit(item,relative,{});
 }
 static bool SharedBodyRightOwns(){return InterlockedCompareExchange(&sSharedBodyRightOwns,0,0)!=0;}

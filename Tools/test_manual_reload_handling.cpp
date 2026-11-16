@@ -31,6 +31,28 @@ static void StartBolt(Handling& h,Context& c,Session& s,bool strip=false){
 }
 int main(){
     {
+        auto c=Initial();
+        Identity(c.sample.pouch.mount);
+        c.sample.pouch.mount[3]=-.4f;
+        c.sample.pouch.low[0]=-.15f;
+        c.sample.pouch.high[0]=.15f;
+        c.sample.pouch.low[1]=-.2f;
+        c.sample.pouch.high[1]=.06f;
+        c.sample.pouch.low[2]=-.04f;
+        c.sample.pouch.high[2]=.04f;
+        c.sample.pouch.valid=true;
+        c.sample.visibleReference[7]=.02f;
+        for(float edge:{-.15f,.15f}){
+            c.sample.visibleReference[3]=-.4f+edge;
+            assert(PouchContact(c));
+        }
+        c.sample.visibleReference[3]=-.4f+.18f;
+        assert(!PouchContact(c));
+        c.sample.visibleReference[3]=-.4f;
+        c.sample.supplyValid=false;
+        assert(!PouchContact(c));
+    }
+    {
         auto a=HandFingerPose::Identity();
         const float position[]={.05f,.2f,.1f};
         auto b=HandFingerPose::Transform({0,.2f,0,std::sqrt(.96f)},position);
