@@ -49,6 +49,42 @@ inline bool CharacterReference(const void* reference,const void* controllerType)
             &&*reinterpret_cast<const void*const*>(controller+0x80)==reference;
     }__except(1){return false;}
 }
+template<std::size_t N>
+inline bool ModelPrefix(const unsigned char* name,const char (&prefix)[N]){
+    return name&&*reinterpret_cast<const std::uint32_t*>(name+0xc)>=N-1
+        &&!std::memcmp(name+0x14,prefix,N-1);
+}
+inline bool DeadHuman(const void* reference,const void* bodyType){
+    if(!reference||!bodyType)return false;
+    __try {
+        const auto game=static_cast<const unsigned char*>(bodyType)-0xbfe8a0;
+        const auto payload=*static_cast<const unsigned char*const*>(reference);
+        if(!payload||*reinterpret_cast<const void*const*>(payload)!=reference)return false;
+        const auto actor=payload-0xa0;
+        const auto type=*reinterpret_cast<const void*const*>(actor);
+        const bool npc=type==game+0xa2a220;
+        if(!npc&&type!=game+0xa102c0)return false;
+        if(npc){
+            const auto health=*reinterpret_cast<const float*>(actor+0x308);
+            if(!std::isfinite(health)||health>0)return false;
+        }
+        const auto visual=*reinterpret_cast<const unsigned char*const*>(actor+0x100);
+        if(!visual||*reinterpret_cast<const void*const*>(visual)!=game+0xc0c310)return false;
+        const auto name=*reinterpret_cast<const unsigned char*const*>(visual+0x70);
+        if(npc)return ModelPrefix(name,"dynamic\\human\\");
+        // Authored bodies use the ordinary entity vtable and have no actor
+        // life state. Their dedicated model families identify the corpse.
+        return ModelPrefix(name,"dynamic\\human\\chr_corpse\\")
+            ||ModelPrefix(name,"dynamic\\objects\\body_parts\\act34_skeleton");
+    }__except(1){return false;}
+}
+inline bool SupportsDeadHumans(const unsigned char* game){
+    static const unsigned char healthSignature[]={0xf3,0x41,0x0f,0x10,0x18,0x0f,0x28,0xd3,
+        0xf3,0x0f,0x5c,0x52,0x14,0xf3,0x41,0x0f,0x11,0x10};
+    return *reinterpret_cast<const void*const*>(game+0xa2a220+0xf8)==game+0x277290
+        &&*reinterpret_cast<const void*const*>(game+0xa102c0+0xf8)==game+0x233090
+        &&!std::memcmp(game+0x233940,healthSignature,sizeof(healthSignature));
+}
 struct Context {
     const unsigned char* game=nullptr;const unsigned char* physics=nullptr;
     const unsigned char* player=nullptr;void* controller=nullptr;void* capsule=nullptr;
@@ -92,6 +128,7 @@ inline bool Read(Context& out,const unsigned char* game,const unsigned char* phy
         value.filter.playerReference=actorReference;value.filter.bodyVtable=game+0xbfe8a0;
         value.filter.bodyReference=BodyReference;
         value.filter.characterReference=CharacterReference;
+        if(SupportsDeadHumans(game))value.filter.deadHuman=DeadHuman;
         static const unsigned char hostilitySignature[]={
             0x0f,0xb6,0x88,0x21,0x03,0,0,0x0f,0xb6,0x83,0x21,0x03,0,0,
             0x84,0xc9,0x74,0x1c,0x84,0xc0,0x74,0x18,0x80,0xf9,0x05,0x74,0x08,

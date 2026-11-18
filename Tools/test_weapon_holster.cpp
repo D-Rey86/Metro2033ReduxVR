@@ -6,6 +6,15 @@ int main(){
     Shoulder zone;Press p;
     const EquipmentBody::Point away{.2f,-.5f,.4f};
     const auto near=zone.centre;
+    const EquipmentBody::Point inFront{.22f,-.20f,.065f};
+    assert(zone.Contains(inFront,zone.radius)&&!DroppedWeaponShoulder(inFront));
+    assert(DroppedWeaponShoulder(near)&&DroppedWeaponShoulder({-.22f,-.18f,-.08f}));
+    assert(!DroppedWeaponShoulder({0,-.18f,-.08f})&&!DroppedWeaponShoulder({.22f,.10f,-.08f}));
+    DroppedWeaponApproach approach;
+    approach.Track(true,true);assert(!approach.CanStow(true));
+    approach.Track(true,false);assert(!approach.CanStow(true));
+    approach.Track(true,true);assert(approach.CanStow(true)&&!approach.CanStow(false));
+    approach.Track(false,false);assert(!approach.CanStow(true));
     // Continuous head-to-shoulder reach with the same horizontal boundary.
     for(float y=-.18f;y<=.02f;y+=.02f)assert(zone.Contains({.22f,y,-.08f},zone.radius));
     assert(zone.Contains({.22f,.02f,-.08f},zone.radius));

@@ -3,18 +3,32 @@ param(
     [string]$GamePath,
     [AllowNull()][string]$SteamRoot = (Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath,
     [AllowNull()][string]$EpicManifestRoot = $(if ($env:ProgramData) { Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests' }),
+    [AllowNull()][string]$GogGamePath,
     [switch]$NonInteractive
 )
 
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'StoreDiscovery.ps1')
+$discovery = @{ SteamRoot = $SteamRoot; EpicManifestRoot = $EpicManifestRoot }
+if ($PSBoundParameters.ContainsKey('GogGamePath')) {
+    $discovery['GogPaths'] = @($GogGamePath)
+}
 
 function Find-InstalledMetroPath {
-    foreach ($candidate in @(Get-MetroGameCandidates -SteamRoot $SteamRoot -EpicManifestRoot $EpicManifestRoot)) {
-        if (Test-Path -LiteralPath (Join-Path $candidate.Path 'Metro2033ReduxVR.install.json')) {
-            return $candidate.Path
+    $installed = @(Get-MetroGameCandidates @discovery |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.Path 'Metro2033ReduxVR.install.json') -PathType Leaf })
+    if ($installed.Count -eq 1) { return $installed[0].Path }
+    if ($installed.Count -gt 1) {
+        if ($NonInteractive) { throw 'Multiple mod installations were found. Specify GamePath.' }
+        Write-Host 'Select the installation to remove.'
+        for ($i = 0; $i -lt $installed.Count; ++$i) {
+            Write-Host "[$($i + 1)] $($installed[$i].Store) - $($installed[$i].Path)"
         }
+        $index = 0
+        if (-not [int]::TryParse((Read-Host 'Enter the installation number'), [ref]$index) -or
+            $index -lt 1 -or $index -gt $installed.Count) { throw 'A valid installation was not selected.' }
+        return $installed[$index - 1].Path
     }
     return $null
 }

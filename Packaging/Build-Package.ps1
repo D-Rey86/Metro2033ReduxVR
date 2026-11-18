@@ -167,6 +167,7 @@ $manifest = [ordered]@{
         edition = 'Metro 2033 Redux Windows x64'
         fileVersion = '1.0.0.3'
         metroExeSha256 = '183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15'
+        gogMetroExeSha256 = '1C67EA9FB9B13B5A17440535AC547C363EE9C9A3629BCC5870ACC3829D2B5A3F'
     }
     files = @($manifestFiles)
 }

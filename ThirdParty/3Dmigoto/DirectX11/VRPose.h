@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 namespace AlternateEyeActors { struct Draw; struct Owner; }
+namespace WorldContact { struct Proxy; }
 #if defined(METRO_MANUAL_RELOAD)
 #include "ReloadMagazineAppearance.h"
 #endif
@@ -47,6 +48,19 @@ namespace ManualReloadHelp {struct Geometry;}
 
 namespace WorldCollisionNative {struct AttachmentSkin;}
 namespace VRPose {
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+unsigned GetCorpseLootPouches(float poses[2][12]);
+#if defined(METRO_WEAPON_HOLSTER)
+enum class WorldAmmoShape : unsigned { Cartridge, Shell, Revolver, Bolt, Pellet, Fuel, Military };
+struct WorldAmmoVisual {
+    float pose[12]={};
+    float scale=1.f;
+    unsigned count=0;
+    WorldAmmoShape shape=WorldAmmoShape::Cartridge;
+};
+bool GetWorldAmmoVisual(WorldAmmoVisual& out);
+#endif
+#endif
 #if defined(METRO_MANUAL_RELOAD)
     void SetReloadPouchVisualReady(bool ready);
     bool GetReloadPouchPose(float mount[12], bool* fresh, float* scale, unsigned& reserve, unsigned& capacity,
@@ -509,8 +523,14 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 #endif
     void SetWorldCollisionWeaponScale(float scale);
     bool UseTrackedViewmodelWorldDepth();
-    bool GetWorldHandBounds(unsigned family,bool left,const float* palette,unsigned floats,float out[6]);
-    bool ConstrainWorldHandInEyeChart(bool left,float parent[12],const float bounds[6],const float reference[12],unsigned family,float outDelta[12]);
+    bool GetWorldHandBounds(unsigned family,bool left,const float* palette,unsigned floats,
+        const float nativeParent[12],float out[6]);
+    bool GetWorldHandCollider(unsigned family,bool left,const float* palette,unsigned floats,WorldContact::Proxy& out);
+    bool ConstrainWorldHandInEyeChart(bool left,float parent[12],const WorldContact::Proxy& hand,
+        const float reference[12],unsigned family,float outDelta[12]);
+    bool PinCorpseHandInEyeChart(bool left,float parent[12],const float reference[12],float outDelta[12]);
+    bool IsCorpseGripActive(bool left);
+    void RecordCorpseGripReach(bool left,const float offset[3],float reach);
     bool GetSharedWeaponLegacyCorrection(float out[12]);
     bool GetLegacyWeaponRotationDelta(float out[9]);
 #endif

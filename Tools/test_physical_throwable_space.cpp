@@ -186,6 +186,9 @@ int main(){
     check(contactA.ItemFromReference(child,renderA,nativeA,pointA));
     check(contactB.ItemFromReference(child,renderB,nativeB,pointB));
     close(pointA,pointB,3);check(std::memcmp(renderA,renderB,sizeof(renderA))!=0);
+    check(contactA.ItemFromReference(identity,renderA,nativeA,pointA));
+    close(contactA.requestedPalm,nativeA+12,3);
+    close(contactB.requestedPalm,nativeA+12,3);
     std::memcpy(bad,rawEye,sizeof(bad));bad[0]=std::numeric_limits<float>::quiet_NaN();
     check(!contactB.Store(displaced,newView,correction,head,eyeOffsets[0],1,101,3,2,7,11,reference,bad));
     // Independent rotating-point control: map actual point displacement, then

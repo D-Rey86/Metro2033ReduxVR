@@ -1,10 +1,14 @@
 # Metro 2033 Redux VR launcher
 
 The Windows launcher saves the selected mode in `metro2033vr-runtime.ini` beside
-`metro.exe` and asks Steam to run app 286690. The dispatcher in `openvr_api.dll`
-loads the selected library the first time Metro's VR mod calls OpenVR. Both
-choices use Steam's normal executable, account, save directory, and Cloud flow.
-OpenComposite uses the standard Windows OpenXR loader and its active runtime.
+`metro.exe`. It asks Steam to run app 286690 for a Steam installation and runs
+the local executable for GOG. The dispatcher in `openvr_api.dll` loads the
+selected library the first time the VR mod calls OpenVR. OpenComposite uses the
+standard Windows OpenXR loader and its active runtime.
+
+Both Play buttons verify the installed Legacy executable. For Steam they also
+check the selected branch in the Steam manifest. A blocked launch displays
+instructions for the detected store.
 
 ## Build and package
 
@@ -39,3 +43,11 @@ selects the private manifest inside the Metro process when the saved runtime is
 OpenXR and the checkbox is enabled. The package includes the layer and uses its
 own configuration beside the game. The normal Steam launch path reads the same
 runtime and checkbox settings.
+
+## OpenXR OBS Mirror compatibility
+
+If your version of OBS Mirror rejects FP16 eye textures, open
+`metro2033vr-runtime.ini` beside `metro.exe` in Notepad. Under
+`[Metro2033ReduxVR]`, add `OpenXROBSMirrorCompatibility=1` and save the file.
+The next OpenXR launch submits 8-bit sRGB eye textures through the existing
+submission pass. Set the value to `0` to restore the default format selection.

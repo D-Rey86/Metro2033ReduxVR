@@ -18,8 +18,13 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_legacy_launch.cpp'; Extra = @() },
     @{ Source = 'test_legacy_graphics_compatibility.cpp'; Extra = @() },
+    @{ Source = 'test_native_movement_axes.cpp'; Extra = @() },
     @{ Source = 'test_vr_gameplay_prompt.cpp'; Extra = @() },
+    @{ Source = 'test_gameplay_haptics.cpp'; Extra = @() },
+    @{ Source = 'test_vest_haptics.cpp'; Extra = @() },
+    @{ Source = 'test_grip_interact.cpp'; Extra = @() },
     @{ Source = 'test_mounted_turret.cpp'; Extra = @() },
     @{ Source = 'test_mounted_turret_runtime.cpp'; Extra = @() },
     @{ Source = 'test_manual_reload.cpp'; Extra = @() },

@@ -35,6 +35,14 @@ int main(){
         const Vec axis={std::cos(a),0,-std::sin(a)};
         for(float t:{0.f,.37f,1.f})for(float sign:{-1.f,1.f}){Bounds sample;sample.Include(Add(Add(pose.p,Mul(axis,sign*.5f)),{0,0,2*t}),.13f);Bounds tolerant=bounds;tolerant.Include(Sub(bounds.low,{.000001f,.000001f,.000001f}));tolerant.Include(Add(bounds.high,{.000001f,.000001f,.000001f}));Check(tolerant.Contains(sample));}
     }
+    WorldCollisionQuery::Box box;box.half={.08f,.12f,.47f};
+    const float angle=.622f;
+    pose.q[0]=pose.q[2]=0;pose.q[1]=std::sin(.5f*angle);pose.q[3]=std::cos(.5f*angle);pose.p={1,2,3};
+    const auto sweptBox=SweepBounds(pose,box,{0,0,1},2,.03f);
+    const float extentX=.03f+std::cos(angle)*box.half.x+std::sin(angle)*box.half.z;
+    const float extentZ=.03f+std::sin(angle)*box.half.x+std::cos(angle)*box.half.z;
+    Check(std::fabs(sweptBox.low.x-(1-extentX))<1.e-6f);
+    Check(std::fabs(sweptBox.high.z-(5+extentZ))<1.e-6f);
     WorldCollisionQuery::Hit hit,candidate;bool blocked=false;candidate.normal={0,1,0};candidate.distance=.4f;
     Bounds wide,small,other;wide.Include({0,0,0},100);small.Include({0,0,0},3);other.Include({105,0,0},1);
     const auto retry=RefreshBounds(wide,small,false,0);Check(retry.Contains(small)&&retry.high.x-retry.low.x==6);

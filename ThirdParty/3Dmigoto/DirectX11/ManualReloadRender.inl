@@ -556,7 +556,10 @@ void NoteManualReloadHand(const float eyeFromHand[12],bool opening){
 
     if(!MountFinite(current.portEye,12)||!MountFinite(current.nativeGun,12))return;
     memcpy(current.usedAffine,current.affine,48);memcpy(current.rawHandEye,eyeFromHand,48);
-    memcpy(current.inverseCorrection,inverse,48);current.supplyValid=Supply(current.portEye,current.supplyEye,current.pouch,p.strip,p.bullpup,p.beltBox,p.vsv,p.tikhar,p.helsing,p.hellbreath,p.flame,p.extended);current.boltValid=false;
+    memcpy(current.inverseCorrection,inverse,48);
+    current.supplyValid=ManualReloadShoulder::UseWaistPouch&&Supply(current.portEye,current.supplyEye,
+        current.pouch,p.strip,p.bullpup,p.beltBox,p.vsv,p.tikhar,p.helsing,p.hellbreath,p.flame,p.extended);
+    current.boltValid=false;
     __try {const auto* skin=*reinterpret_cast<const float* const*>(p.resource+0x50);float root[12],bolt[12];
         if(skin&&(p.tikhar||p.helsing||p.hellbreath||p.flame)){MountMultiply(current.nativeGun,skin+(p.flame?29:0)*36+12,root);MountMultiply(current.affine,root,current.receiverEye);}
         else if(skin&&p.beltBox){MountMultiply(current.nativeGun,skin+18*36+12,root);MountMultiply(current.affine,root,current.receiverEye);}

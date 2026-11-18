@@ -10,6 +10,7 @@
 #include "HealingGeometry.h"
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "BodyThrowableGeometry.h"
+#include "CorpseLootPouch.h"
 #include "ReloadPouchGeometry.h"
 #if defined(METRO_MANUAL_RELOAD)
 #include "ReloadPouchReserve.h"

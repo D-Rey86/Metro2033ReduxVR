@@ -66,16 +66,9 @@ static void Note(ID3D11DeviceContext1* context,HandArmFamily::Kind family) {
         owner=context;generation=gen;frame=G->frame_no;
         return;
     }
-    float bounds[6],nativeBounds[6];bool bounded=VRPose::GetWorldHandBounds(unsigned(family),false,
-        reinterpret_cast<const float*>(raw->second.data.data()),964,bounds);
-    if(bounded){for(unsigned r=0;r<3;++r){nativeBounds[r]=1.e20f;nativeBounds[r+3]=-1.e20f;}
-        const auto* m=reinterpret_cast<const float*>(parent);
-        for(unsigned corner=0;corner<8;++corner)for(unsigned r=0;r<3;++r){
-            const float point=m[r*4]*(corner&1?bounds[3]:bounds[0])+m[r*4+1]*(corner&2?bounds[4]:bounds[1])
-                +m[r*4+2]*(corner&4?bounds[5]:bounds[2])+m[r*4+3];
-            nativeBounds[r]=(std::min)(nativeBounds[r],point);nativeBounds[r+3]=(std::max)(nativeBounds[r+3],point);
-        }
-    }
+    float nativeBounds[6];
+    const bool bounded=VRPose::GetWorldHandBounds(unsigned(family),false,
+        reinterpret_cast<const float*>(raw->second.data.data()),964,reinterpret_cast<const float*>(parent),nativeBounds);
     VRPose::NoteNativeWeaponPalm(nativePalm,gen,bounded?nativeBounds:nullptr);
 #if defined(METRO_WEAPON_HOLSTER)
     VRPose::ObserveNativeSupportHand(unsigned(family), reinterpret_cast<const float*>(parent),

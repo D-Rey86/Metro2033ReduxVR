@@ -3,6 +3,7 @@ param(
     [string]$GamePath,
     [AllowNull()][string]$SteamRoot = (Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath,
     [AllowNull()][string]$EpicManifestRoot = $(if ($env:ProgramData) { Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests' }),
+    [AllowNull()][string]$GogGamePath,
     [AllowNull()][string]$LocalAppDataRoot = $env:LOCALAPPDATA,
     [string]$UserConfigPath,
     [switch]$NonInteractive
@@ -10,6 +11,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $expectedExeSha256 = '183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15'
+$gogExeSha256 = '1C67EA9FB9B13B5A17440535AC547C363EE9C9A3629BCC5870ACC3829D2B5A3F'
 $backupRoot = $null
 $installed = New-Object System.Collections.Generic.List[object]
 $graphicsConfigChanged = $false
@@ -26,12 +28,29 @@ $requiredGraphicsSettings = @(
 )
 
 . (Join-Path $PSScriptRoot 'StoreDiscovery.ps1')
+$discovery = @{ SteamRoot = $SteamRoot; EpicManifestRoot = $EpicManifestRoot }
+if ($PSBoundParameters.ContainsKey('GogGamePath')) {
+    $discovery['GogPaths'] = @($GogGamePath)
+}
 
 function Find-MetroInstallation {
-    $candidates = @(Get-MetroGameCandidates -SteamRoot $SteamRoot -EpicManifestRoot $EpicManifestRoot)
-    foreach ($candidate in $candidates) {
+    $candidates = @(Get-MetroGameCandidates @discovery)
+    $supported = @(foreach ($candidate in $candidates) {
         $hash = (Get-FileHash -LiteralPath (Join-Path $candidate.Path 'metro.exe') -Algorithm SHA256).Hash.ToUpperInvariant()
-        if ($hash -eq $expectedExeSha256) { return $candidate }
+        if (($candidate.Store -eq 'Steam' -and $hash -eq $expectedExeSha256) -or
+            ($candidate.Store -eq 'GOG' -and $hash -eq $gogExeSha256)) { $candidate }
+    })
+    if ($supported.Count -eq 1) { return $supported[0] }
+    if ($supported.Count -gt 1) {
+        if ($NonInteractive) { throw 'Multiple Legacy installations were found. Specify GamePath.' }
+        Write-Host 'Select the Metro Legacy installation to mod.'
+        for ($i = 0; $i -lt $supported.Count; ++$i) {
+            Write-Host "[$($i + 1)] $($supported[$i].Store) - $($supported[$i].Path)"
+        }
+        $index = 0
+        if (-not [int]::TryParse((Read-Host 'Enter the installation number'), [ref]$index) -or
+            $index -lt 1 -or $index -gt $supported.Count) { throw 'A valid installation was not selected.' }
+        return $supported[$index - 1]
     }
     if ($candidates.Count -gt 0) { return $candidates[0] }
     return $null
@@ -70,6 +89,10 @@ function Resolve-MetroUserConfig([string]$store) {
     }
     $profileRoot = Join-Path $LocalAppDataRoot '4A Games\Metro 2033'
 
+    if ($store -eq 'GOG') {
+        # GOG Legacy opens the root config. The numbered folders belong to Steam.
+        return Join-Path $profileRoot 'user.cfg'
+    }
     if ($store -eq 'Steam') {
         $steamProfileId = Get-MostRecentSteamProfileId
         if ($steamProfileId) {
@@ -193,15 +216,16 @@ try {
 
     $GamePath = [IO.Path]::GetFullPath($GamePath.Trim('"'))
     if ($detectedStore -eq 'Unknown') {
-        foreach ($candidate in @(Get-MetroGameCandidates -SteamRoot $SteamRoot -EpicManifestRoot $EpicManifestRoot)) {
+        foreach ($candidate in @(Get-MetroGameCandidates @discovery)) {
             if ([IO.Path]::GetFullPath($candidate.Path).Equals($GamePath, [StringComparison]::OrdinalIgnoreCase)) {
                 $detectedStore = $candidate.Store
                 break
             }
         }
     }
+    if ($detectedStore -eq 'Unknown' -and (Test-GogMetroFolder $GamePath)) { $detectedStore = 'GOG' }
     if ($detectedStore -eq 'Epic Games Store') {
-        Stop-WithMessage 'The Epic Games Store version is not supported by this build. Install requires the Steam version of Metro 2033 Redux.'
+        Stop-WithMessage 'The Epic Games Store version is unsupported. Install Legacy Metro 2033 Redux from Steam or GOG.'
     }
     $metroExe = Join-Path $GamePath 'metro.exe'
     if (-not (Test-Path -LiteralPath $metroExe -PathType Leaf)) {
@@ -213,8 +237,11 @@ try {
     }
 
     $actualExeSha256 = (Get-FileHash -LiteralPath $metroExe -Algorithm SHA256).Hash.ToUpperInvariant()
-    if ($actualExeSha256 -ne $expectedExeSha256) {
-        Stop-WithMessage "This Metro executable is not supported by this build. The Steam 1.0.0.3 executable is required.`nExpected: $expectedExeSha256`nFound:    $actualExeSha256"
+    if ($detectedStore -eq 'GOG' -and $actualExeSha256 -ne $gogExeSha256) {
+        Stop-WithMessage 'Only GOG Legacy Metro 2033 Redux 1.0.0.3 is supported. Open Metro in GOG GALAXY and choose Manage installation > Configure > Installation > Beta channels. Select metro_2033_redux_legacy and wait for the download to finish.'
+    }
+    if ($detectedStore -ne 'GOG' -and $actualExeSha256 -ne $expectedExeSha256) {
+        Stop-WithMessage "Only Steam Legacy Metro 2033 Redux 1.0.0.3 is supported. In Steam, right-click Metro 2033 Redux and open Properties > Game Versions & Betas (or Betas). Select metro_2033_redux_legacy and wait for the download to finish.`nExpected: $expectedExeSha256`nFound:    $actualExeSha256"
     }
 
     $payloadRoot = Join-Path $PSScriptRoot 'Payload'

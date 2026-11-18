@@ -11,10 +11,18 @@
 #include "ManualReloadVisual.h"
 #include "ManualReloadGuide.h"
 #include "ManualReloadHandling.h"
+#include "ManualReloadShoulder.h"
+#include "GameplayHaptics.h"
+#include "VestHaptics.h"
 #include "ManualReloadHelp.h"
 #include "ManualReloadRevolver.h"
 #endif
 #include "ControllerMenuAxes.h"
+#include "GripInteract.h"
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+#include <cfloat>
+#include "HandArmReach.h"
+#endif
 #include "RightMenuGesture.h"
 #include "SharedWeaponCalibration.h"
 #include "WorldCollisionNative.h"
@@ -38,6 +46,7 @@
 #include "JournalPresentation.h"
 #include "NativeCameraCommandCredits.h"
 #include "NativeBodyTurnIntent.h"
+#include "NativeMovementAxes.h"
 #include "NativeVisibilityCoverage.h"
 #include "VRCompatibility.h"
 #include "NativeChargerInput.h"
@@ -98,9 +107,7 @@
 #include "StereoCensus.h"
 #include "OpenXRBackend.h"
 #include "VRMenu.h"
-#if defined(METRO_VR_GAMEPLAY_PROMPTS)
 #include "VRGameplayPrompt.h"
-#endif
 
 // After Globals.h, which pulls in windows.h - tlhelp32.h depends on the
 // Windows base types and won't compile standalone. Xinput.h is the same:
@@ -112,6 +119,8 @@ namespace {
 
 	bool sAttemptedInit = false;
 	vr::IVRSystem *sVRSystem = nullptr;
+	using OpenXRHapticOutput = void (*)(std::uint32_t device, std::uint32_t durationUs, float amplitude);
+	static OpenXRHapticOutput sOpenXRHapticOutput = nullptr;
 	VRBackend::OpenXRRuntime sOpenXRRuntime;
 	unsigned sFrameCounter = 0;
 	uint32_t sRecommendedEyeWidth = 0;
@@ -2193,6 +2202,13 @@ namespace VRPose {
 
 		LogInfo("VRPose: OpenVR initialised successfully, head tracking active\n");
 		CompatibilityLog("initialization=success\n");
+		// Discover the optional export on the provider that owns this interface.
+		// SteamVR and older providers continue to use the standard pulse API.
+		HMODULE provider = nullptr;
+		const auto interfaceTable = *reinterpret_cast<const void *const *>(sVRSystem);
+		if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			reinterpret_cast<LPCWSTR>(interfaceTable), &provider))
+			sOpenXRHapticOutput = reinterpret_cast<OpenXRHapticOutput>(GetProcAddress(provider, "MetroOpenXRSubmitHaptic"));
 
 		// Establish the runtime's real per-eye shape for gameplay submission.
 		// The settings UI is a separate fixed-density compositor overlay.
@@ -3727,7 +3743,8 @@ namespace VRPose {
 	static void InstallNativeFlashlightInputManagerHook();
 	static void InstallGasMaskTransitionProbe();
 	static void InstallGasMaskClassProbe();
-	static void UpdateNativeFlashlightGesture(bool leftGrip,bool blocked);
+	static bool UpdateNativeFlashlightGesture(bool grip,bool templeEligible,bool blocked,
+        std::uint32_t worldPress,GripInteract::WorldPressResults worldResults);
 	static bool UpdateNativeChargerGesture(bool grip, bool rightHand = false);
 	static bool UpdateNativeGasMaskGesture(bool leftGrip);
 	static bool UpdateNativeFilterGesture(bool leftGrip);
@@ -4421,6 +4438,7 @@ namespace VRPose {
 #if defined(METRO_PHYSICAL_THROWABLES)
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     static bool WorldHandTrackingEyeParent(bool right,const EquipmentSnapshot& snapshot,float out[12]);
+    static bool CorpseHandTrackingEyeParent(bool right,unsigned frame,float out[12]);
 #endif
     static SRWLOCK sPhysicalHandFrameLock=SRWLOCK_INIT;
     static PhysicalThrowables::HandFrame sPhysicalHandFrames[2];
@@ -4451,7 +4469,8 @@ namespace VRPose {
         float trackingEye[12];const float* trackingParent=nullptr;
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
         if(rawTrackingEyeParent)trackingParent=rawTrackingEyeParent;
-        else if(WorldHandTrackingEyeParent(right,snapshot,trackingEye))trackingParent=trackingEye;
+        else if(WorldHandTrackingEyeParent(right,snapshot,trackingEye)
+            ||CorpseHandTrackingEyeParent(right,snapshot.frame,trackingEye))trackingParent=trackingEye;
 #endif
         if(G->vrCachedViewValid&&G->vrStereoParamsValid&&(right?snapshot.rightValid:snapshot.leftValid))
             next.Store(parent,G->vrCachedView3x4,G->vrViewCorrection3x4,snapshot.head,G->vrEyeOffsetView[PrimaryRenderEye()],
@@ -6033,23 +6052,6 @@ namespace VRPose {
 		return sVRSystem->GetControllerState(idx, out, sizeof(*out));
 	}
 
-	static void PulseFireHaptics()
-	{
-		if (!sVRSystem)
-			return;
-		static ULONGLONG lastPulse = 0;
-		const ULONGLONG now = GetTickCount64();
-		// Prevent duplicate hook hits or very fast automatic fire from making
-		// the controller feel like a continuous harsh buzz.
-		if (lastPulse != 0 && now - lastPulse < 8)
-			return;
-		const vr::TrackedDeviceIndex_t idx = GetGameplayControllerIndex(vr::TrackedControllerRole_RightHand);
-		if (idx == vr::k_unTrackedDeviceIndexInvalid)
-			return;
-		lastPulse = now;
-		sVRSystem->TriggerHapticPulse(idx, 0, 1800);
-	}
-
 	int GetWeaponScaleStep()
 	{
 		return (int)InterlockedCompareExchange(&sWeaponScaleStep, 0, 0);
@@ -6262,6 +6264,12 @@ namespace VRPose {
 	// head/weapon steering. The left stick carries a watchdog timestamp so a VR
 	// polling or rendering stall cannot latch stale movement.
 	static volatile LONG sPadButtons = 0;
+	static std::atomic<unsigned> sGripInteractSources{0};
+	static GripInteract::Button sGripInteract;
+	static constexpr LONG kReloadFacePressed = 0x10000; // Internal to the synthetic pad publication.
+#if defined(METRO_MANUAL_RELOAD)
+	static void DispatchNativeButtonReload();
+#endif
 	// Right-stick deflection published by the culling follow when
 	// kFollowViaStick is on - drives the camera as CONTROLLER input instead of
 	// synthetic mouse movement. Composed with the neutral-dispatch pulse on RX.
@@ -6281,20 +6289,28 @@ namespace VRPose {
 	static volatile LONG sRoomscaleBodyFollowYielding = 0;
 	static float AtomicReadFloat(volatile LONG *bits);
 	static void AtomicWriteFloat(volatile LONG *bits, float value);
+	static bool NativeCrouchCameraAllowed();
 
 	// The selected local-player character controller is already identified by
 	// the roomscale hook. Share its Y with the camera patch so crouch correction
 	// can be measured relative to the moving player body rather than a fixed
 	// world height. This preserves stairs, lifts, and ordinary vertical travel.
 	static volatile LONG sLocalControllerYBits = 0;
-	static volatile LONG sLocalControllerPositionValid = 0;
+	enum LocalControllerSample : LONG {
+		ControllerUnavailable, ControllerPosition, LegacyControllerPosition, LegacyControllerCrouched
+	};
+	static volatile LONG sLocalControllerSample = ControllerUnavailable;
+	static constexpr float kLegacyStandingEyeHeight = 1.8f;
+	static constexpr float kLegacyCrouchedEyeHeight = 1.26f;
 	static volatile LONG sLocalControllerPositionTick = 0;
-	static volatile LONG sPhysicalCrouchCompensationMode = 0; // 0 off, 1 held, 2 releasing
+	enum CrouchCameraMode : LONG { CrouchOff, PhysicalHeld, PhysicalRelease, ManualCamera };
+	static constexpr float kCrouchReleaseTolerance = 0.010f;
+	static volatile LONG sPhysicalCrouchCompensationMode = CrouchOff;
 	static volatile LONG sPhysicalCrouchStandingEyeHeightBits = 0;
 	static volatile LONG sPhysicalCrouchStandingEyeHeightValid = 0;
 	static volatile LONG sPhysicalCrouchMayLearnStandingHeight = 0;
 	// The render camera and the positively identified player projectile origin
-	// must use the same measured native-crouch cancellation. Published as a
+	// must use the same crouch height correction. Published as a
 	// scalar so the gameplay hook reuses the render path's once-per-frame result.
 	static volatile LONG sPhysicalCrouchCameraCorrectionYBits = 0;
 	// Loading can reset Metro's native crouch toggle without resetting this DLL.
@@ -6319,9 +6335,23 @@ namespace VRPose {
 	};
 	static PhysicalCrouchState sPhysicalCrouch = {};
 
+	static bool NativeSimulationPausedForCrouch()
+	{
+		static const BYTE *const pause = []() -> const BYTE * {
+			const auto *image = reinterpret_cast<const BYTE *>(GetModuleHandleW(nullptr));
+			// Metro's input consumer checks these two flags before delivering actions.
+			static constexpr BYTE signature[] = {
+				0x80,0x3d,0xb7,0xd9,0x74,0x00,0x00,0x74,0x18,
+				0x80,0x3d,0xaf,0xd9,0x74,0x00,0x00,0x75,0x0f };
+			return image && memcmp(image + 0x5b9ca6, signature, sizeof(signature)) == 0
+				? image + 0xd07664 : nullptr;
+		}();
+		const volatile BYTE *flags = pause;
+		return flags && flags[0] != 0 && flags[1] == 0;
+	}
+
 	static void ResetPhysicalCrouchForLevelTransition()
 	{
-		// Metro returns from a chapter/save load in its standing native stance.
 		// Invalidate every camera/controller measurement from the old level now;
 		// UpdatePhysicalCrouchPulse owns and clears the non-atomic input state when
 		// it observes the generation change. The HMD standing-height baseline is
@@ -6330,14 +6360,12 @@ namespace VRPose {
 		AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, 0.0f);
 		InterlockedExchange(&sPhysicalCrouchStandingEyeHeightValid, 0);
 		InterlockedExchange(&sPhysicalCrouchMayLearnStandingHeight, 0);
-		InterlockedExchange(&sLocalControllerPositionValid, 0);
+		InterlockedExchange(&sLocalControllerSample, ControllerUnavailable);
 		InterlockedIncrement(&sPhysicalCrouchResetGeneration);
 	}
 
 	static bool UpdatePhysicalCrouchPulse(bool manualCrouchDown, bool canDispatch)
 	{
-		if (VRMenu::SeatedModeActive())
-			return false;
 		PhysicalCrouchState &state = sPhysicalCrouch;
 		const unsigned resetGeneration = (unsigned)InterlockedCompareExchange(
 			&sPhysicalCrouchResetGeneration, 0, 0);
@@ -6355,20 +6383,19 @@ namespace VRPose {
 		const bool manualRise = manualCrouchDown && !state.manualWasDown;
 		const bool manualRelease = !manualCrouchDown && state.manualWasDown;
 		state.manualWasDown = manualCrouchDown;
-		if (manualRise)
-			state.assumedGameCrouched = !state.assumedGameCrouched;
-		if (manualRise) {
-			// A real B press owns the native state from this point. Do not alter its
-			// camera behavior or later toggle it on the player's behalf.
-			state.physicalOwnsNativeCrouch = false;
-			InterlockedExchange(&sPhysicalCrouchCompensationMode, 0);
-			AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, 0.0f);
-		}
 
-		const bool allowed = IsGameplayModeActive()
-			&& !IsPauseMenuExpected()
-			&& InterlockedCompareExchange(
-				&sRoomscaleBodyFollowYielding, 0, 0) == 0;
+		// Metro clears its pause flags before the loading panel releases input.
+		// Start the posture dwell after both parts of the transition finish.
+		const bool allowed = NativeCrouchCameraAllowed() && !NativeSimulationPausedForCrouch()
+			&& StampAge(&sLoadingScreenFrame) > 3;
+		if (manualRise && allowed && canDispatch) {
+			state.physicalOwnsNativeCrouch = false;
+			state.candidateValid = false;
+			state.pulseFrames = 0;
+			const LONG previous = InterlockedExchange(&sPhysicalCrouchCompensationMode, ManualCamera);
+			if (previous == PhysicalHeld || previous == PhysicalRelease)
+				AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, 0.0f);
+		}
 		if (!allowed || !sLastPolledPoseValid) {
 			InterlockedExchange(&sPhysicalCrouchMayLearnStandingHeight, 0);
 			state.candidateValid = false;
@@ -6377,9 +6404,25 @@ namespace VRPose {
 		}
 		InterlockedExchange(&sPhysicalCrouchMayLearnStandingHeight,
 			(!state.postureCrouched && !state.assumedGameCrouched) ? 1 : 0);
+		const LONG cameraMode = InterlockedCompareExchange(&sPhysicalCrouchCompensationMode, 0, 0);
+		if (VRMenu::SeatedModeActive())
+			return false;
+		if (cameraMode == ManualCamera) {
+			// The button can start from a native crouch, for example after a load.
+			// Let Metro own the stance until the camera has returned to standing.
+			if (manualCrouchDown || manualRelease || AtomicReadFloat(
+				&sPhysicalCrouchCameraCorrectionYBits) < 0.0f) {
+				state.candidateValid = false;
+				return false;
+			}
+			state.assumedGameCrouched = false;
+		}
 
 		const float height = sLastPolledPose.m[1][3];
-		if (!isfinite(height) || height < 0.4f || height > 2.5f) {
+		// A valid tracking origin may be at eye level. The crouch thresholds
+		// measure the drop from a learned pose, so absolute Y need not be a
+		// plausible height above a physical floor.
+		if (!isfinite(height)) {
 			state.candidateValid = false;
 			return false;
 		}
@@ -6443,12 +6486,12 @@ namespace VRPose {
 					state.assumedGameCrouched = desiredCrouched;
 					if (desiredCrouched) {
 						state.physicalOwnsNativeCrouch = true;
-						InterlockedExchange(&sPhysicalCrouchCompensationMode, 1);
+						InterlockedExchange(&sPhysicalCrouchCompensationMode, PhysicalHeld);
 					} else if (state.physicalOwnsNativeCrouch) {
 						// Keep cancelling the remaining native crouch animation until
 						// Metro's camera has returned to its measured standing height.
 						state.physicalOwnsNativeCrouch = false;
-						InterlockedExchange(&sPhysicalCrouchCompensationMode, 2);
+						InterlockedExchange(&sPhysicalCrouchCompensationMode, PhysicalRelease);
 					}
 					state.pulseFrames = kButtonPulseFrames;
 				}
@@ -6476,11 +6519,12 @@ namespace VRPose {
 		// Authored cameras keep their exact native height. Compensation resumes
 		// automatically if the player is still physically crouched after control
 		// returns, using the same native stance and measured standing reference.
-		if (InterlockedCompareExchange(&sRoomscaleBodyFollowYielding, 0, 0) != 0) {
+		if (!NativeCrouchCameraAllowed()) {
 			AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, 0.0f);
 			return false;
 		}
-		if (InterlockedCompareExchange(&sLocalControllerPositionValid, 0, 0) == 0)
+		const LONG controllerSample = InterlockedCompareExchange(&sLocalControllerSample, 0, 0);
+		if (controllerSample == ControllerUnavailable)
 			return false;
 		const DWORD positionTick = (DWORD)InterlockedCompareExchange(
 			&sLocalControllerPositionTick, 0, 0);
@@ -6494,7 +6538,20 @@ namespace VRPose {
 		if (!isfinite(nativeEyeHeight))
 			return false;
 		LONG mode = InterlockedCompareExchange(&sPhysicalCrouchCompensationMode, 0, 0);
-		if (mode == 0) {
+		if (mode == CrouchOff && controllerSample == LegacyControllerCrouched
+			&& fabsf(nativeEyeHeight - kLegacyCrouchedEyeHeight) <= kCrouchReleaseTolerance) {
+			// Loading a crouched save restores the native stance without a VR button
+			// event. Recover the measured standing reference for this Legacy stance.
+			const LONG previous = InterlockedCompareExchange(
+				&sPhysicalCrouchCompensationMode, ManualCamera, CrouchOff);
+			mode = previous;
+			if (previous == CrouchOff) {
+				AtomicWriteFloat(&sPhysicalCrouchStandingEyeHeightBits, kLegacyStandingEyeHeight);
+				InterlockedExchange(&sPhysicalCrouchStandingEyeHeightValid, 1);
+				mode = ManualCamera;
+			}
+		}
+		if (mode == CrouchOff) {
 			AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, 0.0f);
 			if (InterlockedCompareExchange(
 				&sPhysicalCrouchMayLearnStandingHeight, 0, 0) != 0) {
@@ -6503,12 +6560,24 @@ namespace VRPose {
 			}
 			return false;
 		}
-		if (InterlockedCompareExchange(
-			&sPhysicalCrouchStandingEyeHeightValid, 0, 0) == 0)
+		bool standingKnown = InterlockedCompareExchange(&sPhysicalCrouchStandingEyeHeightValid, 0, 0) != 0;
+		float standingEyeHeight = AtomicReadFloat(&sPhysicalCrouchStandingEyeHeightBits);
+		// During a position change the camera can still contain the preceding
+		// frame's location. Do not learn an above-standing height from that pair.
+		const bool legacyController = controllerSample == LegacyControllerPosition
+			|| controllerSample == LegacyControllerCrouched;
+		if (mode == ManualCamera && (!legacyController || nativeEyeHeight <= kLegacyStandingEyeHeight + kCrouchReleaseTolerance)
+			&& (!standingKnown || nativeEyeHeight > standingEyeHeight)) {
+			// A save can start crouched, and the first tap can make Metro stand.
+			// Learn the higher camera position as soon as the game reaches it.
+			standingEyeHeight = nativeEyeHeight;
+			AtomicWriteFloat(&sPhysicalCrouchStandingEyeHeightBits, standingEyeHeight);
+			InterlockedExchange(&sPhysicalCrouchStandingEyeHeightValid, 1);
+			standingKnown = true;
+		}
+		if (!standingKnown)
 			return false;
 
-		const float standingEyeHeight = AtomicReadFloat(
-			&sPhysicalCrouchStandingEyeHeightBits);
 		const float nativeCameraDrop = standingEyeHeight - nativeEyeHeight;
 		if (!isfinite(standingEyeHeight) || !isfinite(nativeCameraDrop))
 			return false;
@@ -6516,13 +6585,20 @@ namespace VRPose {
 		// During stand-up, stop only after Metro's native camera has actually
 		// returned. The correction therefore cannot disappear one frame early and
 		// expose the tail of the game's crouch animation in the headset.
-		static const float kReleaseTolerance = 0.010f;
-		if (mode == 2 && fabsf(nativeCameraDrop) <= kReleaseTolerance) {
-			InterlockedCompareExchange(&sPhysicalCrouchCompensationMode, 0, 2);
+		if (mode == PhysicalRelease && fabsf(nativeCameraDrop) <= kCrouchReleaseTolerance) {
+			InterlockedCompareExchange(&sPhysicalCrouchCompensationMode, CrouchOff, mode);
 			AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, 0.0f);
-			CompatibilityLog("physical_crouch camera release complete residual=%+.4fm\n",
-				nativeCameraDrop);
+			CompatibilityLog("physical_crouch camera release complete residual=%+.4fm\n", nativeCameraDrop);
 			return false;
+		}
+		if (mode == ManualCamera) {
+			// The measured native crouch lowers the eye by about 0.54 m.
+			// Follow that animation to add a small drop to the headset and hands.
+			const float extra = nativeCameraDrop > kCrouchReleaseTolerance
+				? -(std::min)(.18f, nativeCameraDrop / 3.f) : 0.0f;
+			AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, extra);
+			worldPos[1] += extra;
+			return extra != 0.f;
 		}
 
 		AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, nativeCameraDrop);
@@ -6539,7 +6615,7 @@ namespace VRPose {
 
 	float GetPhysicalCrouchCameraCorrectionY()
 	{
-		if (InterlockedCompareExchange(&sRoomscaleBodyFollowYielding, 0, 0) != 0)
+		if (!NativeCrouchCameraAllowed())
 			return 0.0f;
 		const float correction = AtomicReadFloat(
 			&sPhysicalCrouchCameraCorrectionYBits);
@@ -6591,6 +6667,7 @@ namespace VRPose {
 	static const float kCullingYawBiasRadians = 0.0f;
 	static volatile LONG sGameplayHUDConfirmed = 0;
 	static volatile LONG sGameplayModeActive = 0;
+	static volatile LONG sHunterOpeningCameraFrame = -1;
 	static volatile LONG sStartupExitArmed = 0;
 	static volatile LONG sLastWorldPlacedUIFrame = -1000;
 	static volatile LONG sWorldPlacedUIEverSeen = 0;
@@ -6745,6 +6822,222 @@ namespace VRPose {
 	static tXInputGetCapabilities trampoline_XInputGetCapabilities = NULL;
 	static tXInputSetState trampoline_XInputSetState = NULL;
 	static volatile LONG sPadVibration = 0;
+	static SRWLOCK sGameplayHapticsLock = SRWLOCK_INIT;
+	static GameplayHaptics::Envelope sGameplayHaptics[static_cast<unsigned>(GameplayHaptics::EventKind::Count)];
+	static std::atomic<std::uint64_t> sGameplayHapticsUntil{0};
+
+	static bool HapticOutputAllowed()
+	{
+		return sVRSystem && !VRMenu::IsOpen()
+			&& !IsPauseMenuExpected() && !VRMenu::GetSettings().gamepadMode;
+	}
+
+	static bool GameplayHapticsAllowed()
+	{
+		return IsGameplayModeActive() && HapticOutputAllowed();
+	}
+
+	static bool ScriptedHapticsAllowed()
+	{
+		return HapticOutputAllowed() && !IsNativeMainMenuCached()
+			&& (IsGameplayModeActive() || InterlockedCompareExchange(&sCinemaFrameActive, 0, 0) != 0);
+	}
+
+	static float ReadVestHealth(const void* player)
+	{
+		__try { return player ? *reinterpret_cast<const float*>(static_cast<const BYTE*>(player) + 0x308) : 0.f; }
+		__except (EXCEPTION_EXECUTE_HANDLER) { return 0.f; }
+	}
+
+	static const BYTE* RailRideActor(const void* reference)
+	{
+		using MountedTurretNative::Pointer;
+		const auto cell = Pointer(reference);
+		const auto payload = cell ? Pointer(cell) : nullptr;
+		return payload && Pointer(payload) == cell ? payload - 0xA0 : nullptr;
+	}
+
+	static const BYTE* FindRailRideParent(const BYTE* actor, const BYTE* base)
+	{
+		using MountedTurretNative::Pointer;
+		for (int depth = 0; actor && depth < 4; ++depth, actor = RailRideActor(actor + 0x118)) {
+			const auto type = Pointer(actor);
+			// Authored powered trolleys and handcars have distinct native types.
+			if (type != base + 0xA1B030 && type != base + 0xA1BFC0) continue;
+			const auto visual = Pointer(actor + 0x100);
+			if (visual && Pointer(visual) == base + 0xC0C310 &&
+				WorldCollisionNative::ModelPrefix(Pointer(visual + 0x70), "dynamic\\objects\\drezina\\"))
+				return actor;
+		}
+		return nullptr;
+	}
+
+	static VestHaptics::RailRideSample ReadVestRailRide(const void* localPlayer)
+	{
+		using MountedTurretNative::Pointer;
+		int mode = -1;
+		if (!localPlayer || !ReadNativeMenuMode(&mode, nullptr) || mode != 0) return {};
+		const auto base = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+		const auto player = static_cast<const BYTE*>(localPlayer);
+		__try {
+			auto owner = FindRailRideParent(RailRideActor(player + 0x118), base);
+			// During a scripted ride such as Dark Star the current camera
+			// rides the trolley while the inactive player actor is elsewhere.
+			if (!owner) {
+				const auto camera = Pointer(player + 0x640);
+				if (camera && *reinterpret_cast<const DWORD*>(camera + 0x68) == 5) {
+					const auto scripted = Pointer(camera + 0x38 + 5 * sizeof(void*));
+					if (scripted) owner = FindRailRideParent(RailRideActor(scripted + 0xF0), base);
+				}
+			}
+			if (!owner) return {};
+			const auto position = reinterpret_cast<const float*>(owner + 0xF0);
+			return {owner, *reinterpret_cast<const DWORD*>(base + 0xD076A4),
+				position[0], position[1], position[2]};
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) { return {}; }
+	}
+
+	enum VestPrologueEvent : unsigned { CarPass = 1, CarShove = 2, Finale = 4, CarCrash = 8 };
+	static std::atomic<unsigned> sVestPrologueEvents{0};
+	static std::atomic<ULONGLONG> sVestHordeUntil{0};
+
+	static void UpdateVestHaptics()
+	{
+		static bool playing = false;
+		static bool wasGameplay = false;
+		static VestHaptics::Heartbeat heartbeat;
+		static VestHaptics::HordeRumble horde;
+		static VestHaptics::RailRide railRide;
+		static ULONGLONG nextSample = 0;
+		static void* previousPlayer = nullptr;
+		static LONG previousChapter = 0;
+		static float health = 0.f;
+		const bool allowed = VestHaptics::Connected() && ScriptedHapticsAllowed();
+		if (playing && !allowed) VestHaptics::Stop();
+		playing = allowed;
+		auto hordeUntil = sVestHordeUntil.load(std::memory_order_relaxed);
+		if ((hordeUntil || sVestPrologueEvents.load(std::memory_order_relaxed)) && IsNativeMainMenuCached()) {
+			sVestPrologueEvents.store(0, std::memory_order_relaxed);
+			sVestHordeUntil.store(0, std::memory_order_relaxed);
+			hordeUntil = 0;
+		}
+		const auto now = allowed ? GetTickCount64() : 0;
+		const auto rumble = horde.Tick(allowed && hordeUntil > now, now);
+		if (rumble.duration) VestHaptics::Submit(rumble);
+		if (!allowed) {
+			heartbeat.Reset();
+			railRide.Reset();
+			nextSample = 0;
+			wasGameplay = false;
+			return;
+		}
+
+		const bool gameplay = IsGameplayModeActive() && !IsCinemaFrame();
+		if (now >= nextSample || (gameplay && !wasGameplay)) {
+			nextSample = now + 50;
+			void* player = nullptr;
+			ResolveMetroPlayer(&player);
+			const auto chapter = InterlockedCompareExchange(&sPhysicalCrouchResetGeneration, 0, 0);
+			if (player != previousPlayer || chapter != previousChapter) {
+				heartbeat.Reset();
+				railRide.Reset();
+			}
+			previousPlayer = player;
+			previousChapter = chapter;
+			health = ReadVestHealth(player);
+			const auto clack = railRide.Tick(health > 0.f ? ReadVestRailRide(player) : VestHaptics::RailRideSample{});
+			if (clack.duration) VestHaptics::Submit(clack);
+		}
+		wasGameplay = gameplay;
+		if (!gameplay) {
+			heartbeat.Reset();
+			return;
+		}
+		const auto pulse = heartbeat.Tick(health, now);
+		if (pulse.duration)
+			VestHaptics::Submit(pulse);
+	}
+
+	static void QueueGameplayHaptics(GameplayHaptics::EventKind event, GameplayHaptics::Pattern pattern)
+	{
+		if (!(event == GameplayHaptics::EventKind::ScriptedImpact ? ScriptedHapticsAllowed() : GameplayHapticsAllowed()))
+			return;
+		const auto now = GetTickCount64();
+		bool queued = false;
+		AcquireSRWLockExclusive(&sGameplayHapticsLock);
+		auto &cue = sGameplayHaptics[static_cast<unsigned>(event)];
+		// A shotgun dispatches its pellets together. Coalesce their synchronous
+		// projectile records while keeping the cadence of successive rounds.
+		if (event != GameplayHaptics::EventKind::WeaponFire || !cue.pattern.durationMs || now - cue.start >= 24) {
+			cue = {now, pattern};
+			std::uint64_t until = 0;
+			for (const auto &envelope : sGameplayHaptics)
+				until = (std::max)(until, envelope.start + envelope.pattern.durationMs);
+			sGameplayHapticsUntil.store(until, std::memory_order_release);
+			queued = true;
+		}
+		ReleaseSRWLockExclusive(&sGameplayHapticsLock);
+		if (queued && VestHaptics::Connected()) {
+			using GameplayHaptics::EventKind;
+			switch (event) {
+			case EventKind::WeaponFire:
+				VestHaptics::Submit(VestHaptics::Recoil(pattern.weaponUs, pattern.durationMs));
+				break;
+			case EventKind::ScriptedImpact:
+			case EventKind::Landing:
+				VestHaptics::Submit(VestHaptics::World(pattern.weaponUs * 60 / GameplayHaptics::MaxPulseUs,
+					(std::min)(unsigned(pattern.durationMs), 220u)));
+				break;
+			default: break;
+			}
+		}
+	}
+
+	static void ClearGameplayHaptics()
+	{
+		AcquireSRWLockExclusive(&sGameplayHapticsLock);
+		for (auto &envelope : sGameplayHaptics)
+			envelope = {};
+		sGameplayHapticsUntil.store(0, std::memory_order_release);
+		ReleaseSRWLockExclusive(&sGameplayHapticsLock);
+	}
+
+	static void QueueHandHaptic(unsigned role, GameplayHaptics::Pattern pattern)
+	{
+		if (role < 2 && pattern.durationMs)
+			QueueGameplayHaptics(role == 0 ? GameplayHaptics::EventKind::SupportInteraction
+				: GameplayHaptics::EventKind::WeaponInteraction, pattern);
+	}
+
+	static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction event)
+	{
+		QueueHandHaptic(role, GameplayHaptics::InteractionPattern(role, event));
+		if (VestHaptics::Connected() && GameplayHapticsAllowed()) {
+			using GameplayHaptics::Interaction;
+			switch (event) {
+			case Interaction::Collect:
+				VestHaptics::Submit({VestHaptics::Lower, 0, 28, 70, VestHaptics::Channel::Equipment});
+				break;
+			case Interaction::Injection:
+				VestHaptics::Submit({VestHaptics::Chest | VestHaptics::Lower, 0, 40, 140, VestHaptics::Channel::Equipment});
+				break;
+			default: break;
+			}
+		}
+	}
+
+	static void QueueDryFireHaptic()
+	{
+		// Metro can issue its empty sound during the last successful round.
+		// Avoid a second cue while that shot's recoil is still firing.
+		const auto now = GetTickCount64();
+		AcquireSRWLockShared(&sGameplayHapticsLock);
+		const auto shot = sGameplayHaptics[static_cast<unsigned>(GameplayHaptics::EventKind::WeaponFire)].start;
+		ReleaseSRWLockShared(&sGameplayHapticsLock);
+		if (!shot || now - shot >= 45)
+			QueueInteractionHaptic(1, GameplayHaptics::Interaction::DryFire);
+	}
 	typedef SHORT (WINAPI *tGetAsyncKeyState)(int);
 	static tGetAsyncKeyState trampoline_GetAsyncKeyState = NULL;
 	static HHOOK sControlKeyboardHook = NULL;
@@ -7595,6 +7888,7 @@ namespace VRPose {
 	static volatile LONG sMetroPlayerActionFlags = 0;
 	static volatile PVOID sMetroInputManager = NULL;
 	static volatile LONG sPendingNativeFlashlightAction = -1;
+	// Zero means idle. The request carries the twisting hand's gameplay role plus one.
 	static volatile LONG sPendingNativeFilterAction = 0;
 	static volatile LONG sPendingNativeChargerAction = 0;
 	static volatile LONG sPendingNativePneumaticAction = 0;
@@ -9322,6 +9616,9 @@ namespace VRPose {
 #endif
 	static void DispatchPendingNativeFlashlightAction()
 	{
+#if defined(METRO_MANUAL_RELOAD)
+		DispatchNativeButtonReload();
+#endif
 #if defined(METRO_PHYSICAL_THROWABLES)
         if(HeadAimedNativeReleaseEnabled())DispatchPhysicalNative(true);
 #endif
@@ -9353,9 +9650,9 @@ namespace VRPose {
 		DispatchPendingPumpAction();
 		DispatchPendingNightVisionAction();
 #endif
-		if (InterlockedExchange(&sPendingNativeFilterAction, 0) && playerActions) {
-			InvokeNativeFilterReplacement();
-		}
+		const LONG filterRequest = InterlockedExchange(&sPendingNativeFilterAction, 0);
+		if (filterRequest && playerActions && InvokeNativeFilterReplacement())
+			QueueInteractionHaptic(unsigned(filterRequest - 1), GameplayHaptics::Interaction::FilterTwist);
 		if (InterlockedExchange(&sPendingNativeChargerAction, 0)) {
 			void *player = playerActions ? (BYTE *)playerActions - 0xE20 : NULL;
 			if (!player)
@@ -9650,7 +9947,8 @@ namespace VRPose {
 		LogInfo("VRPose filter gesture: direct native replacement result=%d "
 			"filter=%.2f/%.2f -> %.2f/%.2f owner=%p\n", replaced,
 			beforeCurrent, beforeCapacity, afterCurrent, afterCapacity, filterOwner);
-		return replaced != 0;
+		// The forced native path can also return success with an empty reserve.
+		return replaced != 0 && GameplayHaptics::ChargeIncreased(beforeCurrent, afterCurrent);
 	}
 
 	static bool ResolveMetroPlayerTorch(void **playerOut, void **torchOut)
@@ -10000,7 +10298,8 @@ namespace VRPose {
 			wasEnabled ? "off" : "on", changed, setterDescription);
 	}
 
-    static void UpdateNativeFlashlightGesture(bool leftGrip,bool blocked)
+    static bool UpdateNativeFlashlightGesture(bool grip,bool templeEligible,bool blocked,
+        std::uint32_t worldPress,GripInteract::WorldPressResults worldResults)
     {
         static TempleTap::Gesture gesture;
         static void* previousPlayer=nullptr;
@@ -10012,25 +10311,26 @@ namespace VRPose {
         EquipmentSnapshot snapshot{};
         allowed=allowed&&GetEquipmentSnapshot(snapshot)&&snapshot.leftValid;
         if(recenter!=snapshot.recenter||device!=sChargerInputLeftIndex||epoch!=snapshot.body.epoch){
-            gesture.Cancel(leftGrip);InterlockedExchangePointer(&sNightVisionRequestedPlayer,nullptr);
+            gesture.Cancel(grip);InterlockedExchangePointer(&sNightVisionRequestedPlayer,nullptr);
         }
         recenter=snapshot.recenter;device=sChargerInputLeftIndex;epoch=snapshot.body.epoch;
 #endif
-        const bool edge=gesture.NeedsTarget(leftGrip);
+        const bool edge=gesture.NeedsTarget(grip);
         void* player=previousPlayer;
         if(allowed&&(edge||gesture.Pending())){
             allowed=ResolveMetroPlayer(&player)&&player;
-            if(previousPlayer&&previousPlayer!=player)gesture.Cancel(leftGrip);
+            if(previousPlayer&&previousPlayer!=player)gesture.Cancel(grip);
             previousPlayer=player;
         }
         if(!allowed){previousPlayer=nullptr;InterlockedExchangePointer(&sNightVisionRequestedPlayer,nullptr);}
-        const bool temple=allowed&&edge&&IsLeftHandBesideHead()&&!IsLeftHandNearWeapon();
-        const auto action=gesture.Update(leftGrip,allowed,temple,GetTickCount64());
+        const bool temple=allowed&&edge&&templeEligible&&IsLeftHandBesideHead()&&!IsLeftHandNearWeapon();
+        const auto action=gesture.Update(grip,allowed,temple,GetTickCount64(),worldPress,worldResults);
         if(action==TempleTap::Action::Flashlight)ToggleGestureFlashlight();
         else if(action==TempleTap::Action::NightVision){
             sNightVisionRequestedAt=GetTickCount64();
             InterlockedExchangePointer(&sNightVisionRequestedPlayer,player);
         }
+        return temple;
     }
 
 	static bool UpdateNativeChargerGesture(bool grip, bool rightHand)
@@ -10955,6 +11255,16 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		}
 	}
 
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+	static unsigned DispatchImmersivePickups();
+	static bool ImmersiveItemOwnsNativeGrip();
+	static unsigned ImmersivePickupHands();
+	static bool ImmersivePickupCollision(const void*,unsigned);
+	namespace ImmersivePickup {
+        static unsigned Publish(GripInteract::Hand support,GripInteract::Hand weapon,std::uint32_t& supportPress);
+        static GripInteract::WorldPressResults ReadSupportPressResults();
+    }
+#endif
 	static DWORD WINAPI Hooked_XInputGetState(DWORD dwUserIndex, XINPUT_STATE *pState)
 	{
 		static LONG sLoggedLabel = 0;
@@ -10966,6 +11276,13 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 				return trampoline_XInputGetState(dwUserIndex, pState);
 			return ERROR_DEVICE_NOT_CONNECTED;
 		}
+		WORD pickupButtons=0;
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+		const unsigned pickupGrips=DispatchImmersivePickups();
+		const unsigned gripSources=sGripInteractSources.load(std::memory_order_relaxed);
+		if((pickupGrips&&!(gripSources&~pickupGrips))||(gripSources&&ImmersiveItemOwnsNativeGrip()))
+			pickupButtons=XINPUT_GAMEPAD_X;
+#endif
 		// In Gamepad Mode the physical XInput device must pass through
 		// untouched. The VR-generated pad state is only for motion controls.
 		if (VRMenu::GetSettings().gamepadMode && !VRMenu::IsOpen() && trampoline_XInputGetState) {
@@ -11007,7 +11324,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		}
 		InterlockedExchange(&sGamepadAiming, 0);
 
-		const WORD buttons = (WORD)InterlockedCompareExchange(&sPadButtons, 0, 0);
+		const WORD buttons = WORD(InterlockedCompareExchange(&sPadButtons, 0, 0))&~pickupButtons;
 		if ((buttons & XINPUT_GAMEPAD_X)
 			&& !(sPreviousSyntheticMaskButtons & XINPUT_GAMEPAD_X)) {
 			void *actions = InterlockedCompareExchangePointer(
@@ -11149,25 +11466,46 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		bool haveRight, vr::TrackedDeviceIndex_t right)
 	{
 		const DWORD motors = static_cast<DWORD>(InterlockedCompareExchange(&sPadVibration, 0, 0));
-		if (!motors)
-			return;
 		static ULONGLONG nextPulse = 0;
 		const ULONGLONG now = GetTickCount64();
 		if (now < nextPulse)
 			return;
+		GameplayHaptics::Motors effects;
+		if (now < sGameplayHapticsUntil.load(std::memory_order_acquire)) {
+			const bool gameplay = GameplayHapticsAllowed();
+			const bool scripted = ScriptedHapticsAllowed();
+			if (gameplay || scripted) {
+				AcquireSRWLockShared(&sGameplayHapticsLock);
+				const bool leftHanded = VRMenu::LeftHandedActive();
+				for (unsigned i = 0; i < static_cast<unsigned>(GameplayHaptics::EventKind::Count); ++i) {
+					if (i == static_cast<unsigned>(GameplayHaptics::EventKind::ScriptedImpact) ? scripted : gameplay)
+						effects = GameplayHaptics::Mix(effects, sGameplayHaptics[i].Sample(now, leftHanded));
+				}
+				ReleaseSRWLockShared(&sGameplayHapticsLock);
+			} else {
+				ClearGameplayHaptics();
+			}
+		}
+		if (!motors && !effects.Active())
+			return;
 		nextPulse = now + 10;
 		if ((!haveLeft && !haveRight) || !sVRSystem->IsInputAvailable()) {
 			InterlockedCompareExchange(&sPadVibration, 0, static_cast<LONG>(motors));
+			if (effects.Active()) ClearGameplayHaptics();
 			return;
 		}
-		// The native motor envelope sets the duty of short, bounded OpenVR pulses.
-		// Use the indices from this poll so device replacement cannot buzz a stale role.
-		const auto leftUs = static_cast<unsigned short>((motors & 0xFFFF) * 3999u / 65535u);
-		const auto rightUs = static_cast<unsigned short>((motors >> 16) * 3999u / 65535u);
-		if (haveLeft && leftUs)
-			sVRSystem->TriggerHapticPulse(left, 0, leftUs);
-		if (haveRight && rightUs)
-			sVRSystem->TriggerHapticPulse(right, 0, rightUs);
+		const auto mixed = GameplayHaptics::Mix(GameplayHaptics::NativeMotors(motors), effects);
+		const auto submit = [](vr::TrackedDeviceIndex_t device, unsigned pulseUs) {
+			if (!pulseUs) return;
+			// Keep each OpenXR sample long enough to reach the actuator. A new
+			// sample replaces it, and an idle sample expires on its own.
+			if (sOpenXRHapticOutput)
+				sOpenXRHapticOutput(device, 20000, GameplayHaptics::OpenXRAmplitude(pulseUs));
+			else
+				sVRSystem->TriggerHapticPulse(device, 0, static_cast<unsigned short>(pulseUs));
+		};
+		if (haveLeft) submit(left, mixed.leftUs);
+		if (haveRight) submit(right, mixed.rightUs);
 	}
 
 	// Retried until it takes: XINPUT1_3.dll is a static import of metro.exe
@@ -11201,7 +11539,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	// meaning wholesale: the stick becomes the d-pad, and the face buttons
 	// become Journal/Menu.
 	static void PublishPadButtons(const vr::VRControllerState_t &left, bool haveLeft,
-		const vr::VRControllerState_t &right, bool haveRight, float stickDead)
+		const vr::VRControllerState_t &right, bool haveRight, float stickDead,
+		GripInteract::Hand supportHand, GripInteract::Hand weaponHand)
 	{
 		const bool physicalWeaponInventory = haveLeft
 			&& (left.ulButtonPressed
@@ -11222,6 +11561,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			sRightDpadDownHeld = 0;
 			sModifierOnlyHeld = 0;
 			sJournalButton.Cancel();
+			sGripInteract.Cancel();
 			InterlockedExchange(&sPadButtons, 0);
 			return;
 		}
@@ -11279,8 +11619,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			// LT from opening the radial before an LT+L3/LT+R3 chord is complete.
 			if (sModifierOnlyHeld >= kEquipmentHoldFrames)
 				out |= XINPUT_GAMEPAD_LEFT_SHOULDER;    // Equipment Inventory
-			if (b & vr::ButtonMaskFromId(vr::k_EButton_A))
-				out |= XINPUT_GAMEPAD_X;                // Use / Reload / Interact
+			if (gameMenuNavigation && (b & vr::ButtonMaskFromId(vr::k_EButton_A)))
+				out |= XINPUT_GAMEPAD_X;                // Native menu controls
 			if (b & vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))
 				out |= XINPUT_GAMEPAD_Y;                // Weapons Inventory
 			// Stick click is Sprint unmodified; with the modifier it is the
@@ -11307,24 +11647,39 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		const bool bareRightMenu = haveRight && !mod
 			&& (right.ulButtonPressed
 				& vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) != 0;
+		const LONG hunterCameraFrame = InterlockedCompareExchange(&sHunterOpeningCameraFrame, -1, -1);
+		const bool hunterOpening = hunterCameraFrame != -1
+			&& G->frame_no - unsigned(hunterCameraFrame) <= 2
+			&& !IsNativeMainMenuCached() && !IsPauseMenuExpected();
+		static unsigned hunterRecenterGeneration = ~0u;
+		if (hunterOpening) {
+			const auto chapter = unsigned(InterlockedCompareExchange(&sPhysicalCrouchResetGeneration, 0, 0));
+			if (hunterRecenterGeneration != chapter) {
+				hunterRecenterGeneration = chapter;
+				RecenterTrackingOrigin();
+			}
+		}
 		// Keep B immediate in Metro's menus. In gameplay, decide tap versus
 		// hold before publishing B so recentering cannot also toggle crouch.
 		static RightMenuGesture rightMenu;
-		const bool canRecenter = haveRight && !mod && !physicalWeaponInventory && !gameMenuNavigation
-			&& !NativeScriptedHandAssemblyActive();
+		const bool canRecenter = haveRight && !mod && !physicalWeaponInventory
+			&& (hunterOpening || (!gameMenuNavigation && !NativeScriptedHandAssemblyActive()));
 		const auto gesture = rightMenu.Update(bareRightMenu, canRecenter, G->frame_no,
 			unsigned(InterlockedCompareExchange(&StereoTwin::gViewGeneration, 0, 0)),
 			canRecenter && (bareRightMenu || rightMenu.TrackingPress()) ? GetTickCount64() : 0);
 		if (gesture == RightMenuGesture::Action::Recenter) {
-			RecenterAiming();
+			if (hunterOpening)
+				RecenterTrackingOrigin();
+			else
+				RecenterAiming();
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 			// Publish the new body epoch now so the arm solve can apply the
 			// fitted shoulders against the recentered torso in this frame.
 			UpdateEquipmentBodyFrame(haveLeft, haveRight);
 #endif
 		}
-		const bool manualCrouchDown = gesture == RightMenuGesture::Action::Crouch
-			|| (bareRightMenu && gameMenuNavigation);
+		const bool manualCrouchDown = !hunterOpening && (gesture == RightMenuGesture::Action::Crouch
+			|| (bareRightMenu && gameMenuNavigation));
 		const bool physicalCrouchPulse = UpdatePhysicalCrouchPulse(
 			manualCrouchDown, !physicalWeaponInventory && !mod);
 		if (haveRight) {
@@ -11398,6 +11753,14 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		if (journalActive) {
 			out |= XINPUT_GAMEPAD_BACK;             // Journal (clean timed pulse)
 		}
+		// Keep Metro's native Use hold timing. All physical grip actions have
+		// had a chance to own the press before it reaches here.
+		const bool allowInteract = !gameMenuNavigation && !IsCinemaFrame() && !mod
+			&& !physicalWeaponInventory && !IsJournalPresented();
+		const unsigned gripUse=sGripInteract.UpdateHands(allowInteract,supportHand,weaponHand);
+		sGripInteractSources.store(gripUse,std::memory_order_relaxed);
+		if (gripUse)
+			out |= XINPUT_GAMEPAD_X;
 
 		// We generate Start ourselves (modifier + right menu button), so its
 		// rising edge is a dependable pause-menu toggle. While paused movement
@@ -11439,7 +11802,13 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			InterlockedExchange(&sPauseMenuExpected, 0);
 		sPreviousOut = out;
 
-		InterlockedExchange(&sPadButtons, (LONG)out);
+		LONG published = out;
+#if defined(METRO_MANUAL_RELOAD)
+		if (allowInteract && haveLeft
+			&& (left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_A)))
+			published |= kReloadFacePressed;
+#endif
+		InterlockedExchange(&sPadButtons, published);
 	}
 
 	static void ProcessOpenVRRecenterEvents()
@@ -11572,17 +11941,17 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #endif
 #if defined(METRO_MANUAL_RELOAD)
     static void InstallManualReloadNative();
+    namespace ManualReloadLooseRuntime { static void InstallSharedWeaponInput(); }
     static void ManualReloadNativeHudUpdate(void* hud);
     static bool UpdateManualReloadInput(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
-        bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp);
+        bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp,bool& shoulderContact);
     static void RevokeManualReloadInput();
     static bool MountedTurretReloadHandsBusy();
 #endif
-#if defined(METRO_VR_GAMEPLAY_PROMPTS)
 #include "NativeVRGameplayPrompt.inl"
-#endif
 	void UpdateControllerInput()
 	{
+		UpdateVestHaptics();
 #if defined(METRO_ARTICULATED_HANDS)
         InterlockedExchange(&sFingerEquipmentOwnsLeft,0);
 #endif
@@ -11591,6 +11960,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		NativeBodyTurnInputScope nativeBodyTurnInput;
 		static const bool kControllerInputEnabled = true;
 		if (!kControllerInputEnabled || !sVRSystem){
+			sGripInteract.Cancel();
+			InterlockedAnd(&sPadButtons, ~(LONG(XINPUT_GAMEPAD_X) | kReloadFacePressed));
 #if defined(METRO_PHYSICAL_THROWABLES)
             const bool absent[2]={};UpdateMeleeBodyInput(absent,absent,absent);
 #endif
@@ -11603,9 +11974,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			return;
         }
 		ProcessOpenVRRecenterEvents();
-#if defined(METRO_VR_GAMEPLAY_PROMPTS)
 		InstallVRGameplayPromptHook();
-#endif
 		InstallNativeCameraOwnershipObserver();
 		InstallNativeFlashlightActionHook();
 		InstallNativeChargerInputHook();
@@ -11649,6 +12018,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         InstallNativeWeaponLocomotion();
 #endif
 #if defined(METRO_MANUAL_RELOAD)
+        ManualReloadLooseRuntime::InstallSharedWeaponInput();
         InstallManualReloadNative();
 #endif
 #if defined(METRO_ARTICULATED_HANDS)
@@ -11668,6 +12038,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #endif
 		const bool gamepadMode = VRMenu::GetSettings().gamepadMode;
 		if (!haveLeft && !haveRight && !gamepadMode) {
+			sGripInteract.Cancel();
+			InterlockedAnd(&sPadButtons, ~(LONG(XINPUT_GAMEPAD_X) | kReloadFacePressed));
 #if defined(METRO_PHYSICAL_THROWABLES)
             const bool absent[2]={};UpdateMeleeBodyInput(absent,absent,absent);
 #endif
@@ -11753,8 +12125,18 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             (left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Axis2)) != 0,
             supportGripSource.analog && supportGripSource.device == sFingerControllerIndices[0]);
 #endif
+        const bool supportInteractGrip = supportGrip;
+        const bool flashlightButton = leftGrip;
+        const bool weaponInteractGrip = calibrationRightGrip;
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+        const unsigned pickupHands=ImmersivePickupHands();
+        const auto gripButtons=vr::ButtonMaskFromId(vr::k_EButton_Grip)|vr::ButtonMaskFromId(vr::k_EButton_Axis2);
+        if(pickupHands&1){leftGrip=supportGrip=false;left.ulButtonPressed&=~gripButtons;}
+        if(pickupHands&2){rightGrip=weaponGrip=false;right.ulButtonPressed&=~gripButtons;}
+#endif
+        unsigned turretConsumed = 0;
 #if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
-        const unsigned turretConsumed=UpdateMountedTurretInput(haveLeft,haveRight,supportGrip,weaponGrip,
+        turretConsumed=UpdateMountedTurretInput(haveLeft,haveRight,supportGrip,weaponGrip,
             haveRight?right.rAxis[1].x:0.f,gamepadMode||calibrationOwnsInput||VRMenu::IsOpen()
             ||IsPauseMenuExpected()||IsInventoryMenuHeld()||IsJournalPresented()
 #if defined(METRO_MANUAL_RELOAD)
@@ -11793,6 +12175,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #else
         DupletGraspContact dupletGrasp;
 #endif
+        bool shoulderAmmoContact=false;
 #if defined(METRO_GAS_MASK_VISUAL)
         bool manualReloadConsumed=false;
 #if defined(METRO_MANUAL_RELOAD)
@@ -11801,14 +12184,14 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             !haveLeft||!haveRight||gamepadMode||calibrationOwnsInput||sharedLeftBlocked||rightGrip
             ||SharedBodyRightOwns()||IsPneumaticPumpActive()||MeleeOwnsHand(0)
             ||sGasMaskVisualHeld||sFilterVisualHeld||sHealingHeld>=0||sLighterVisualOut||sChargerAttachedSession
-            ||(haveLeft&&(left.ulButtonPressed&(vr::ButtonMaskFromId(vr::k_EButton_A)|vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)))),rightStickClick,
+            ||(haveLeft&&(left.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))),rightStickClick,
             !haveRight||gamepadMode||calibrationOwnsInput||SharedBodyRightOwns()||MeleeOwnsHand(1)||leftStickClick
             ||VRMenu::IsOpen()||IsPauseMenuExpected()||IsInventoryMenuHeld()||IsJournalPresented()
             ||(haveLeft&&left.rAxis[1].x>.5f&&!ThrowableOwnsHand(0))
 #if defined(METRO_WEAPON_HOLSTER)
             ||WeaponHolsterSuppressFire()
 #endif
-            ,haveLeft&&left.rAxis[1].x>.5f,ammoSelectConsumed,dupletGrasp);
+            ,haveLeft&&left.rAxis[1].x>.5f,ammoSelectConsumed,dupletGrasp,shoulderAmmoContact);
         if(ammoSelectConsumed)left.rAxis[1].x=0;
 #endif
         // Share mechanism exclusion with the existing consumers, while still
@@ -11818,7 +12201,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_WEAPON_HOLSTER)
             ||WeaponHolsterSuppressFire()
 #endif
-            ||(haveLeft&&(left.ulButtonPressed&(vr::ButtonMaskFromId(vr::k_EButton_A)|vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))))
+            ||(haveLeft&&(left.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)))
             ||rightGrip,haveLeft?left.rAxis[1].x:0.f);
         const bool pumpGripConsumed=manualReloadConsumed||nativePumpConsumed;
 #else
@@ -11834,8 +12217,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             || sharedLeftBlocked || WeaponHolsterSuppressFire() || rightGrip || rightStickClick
             || !IsGameplayModeActive() || VRMenu::IsOpen() || IsPauseMenuExpected()
             || IsInventoryMenuHeld() || IsJournalPresented()
-            || (left.ulButtonPressed & (vr::ButtonMaskFromId(vr::k_EButton_A)
-                | vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)))
+            || (left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))
 #if defined(METRO_GAS_MASK_VISUAL)
             || IsPneumaticPumpActive() || sGasMaskVisualHeld || sFilterVisualHeld
             || sHealingHeld >= 0 || sLighterVisualOut || sChargerAttachedSession
@@ -11846,6 +12228,42 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             ,dupletGrasp);
 #endif
         wasLeftGripForWeaponAcquire = supportGrip;
+        const bool supportOwnsWeapon = WeaponSupportGripHeld();
+        const auto trackedInteractDevice = [](bool have, vr::TrackedDeviceIndex_t device) {
+            if (!have || !sFrameRenderPosesValid || device >= vr::k_unMaxTrackedDeviceCount)
+                return GripInteract::NoDevice;
+            const auto& pose = sFrameRenderPoses[device];
+            return pose.bDeviceIsConnected && pose.bPoseIsValid ? device : GripInteract::NoDevice;
+        };
+        const auto supportDevice=trackedInteractDevice(haveLeft,leftDevice);
+        const auto weaponDevice=trackedInteractDevice(haveRight,rightDevice);
+        unsigned worldPickupPriority=0;
+        std::uint32_t supportWorldPress=0;
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+        // Turret and weapon mechanisms resolve above. Reserve a new empty-hand
+        // squeeze for a world contact before running the worn-item gestures.
+        unsigned freeHands=3;
+        if(calibrationOwnsInput)freeHands=0;
+        if(supportOwnsWeapon||pumpGripConsumed||sharedLeftBlocked)freeHands&=~1u;
+        if(!IsNativePrimaryEmptyForFreeHand()&&!NativeUnarmedControllerHands())freeHands&=~2u;
+#if defined(METRO_SHARED_BODY_GRAB)
+        if(SharedBodyRightOwns()||HeldRightBodyEquipment()!=SharedBodyGrab::Pickup::None)freeHands&=~2u;
+#endif
+#if defined(METRO_GAS_MASK_VISUAL)
+        if(sLighterVisualOut)freeHands&=~(1u<<IsLighterHeldInDominantHand());
+        if(IsChargerVisualActive()||sChargerAttachedSession)freeHands&=~(1u<<IsChargerHeldInDominantHand());
+        if(sGasMaskVisualHeld)freeHands&=~(1u<<sGasMaskHandRight);
+        if(sFilterVisualHeld)freeHands&=~(1u<<sFilterHandRight);
+        if(sHealingHeld>=0)freeHands&=~(1u<<sHealingHandRight);
+#endif
+        for(unsigned i=0;i<2;++i)
+            if(ThrowableOwnsHand(i)||MeleeOwnsHand(i))freeHands&=~(1u<<i);
+        freeHands&=~turretConsumed;
+        worldPickupPriority=ImmersivePickup::Publish({supportDevice,supportInteractGrip,(freeHands&1)!=0},
+            {weaponDevice,weaponInteractGrip,(freeHands&2)!=0},supportWorldPress);
+        if(worldPickupPriority&1){leftGrip=supportGrip=false;left.ulButtonPressed&=~gripButtons;}
+        if(worldPickupPriority&2){rightGrip=weaponGrip=false;right.ulButtonPressed&=~gripButtons;}
+#endif
 		// The explicit central front-waist volume belongs to the charger. The
 		// left-side hip remains the gas mask, and the higher chest remains the
 		// filter, so each press is routed to one piece of equipment only.
@@ -11866,9 +12284,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             &&!SharedBodyRightOwns()
 #endif
             ;
+        bool shoulderGripConsumed = false;
 #if defined(METRO_WEAPON_HOLSTER)
 #if !defined(METRO_SHARED_BODY_GRAB)
-        UpdateWeaponShoulder(haveRight,weaponGrip,calibrationOwnsInput||VRMenu::IsOpen()
+        shoulderGripConsumed=UpdateWeaponShoulder(haveRight,weaponGrip,calibrationOwnsInput||VRMenu::IsOpen()
             ||(haveRight&&right.rAxis[1].x>.1f)||(haveLeft&&left.rAxis[1].x>.5f)
             ||(haveLeft&&(left.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))));
 #endif
@@ -11891,7 +12310,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         const bool rightEquipmentHeld=HeldRightBodyEquipment()!=SharedBodyGrab::Pickup::None;
         sSharedLeftRelease.Update(sharedRightRoute,leftGrip);
         const bool bodyGrip=sharedRightRoute?weaponGrip:leftGrip;
-        UpdateWeaponShoulder(haveRight,weaponGrip,rightEquipmentHeld||sharedRightRoute||calibrationOwnsInput||VRMenu::IsOpen()
+        shoulderGripConsumed=UpdateWeaponShoulder(haveRight,weaponGrip,rightEquipmentHeld||sharedRightRoute||calibrationOwnsInput||VRMenu::IsOpen()
 #if defined(METRO_PHYSICAL_THROWABLES)
             ||throwableRightBlock
 #endif
@@ -11997,15 +12416,20 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #else
 		const bool healingGripConsumed=false;
 #endif
-        // Always update edges/cancellation, including when another item owns grip.
-        UpdateNativeFlashlightGesture(leftGrip,pumpGripConsumed||calibrationOwnsInput||lighterGripConsumed
+        GripInteract::WorldPressResults supportWorldResults;
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+        supportWorldResults=ImmersivePickup::ReadSupportPressResults();
+#endif
+        // Track the physical squeeze across pickup ownership changes. Use the
+        // initial hand position, even if world contact is still being resolved.
+        const bool flashlightGripConsumed = UpdateNativeFlashlightGesture(supportInteractGrip,
+            flashlightButton&&!shoulderAmmoContact,pumpGripConsumed||calibrationOwnsInput||lighterGripConsumed
             ||chargerGripConsumed||filterGripConsumed||gasMaskGripConsumed||healingGripConsumed||sharedRightRoute||sharedLeftBlocked
-            ||WeaponSupportGripHeld());
+            ||supportOwnsWeapon||(turretConsumed&1),supportWorldPress,supportWorldResults);
 #if defined(METRO_ARTICULATED_HANDS)
-        const bool supportOwns=WeaponSupportGripHeld();
         InterlockedExchange(&sFingerEquipmentOwnsLeft,!sharedRightRoute&&(calibrationOwnsInput||pumpGripConsumed
             ||lighterGripConsumed||chargerGripConsumed||filterGripConsumed||gasMaskGripConsumed
-            ||healingGripConsumed||supportOwns)?1:0);
+            ||healingGripConsumed||supportOwnsWeapon)?1:0);
 #endif
 		if (!haveGamepad)
 			VRMenu::UpdateToggleInput(leftStickClick, rightStickClick,
@@ -12077,6 +12501,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			// its melee-bound button repeating throughout weapon positioning.
 			// Publish an explicit all-buttons-up state for the XInput hook and keep
 			// it neutral on every frame while the menu owns input.
+			sGripInteract.Cancel();
 			InterlockedExchange(&sPadButtons, 0);
 			InterlockedExchange(&sWeaponInventoryHeld, 0);
 			InterlockedExchange(&sPadFollowRX, 0);
@@ -12093,6 +12518,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			// but stop all VR-controller gameplay synthesis and mouse actions.
 			InstallXInputHooks();
 			PublishPadLeftStick(0.0f, 0.0f);
+			sGripInteract.Cancel();
 			InterlockedExchange(&sPadButtons, 0);
 			InterlockedExchange(&sFiringNow, 0);
 			InterlockedExchange(&sAimingNow, 0);
@@ -12219,6 +12645,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			// Calibration owns all gameplay input while the page is visible.
 			InstallXInputHooks();
 			PublishPadLeftStick(0.0f, 0.0f);
+			sGripInteract.Cancel();
 			InterlockedExchange(&sPadButtons, 0);
 			SetKeyState(&kW, false); SetKeyState(&kS, false);
 			SetKeyState(&kD, false); SetKeyState(&kA, false);
@@ -12229,7 +12656,35 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		}
 
 		InstallXInputHooks();
-		PublishPadButtons(left, haveLeft, right, haveRight, kStickDead);
+		// The roles are already mapped to physical controllers by Left-Handed Mode.
+		bool supportEmpty = !(turretConsumed & 1) && !supportOwnsWeapon && !pumpGripConsumed
+			&& !lighterSupportGripConsumed && !chargerSupportGripConsumed && !flashlightGripConsumed
+			&& (sharedRightRoute || !(gasMaskGripConsumed || filterGripConsumed || healingGripConsumed));
+		bool weaponEmpty = false;
+#if defined(METRO_ARTICULATED_HANDS)
+		weaponEmpty = !(turretConsumed & 2) && !shoulderGripConsumed && !sharedRightRoute
+			&& (IsNativePrimaryEmptyForFreeHand() || NativeUnarmedControllerHands());
+#endif
+#if defined(METRO_SHARED_BODY_GRAB)
+		weaponEmpty = weaponEmpty && !rightEquipmentHeld;
+#endif
+#if defined(METRO_GAS_MASK_VISUAL)
+		if (sLighterVisualOut) (IsLighterHeldInDominantHand() ? weaponEmpty : supportEmpty) = false;
+		if (chargerVisualActive || sChargerAttachedSession)
+			(IsChargerHeldInDominantHand() ? weaponEmpty : supportEmpty) = false;
+		if (sGasMaskVisualHeld) (sGasMaskHandRight ? weaponEmpty : supportEmpty) = false;
+		if (sFilterVisualHeld) (sFilterHandRight ? weaponEmpty : supportEmpty) = false;
+		if (sHealingHeld >= 0) (sHealingHandRight ? weaponEmpty : supportEmpty) = false;
+		if (supportPumpPressed) supportEmpty = false;
+#endif
+#if defined(METRO_PHYSICAL_THROWABLES)
+		supportEmpty = supportEmpty && !ThrowableOwnsHand(0) && !MeleeOwnsHand(0);
+		weaponEmpty = weaponEmpty && !ThrowableOwnsHand(1) && !MeleeOwnsHand(1);
+#endif
+
+		const GripInteract::Hand supportInteraction={supportDevice,supportInteractGrip&&!(worldPickupPriority&1),supportEmpty};
+		const GripInteract::Hand weaponInteraction={weaponDevice,weaponInteractGrip&&!(worldPickupPriority&2),weaponEmpty};
+		PublishPadButtons(left, haveLeft, right, haveRight, kStickDead,supportInteraction,weaponInteraction);
 		if (!haveMoveStick)
 			PublishPadLeftStick(0.0f, 0.0f);
 
@@ -12976,10 +13431,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					// Use a radial deadzone and rescale the live range back to 0..1;
 					// simply cutting each axis independently makes diagonals uneven.
 					const float magnitude = sqrtf(mx * mx + my * my);
+					float outputMagnitude = 0.0f;
 					if (magnitude > kStickDead) {
 						const float clampedMagnitude = min(magnitude, 1.0f);
-						const float outputMagnitude =
-							(clampedMagnitude - kStickDead) / (1.0f - kStickDead);
+						outputMagnitude = (clampedMagnitude - kStickDead) / (1.0f - kStickDead);
 						const float scale = outputMagnitude / magnitude;
 						outX = mx * scale;
 						outY = my * scale;
@@ -12990,6 +13445,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					if (!kNativeStateFollowEnabled &&
 						InterlockedCompareExchange(&sDirectMovementHeadingInstalled, 0, 0) != 1)
 						ApplyUpstreamDirectLocomotion(&outX, &outY);
+					NativeMovementAxes::PreserveDirection(outX, outY, outputMagnitude);
                     }
 				}
 				PublishPadLeftStick(outX, outY);
@@ -14313,10 +14769,47 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	static volatile LONG sNativeSeparateHandsFrame = -1;
 	static const BYTE *sNativeCameraOwnershipBase = NULL;
 	static bool sNativeFootstepTracksSupported = false;
+	static bool sNativeVestMotorReadSupported = false;
 	static volatile LONG sNativeVendorCameraOwnerInstalled = 0;
 	static void InstallNativeTrolleyBoardingHandsObserver(BYTE *base);
 	template<size_t N>
 	static bool NativeEntityNameEquals(const BYTE *name, const char (&expected)[N]);
+	static const BYTE *HapticEntity(const void *reference);
+	static VestHaptics::Panel VestImpactPanel(const BYTE *origin, const BYTE *player);
+	static bool HasCombatHaptic(std::uint64_t now);
+
+	static bool IsAuthoredVestMotorTrack(const BYTE *track, unsigned flags)
+	{
+		if (flags == 0x0608)
+			return NativeEntityNameEquals(track, "anomaly\\timer_vibro");
+		if (flags != 0x0408 || !WorldCollisionNative::ModelPrefix(track, "vibro\\vibro_force_"))
+			return false;
+		const auto size = *reinterpret_cast<const DWORD*>(track + 0xC);
+		return size <= 64 && memcmp(track + 0x14 + size - 4, "_use", 4) != 0;
+	}
+
+	static void UpdateNativeAuthoredVestMotors(bool active)
+	{
+		static VestHaptics::AuthoredSingleMotor cue;
+		if (!active || !ScriptedHapticsAllowed()) {
+			cue = {};
+			return;
+		}
+		__try {
+			const auto *base = sNativeCameraOwnershipBase;
+			const auto *pad = *reinterpret_cast<const BYTE* const*>(base + 0xD01E58);
+			const auto *table = pad ? *reinterpret_cast<const BYTE* const*>(pad) : nullptr;
+			if (!table || *reinterpret_cast<const BYTE* const*>(table + 0x110) != base + 0x14AE50) {
+				cue = {};
+				return;
+			}
+			const auto now = GetTickCount64();
+			const auto motors = reinterpret_cast<const float*>(pad + 0x5F8);
+			const auto frame = cue.Tick(true, motors[0], motors[1], now);
+			if (frame.duration && !HasCombatHaptic(now))
+				VestHaptics::Submit(frame);
+		} __except (EXCEPTION_EXECUTE_HANDLER) { cue = {}; }
+	}
 
 	static bool IsNativePlayerFootstepTrack(const void *track)
 	{
@@ -14349,12 +14842,19 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		bool observedPlayerEffects = false;
 		bool controllerHandEffects = false;
 		bool separateHands = false;
+		bool suffocating = false;
+		bool anomalyPassing = false;
+		bool hunterOpening = false;
+		bool prologueFinale = false;
+		bool authoredVestMotors = false;
+		const BYTE *input = nullptr;
 		__try {
 			void **entries = *(void ***)((BYTE *)manager + 0x18);
 			unsigned short count = *(unsigned short *)((BYTE *)manager + 0x22);
-			const auto *input = sNativeCameraOwnershipBase
+			input = sNativeCameraOwnershipBase
 				? *reinterpret_cast<const BYTE* const*>(sNativeCameraOwnershipBase + 0xD01E50) : NULL;
 			observedPlayerEffects = input && *reinterpret_cast<void* const*>(input + 0x10) == manager;
+			const bool observeVestEffects = observedPlayerEffects && VestHaptics::Connected();
 			controllerHandEffects = entries && count && count <= 32
 				&& count <= *(unsigned short *)((BYTE *)manager + 0x20);
 			if (count > 32)
@@ -14365,6 +14865,36 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					? *(void **)((BYTE *)effector + 8) : NULL;
 				const unsigned short flags = descriptor
 					? *(unsigned short *)((BYTE *)descriptor + 8) : 0;
+				// Hunter can enter its authored opening with camera mode zero
+				// before Metro has drawn a gameplay HUD.
+				if (observedPlayerEffects && flags == 0x1978)
+					hunterOpening = hunterOpening || NativeEntityNameEquals(
+						*reinterpret_cast<const BYTE* const*>(descriptor), "l01_stand_up_zoom");
+				// The local breath-loss and gas death tracks can play with full
+				// health, outside the native hit-packet path.
+				if (observeVestEffects && descriptor && (!suffocating || !anomalyPassing)
+					&& *(const void **)effector == sNativeCameraOwnershipBase + 0x9CF8D0) {
+					const BYTE *track = *(const BYTE **)descriptor;
+					if (!suffocating && flags == 0x0408)
+						suffocating = NativeEntityNameEquals(track, "suffocation")
+							|| NativeEntityNameEquals(track, "gas_death_track_new");
+					// These authored view effects are applied to the local
+					// player by the Lost Tunnel and Ghosts anomaly sequences.
+					if (!anomalyPassing)
+						anomalyPassing = NativeEntityNameEquals(track, "anomaly\\l07_nakat")
+							|| NativeEntityNameEquals(track, "anomaly\\l07_heavy_swing")
+							|| NativeEntityNameEquals(track, "anomaly\\ghost_train")
+							|| NativeEntityNameEquals(track, "motor_work_anomaly");
+				}
+				if (observeVestEffects && flags == 0x0C78 && !prologueFinale
+					&& *(const void **)effector == sNativeCameraOwnershipBase + 0x9CF8D0)
+					prologueFinale = NativeEntityNameEquals(
+						*reinterpret_cast<const BYTE* const*>(descriptor), "levels_tracks\\l_21_fin_cut_scene");
+				if (observeVestEffects && sNativeVestMotorReadSupported && !authoredVestMotors
+					&& (flags == 0x0408 || flags == 0x0608)
+					&& *(const void **)effector == sNativeCameraOwnershipBase + 0x9CF8D0)
+					authoredVestMotors = IsAuthoredVestMotorTrack(
+						*reinterpret_cast<const BYTE* const*>(descriptor), flags);
 				if (controllerHandEffects && !NativeScriptedAssembly::IdleHandEffect(flags)) {
 					// A camera-only effect may come from either a scripted track
 					// or a step. Qualify the latter against the player's native
@@ -14402,8 +14932,55 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			performanceCamera = false;
 			controllerHandEffects = false;
 			separateHands = false;
+			suffocating = false;
+			anomalyPassing = false;
+			hunterOpening = false;
+			prologueFinale = false;
+			authoredVestMotors = false;
 		}
 		if (observedPlayerEffects) {
+			// The native mixer has already updated the pad for this local
+			// camera pass. Active track identity excludes recoil and HUD taps.
+			static bool observedAuthoredVestMotors = false;
+			if (authoredVestMotors || observedAuthoredVestMotors)
+				UpdateNativeAuthoredVestMotors(authoredVestMotors);
+			observedAuthoredVestMotors = authoredVestMotors;
+			InterlockedExchange(&sHunterOpeningCameraFrame, hunterOpening && G ? LONG(G->frame_no) : -1);
+			static bool suffocationDispatched = false;
+			static VestHaptics::AnomalySweep anomaly;
+			const bool vestAllowed = (suffocating || anomalyPassing) && ScriptedHapticsAllowed();
+			if (!suffocating) {
+				suffocationDispatched = false;
+			} else if (!suffocationDispatched && vestAllowed) {
+				VestHaptics::Submit(VestHaptics::Suffocation());
+				suffocationDispatched = true;
+			}
+			if (anomalyPassing || anomaly.Active()) {
+				const auto frame = anomaly.Tick(anomalyPassing && vestAllowed, GetTickCount64());
+				if (frame.duration) VestHaptics::Submit(frame);
+			}
+			const auto vestEvents = sVestPrologueEvents.load(std::memory_order_relaxed);
+			if (prologueFinale) {
+				if (!(vestEvents & Finale) && ScriptedHapticsAllowed()
+					&& !(sVestPrologueEvents.fetch_or(Finale, std::memory_order_relaxed) & Finale)) {
+					sVestHordeUntil.store(0, std::memory_order_relaxed);
+					VestHaptics::Submit(VestHaptics::Knockdown());
+				}
+			} else if ((vestEvents & (CarPass | CarShove | Finale)) == CarPass
+				&& VestHaptics::Connected() && ScriptedHapticsAllowed()) {
+				// This scene hands the local camera to the stalker who pushes
+				// Artyom out of the jeep's path.
+				void *actor = nullptr;
+				__try {
+					ResolveMetroPlayer(&actor);
+					const auto *player = static_cast<const BYTE*>(actor);
+					const auto *pusher = player ? HapticEntity(player + 0xF78) : nullptr;
+					if (pusher && NativeEntityNameEquals(
+						*reinterpret_cast<const BYTE *const*>(pusher + 0x1B0), "stalker_0000")
+						&& !(sVestPrologueEvents.fetch_or(CarShove, std::memory_order_relaxed) & CarShove))
+						VestHaptics::Submit(VestHaptics::Shove(VestImpactPanel(pusher + 0xF0, player)));
+				} __except (EXCEPTION_EXECUTE_HANDLER) {}
+			}
 			InterlockedExchange(&sControllerHandEffectsFrame, controllerHandEffects && G
 				? LONG(G->frame_no) : -1);
 			const LONG separateHandsFrame = separateHands && G ? LONG(G->frame_no) : -1;
@@ -14451,6 +15028,11 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		sNativeFootstepTracksSupported =
 			memcmp(base + 0x28E6B5, stepTrackRead, sizeof(stepTrackRead)) == 0
 			&& memcmp(base + 0x1FE646, stepOwnerRead, sizeof(stepOwnerRead)) == 0;
+		static const BYTE padMixer[] = {
+			0x48,0x8B,0x0D,0x17,0x51,0x66,0x00,0x0F,0x28,0xD0,
+			0x48,0x8B,0x01,0xFF,0x90,0x10,0x01,0x00,0x00
+		};
+		sNativeVestMotorReadSupported = memcmp(base + 0x69CD3A, padMixer, sizeof(padMixer)) == 0;
 		SIZE_T hookId = 0;
 		const DWORD error = cHookMgr.Hook(&hookId,
 			(LPVOID *)&trampoline_NativeCameraEffectorBlend, function,
@@ -14995,13 +15577,18 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		InterlockedExchange(bits, encoded.i);
 	}
 
-	static bool RoomscaleBodyFollowAllowed()
+	static bool NativeCrouchCameraAllowed()
 	{
-		return !VRMenu::SeatedModeActive() && IsGameplayModeActive()
+		return IsGameplayModeActive() && !IsNativeMainMenuCached()
 			&& InterlockedCompareExchange(&sPauseMenuExpected, 0, 0) == 0
 			&& !NativeAuthoredCameraOwnerActive()
 			&& InterlockedCompareExchange(&sObservedAuthoredViewmodel, 0, 0) == 0
 			&& !ScriptedPlayerCameraOwnerActive();
+	}
+
+	static bool RoomscaleBodyFollowAllowed()
+	{
+		return !VRMenu::SeatedModeActive() && NativeCrouchCameraAllowed();
 	}
 
 	static void SetRoomscaleState(const float raw[3], float blockedX, float blockedZ)
@@ -15012,7 +15599,14 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		AtomicWriteFloat(&sRoomscaleBlockedZBits, blockedZ);
 	}
 
-	static bool ReadNativeCharacterControllerPosition(void *controller, float out[3])
+	static const BYTE *NativeCharacterControllerImage()
+	{
+		static const BYTE *image = reinterpret_cast<const BYTE *>(GetModuleHandleW(nullptr));
+		return image;
+	}
+
+	static bool ReadNativeCharacterControllerPosition(void *controller, float out[3],
+		LocalControllerSample *sample = nullptr)
 	{
 		if (!controller || !out)
 			return false;
@@ -15027,6 +15621,20 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			out[0] = position[0];
 			out[1] = position[1];
 			out[2] = position[2];
+			if (sample) {
+				const BYTE *metroImage = NativeCharacterControllerImage();
+				*sample = ControllerPosition;
+				// The Legacy 1.0.0.3 local controller stores the cylinder height
+				// and its half-height in this layout. Both change with native stance.
+				if (reinterpret_cast<const BYTE *>(vtable) == metroImage + 0xbfde30
+					&& reinterpret_cast<const BYTE *>(getPosition) == metroImage + 0x75c1e0) {
+					*sample = LegacyControllerPosition;
+					const BYTE *capsule = static_cast<const BYTE *>(controller);
+					if (*reinterpret_cast<const float *>(capsule + 0x11c) == .7f
+						&& *reinterpret_cast<const float *>(capsule + 0xf4) == .35f)
+						*sample = LegacyControllerCrouched;
+				}
+			}
 		}
 		__except (EXCEPTION_EXECUTE_HANDLER) {
 			return false;
@@ -15037,11 +15645,12 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	static void PublishLocalCharacterControllerPosition(void *controller)
 	{
 		float position[3] = {};
-		if (!ReadNativeCharacterControllerPosition(controller, position))
+		LocalControllerSample sample = ControllerUnavailable;
+		if (!ReadNativeCharacterControllerPosition(controller, position, &sample))
 			return;
 		AtomicWriteFloat(&sLocalControllerYBits, position[1]);
 		InterlockedExchange(&sLocalControllerPositionTick, (LONG)GetTickCount());
-		InterlockedExchange(&sLocalControllerPositionValid, 1);
+		InterlockedExchange(&sLocalControllerSample, sample);
 	}
 
 	static bool PrepareRoomscaleBodyMove(float dt, float velocity[3],
@@ -15174,12 +15783,19 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		}
 	}
 
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+	static const float* LimitCorpseDragVelocity(const float* velocity,float dt,float limited[3]);
+#endif
 	static void __fastcall Hooked_NativeCharacterControllerMove(void *controller,
 		const float *displacement, float a3, float a4, void *a5, void *a6,
 		void *a7, void *a8)
 	{
 		const bool selected = _ReturnAddress()
 			== sNativeCharacterControllerMoveReturnAddress;
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+		float limited[3];
+		if(selected)displacement=LimitCorpseDragVelocity(displacement,a4,limited);
+#endif
 		trampoline_NativeCharacterControllerMove(controller, displacement,
 			a3, a4, a5, a6, a7, a8);
 		if (!selected)
@@ -15203,6 +15819,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	{
 		const bool selected = _ReturnAddress()
 			== sWrappedCharacterControllerMoveReturnAddress;
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+		float limited[3];
+		if(selected)displacement=LimitCorpseDragVelocity(displacement,a5,limited);
+#endif
 		void *controller = NULL;
 		float *result = trampoline_WrappedCharacterControllerMove(wrapper, outPosition,
 			displacement, a4, a5, a6, a7, a8, a9);
@@ -18716,7 +19336,6 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		}
 		memcpy(sReticleDirection, dir, sizeof(sReticleDirection));
 		InterlockedExchange(&sReticleDirectionValid, 1);
-		PulseFireHaptics();
 
 		// DID THE WRITE STICK, AND IS THIS OBJECT THE ONE THAT MATTERS?
 		//
@@ -19309,6 +19928,34 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 				"at +0x80930 (player-gated)\n");
 	}
 
+	static const BYTE *HapticEntity(const void *reference);
+
+	static bool IsLocalHelsingLaunch(const void *arrow)
+	{
+		void *player = nullptr;
+		const auto base = reinterpret_cast<const BYTE *>(GetModuleHandleA(nullptr));
+		if (!arrow || !base || !GameplayHapticsAllowed()) return false;
+		__try {
+			const auto bolt = static_cast<const BYTE *>(arrow);
+			if (*reinterpret_cast<const BYTE *const *>(bolt) != base + 0xA0EB60) return false;
+			// The native launch reads the same owner cell at +0x118 to
+			// initialize the projectile. Ownership remains valid after aiming.
+			const auto owner = HapticEntity(bolt + 0x118);
+			return owner && ResolveMetroPlayer(&player) && owner == player;
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+	}
+
+	static bool BracingHelsing()
+	{
+		const auto weapon = InterlockedCompareExchangePointer(&sTwoHandGripWeapon, nullptr, nullptr);
+		const auto base = reinterpret_cast<const BYTE *>(GetModuleHandleA(nullptr));
+		__try {
+			return weapon && base && *static_cast<const BYTE *const *>(weapon) == base + 0xA67EC0;
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+	}
+
 	static __int64 Hooked_HelsingArrowPhysicsLaunch(void *arrow,
 		unsigned __int64 arg2, unsigned __int64 arg3, unsigned __int64 arg4,
 		unsigned __int64 arg5, unsigned __int64 arg6, unsigned __int64 arg7,
@@ -19322,6 +19969,11 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		// so release does not depend on the transient trigger bit hundreds of
 		// milliseconds later.
 		TrackLocalHelsingArrow(arrow);
+		if (IsLocalHelsingLaunch(arrow)) {
+			auto pattern = GameplayHaptics::WeaponPattern(0xA67EC0);
+			if (!BracingHelsing()) pattern.supportUs = 0;
+			QueueGameplayHaptics(GameplayHaptics::EventKind::WeaponFire, pattern);
+		}
 		return trampoline_HelsingArrowPhysicsLaunch(arrow,
 			arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10,
 			arg11, arg12, arg13, arg14, arg15, arg16, arg17, arg18);
@@ -20150,14 +20802,540 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		return isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
 	}
 
-	static bool IsPlayerProjectileOwner(void *owner)
+	static const BYTE *HapticEntity(const void *reference)
 	{
-		if (!owner)
-			return false;
-		void *player = NULL;
-		if (!ResolveMetroPlayer(&player) || !player)
-			return false;
-		return owner == player;
+		__try {
+			const auto cell = reference ? *static_cast<const BYTE *const *>(reference) : nullptr;
+			const auto entity = cell ? *reinterpret_cast<const BYTE *const *>(cell) : nullptr;
+			return entity ? entity - 0xA0 : nullptr;
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+	}
+
+	static void QueueWeaponRecoil(const BYTE *weapon, unsigned nativeType)
+	{
+		bool bigun = false;
+#if defined(METRO_MANUAL_RELOAD)
+		bigun = nativeType == 0xA72FE0 && IsBigunRenderWeapon();
+#endif
+		auto pattern = GameplayHaptics::WeaponPattern(nativeType, bigun);
+		if (!pattern.durationMs) return;
+		if (!weapon || InterlockedCompareExchangePointer(&sTwoHandGripWeapon, nullptr, nullptr) != weapon)
+			pattern.supportUs = 0;
+		QueueGameplayHaptics(GameplayHaptics::EventKind::WeaponFire, pattern);
+	}
+
+	static unsigned HapticWeaponType(const BYTE *base, const BYTE *weapon)
+	{
+		__try {
+			if (weapon) {
+				const auto vtable = *reinterpret_cast<const BYTE *const *>(weapon);
+				const auto address = std::uintptr_t(vtable) - std::uintptr_t(base);
+				if (address >= 0x9CA000 && address < 0xCD3000)
+					return static_cast<unsigned>(address);
+			}
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) {}
+		return 0;
+	}
+
+	// The damage packet identifies an attacker but does not expose its gun.
+	// Use the actual weapon reference supplied by the projectile constructor.
+	// If the attacker used different weapon families in the same window,
+	// keep the impact directional and leave its weapon family unspecified.
+	struct VestFiringSource {
+		const BYTE* attacker = nullptr;
+		const void* referenceCell = nullptr;
+		VestHaptics::Hit hit = VestHaptics::Hit::Unknown;
+		ULONGLONG lastShot = 0, ambiguousUntil = 0;
+	};
+	static SRWLOCK sVestFiringLock = SRWLOCK_INIT;
+	static VestFiringSource sVestFiringSources[128];
+	static constexpr ULONGLONG kVestSourceWindowMs = 1500;
+
+	static VestFiringSource& VestSourceSlot(const void* cell)
+	{
+		const auto address = reinterpret_cast<std::uintptr_t>(cell);
+		return sVestFiringSources[((address >> 4) ^ (address >> 12)) % ARRAYSIZE(sVestFiringSources)];
+	}
+
+	static const void* VestReferenceCell(const void* reference)
+	{
+		__try { return reference ? *static_cast<const void* const*>(reference) : nullptr; }
+		__except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+	}
+
+	static void RecordVestFiringSource(const BYTE* attacker, const void* reference, unsigned weaponType)
+	{
+		const auto cell = VestReferenceCell(reference);
+		if (!cell || !attacker) return;
+		const auto hit = VestHaptics::WeaponHit(weaponType);
+		const auto now = GetTickCount64();
+		AcquireSRWLockExclusive(&sVestFiringLock);
+		auto& source = VestSourceSlot(cell);
+		if (source.attacker != attacker || source.referenceCell != cell || now - source.lastShot > kVestSourceWindowMs)
+			source = {attacker, cell, hit, now, 0};
+		else {
+			if (source.hit != hit) source.ambiguousUntil = now + kVestSourceWindowMs;
+			source.hit = hit;
+			source.lastShot = now;
+		}
+		ReleaseSRWLockExclusive(&sVestFiringLock);
+	}
+
+	static bool ReadVestSourceOffset(const BYTE* origin, const BYTE* player, float offset[3])
+	{
+		if (!origin || !player) return false;
+		__try {
+			const auto *source = reinterpret_cast<const float*>(origin);
+			const auto *listener = reinterpret_cast<const float*>(player + 0xF0);
+			for (unsigned i = 0; i < 3; ++i) offset[i] = source[i] - listener[i];
+			return true;
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+	}
+
+	static VestHaptics::Direction VestSourceDirection(const float offset[3])
+	{
+		float view[9];
+		return GetCurrentRenderedViewBasis(view) ? VestHaptics::LocateDirection(view[6], view[8], offset[0], offset[2])
+			: VestHaptics::Direction::Unknown;
+	}
+
+	static VestHaptics::Panel VestImpactPanel(const BYTE* origin, const BYTE* player)
+	{
+		float offset[3], view[9];
+		return ReadVestSourceOffset(origin, player, offset) && GetCurrentRenderedViewBasis(view)
+			? VestHaptics::Locate(view[6], view[8], offset[0], offset[2])
+			: VestHaptics::Panel::Unknown;
+	}
+
+	static VestHaptics::Frame ReadVestGunHit(const BYTE* hit, const BYTE* player, const BYTE* attacker)
+	{
+		if (!attacker || attacker == player) return {};
+		// The projectile stores its original source position even if the attacker moves.
+		float offset[3];
+		if (!ReadVestSourceOffset(hit + 8, player, offset)) return {};
+		const auto cell = VestReferenceCell(hit);
+		const auto now = GetTickCount64();
+		auto kind = VestHaptics::Hit::Unknown;
+		AcquireSRWLockShared(&sVestFiringLock);
+		const auto& source = VestSourceSlot(cell);
+		if (source.attacker == attacker && source.referenceCell == cell &&
+			now - source.lastShot <= kVestSourceWindowMs && now >= source.ambiguousUntil)
+			kind = source.hit;
+		ReleaseSRWLockShared(&sVestFiringLock);
+		static std::atomic<unsigned> sequence{0};
+		return VestHaptics::Incoming(kind, VestSourceDirection(offset), sequence.fetch_add(1, std::memory_order_relaxed));
+	}
+
+	static VestHaptics::Frame ReadVestHit(const void* request, const BYTE* player, float loss)
+	{
+		if (!request || !VestHaptics::Connected()) return {};
+		const auto hit = static_cast<const BYTE*>(request);
+		unsigned type;
+		__try {
+			type = hit[0x32];
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) { return {}; }
+
+		// Metro's registered hit-type table at +0xCD8E50 names this field.
+		using namespace VestHaptics;
+		const auto nativeType = static_cast<NativeHit>(type);
+		if (nativeType == NativeHit::FireWound) return ReadVestGunHit(hit, player, HapticEntity(hit));
+		auto kind = NonGunfireKind(nativeType);
+		if (kind != Damage::Contact && kind != Damage::Other) return NonGunfire(kind, Panel::Unknown, loss);
+		// Wound packets can omit an origin. Use the actual attacker's position.
+		const auto attacker = HapticEntity(hit);
+		if (nativeType == NativeHit::Shock && attacker && attacker != player) {
+			__try {
+				const auto *base = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+				const auto *visual = *reinterpret_cast<const BYTE *const*>(attacker + 0x100);
+				if (visual && *reinterpret_cast<const BYTE *const*>(visual) == base + 0xC0C310
+					&& WorldCollisionNative::ModelPrefix(
+						*reinterpret_cast<const BYTE *const*>(visual + 0x70), "dynamic\\monsters\\"))
+					kind = Damage::Contact;
+			} __except (EXCEPTION_EXECUTE_HANDLER) {}
+		}
+		const auto panel = attacker && attacker != player ? VestImpactPanel(attacker + 0xF0, player) : Panel::Unknown;
+		return NonGunfire(kind, panel, loss);
+	}
+
+	static void NotePlayerProjectile(const BYTE *base, void *player,
+		const void *shooter, const void *source)
+	{
+		// The shared dispersion routine passes a reference to the actual shooter.
+		// Its projectile-manager argument is global and can emit NPC rounds too.
+		if (!player) return;
+		const auto attacker = HapticEntity(shooter);
+		const bool local = attacker == player;
+		if (!local && !VestHaptics::Connected()) return;
+		const auto weapon = HapticEntity(source);
+		const auto nativeType = HapticWeaponType(base, weapon);
+		if (local) QueueWeaponRecoil(weapon, nativeType);
+		else RecordVestFiringSource(attacker, shooter, nativeType);
+	}
+
+	using NativeExplosionDispatch = void (*)(void *component);
+	static NativeExplosionDispatch sNativeExplosionDispatch = nullptr;
+
+	static bool NewVestExplosion(const BYTE *entity, const void *reference)
+	{
+		__try {
+			const auto base = reinterpret_cast<const BYTE *>(GetModuleHandleW(nullptr));
+			if (*reinterpret_cast<const BYTE *const *>(entity) != base + 0xA85180 || entity[0x4DA] != 13)
+				return true;
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) { return true; }
+
+		// The incendiary projectile dispatches the same blast every quarter second
+		// during its fire. Play its initial blast and let the burn cues follow.
+		static SRWLOCK lock = SRWLOCK_INIT;
+		struct Blast { const BYTE *entity; const void *reference; ULONGLONG last; };
+		static Blast blasts[32]{};
+		const auto address = reinterpret_cast<std::uintptr_t>(reference);
+		const auto now = GetTickCount64();
+		AcquireSRWLockExclusive(&lock);
+		auto &blast = blasts[((address >> 4) ^ (address >> 12)) % ARRAYSIZE(blasts)];
+		const bool fresh = blast.entity != entity || blast.reference != reference || now - blast.last > 1000;
+		blast = {entity, reference, now};
+		ReleaseSRWLockExclusive(&lock);
+		return fresh;
+	}
+
+	static void Hooked_NativeExplosionDispatch(void *component)
+	{
+		GameplayHaptics::Pattern pattern{};
+		VestHaptics::Frame vestBlast{};
+		void *player = nullptr;
+		if (component && GameplayHapticsAllowed() && ResolveMetroPlayer(&player)) {
+			const auto reference = static_cast<const BYTE *>(component) + 0x20;
+			const auto entity = HapticEntity(reference);
+			float offset[3];
+			if (entity && ReadVestSourceOffset(entity + 0xF0, static_cast<const BYTE *>(player), offset)) {
+				const auto distance = std::sqrt(offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]);
+				pattern = GameplayHaptics::ExplosionPattern(distance);
+				if (VestHaptics::Connected() && NewVestExplosion(entity, VestReferenceCell(reference)) && pattern.durationMs)
+					vestBlast = VestHaptics::Explosion(distance, VestSourceDirection(offset));
+			}
+		}
+		sNativeExplosionDispatch(component);
+		if (pattern.durationMs) {
+			QueueGameplayHaptics(GameplayHaptics::EventKind::Explosion, pattern);
+			if (vestBlast.duration && GameplayHapticsAllowed()) VestHaptics::Submit(vestBlast);
+		}
+	}
+
+	static void InstallNativeExplosionHaptics(const BYTE *base)
+	{
+		// The three native real-explosion actions converge on this dispatcher.
+		static const BYTE signature[] = {0x48,0x89,0x5c,0x24,0x10,0x48,0x89,0x74,
+			0x24,0x18,0x57,0x41,0x56,0x41,0x57,0x48,0x81,0xec,0x10,0x01,0x00,0x00};
+		auto *function = const_cast<BYTE *>(base) + 0x31D610;
+		if (memcmp(function, signature, sizeof(signature)) != 0)
+			return;
+		SIZE_T hook = 0;
+		cHookMgr.Hook(&hook, reinterpret_cast<LPVOID *>(&sNativeExplosionDispatch),
+			function, Hooked_NativeExplosionDispatch);
+	}
+
+	using NativePositionSound = void *(*)(void **, void *, const float *, unsigned, const char *, unsigned);
+	static NativePositionSound sNativePositionSound = nullptr;
+	static const BYTE *sNativePassByImage = nullptr;
+
+	static void *Hooked_NativePositionSound(void **result, void *shooter, const float *point,
+		unsigned kind, const char *category, unsigned timeout)
+	{
+		const auto base = sNativePassByImage;
+		if (_ReturnAddress() == base + 0x3D8474 && point && shooter
+			&& VestHaptics::Connected() && GameplayHapticsAllowed()) {
+			void *player = nullptr;
+			if (ResolveMetroPlayer(&player) && player && shooter != player) {
+				// The air-material projectile event carries the actual closest
+				// point on the unobstructed segment to Metro's audio listener.
+				const auto *listener = reinterpret_cast<const float *>(base + 0xD076F0);
+				const float offset[] = {point[0] - listener[0], point[1] - listener[1], point[2] - listener[2]};
+				const float distanceSquared = offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2];
+				if (distanceSquared < 4.f) {
+					static std::atomic<ULONGLONG> last{0};
+					const auto now = GetTickCount64();
+					auto previous = last.load(std::memory_order_relaxed);
+					if (!previous || (now >= previous && now - previous >= 115)) {
+						const auto frame = VestHaptics::NearMiss(distanceSquared, VestSourceDirection(offset));
+						if (frame.duration && last.compare_exchange_strong(previous, now, std::memory_order_relaxed)) {
+							VestHaptics::Submit(frame);
+						}
+					}
+				}
+			}
+		}
+		return sNativePositionSound(result, shooter, point, kind, category, timeout);
+	}
+
+	static void InstallNativePassByHaptics(const BYTE *base)
+	{
+		static const BYTE signature[] = {0x40,0x53,0x48,0x83,0xec,0x40,0x8b,0x44,0x24,0x78};
+		auto *function = const_cast<BYTE *>(base) + 0x6A4120;
+		const BYTE *call = base + 0x3D846F;
+		if (memcmp(function, signature, sizeof(signature)) != 0 || call[0] != 0xe8)
+			return;
+		std::int32_t displacement;
+		memcpy(&displacement, call + 1, sizeof(displacement));
+		if (call + 5 + displacement != function) return;
+		sNativePassByImage = base;
+		SIZE_T hook = 0;
+		cHookMgr.Hook(&hook, reinterpret_cast<LPVOID *>(&sNativePositionSound),
+			function, Hooked_NativePositionSound);
+	}
+
+	using NativeApplyHealthDamage = void (*)(void *actor, const void *hit, float *health);
+	static NativeApplyHealthDamage sNativeApplyHealthDamage = nullptr;
+
+	static void Hooked_NativeApplyHealthDamage(void *actor, const void *hit, float *health)
+	{
+		// Metro also uses this routine to apply damage to other actors. Verify
+		// the target field and use the final value after the native damage clamp.
+		void *player = nullptr;
+		const bool local = health && GameplayHapticsAllowed() && ResolveMetroPlayer(&player)
+			&& player && reinterpret_cast<const BYTE *>(health) == static_cast<const BYTE *>(player) + 0x308;
+		const float before = local ? *health : 0.f;
+		sNativeApplyHealthDamage(actor, hit, health);
+		if (local) {
+			const float after = *health;
+			const auto pattern = GameplayHaptics::DamagePattern(before, after);
+			if (pattern.durationMs)
+				QueueGameplayHaptics(GameplayHaptics::EventKind::PlayerDamage, pattern);
+			if (before > 0.f && before <= 1.f && after < before)
+				VestHaptics::Submit(ReadVestHit(hit, static_cast<const BYTE*>(player), before - (std::max)(0.f, after)));
+		}
+	}
+
+	static void InstallNativeDamageHaptics(const BYTE *base)
+	{
+		// The actor handler calls the health subtraction routine used by the
+		// corpse-support signature check. Leave that shared routine intact.
+		static const BYTE signature[] = {0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,
+			0x24,0x10,0x57,0x48,0x83,0xec,0x30,0x49,0x8b,0xf8,0x48,0x8b,0xf2,0x48,0x8b,0xd9};
+		auto *function = const_cast<BYTE *>(base) + 0x240650;
+		if (memcmp(function, signature, sizeof(signature)) != 0)
+			return;
+		SIZE_T hook = 0;
+		cHookMgr.Hook(&hook, reinterpret_cast<LPVOID *>(&sNativeApplyHealthDamage),
+			function, Hooked_NativeApplyHealthDamage);
+	}
+
+	using NativeAuthoredSound = void *(*)(void **, const BYTE *, const float *, const float *, unsigned, const char *, unsigned);
+	static NativeAuthoredSound sNativeAuthoredSound = nullptr;
+	static const BYTE *sVestSoundActorType = nullptr;
+
+	static void *Hooked_NativeAuthoredSound(void **result, const BYTE *owner, const float *point,
+		const float *direction, unsigned kind, const char *category, unsigned timeout)
+	{
+		void *sound = sNativeAuthoredSound(result, owner, point, direction, kind, category, timeout);
+		if (!owner || !VestHaptics::Connected())
+			return sound;
+		__try {
+			// The trampoline has its own return address. Qualify the native
+			// source by class and exact authored entity identity instead.
+			if (*reinterpret_cast<const BYTE *const*>(owner) != sVestSoundActorType)
+				return sound;
+			const auto *name = *reinterpret_cast<const BYTE *const*>(owner + 0x1B0);
+			const auto events = sVestPrologueEvents.load(std::memory_order_relaxed);
+			if (!(events & Finale) && (NativeEntityNameEquals(name, "eff_horde_sound_0000") ||
+				NativeEntityNameEquals(name, "eff_horde_sound_0001"))) {
+				// Both authored emitters refresh together while the horde circles.
+				if (ScriptedHapticsAllowed())
+					sVestHordeUntil.store(GetTickCount64() + 16000, std::memory_order_relaxed);
+			} else if (NativeEntityNameEquals(name, "car_scene_jeep") && ScriptedHapticsAllowed()) {
+				const auto event = events & Finale ? CarCrash : CarPass;
+				if (!(sVestPrologueEvents.fetch_or(event, std::memory_order_relaxed) & event)) {
+					if (event == CarCrash) {
+						VestHaptics::Submit(VestHaptics::VehicleCrash());
+					} else {
+						void *player = nullptr;
+						float offset[3];
+						const auto from = ResolveMetroPlayer(&player) &&
+							ReadVestSourceOffset(reinterpret_cast<const BYTE*>(point), static_cast<const BYTE*>(player), offset)
+							? VestSourceDirection(offset) : VestHaptics::Direction::Unknown;
+						VestHaptics::Submit(VestHaptics::VehiclePass(from));
+					}
+				}
+			}
+		} __except (EXCEPTION_EXECUTE_HANDLER) {}
+		return sound;
+	}
+
+	static void InstallNativeAuthoredSoundHaptics(const BYTE *base)
+	{
+		static const BYTE signature[] = {0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x6c,
+			0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x57,0x41,0x56,0x41,0x57};
+		auto *function = const_cast<BYTE *>(base) + 0x6A4040;
+		const auto *call = base + 0x71756E;
+		std::int32_t displacement;
+		memcpy(&displacement, call + 1, sizeof(displacement));
+		if (memcmp(function, signature, sizeof(signature)) != 0 || call[0] != 0xe8
+			|| call + 5 + displacement != function)
+			return;
+		sVestSoundActorType = base + 0xABEFA0;
+		SIZE_T hook = 0;
+		cHookMgr.Hook(&hook, reinterpret_cast<LPVOID *>(&sNativeAuthoredSound),
+			function, Hooked_NativeAuthoredSound);
+	}
+
+	using NativeWeaponSound = void (*)(void *, int, unsigned, int, int, const void *, float);
+	static NativeWeaponSound sNativeWeaponSound = nullptr;
+	static const BYTE *sInteractionHapticsImage = nullptr;
+
+	static void Hooked_NativeWeaponSound(void *weapon, int slot, unsigned sound, int fourth,
+		int fifth, const void *attachment, float pitch)
+	{
+		const auto caller = static_cast<const BYTE *>(_ReturnAddress());
+		const auto base = sInteractionHapticsImage;
+		// Slot 7 is the common empty mechanism sound, including the Duplet's
+		// separate path. The pneumatic mechanism uses slot 28 for its pressure cue.
+		const bool click = (slot == 7 && (caller == base + 0x2B818E || caller == base + 0x2F3F32))
+			|| (slot == 28 && caller == base + 0x2CB4C2);
+		if (click && weapon && GameplayHapticsAllowed()) {
+			void *player = nullptr;
+			if (ResolveMetroPlayer(&player) && player && HapticEntity(static_cast<const BYTE *>(weapon) + 0x118) == player)
+				QueueDryFireHaptic();
+		}
+		sNativeWeaponSound(weapon, slot, sound, fourth, fifth, attachment, pitch);
+	}
+
+	using NativeGroundState = void (*)(void *, unsigned, float, bool);
+	static NativeGroundState sNativeGroundState = nullptr;
+
+	static bool ReadLocalLanding(void *controller, float &airSeconds)
+	{
+		if (!controller) return false;
+		__try {
+			const auto capsule = static_cast<const BYTE *>(controller);
+			if (*reinterpret_cast<const BYTE *const *>(capsule) != sInteractionHapticsImage + 0xBFDE30)
+				return false;
+			const unsigned state = (*reinterpret_cast<const unsigned *>(capsule + 0x98) >> 8) & 15;
+			if (state < 1 || state > 3) return false;
+			airSeconds = *reinterpret_cast<const float *>(capsule + 0x1F8);
+			void *player = nullptr;
+			if (!ResolveMetroPlayer(&player) || !player) return false;
+			const auto wrapper = *reinterpret_cast<const BYTE *const *>(static_cast<const BYTE *>(player) + 0x4F8);
+			return wrapper && *reinterpret_cast<const void *const *>(wrapper + 8) == controller;
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+	}
+
+	using NativeCameraMotors = void (*)(void *, float, float);
+	static NativeCameraMotors sNativeCameraMotors = nullptr;
+	static bool HasCombatHaptic(std::uint64_t now)
+	{
+		if (InterlockedCompareExchange(&sFiringNow, 0, 0) != 0) return true;
+		bool active = false;
+		AcquireSRWLockShared(&sGameplayHapticsLock);
+		for (const auto kind : {GameplayHaptics::EventKind::WeaponFire, GameplayHaptics::EventKind::Explosion,
+			GameplayHaptics::EventKind::PlayerDamage}) {
+			const auto &envelope = sGameplayHaptics[static_cast<unsigned>(kind)];
+			const auto duration = kind == GameplayHaptics::EventKind::WeaponFire
+				? (std::max)(160u, unsigned(envelope.pattern.durationMs)) : envelope.pattern.durationMs;
+			if (envelope.pattern.durationMs && now < envelope.start + duration) {
+				active = true;
+				break;
+			}
+		}
+		ReleaseSRWLockShared(&sGameplayHapticsLock);
+		return active;
+	}
+
+	static void Hooked_NativeCameraMotors(void *pad, float left, float right)
+	{
+		// This virtual setter has other callers. The camera-effect mixer is
+		// the verified source of the authored two-motor envelope.
+		if (_ReturnAddress() == sInteractionHapticsImage + 0x69CD4D) {
+			static GameplayHaptics::ScriptedImpactCue cue;
+			if (ScriptedHapticsAllowed()) {
+				const auto now = GetTickCount64();
+				const auto pattern = cue.Observe(now, left, right);
+				if (pattern.durationMs && !HasCombatHaptic(now)) {
+					QueueGameplayHaptics(GameplayHaptics::EventKind::ScriptedImpact, pattern);
+					cue.Played(now);
+				}
+			} else cue = {};
+		}
+		sNativeCameraMotors(pad, left, right);
+	}
+
+	static void Hooked_NativeGroundState(void *controller, unsigned collisions, float dt, bool airborne)
+	{
+		float airSeconds = 0.f;
+		// The native motor sets collision bit 4 on floor contact. A genuine
+		// landing also consumes the native airborne state and its accumulated time.
+		const bool landing = (collisions & 4) && GameplayHapticsAllowed()
+			&& ReadLocalLanding(controller, airSeconds);
+		sNativeGroundState(controller, collisions, dt, airborne);
+		if (landing && !((*reinterpret_cast<const unsigned *>(static_cast<const BYTE *>(controller) + 0x98) >> 8) & 15)) {
+			const auto pattern = GameplayHaptics::LandingPattern(airSeconds);
+			if (pattern.durationMs) QueueGameplayHaptics(GameplayHaptics::EventKind::Landing, pattern);
+		}
+	}
+
+	static void (*sNativeChargerStroke)(void *) = nullptr;
+
+	static void Hooked_NativeChargerStroke(void *item)
+	{
+		const auto *charger = static_cast<const BYTE *>(item);
+		float before = -1.f;
+		unsigned pumpingRole = 2;
+		if (charger && GameplayHapticsAllowed()) {
+			void *player = nullptr;
+			__try {
+				const auto *owner = *reinterpret_cast<const BYTE *const *>(charger + 0x118);
+				if (charger[0x4DA] == 12 && owner && ResolveMetroPlayer(&player)
+					&& *reinterpret_cast<const BYTE *const *>(owner) == static_cast<const BYTE *>(player) + 0xA0) {
+					before = *reinterpret_cast<const float *>(charger + 0x480);
+					pumpingRole = IsChargerHeldInDominantHand() ? 0u : 1u;
+				}
+			} __except (EXCEPTION_EXECUTE_HANDLER) {}
+		}
+		sNativeChargerStroke(item);
+		if (pumpingRole >= 2) return;
+		__try {
+			if (GameplayHaptics::ChargeIncreased(before, *reinterpret_cast<const float *>(charger + 0x480)))
+				QueueInteractionHaptic(pumpingRole, GameplayHaptics::Interaction::PumpStroke);
+		} __except (EXCEPTION_EXECUTE_HANDLER) {}
+	}
+
+	static void InstallNativeInteractionHaptics(const BYTE *base)
+	{
+		sInteractionHapticsImage = base;
+		InstallNativeAuthoredSoundHaptics(base);
+		static const BYTE sound[] = {0x83,0xfa,0xff,0x0f,0x84,0x94,0x05,0x00,0x00,0x44,0x89,0x4c,0x24,0x20};
+		static const BYTE ground[] = {0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57,0x48,0x83,0xec,0x30};
+		static const BYTE cameraMotors[] = {0xf3,0x0f,0x11,0x89,0xf8,0x05,0x00,0x00,0xf3,0x0f,0x11,0x91,0xfc,0x05,0x00,0x00,0xc3};
+		static const BYTE mixCall[] = {0xff,0x90,0x10,0x01,0x00,0x00};
+		// The animation callback adds one stroke to the charger's bounded charge.
+		static const BYTE chargerStroke[] = {0x48,0x89,0x5c,0x24,0x18,0x57,0x48,0x83,0xec,0x20,0x48,0x8b,0x81,0xb8,0x01,0x00,0x00};
+		static const BYTE chargerCredit[] = {0xf3,0x0f,0x58,0x89,0x80,0x04,0x00,0x00,0xe8,0x4d,0x01,0x00,0x00};
+		if (!memcmp(base + 0x349080, chargerStroke, sizeof(chargerStroke))
+			&& !memcmp(base + 0x3490B6, chargerCredit, sizeof(chargerCredit))) {
+			SIZE_T hook = 0;
+			cHookMgr.Hook(&hook, reinterpret_cast<LPVOID *>(&sNativeChargerStroke),
+				const_cast<BYTE *>(base) + 0x349080, Hooked_NativeChargerStroke);
+		}
+		if (!memcmp(base + 0x2A8FF0, sound, sizeof(sound))) {
+			SIZE_T hook = 0;
+			cHookMgr.Hook(&hook, reinterpret_cast<LPVOID *>(&sNativeWeaponSound),
+				const_cast<BYTE *>(base) + 0x2A8FF0, Hooked_NativeWeaponSound);
+		}
+		if (!memcmp(base + 0x763220, ground, sizeof(ground))) {
+			SIZE_T hook = 0;
+			cHookMgr.Hook(&hook, reinterpret_cast<LPVOID *>(&sNativeGroundState),
+				const_cast<BYTE *>(base) + 0x763220, Hooked_NativeGroundState);
+		}
+		if (!memcmp(base + 0x14AE50, cameraMotors, sizeof(cameraMotors))
+			&& !memcmp(base + 0x69CD47, mixCall, sizeof(mixCall))) {
+			SIZE_T hook = 0;
+			cHookMgr.Hook(&hook, reinterpret_cast<LPVOID *>(&sNativeCameraMotors),
+				const_cast<BYTE *>(base) + 0x14AE50, Hooked_NativeCameraMotors);
+		}
 	}
 
 	static bool BuildVRWorldBarrelDirection(float out[3])
@@ -20231,7 +21409,13 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		// but also accept Metro's live player object as a positive ownership test.
 		// NPC projectiles have neither the player owner nor the player trigger
 		// window, so they retain their native origin and direction.
-		const bool playerOwner = IsPlayerProjectileOwner(owner);
+		void *localPlayer = nullptr;
+		if (owner) ResolveMetroPlayer(&localPlayer);
+		const bool playerOwner = localPlayer && owner == localPlayer;
+		const auto base = reinterpret_cast<const BYTE *>(GetModuleHandleA(nullptr));
+		if (base && GameplayHapticsAllowed())
+			NotePlayerProjectile(base, localPlayer,
+				reinterpret_cast<const void *>(arg6), reinterpret_cast<const void *>(arg7));
 		const bool helsingActive =
 			InterlockedCompareExchange(&sHelsingActive, 0, 0) != 0;
 		// Helsing does not use this constructor for its authoritative bolt.
@@ -20970,6 +22154,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			return;
 		}
 		InstallHelsingArrowPhysicsLaunchHook(base);
+		InstallNativeExplosionHaptics(base);
+		InstallNativeDamageHaptics(base);
+		InstallNativePassByHaptics(base);
+		InstallNativeInteractionHaptics(base);
 		InstallHelsingArrowReleaseHook(base);
 
 		SIZE_T hookId = 0;
@@ -23542,6 +24730,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		if (loadingAge <= 1 && !scriptedLoadResetArmed) {
 			scriptedLoadResetArmed = true;
 			ResetPhysicalCrouchForLevelTransition();
+			sVestPrologueEvents.store(0, std::memory_order_relaxed);
+			sVestHordeUntil.store(0, std::memory_order_relaxed);
 			sScriptedCamActive = false;
 			sScriptedCamOnset = 0;
 			sScriptedCamQuiet = 0;
@@ -23978,6 +25168,9 @@ static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],uns
 #include "NativeMountedTurretRuntime.inl"
 #include "NativeSupportGripRuntime.inl"
 #endif
+#if defined(METRO_PHYSICAL_THROWABLES)
+#include "ImmersivePickupNative.inl"
+#endif
 #include "WorldCollisionRuntime.inl"
 #if defined(METRO_MANUAL_RELOAD)
 namespace ManualReloadLooseRuntime {
@@ -23989,8 +25182,9 @@ namespace ManualReloadLooseRuntime {
     static void NoteHand(const float hand[12],const float* modelFromGrip);
     static bool Constrain(float hand[12],float watch[12],const float* modelFromGrip);
     static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
-        DupletGraspContact& dupletGrasp);
-    static bool UpdateBigunInput(bool grip,bool trigger,bool blocked);
+        DupletGraspContact& dupletGrasp,const EquipmentSnapshot& equipment,bool body,bool shoulderContact);
+    static bool UpdateBigunInput(bool grip,bool trigger,bool blocked,
+        const EquipmentSnapshot& equipment,bool body,bool shoulderContact);
     static bool ConstrainBigun(float hand[12],float watch[12],const float* modelFromGrip);
     static bool BigunCollisionSkin(const void* hud,float* out,unsigned* count);
     static bool HoldingCurls(float out[5]);
@@ -24028,6 +25222,43 @@ static bool ReloadPouchAssistClear(){
 #include "ManualReloadBigunInput.inl"
 #include "ManualReloadHelpRuntime.inl"
 #include "ManualReloadInput.inl"
+
+static void DispatchNativeButtonReload()
+{
+    const auto* image=ManualReloadLooseRuntime::sharedInputImage;
+    if(!ManualReloadLooseRuntime::baseWeaponInput)return;
+    // Publish from the controller sample and consume on the game input thread.
+    // Release only the same weapon which received the press.
+    static bool wasDown=false;
+    static BYTE* pressedWeapon=nullptr;
+    const bool down=(InterlockedCompareExchange(&sPadButtons,0,0)&kReloadFacePressed)
+        &&GetTickCount()-DWORD(InterlockedCompareExchange(&sPadAxisUpdateTick,0,0))<=100
+        &&sVRSystem&&!VRMenu::IsOpen()&&!VRMenu::GetSettings().gamepadMode&&IsGameplayModeActive();
+    if(down==wasDown)return;
+    wasDown=down;
+    auto* previous=pressedWeapon;
+    pressedWeapon=nullptr;
+    void* player=nullptr;
+    WeaponNativeSnapshot snapshot{};
+    if(!ResolveMetroPlayer(&player)||!ReadWeaponNative(player,&snapshot,image)
+        ||snapshot.state!=1||snapshot.pendingState!=1||snapshot.kind!=snapshot.pendingKind)return;
+    const unsigned pool=ManualReloadNativeProfile::Pool(snapshot.kind);
+    if(!pool)return;
+    __try {
+        auto* payload=*reinterpret_cast<BYTE**>(static_cast<BYTE*>(snapshot.equipment)+0x38+8*pool);
+        if(!payload||payload[0xaa]!=pool)return;
+        auto* weapon=payload-0x430;
+        if(!down&&weapon!=previous)return;
+        const auto* table=*reinterpret_cast<const BYTE* const**>(weapon);
+        if(table[0x2b8/8]!=image+0x2a49b0||table[0xf8/8]!=image+0x2bc140
+            ||table[0x6e8/8]!=image+0x1d6430)return;
+        auto* machine=weapon+0x700;
+        const auto* dispatch=(*reinterpret_cast<const BYTE* const**>(machine))[0];
+        if(dispatch<image+0x1000||dispatch>=image+0x9c0000)return;
+        if(down)pressedWeapon=weapon;
+        reinterpret_cast<ManualReloadRuntime::Input>(dispatch)(machine,31,down?1:2,0);
+    }__except(EXCEPTION_EXECUTE_HANDLER){pressedWeapon=nullptr;}
+}
 static bool MountedTurretReloadHandsBusy(){
     if(!VRMenu::ManualReloadActive())return false;
     // Reuse the existing manipulation owners. A carried magazine/shell or
@@ -26162,10 +27393,24 @@ static bool MountedTurretReloadHandsBusy(){
 		static const bool ofxrNeedsSrgb =
 			GetModuleHandleW(L"XR_APILAYER_XRFrameBridge_diagnostic.dll") != nullptr &&
 			GetEnvironmentVariableW(L"METRO2033VR_OFXR_FP16", nullptr, 0) == 0;
-		const bool ofxrSrgbOutput = ofxrNeedsSrgb && sourceIsLinear &&
-			sourceDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT &&
+		static const bool obsMirrorNeedsSrgb = [] {
+			if (!IsOpenXRSelected() && !GetModuleHandleW(L"metrovr_openxr.dll"))
+				return false;
+			wchar_t path[32768];
+			const DWORD length = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
+			if (!length || length >= ARRAYSIZE(path)) return false;
+			auto* filename = wcsrchr(path, L'\\');
+			if (!filename) return false;
+			++filename;
+			if (wcscpy_s(filename, ARRAYSIZE(path) - (filename - path), L"metro2033vr-runtime.ini"))
+				return false;
+			return GetPrivateProfileIntW(L"Metro2033ReduxVR", L"OpenXROBSMirrorCompatibility", 0, path) == 1;
+		}();
+		const bool ofxrSrgbOutput = ofxrNeedsSrgb &&
 			VRMenu::GetSettings().renderMode == VRMenu::RenderMode::TrueStereo;
-		const DXGI_FORMAT outputFormat = ofxrSrgbOutput
+		const bool convertToSrgb = (ofxrSrgbOutput || obsMirrorNeedsSrgb) &&
+			sourceIsLinear && sourceDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+		const DXGI_FORMAT outputFormat = convertToSrgb
 			? DXGI_FORMAT_R8G8B8A8_UNORM : sourceDesc.Format;
 		const VRCompatibility::SubmissionTargetSize submissionTarget =
 			VRCompatibility::SelectSubmissionTargetSize(
@@ -26285,8 +27530,8 @@ static bool MountedTurretReloadHandsBusy(){
 		context->PSSetSamplers(0, 1, &sScaleSampler);
 		context->PSSetShaderResources(0, 1, &sourceView);
 		const float displayParameters[4] = { brightnessGamma,
-			sourceIsLinear && !ofxrSrgbOutput ? 1.0f : 0.0f,
-			legacyPresentation && !ofxrSrgbOutput ? 1.0f : 0.0f, 0 };
+			sourceIsLinear && !convertToSrgb ? 1.0f : 0.0f,
+			legacyPresentation && !convertToSrgb ? 1.0f : 0.0f, 0 };
 		context->UpdateSubresource(sScaleParametersCB, 0, nullptr,
 			displayParameters, 0, 0);
 		context->PSSetConstantBuffers(0, 1, &sScaleParametersCB);

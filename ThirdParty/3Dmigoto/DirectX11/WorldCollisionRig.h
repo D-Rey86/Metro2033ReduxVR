@@ -1,6 +1,7 @@
 #pragma once
 #include "WorldContact.h"
 #include "NativeVisualMount.h"
+#include "GameplayHaptics.h"
 
 namespace WorldCollisionRig {
 using namespace WorldContact;
@@ -19,6 +20,10 @@ struct History {
     Identity identity;Affine pose=HandFingerPose::Identity(),correction=HandFingerPose::Identity();
     unsigned frame=~0u,queries=0;
     bool valid=false,changed=false,slideNext=false;
+    bool contact=false;
+    Vec impactNormal{}, requestedPosition{};
+    std::uint64_t requestedAt=0;
+    GameplayHaptics::ContactCue contactCue;
     void Reset(){*this=History{};}
     bool ContactPoint(unsigned current,const Identity& key,Vec& point)const{
         if(!valid||!changed||frame!=current||!(identity==key)||!WorldCollisionQuery::Finite(point))return false;
@@ -40,6 +45,8 @@ struct History {
         slideNext=result.valid&&!scheduled.prioritizeSliding&&result.budgetLimited
             &&Length(Sub(Position(initial),Position(result.pose)))+RotationAngle(initial,result.pose)<1.e-6f;
         valid=false;queries=result.queries;changed=false;
+        contact=result.contact;
+        impactNormal=result.budgetLimited?Vec{}:result.impactNormal;
         if(!result.valid)return false;
         Affine inverse;
         if(!NativeVisualReplay::MountInverse(desired.m,inverse.m))return false;
@@ -68,12 +75,17 @@ inline bool Root(const Affine& parent,Vec anchor,float scale,Affine& out,bool re
     const auto point=Point(parent,anchor);out.m[3]=point.x;out.m[7]=point.y;out.m[11]=point.z;
     return HandFingerPose::Rigid(out);
 }
-// Native shape poses must be proper rotations. Reflect the box in its own
-// chart while the root uses the corresponding proper basis.
-inline bool Bounds(Vec low,Vec high,Vec anchor,float scale,bool reflected,Proxy& out){
+// The box lies in the same pre-mount chart as the measured parts. Its support
+// planes stop at the measured extrema, including the front of the muzzle.
+inline bool BoxBounds(Vec low,Vec high,Vec anchor,float scale,bool reflected,Proxy& out){
+    if(!std::isfinite(scale)||scale<=0)return false;
     low=Mul(Sub(low,anchor),scale);high=Mul(Sub(high,anchor),scale);
-    if(reflected){const float x=low.x;low.x=-high.x;high.x=-x;}
-    return FromBounds(low,high,out);
+    auto center=Mul(Add(low,high),.5f);
+    if(reflected)center.x=-center.x;
+    Proxy result;result.useBox=true;result.box.half=Mul(Sub(high,low),.5f);
+    result.local.m[3]=center.x;result.local.m[7]=center.y;result.local.m[11]=center.z;
+    if(!result.Valid())return false;
+    out=result;return true;
 }
 inline void ReflectProxy(Proxy& proxy){
     // The capsule is symmetric under a local-X reflection, so conjugating its

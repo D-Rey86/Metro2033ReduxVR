@@ -174,7 +174,7 @@ static void HookBeginFire(void* weapon){
     }
     if(!reserve||allow)originalBeginFire(weapon);
 }
-static bool PhysicalShotDirection(const void* caller,void* weapon,const float* basis,float out[4]){
+static bool PhysicalShotDirection(const void* caller,void* weapon,const float* basis,float out[4],unsigned& heldGrips){
     // +3764C0 can replace the barrel ray with its authored target within15deg.
     // The physical gun must use the SAME native muzzle basis that this caller
     // already passes to dispersion. Never touch its retained target/reference,
@@ -183,26 +183,40 @@ static bool PhysicalShotDirection(const void* caller,void* weapon,const float* b
     bool use=false;
     AcquireSRWLockShared(&lock);
     if(target.entity&&weapon==target.entity+0x5f0
-        &&basis==reinterpret_cast<const float*>(target.entity+0x750)
         &&ownsMount&&grips.Mask()&&Fresh()&&input.allowed
         &&MountedTurretNative::StillMounted(api,target)){
+        heldGrips=grips.Mask();
         __try {
             // The +78 getter reads this exact row. Copy four floats because
             // native dispersion loads a full SIMD vector, even for a 3D ray.
-            const float length=basis[8]*basis[8]+basis[9]*basis[9]+basis[10]*basis[10];
-            if(NativeVisualReplay::MountFinite(basis+8,4)&&length>.99f&&length<1.01f){
-                memcpy(out,basis+8,16);use=true;
+            if(basis==reinterpret_cast<const float*>(target.entity+0x750)){
+                const float length=basis[8]*basis[8]+basis[9]*basis[9]+basis[10]*basis[10];
+                if(NativeVisualReplay::MountFinite(basis+8,4)&&length>.99f&&length<1.01f){
+                    memcpy(out,basis+8,16);use=true;
+                }
             }
         }__except(EXCEPTION_EXECUTE_HANDLER){}
     }
     ReleaseSRWLockShared(&lock);
     return use;
 }
+static void NoteMountedRecoil(const void* caller,const void* owner,unsigned heldGrips){
+    // The same DSHK dispatcher fires for NPCs, and a player shot can use its
+    // native aim. Use the shot's owner independently of physical recentering.
+    if(!api.base||caller!=api.base+0x37670c)return;
+    void* player=nullptr;
+    if(ResolveMetroPlayer(&player)&&player&&HapticEntity(owner)==player)
+        QueueGameplayHaptics(GameplayHaptics::EventKind::WeaponFire,
+            {3850,static_cast<std::uint16_t>((heldGrips&1)?2750:0),51});
+}
 static uintptr_t HookDisperseShot(void* weapon,const float* origin,const float* direction,
     const float* basis,float spread,void* ammunition,void* fireData,void* owner,void* source,
     int flag10,int flag11,int flag12){
     float barrel[4];
-    const bool use=PhysicalShotDirection(_ReturnAddress(),weapon,basis,barrel);
+    unsigned heldGrips=0;
+    const void* caller=_ReturnAddress();
+    const bool use=PhysicalShotDirection(caller,weapon,basis,barrel,heldGrips);
+    NoteMountedRecoil(caller,owner,heldGrips);
     return originalDisperseShot(weapon,origin,use?barrel:direction,basis,spread,
         ammunition,fireData,owner,source,flag10,flag11,flag12);
 }

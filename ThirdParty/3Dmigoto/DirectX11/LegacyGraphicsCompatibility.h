@@ -20,8 +20,11 @@ inline bool ReadTarget(unsigned char* base, Target& out) {
         const unsigned nt = *reinterpret_cast<const unsigned*>(base + 0x3c);
         if (nt > 0x1000 || *reinterpret_cast<const unsigned*>(base + nt) != 0x4550 ||
             *reinterpret_cast<const unsigned short*>(base + nt + 4) != 0x8664 ||
-            *reinterpret_cast<const unsigned*>(base + nt + 8) != 0x5411a479 ||
-            *reinterpret_cast<const unsigned*>(base + nt + 80) != 0x13ca000)
+            *reinterpret_cast<const unsigned*>(base + nt + 8) != 0x5411a479)
+            return false;
+        // The same Legacy layout has a larger image with Steam's wrapper.
+        const auto imageSize = *reinterpret_cast<const unsigned*>(base + nt + 80);
+        if (imageSize != 0x13ca000 && imageSize != 0x1358000)
             return false;
         auto command = base + 0xcf4188;
         const auto table = base + 0xc0b470;

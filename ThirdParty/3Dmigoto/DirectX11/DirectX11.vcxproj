@@ -62,6 +62,7 @@
     <ClCompile Include="StereoCensus.cpp" />
     <ClCompile Include="StereoTwin.cpp" />
     <ClCompile Include="VRMenu.cpp" />
+    <ClCompile Include="VestHaptics.cpp" />
     <ClCompile Include="VRPerf.cpp" />
     <ClCompile Include="VRPose.cpp">
       <PreprocessorDefinitions Condition="'$(MetroChargerCancelTrace)'=='true'">METRO_CHARGER_CANCEL_TRACE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>

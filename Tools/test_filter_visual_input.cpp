@@ -128,7 +128,7 @@ int main(int argc,char** argv){
   const float initialX=pose[3];sample.right[3]+=.2f;check(rightTick(true));
   check(GetFilterVisualTransform(pose,&held)&&std::abs(pose[3]-initialX-.2f)<1e-5f);
   sample.right[3]=-.15f;sample.right[7]=1.6f;sample.right[11]=-.2f;
-  check(rightTick(true));turn(sample.right,25);check(rightTick(true));check(sPendingNativeFilterAction==1);
+  check(rightTick(true));turn(sample.right,25);check(rightTick(true));check(sPendingNativeFilterAction==2);
   sPendingNativeFilterAction=0;check(rightTick(true));check(sPendingNativeFilterAction==0);
   check(!rightTick(false));chest();memcpy(sample.right,sample.left,sizeof(sample.right));check(rightTick(true));
   ++sHealingInputRightIndex;check(!rightTick(true));check(!rightTick(false));check(rightTick(true));

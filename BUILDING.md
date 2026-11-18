@@ -56,8 +56,9 @@ The [November 10 closeout](docs/HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md) ident
 the current installed DLL/PDB, its source/evidence receipts and recovery pair.
 All 48 reload resources, including the measured mounted-turret pose, are embedded
 and audited. Accepted fitting defaults need no temporary calibration sidecars.
-The VR gameplay prompt prototype is excluded unless explicitly building with
-`/p:MetroVRGameplayPrompts=true`; that variant still needs in-game verification.
+The release includes the Grip label for the interaction prompt. The broader
+VR gameplay prompt prototype requires `/p:MetroVRGameplayPrompts=true`
+and still needs its own gameplay verification.
 
 `Builds` is ignored by Git but is not wholly disposable. In particular,
 `Builds/manual-reload-assets` supplies required embedded build inputs; the local

@@ -42,8 +42,10 @@ static void RefreshShamblerPoseLocked(){
 
 static ManualReloadRuntime::Auto originalAuto=nullptr;
 static ManualReloadRuntime::Input originalInput=nullptr;
-static ManualReloadRuntime::Input originalRevolverInput=nullptr,originalShamblerInput=nullptr;
+static ManualReloadRuntime::Input originalRevolverInput=nullptr,originalSharedWeaponInput=nullptr;
 static BYTE* base=nullptr;
+static const BYTE* sharedInputImage=nullptr;
+static ManualReloadRuntime::Input baseWeaponInput=nullptr;
 static void Abort(){
     AcquireSRWLockExclusive(&lock);session.Abort();automaticAllowed=false;angle=0;if(native.shambler){shamblerMechanism.Reset();RefreshShamblerPoseLocked();}if(native.bigun){bigunMechanism.Reset();++bigunRevision;}ReleaseSRWLockExclusive(&lock);
 }
@@ -174,6 +176,7 @@ static bool HookRevolverInput(void* machine,int action,int flags,int argument){
                 const auto reference=*reinterpret_cast<const BYTE* const*>(weapon+0xa50);
                 const auto item=reference?*reinterpret_cast<const BYTE* const*>(reference):nullptr;
                 if(item&&*reinterpret_cast<const unsigned*>(item-0xa0+0x4f4)){
+                    QueueDryFireHaptic();
                     return true;
                 }
             }
@@ -181,13 +184,42 @@ static bool HookRevolverInput(void* machine,int action,int flags,int argument){
     }
     return HandleInput(machine,action,flags,argument,originalRevolverInput);
 }
-static bool HookShamblerInput(void* machine,int action,int flags,int argument){
-    // This inherited input method is shared. Other exact classes pass straight
-    // through without locking or looking up their equipment/model ownership.
-    __try {if(*reinterpret_cast<const BYTE* const*>(static_cast<BYTE*>(machine)-0x700)!=base+0xa72fe0)
-        return originalShamblerInput(machine,action,flags,argument);}
-    __except(EXCEPTION_EXECUTE_HANDLER){return originalShamblerInput(machine,action,flags,argument);}
-    return HandleInput(machine,action,flags,argument,originalShamblerInput);
+static bool HookSharedWeaponInput(void* machine,int action,int flags,int argument){
+    const auto* weapon=static_cast<const BYTE*>(machine)-0x700;
+    bool gripUse=false;
+    bool shambler=false;
+    __try {
+        if(action==35&&argument==0x10d&&sVRSystem&&!VRMenu::GetSettings().gamepadMode&&IsGameplayModeActive()){
+            const auto* owner=*reinterpret_cast<const BYTE* const*>(weapon+0x118);
+            const auto* root=*reinterpret_cast<const BYTE* const*>(sharedInputImage+0xd01ea8);
+            const auto* local=root?*reinterpret_cast<const BYTE* const*>(root+0x38):nullptr;
+            gripUse=owner&&local&&*reinterpret_cast<const BYTE* const*>(owner)==local+0xa0;
+        }
+        shambler=shamblerInstalled&&*reinterpret_cast<const BYTE* const*>(weapon)==base+0xa72fe0;
+    }__except(EXCEPTION_EXECUTE_HANDLER){}
+    // Controller Use requests a reload before falling back to CWeapon input.
+    // Grip goes to that normal fallback directly.
+    if(gripUse)return baseWeaponInput(machine,action,flags,argument);
+    if(shambler)return HandleInput(machine,action,flags,argument,originalSharedWeaponInput);
+    return originalSharedWeaponInput(machine,action,flags,argument);
+}
+static void InstallSharedWeaponInput(){
+    static bool attempted=false;
+    if(attempted)return;
+    attempted=true;
+    const auto* image=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+    if(!image)return;
+    static const BYTE inputBytes[]={0x48,0x89,0x5c,0x24,8,0x48,0x89,0x6c,0x24,0x10,0x48,0x89};
+    static const BYTE baseBytes[]={0x48,0x89,0x74,0x24,0x20,0x57,0x41,0x54,0x41,0x57,0x48,0x83,0xec,0x20};
+    if(memcmp(image+0x2bfb80,inputBytes,sizeof(inputBytes))||memcmp(image+0x2a5270,baseBytes,sizeof(baseBytes)))return;
+    sharedInputImage=image;
+    baseWeaponInput=reinterpret_cast<ManualReloadRuntime::Input>(image+0x2a5270);
+    SIZE_T hook=0;
+    if(cHookMgr.Hook(&hook,reinterpret_cast<LPVOID*>(&originalSharedWeaponInput),
+        const_cast<BYTE*>(image)+0x2bfb80,HookSharedWeaponInput)){
+        if(hook)cHookMgr.Unhook(hook);
+        baseWeaponInput=nullptr;
+    }
 }
 static void TickBigunIndex(const Native& current){
     if(!current.bigun||!current.quiet||!Owns(current))return;
@@ -347,13 +379,9 @@ static void Install(){
         quadInstalled=!memcmp(base+0x2f39a0,quadNormalizeBytes,sizeof(quadNormalizeBytes));
         // Independently qualified inherited Shambler input; failure cannot
         // withdraw the existing two loose-ammunition weapon implementations.
-        static const BYTE shamblerInputBytes[]={0x48,0x89,0x5c,0x24,0x8,0x48,0x89,0x6c,0x24,0x10,0x48,0x89};
         static const BYTE cylinderVisibilityBytes[]={0x40,0x57,0x48,0x83,0xec,0x30,0x48,0x8b,0xf9,0xe8};
-        if(!memcmp(base+0x2bfb80,shamblerInputBytes,sizeof(shamblerInputBytes))
-            &&!memcmp(base+0x2ed720,cylinderVisibilityBytes,sizeof(cylinderVisibilityBytes))){SIZE_T hook=0;
-            if(!cHookMgr.Hook(&hook,reinterpret_cast<LPVOID*>(&originalShamblerInput),base+0x2bfb80,HookShamblerInput))shamblerInstalled=true;
-            else if(hook)cHookMgr.Unhook(hook);
-        }
+        shamblerInstalled=originalSharedWeaponInput&&baseWeaponInput
+            &&!memcmp(base+0x2ed720,cylinderVisibilityBytes,sizeof(cylinderVisibilityBytes));
         static const BYTE bigunIndexBytes[]={0x48,0x89,0x5c,0x24,0x08,0x57,0x48,0x83,0xec,0x60};
         bigunInstalled=shamblerInstalled&&!memcmp(base+0x2ed5f0,bigunIndexBytes,sizeof(bigunIndexBytes));
         RefreshShamblerPoseLocked();

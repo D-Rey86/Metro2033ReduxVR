@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "HandArmIK.h"
 
 // Bounded anatomical shoulder motion: preserve clavicle length, move the
@@ -10,10 +11,31 @@ using HandArmIK::Add;
 using HandArmIK::Subtract;
 using HandArmIK::Scale;
 using HandArmIK::Length;
+using HandArmIK::Dot;
 using HandArmIK::Finite;
 using HandArmIK::Normalize;
 using HandArmIK::ProjectBend;
 struct Result { Vector shoulder; bool adjusted=false,usedReferenceBend=false; double lengthScale=1; };
+// The physics attachment can lag a rising shoulder. Keep the rendered wrist
+// as close as possible to that attachment within the fixed-length arm's reach.
+inline Vector WristCorrection(Vector offset,double reach,double precisionInset){
+    const double distance=Length(offset);
+    if(!std::isfinite(distance)||!std::isfinite(reach)||reach<=precisionInset||distance<reach-precisionInset)return {};
+    return Scale(offset,(reach-precisionInset)/distance-1);
+}
+// The clavicle moves with the player while the gripped wrist stays on the
+// body. Keep the full step if it fits, otherwise stop at the reach boundary.
+inline double LimitTranslation(Vector wristFromClavicle,Vector step,double reach){
+    if(!Finite(wristFromClavicle)||!Finite(step)||!std::isfinite(reach)||reach<=0)return 1;
+    const double lengthSquared=Dot(wristFromClavicle,wristFromClavicle);
+    const double reachSquared=reach*reach;
+    const double allowance=(std::max)(0.,reachSquared-lengthSquared);
+    const double motion=Dot(step,step),towards=Dot(wristFromClavicle,step);
+    if(motion-2*towards<=allowance)return 1;
+    const double root=std::sqrt(towards*towards+motion*allowance);
+    // Avoid subtracting nearly equal terms for a small outward step.
+    return towards<0?allowance/(root-towards):(root+towards)/motion;
+}
 inline bool Solve(Vector clavicleBase,Vector restShoulder,Vector wrist,
     double upperLength,double lowerLength,Vector referenceBend,Result& out){
     if(!Finite(clavicleBase)||!Finite(restShoulder)||!Finite(wrist)||!Finite(referenceBend)

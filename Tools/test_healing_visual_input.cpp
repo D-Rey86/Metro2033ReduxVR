@@ -10,6 +10,8 @@
 #endif
 #include "../ThirdParty/3Dmigoto/DirectX11/PrologueHandContact.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentLayout.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/GameplayHaptics.h"
+static void QueueInteractionHaptic(unsigned,GameplayHaptics::Interaction){}
 static bool IsEquipmentCalibrationActive(){return false;}
 static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point anchor,float out[12]){
     static EquipmentLayout::Layout layout;return EquipmentLayout::Pose(layout,id,body,anchor,out);
@@ -143,7 +145,7 @@ int main(){
     check(tick(true));check(sHealingHeld==0&&throwableQueries==acquiredQueries);
     fixtureThrowableWins=false;
 #endif
-    prepareStroke();sample.left[11]=-.07f;check(tick(true,false,true));check(sHealingRequestedPlayer==playerBytes);
+    prepareStroke();sample.left[11]=-.07f;check(tick(true,false,true));check(sHealingRequestedPlayer==playerBytes&&sHealingRequestedRole==0);
     sHealingRequestedPlayer=nullptr;check(tick(true));check(!sHealingRequestedPlayer);
     check(GetHealingVisualTransforms(poses,&mask,&held)&&held==0); // no optimistic consumption
     bits()=27;check(tick(true));check(GetHealingVisualTransforms(poses,&mask,&held)&&mask==15&&held==-1);
@@ -288,7 +290,7 @@ int main(){
     auto tip=HealingVisual::Tip(trackingItem);sample.body.ItemTransform({.05f,-.4f,-.08f},target);
     sample.right[3]+=target[3]-tip.x;sample.right[7]+=target[7]-tip.y;sample.right[11]+=target[11]-tip.z;
     check(rightTick(true));check(!sHealingRequestedPlayer);
-    check(rightTick(true,true));check(sHealingRequestedPlayer==playerBytes);
+    check(rightTick(true,true));check(sHealingRequestedPlayer==playerBytes&&sHealingRequestedRole==1);
     sHealingRequestedPlayer=nullptr;check(rightTick(true,true));check(!sHealingRequestedPlayer);
     check(!rightTick(false));
     check(sHealingHeld==-1);

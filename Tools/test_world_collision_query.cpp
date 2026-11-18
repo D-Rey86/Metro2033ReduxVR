@@ -8,7 +8,7 @@ static void Require(bool value,const char* text){++checks;if(!value){std::fprint
 struct Shape {const void* const* table;std::uint64_t base=0;const void* owner=nullptr;std::uint8_t flags=3;FilterData data;};
 static std::uint8_t* Flags(const void* object,std::uint8_t* out){*out=static_cast<const Shape*>(object)->flags;return out;}
 static FilterData* Data(const void* object,FilterData* out){*out=static_cast<const Shape*>(object)->data;return out;}
-struct ActorReference {const void* controllerType;bool character;std::uint8_t faction=0;};
+struct ActorReference {const void* controllerType;bool character;std::uint8_t faction=0;bool dead=false;};
 struct Controller {const void* const* table;const ActorReference* reference=nullptr;};
 static const void* ControllerReference(const void* owner){return static_cast<const Controller*>(owner)->reference;}
 struct Body {const void* const* table;const void* reference;};
@@ -26,13 +26,19 @@ static bool CharacterHostility(const void* player,const void* other){
     return player&&other&&HostileFactions(static_cast<const ActorReference*>(player)->faction,
         static_cast<const ActorReference*>(other)->faction);
 }
+static bool DeadHuman(const void* reference,const void*){
+    return static_cast<const ActorReference*>(reference)->dead;
+}
 static unsigned sweepCalls=0,lockCalls=0,unlockCalls=0;
 static bool bad=false;
 static bool nanNormal=false;
 static bool zeroFallback=false,retryMissing=false;
-static bool NativeSweep(const void*,const Capsule*,const Transform*,const Vec* direction,float,
+static int expectedType=2;
+static bool NativeSweep(const void*,const void* geometry,const Transform*,const Vec* direction,float,
     Buffer* buffer,const std::uint16_t* flags,const FilterData* filter,Filter*,const void* cache,float){
     ++sweepCalls;Require(*flags==0x287&&filter->flags==7&&!cache,"query ABI flags and parameters");
+    Require(*static_cast<const std::int32_t*>(geometry)==expectedType,"native geometry type is forwarded");
+    if(expectedType==3)Require(static_cast<const Box*>(geometry)->half.z==.47f,"native box depth is forwarded");
     buffer->hasBlock=true;buffer->block.actor=buffer;buffer->block.shape=buffer;
     buffer->block.distance=bad?2.f:-.02f;buffer->block.normal={0,1,0};
     if(zeroFallback){
@@ -82,6 +88,16 @@ int main(){
     filter.characterReference=CharacterReference;
     filter.blade=true;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"blade passes verified NPC animated body parts");
     filter.blade=false;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"hands and guns still collide with NPC body parts");
+    filter.deadHuman=DeadHuman;
+    npcReference.dead=true;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"dead human body parts are excluded from hand contact");
+    shape.owner=&npc;shape.data.words[0]=6;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"dead human controller is excluded");
+    npcReference.dead=false;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"living human controller still blocks");
+    shape.owner=&body;shape.data.words[0]=4;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"living human body parts still block");
+    filter.deadHuman=nullptr;
     filter.knifeRig=true;
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"knife-holding hand and grip pass verified NPC body parts");
     npcReference.character=false;
@@ -147,6 +163,12 @@ int main(){
         Require(recovered&&!blocked&&recovered.cost==1&&sweepCalls==calls+1,"clear both-sided query does not repeat the same query");retryMissing=false;zeroFallback=false;
         calls=sweepCalls;recovered=Query(scene,filter,capsule,pose,{1,0,0},0,0,hit,blocked,2);
         Require(recovered&&blocked&&recovered.cost==1&&sweepCalls==calls+1&&hit.distance==-.02f,"defined signed overlaps do not add a query or change normal");
+        Box box;box.half={.08f,.12f,.47f};expectedType=3;calls=sweepCalls;
+        Require(Query(scene,filter,box,pose,{0,-1,0},0,0,hit,blocked)&&blocked&&sweepCalls==calls+1,
+            "box uses the same guarded native sweep");
+        box.half.z=0;Require(!Query(scene,filter,box,pose,{0,-1,0},0,0,hit,blocked)&&sweepCalls==calls+1,
+            "a degenerate box avoids a native call");
+        expectedType=2;
         const auto before=sweepCalls;
         Require(!Query(scene,filter,capsule,pose,{0,-2,0},1,0,hit,blocked)&&sweepCalls==before,"invalid direction avoids native call");
         pose.q[3]=2;Require(!Query(scene,filter,capsule,pose,{0,-1,0},1,0,hit,blocked)&&sweepCalls==before,"invalid orientation avoids native call");

@@ -8,12 +8,17 @@ static void RevokeManualReloadInput(){
     ManualReloadRenderRuntime::handling.Reset();ReleaseSRWLockExclusive(&ManualReloadRenderRuntime::lock);
 }
 static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
-    bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp){
+    bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp,bool& shoulderContact){
     static bool selectUntilRelease=false;
     if(!ammoSelect)selectUntilRelease=false;
     ammoSelectConsumed=selectUntilRelease;
+    EquipmentSnapshot equipment;
+    const bool body=VRMenu::ManualReloadActive()&&GetEquipmentSnapshot(equipment);
+    shoulderContact=!ManualReloadShoulder::UseWaistPouch&&body&&equipment.leftValid
+        &&!WeaponSupportGripHeld()&&ManualReloadShoulder::Contains(equipment.body,
+            {equipment.left[3],equipment.left[7],equipment.left[11]},VRMenu::LeftHandedActive());
     if(ManualReloadLooseRuntime::UpdateInput(grip,trigger,blocked,releaseButton,releaseBlocked,
-        dupletGrasp))return true;
+        dupletGrasp,equipment,body,shoulderContact))return true;
     using namespace ManualReloadRuntime;
     static bool wasActive=false;
     if(!installed||!VRMenu::ManualReloadActive()){
@@ -33,7 +38,6 @@ static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bo
     sampleOwner=ManualReloadRenderRuntime::handlingSampleOwner;
     visualOwner=ManualReloadRenderRuntime::profile.owner;
     ReleaseSRWLockShared(&ManualReloadRenderRuntime::lock);
-    EquipmentSnapshot equipment;const bool body=GetEquipmentSnapshot(equipment);
     ManualReloadHandling::Context context;context.owner=native.owner;context.now=GetTickCount64();context.grip=grip;context.trigger=trigger;context.sample=sample;context.releaseButton=releaseButton;
     AcquireSRWLockShared(&lock);if(shared.carriedOwner==handler.Identity())context.retainedUnit=shared.carriedUnit;ReleaseSRWLockShared(&lock);
     context.carryEnabled=handler.Identity().lifetime==CurrentManualReloadEngineLifetime()&&!IsNativeMainMenuCached();
@@ -57,9 +61,16 @@ static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bo
     context.unitsPerMetre=GetTrackingWorldScale();
     context.pouchAssistClear=ReloadPouchAssistClear;
     context.contactRadius=std::isfinite(scale)&&scale>.001f?.028f*GetTrackingWorldScale()/scale:.028f;
-    if(ammoSelect&&native.ammo.selectable&&context.enabled&&context.presentationReady&&phase==Phase::Empty){
+    if(!ManualReloadShoulder::UseWaistPouch){
         context.pouchContactKnown=true;
-        context.pouchContact=ManualReloadHandling::PouchContact(context);
+        context.pouchContact=shoulderContact;
+        // Fresh units use the seated unit's scale and the authored hand grip.
+        context.sample.supplyValid=shoulderContact;
+        if(shoulderContact)memcpy(context.sample.supply,sample.seat,sizeof(sample.seat));
+    }
+    if(ammoSelect&&native.ammo.selectable&&context.enabled&&context.presentationReady&&phase==Phase::Empty){
+        if(!context.pouchContactKnown)context.pouchContact=ManualReloadHandling::PouchContact(context);
+        context.pouchContactKnown=true;
         context.ammoSelect=context.pouchContact;
         selectUntilRelease|=context.ammoSelect;
         ammoSelectConsumed=selectUntilRelease;
@@ -100,9 +111,9 @@ static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bo
 }
 
 static bool UpdateManualReloadInput(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
-    bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp){
+    bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp,bool& shoulderContact){
     const bool consumed=UpdateManualReloadInteraction(grip,trigger,blocked,releaseButton,releaseBlocked,
-        ammoSelect,ammoSelectConsumed,dupletGrasp);
+        ammoSelect,ammoSelectConsumed,dupletGrasp,shoulderContact);
     ManualReloadHelpRuntime::Update(releaseButton,releaseBlocked||trigger);
     return consumed;
 }

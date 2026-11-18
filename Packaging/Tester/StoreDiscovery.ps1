@@ -7,11 +7,24 @@ function Get-DefaultEpicManifestRoot {
     return Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests'
 }
 
+function Get-GogMetroPaths {
+    foreach ($key in 'HKLM:\SOFTWARE\WOW6432Node\GOG.com\Games\1436434037',
+                     'HKLM:\SOFTWARE\GOG.com\Games\1436434037',
+                     'HKCU:\SOFTWARE\GOG.com\Games\1436434037') {
+        (Get-ItemProperty -LiteralPath $key -Name path -ErrorAction SilentlyContinue).path
+    }
+}
+
+function Test-GogMetroFolder([string]$path) {
+    return (Test-Path -LiteralPath (Join-Path $path 'goggame-1436434037.info') -PathType Leaf)
+}
+
 function Get-MetroGameCandidates {
     [CmdletBinding()]
     param(
         [AllowNull()][string]$SteamRoot = (Get-DefaultSteamRoot),
-        [AllowNull()][string]$EpicManifestRoot = (Get-DefaultEpicManifestRoot)
+        [AllowNull()][string]$EpicManifestRoot = (Get-DefaultEpicManifestRoot),
+        [AllowEmptyCollection()][string[]]$GogPaths = @(Get-GogMetroPaths)
     )
 
     $results = New-Object System.Collections.Generic.List[object]
@@ -38,6 +51,10 @@ function Get-MetroGameCandidates {
                 }
             }
         }
+    }
+
+    foreach ($path in $GogPaths) {
+        if ($path -and (Test-GogMetroFolder $path)) { Add-Candidate $path 'GOG' }
     }
 
     if ($EpicManifestRoot -and (Test-Path -LiteralPath $EpicManifestRoot -PathType Container)) {

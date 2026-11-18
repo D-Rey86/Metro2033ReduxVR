@@ -92,6 +92,20 @@ inline Affine Transform(const Quaternion &q,const float position[3]) {
              2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),position[1],
              2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y),position[2]}};
 }
+inline bool RemoveSmallRotationDrift(const Affine &pose,Affine &rigid) {
+    if(Rigid(pose)){rigid=pose;return true;}
+    if(!Finite(pose))return false;
+    const float position[]={pose.m[3],pose.m[7],pose.m[11]};
+    const auto corrected=Transform(Rotation(pose),position);
+    if(!Rigid(corrected))return false;
+    constexpr float maxCorrection=.0001f;
+    for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){
+        const unsigned i=4*r+c;
+        if(std::fabs(corrected.m[i]-pose.m[i])>maxCorrection)return false;
+    }
+    rigid=corrected;
+    return true;
+}
 inline bool Prepare(const Rig &source,Prepared &out) {
     Prepared next={};
     if(source.count==0||source.count>MaxJoints||source.palmBaseRow%3

@@ -10,7 +10,21 @@
 namespace WorldCollisionQuery {
 struct Vec { float x=0,y=0,z=0; };
 struct Transform { float q[4]={0,0,0,1}; Vec p; };
-struct Capsule { std::int32_t type=2; float radius=0,halfHeight=0; };
+struct Capsule {
+    std::int32_t type=2;
+    float radius=0,halfHeight=0;
+    bool Valid() const {
+        return type==2&&std::isfinite(radius)&&radius>0&&std::isfinite(halfHeight)&&halfHeight>=0;
+    }
+};
+struct Box {
+    std::int32_t type=3;
+    Vec half;
+    bool Valid() const {
+        return type==3&&std::isfinite(half.x)&&std::isfinite(half.y)&&std::isfinite(half.z)
+            &&half.x>0&&half.y>0&&half.z>0;
+    }
+};
 struct FilterData { std::uint32_t words[4]={}; std::uint16_t flags=7; std::uint8_t client=0,pad=0; };
 struct Hit {
     void* actor=nullptr; void* shape=nullptr;
@@ -38,7 +52,8 @@ private:
     }
 };
 static_assert(sizeof(void*)==8,"The measured scene-query ABI is x64 only");
-static_assert(sizeof(Transform)==28&&sizeof(Capsule)==12&&sizeof(FilterData)==20,"Query inputs changed");
+static_assert(sizeof(Transform)==28&&sizeof(Capsule)==12&&sizeof(Box)==16
+    &&offsetof(Box,half)==4&&sizeof(FilterData)==20,"Query inputs changed");
 static_assert(sizeof(Hit)==64&&offsetof(Hit,flags)==24&&offsetof(Hit,position)==28
     &&offsetof(Hit,normal)==40&&offsetof(Hit,distance)==52,"Query hit ABI changed");
 static_assert(sizeof(Buffer)==96&&offsetof(Buffer,block)==8&&offsetof(Buffer,hasBlock)==0x48
@@ -74,6 +89,9 @@ struct Filter {
     bool (*manipulation)(const void*,unsigned)=nullptr;
     unsigned manipulationRole=~0u;
     bool blade=false,knifeRig=false,gunRig=false,faulted=false;
+    const void* ignoredBody=nullptr;
+    const void* secondIgnoredBody=nullptr;
+    bool (*deadHuman)(const void* reference,const void* bodyType)=nullptr;
     Filter() : vtable(Table()) {}
     bool IgnoresCharacter(const void* reference) const {
         return reference&&(blade||knifeRig||
@@ -105,18 +123,24 @@ struct Filter {
         // character controller. Exclude only the concrete body-part type whose
         // managed actor reference is the current local player's reference.
         const auto body=self->bodyReference?self->bodyReference(owner,self->bodyVtable):nullptr;
-        if(body&&body==self->playerReference)return 0;
+        if(body&&(body==self->playerReference||body==self->ignoredBody||body==self->secondIgnoredBody))return 0;
+        if(body&&self->deadHuman&&self->deadHuman(body,self->bodyVtable))return 0;
         if(body&&self->manipulation&&self->manipulation(body,self->manipulationRole))return 0;
         // Both the controller capsule and the animated body parts can block
         // the shared grip. Resolve their managed actor before applying a rig policy.
         if(self->blade||self->knifeRig||self->gunRig){
             if(body&&self->characterReference&&self->characterReference(body,self->controllerVtable)
                 &&self->IgnoresCharacter(body))return 0;
-            if(owner&&self->controllerVtable&&self->controllerReference
-                &&*static_cast<const void* const*>(owner)==self->controllerVtable){
-                FilterData data;
-                if(self->shapeFilter(shape,&data)!=&data){self->faulted=true;return 0;}
-                if((data.words[0]&31)==6&&self->IgnoresCharacter(self->controllerReference(owner)))return 0;
+        }
+        if((self->deadHuman||self->blade||self->knifeRig||self->gunRig)
+            &&owner&&self->controllerVtable&&self->controllerReference
+            &&*static_cast<const void* const*>(owner)==self->controllerVtable){
+            FilterData data;
+            if(self->shapeFilter(shape,&data)!=&data){self->faulted=true;return 0;}
+            if((data.words[0]&31)==6){
+                const auto reference=self->controllerReference(owner);
+                if(self->IgnoresCharacter(reference)
+                    ||(reference&&self->deadHuman&&self->deadHuman(reference,self->bodyVtable)))return 0;
             }
         }
         return 2; // Closest blocking solid; no touch collection or actor mutation.
@@ -130,7 +154,7 @@ private:
         return table;
     }
 };
-using Sweep = bool (*)(const void*,const Capsule*,const Transform*,const Vec*,float,
+using Sweep = bool (*)(const void*,const void*,const Transform*,const Vec*,float,
     Buffer*,const std::uint16_t*,const FilterData*,Filter*,const void*,float);
 using Lock = void (*)(const void*,const char*,unsigned);
 using Unlock = void (*)(const void*);
@@ -163,14 +187,13 @@ struct Answer {
 };
 // The caller already holds one read lock for the entire solve. No allocation,
 // logging, runtime lookup, cache search or repeated lock per proxy/query.
-inline Answer Query(const Scene& scene,Filter& filter,const Capsule& capsule,
+template<class Geometry> inline Answer Query(const Scene& scene,Filter& filter,const Geometry& geometry,
     const Transform& pose,Vec direction,float distance,float inflation,Hit& hit,bool& blocked,unsigned budget=1) {
     blocked=false;
     const float length=direction.x*direction.x+direction.y*direction.y+direction.z*direction.z;
     if(!budget||!Finite(pose.p)||!Finite(direction)||!std::isfinite(length)||std::fabs(length-1)>1.e-3f
         ||!std::isfinite(distance)||distance<0||!std::isfinite(inflation)||inflation<0
-        ||capsule.type!=2||!std::isfinite(capsule.radius)||capsule.radius<=0
-        ||!std::isfinite(capsule.halfHeight)||capsule.halfHeight<0)return false;
+        ||!geometry.Valid())return false;
     float norm=0;for(float x:pose.q){if(!std::isfinite(x))return false;norm+=x*x;}
     if(std::fabs(norm-1)>1.e-3f)return false;
     Buffer buffer;
@@ -179,7 +202,7 @@ inline Answer Query(const Scene& scene,Filter& filter,const Capsule& capsule,
     const std::uint16_t flags=0x287;
     const FilterData data;
     filter.faulted=false;
-    scene.sweep(scene.object,&capsule,&pose,&direction,distance,&buffer,&flags,&data,&filter,nullptr,inflation);
+    scene.sweep(scene.object,&geometry,&pose,&direction,distance,&buffer,&flags,&data,&filter,nullptr,inflation);
     if(filter.faulted||buffer.count||buffer.touches||buffer.capacity)return false;
     if(!buffer.hasBlock)return true;
     hit=buffer.block;
@@ -187,7 +210,7 @@ inline Answer Query(const Scene& scene,Filter& filter,const Capsule& capsule,
     if(!hit.actor||!hit.shape||!std::isfinite(hit.distance))return false;
     // This runtime returns a signed depth but a NaN normal for coincident
     // capsule axes. Keep that distinguishable from a native/ABI failure.
-    if(!Finite(hit.normal))return Answer(false,hit.distance<0&&distance==0&&inflation==0
+    if(!Finite(hit.normal))return Answer(false,geometry.type==2&&hit.distance<0&&distance==0&&inflation==0
         &&std::isnan(hit.normal.x)&&std::isnan(hit.normal.y)&&std::isnan(hit.normal.z));
     if(std::fabs(normal-1)>1.e-2f||hit.distance>distance+1.e-3f)return false;
     blocked=true;

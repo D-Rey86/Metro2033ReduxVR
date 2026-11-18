@@ -16,12 +16,18 @@ namespace NativeScriptedAssembly {
         return false;
     }
 
-    // +2878B0 selects native camera state 5; +287A70 resets it to state 0.
-    // This controls the source camera independently of the actor's forced-look
-    // bit and of inventory restrictions. States 0..4 keep their existing routes.
-    inline bool OwnsCameraState(bool coherentState, int stateIndex)
+    enum class CameraOwner { None, Replacement, CreatureAttachment };
+
+    // The native attachment action can bind a creature joint in state 0.
+    // Replacement camera state 5 has its own authored descriptor.
+    inline CameraOwner CameraOwnership(bool coherentState, int stateIndex,
+        bool replacementDescriptor, bool creatureJoint)
     {
-        return coherentState && stateIndex == 5;
+        if (coherentState && stateIndex == 5 && replacementDescriptor)
+            return CameraOwner::Replacement;
+        if (coherentState && stateIndex == 0 && creatureJoint)
+            return CameraOwner::CreatureAttachment;
+        return CameraOwner::None;
     }
 
     // The native full first-person animation can pitch the source camera while

@@ -12,7 +12,18 @@ permanent global storage rule also applies.
 For campaign acceptance tests, enter the game through Continue, the chapter
 list, or New Game. Use a named save when a specific setup requires it.
 
-Start with [the November 16 campaign and OpenXR handoff](docs/HANDOFF_LEGACY_CAMPAIGN_OPENXR_2026-11-16.md)
+## VR runtime testing
+
+Run Metro VR gameplay and runtime acceptance checks on both OpenXR and OpenVR
+(SteamVR). Use the same build and comparable gameplay setup on each runtime.
+Record the active runtime and result for each check, and identify any coverage
+still pending at handoff.
+
+Start with [the November 18 advanced interactions handoff](docs/HANDOFF_ADVANCED_INTERACTIONS_2026-11-18.md)
+for the latest Legacy release state, pickups, corpse handling, haptics, GOG,
+analog movement, and verification and recovery instructions.
+
+Then read [the November 16 campaign and OpenXR handoff](docs/HANDOFF_LEGACY_CAMPAIGN_OPENXR_2026-11-16.md)
 for the integrated Legacy branch, installed and rollback hashes, campaign
 findings, AER, OpenXR/SteamVR selector, and optional Metro OFXR release packaging.
 

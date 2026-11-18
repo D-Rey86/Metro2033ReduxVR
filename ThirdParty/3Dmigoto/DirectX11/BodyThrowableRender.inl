@@ -10,8 +10,10 @@
     static bool throwablePoseValid=false;
     static VRPose::ThrowableHolder holders[4];
     static float throwableParent[8][12];
+    static std::unique_ptr<CachedHealing> reloadPouch;
+    static bool attemptedCanvas=false;
 #if defined(METRO_MANUAL_RELOAD)
-    static std::unique_ptr<CachedHealing> reloadPouch,reloadMagazine,reloadExtendedMagazine;
+    static std::unique_ptr<CachedHealing> reloadMagazine,reloadExtendedMagazine;
     static bool pouchValid=false,pouchFresh=false,pouchStrip=false,pouchBullpup=false,pouchBeltBox=false,pouchVSV=false,pouchTikhar=false,pouchHelsing=false,pouchHellbreath=false,pouchFlame=false,pouchExtended=false,pouchShell=false,pouchBullet=false,pouchShambler=false,pouchBigun=false,attemptedPouch=false;
     static float pouchMountParent[12],pouchUnitLocal[12],pouchUnitLow[3],pouchUnitHigh[3];
     static unsigned pouchReserve=0,pouchCapacity=0;
@@ -66,19 +68,37 @@
         LogInfo("Melee knife visual: asset initialization %08X\n",unsigned(meleeResult));
 #endif
     }
+    bool wantsCanvas=false;
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+    wantsCanvas=VRMenu::ImmersivePickupsActive();
+#endif
+#if defined(METRO_MANUAL_RELOAD)
+    wantsCanvas=wantsCanvas||VRMenu::ManualReloadActive();
+#endif
+    if(ready&&device&&wantsCanvas&&!attemptedCanvas){
+        attemptedCanvas=true;
+        wchar_t geometry[MAX_PATH],shaders[MAX_PATH],recipes[MAX_PATH];
+        if(BuildVisualChargerPath(L"manual-reload\\pouch",geometry)
+            &&BuildVisualChargerPath(L"cached-native-charger\\shaders",shaders)
+            &&BuildVisualChargerPath(L"cached-native-charger\\pipeline",recipes)){
+            CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,
+                ReloadPouchGeometry::VertexCount,ReloadPouchGeometry::IndexCount,reloadPouch,false,
+                ReloadPouchReserve::MaxCarrierSlots+1);
+        }
+    }
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+    if(ready&&device&&grabRenderer&&VRMenu::ImmersivePickupsActive())grabRenderer->InitWorldAmmo(device.Get());
+#endif
 #if defined(METRO_MANUAL_RELOAD)
     if(ready&&device&&VRMenu::ManualReloadActive()&&!attemptedPouch){
         attemptedPouch=true;
         wchar_t geometry[MAX_PATH],shaders[MAX_PATH],recipes[MAX_PATH],fresh[MAX_PATH],receiver[MAX_PATH];
         HRESULT pouchResult=E_INVALIDARG;
-        if(BuildVisualChargerPath(L"manual-reload\\pouch",geometry)
+        if(reloadPouch&&BuildVisualChargerPath(L"manual-reload\\magazine",geometry)
             &&BuildVisualChargerPath(L"cached-native-charger\\shaders",shaders)
             &&BuildVisualChargerPath(L"cached-native-charger\\pipeline",recipes)){
-            pouchResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,
-                ReloadPouchGeometry::VertexCount,ReloadPouchGeometry::IndexCount,reloadPouch,false,ARRAYSIZE(sleeveInstances));
-            if(SUCCEEDED(pouchResult)&&BuildVisualChargerPath(L"manual-reload\\magazine",geometry))
-                pouchResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,676,2184,
-                    reloadMagazine,false,ReloadPouchReserve::MaxCarrierSlots);
+            pouchResult=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,676,2184,
+                reloadMagazine,false,ReloadPouchReserve::MaxCarrierSlots);
             if(SUCCEEDED(pouchResult)&&BuildVisualChargerPath(L"manual-reload\\contents\\spring-indices.bin",geometry)
                 &&BuildVisualChargerPath(L"manual-reload\\contents\\fresh-poses.bin",fresh))
                 pouchResult=ReloadContentsReplay::Initialize(device.Get(),geometry,fresh);
@@ -145,13 +165,13 @@
 #if defined(METRO_MANUAL_RELOAD)
         float pouchMount[12],magazineScale=1;const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
         pouchReserve=0;pouchCapacity=1;
-        pouchShell=VRPose::GetLoosePouchPose(pouchMount,&pouchFresh,&magazineScale,pouchReserve,
+        pouchShell=ManualReloadShoulder::UseWaistPouch&&VRPose::GetLoosePouchPose(pouchMount,&pouchFresh,&magazineScale,pouchReserve,
             &pouchBullet,&pouchShambler,&pouchBigun,nullptr);
         if(pouchShell){
             pouchStrip=pouchBullpup=pouchBeltBox=pouchVSV=pouchTikhar=pouchHelsing=false;
             pouchHellbreath=pouchFlame=pouchExtended=false;
         }else pouchBullet=pouchShambler=pouchBigun=false;
-        pouchValid=reloadPouch&&reloadMagazine&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid
+        pouchValid=ManualReloadShoulder::UseWaistPouch&&reloadPouch&&reloadMagazine&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid
             &&G->vrStereoParamsValid&&(pouchShell||VRPose::GetReloadPouchPose(pouchMount,&pouchFresh,&magazineScale,
                 pouchReserve,pouchCapacity,&pouchStrip,&pouchBullpup,&pouchBeltBox,&pouchVSV,&pouchTikhar,&pouchHelsing,
                 &pouchHellbreath,&pouchFlame,&pouchExtended))
@@ -325,6 +345,39 @@
                         if(count&&passed)passed=replayMagazine();
                         first+=count;
                     }while(passed&&count==1);
+                }
+#endif
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+#if defined(METRO_WEAPON_HOLSTER)
+                VRPose::WorldAmmoVisual ammo;
+                if(passed&&grabRenderer&&VRPose::GetWorldAmmoVisual(ammo)){
+                    float worldToSubmitted[12],submitted[12];
+                    if(camera.WorldToSubmitted(worldToSubmitted)){
+                        MountMultiply(worldToSubmitted,ammo.pose,submitted);
+                        grabRenderer->DrawWorldAmmo(context,eyes,EquipmentEyeCount(),submitted,ammo);
+                    }
+                }
+#endif
+                if(passed&&reloadPouch&&VRMenu::ImmersivePickupsActive()){
+                    float world[2][12],worldToSubmitted[12],mesh[12];
+                    const unsigned count=VRPose::GetCorpseLootPouches(world);
+                    if(count&&camera.WorldToSubmitted(worldToSubmitted)){
+                        using namespace CorpseLootPouch;
+                        ReloadPouchGeometry::Sleeve(Width,Depth,Height*.5f,-Height*.5f,0,0,mesh);
+                        float lootInstances[2][16]={};
+                        for(unsigned i=0;i<count;++i){
+                            float object[12];
+                            MountMultiply(world[i],mesh,object);
+                            MountMultiply(worldToSubmitted,object,lootInstances[i]);
+                            lootInstances[i][15]=1;
+                        }
+                        EyeBindings lootEyes[2]={eyes[0],eyes[1]};
+                        for(auto& eye:lootEyes){
+                            eye.instance=lootInstances[0];eye.instanceCount=count;eye.liveTextures[0]=nullptr;
+                            eye.viewport.MinDepth=0;eye.viewport.MaxDepth=1;
+                        }
+                        reloadPouch->ForReplay(0)->ReplayEyes(context,lootEyes,EquipmentEyeCount());
+                    }
                 }
 #endif
             }
