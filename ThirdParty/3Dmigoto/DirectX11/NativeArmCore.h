@@ -70,7 +70,7 @@ struct SeatedBend {
 };
 inline bool SolveSide(unsigned side,const float wrist[12],const float rest[3],
     const float bodyRotation[12],const float* clavicle,float out[4][12],bool* adjusted=nullptr,
-    SeatedBend* seated=nullptr){
+    SeatedBend* seated=nullptr,bool* refusedStretch=nullptr){
     if(side>1||!wrist||!rest||!bodyRotation||!out)return false;
     const auto& rig=Rig();const auto body=A(bodyRotation),target=A(wrist);
     if(!rig.valid||!HandFingerPose::Rigid(body)||!HandFingerPose::Rigid(target))return false;
@@ -82,6 +82,7 @@ inline bool SolveSide(unsigned side,const float wrist[12],const float rest[3],
         HandArmReach::Result fit;
         if(!HandArmReach::Follow({clavicle[0],clavicle[1],clavicle[2]},shoulder,P(target),Length(rig.upper[side]),Length(rig.lower[side]),pole,fit))return false;
         shoulder=fit.shoulder;changed=fit.adjusted;lengthScale=fit.lengthScale;
+        if(refusedStretch&&lengthScale!=1){*refusedStretch=true;return false;}
     }
     Vector direction,bend;
     if(!Normalize(Subtract(P(target),shoulder),direction)&&!Normalize(reach,direction))return false;

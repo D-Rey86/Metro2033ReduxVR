@@ -7,6 +7,7 @@ static void PublishArmEquipment(unsigned side);
 
 #include "NativeArmClavicle.inl"
 static unsigned bodyGeneration=~0u,frame=~0u,readyMask=0,trackedHands=0;
+static unsigned preparedBodyFrame=~0u,preparedBodyGeneration=~0u;
 #if defined(METRO_IK_DIAGNOSTICS)
 static unsigned attempts[2]={},solves[2]={},handApplies[2]={};
 #endif
@@ -73,12 +74,23 @@ static bool Allowed(){
 
 static bool Enabled(){return ArmProbe::requested;}
 
+static bool PrepareBody(unsigned generation){
+    if(preparedBodyFrame==G->frame_no&&preparedBodyGeneration==generation&&bodyReady)return true;
+    const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+    if(!Body(identity))return false;
+    for(unsigned side=0;side<2;++side)for(unsigned axis=0;axis<3;++axis){
+        const float* b=bodyView;const auto* rest=shouldersBody[side];const auto* d=clavicleToRestShoulder[side];
+        claviclesView[side][axis]=b[axis*4]*(rest[0]-d[0])+b[axis*4+1]*(rest[1]-d[1])+b[axis*4+2]*(rest[2]-d[2])+b[axis*4+3];
+    }
+    preparedBodyFrame=G->frame_no;preparedBodyGeneration=generation;return true;
+}
+
 static bool BeginFrame(){
     if(!Enabled()||!Allowed()||sArmSleeveStagedFrame!=G->frame_no){readyMask=0;twistValid[0]=twistValid[1]=false;return false;}
     const unsigned generation=VRPose::GetControllerRecenterGeneration();
     if(frame==G->frame_no&&bodyGeneration==generation)return bodyReady;
-    frame=G->frame_no;bodyGeneration=generation;readyMask=0;bodyReady=false;
-    const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};if(!Body(identity)){twistValid[0]=twistValid[1]=false;return false;}
+    frame=G->frame_no;bodyGeneration=generation;readyMask=0;
+    if(!PrepareBody(generation)){twistValid[0]=twistValid[1]=false;return false;}
     // One clock sample shared by both arms and both eyes, with no device or
     // scene queries. Continuity reset below still owns gaps/recenter changes.
     if(!twistFrequency.QuadPart)QueryPerformanceFrequency(&twistFrequency);
@@ -87,12 +99,62 @@ static bool BeginFrame(){
         ?double(tick.QuadPart-twistTick.QuadPart)/double(twistFrequency.QuadPart):0.;
     twistTick=tick;
     for(unsigned side=0;side<2;++side){if(!(trackedHands&(1u<<side)))twistValid[side]=false;}
-    for(unsigned side=0;side<2;++side)for(unsigned axis=0;axis<3;++axis){
-        const float* b=bodyView;const auto* rest=shouldersBody[side];const auto* d=clavicleToRestShoulder[side];
-        claviclesView[side][axis]=b[axis*4]*(rest[0]-d[0])+b[axis*4+1]*(rest[1]-d[1])+b[axis*4+2]*(rest[2]-d[2])+b[axis*4+3];
-    }
     return true;
 }
+
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+static bool CorpseWristFromModel(unsigned side,unsigned family,const float* palette,unsigned floats,float wrist[12]){
+    if(family>unsigned(HandArmFamily::Kind::Opening)||!palette)return false;
+    const auto* bindings=ArmGeometryCore06::Bindings();
+    const unsigned row=HandArmFamily::Get(static_cast<HandArmFamily::Kind>(family)).palms[side];
+    const unsigned index=(row+1)*4;
+    if(!bindings||index+12>floats||!HandFingerPose::Rigid(ArmGeometryCore06::A(palette+index)))return false;
+    NativeVisualReplay::MountMultiply(palette+index,bindings->palmBind[side].m,wrist);
+    return true;
+}
+
+static void FitCorpseGripToArm(bool left,unsigned family,float parent[12],
+    const float wristFromModel[12],const float correction[12],float delta[12]){
+    const auto& rig=ArmGeometryCore06::Rig();
+    const unsigned side=left?0u:1u;
+    if(!wristFromModel||family!=unsigned(ArmGeometryCore06::family)||!rig.valid||!Allowed()
+        ||!PrepareBody(VRPose::GetControllerRecenterGeneration())||!(trackedHands&(1u<<side)))return;
+    float inverse[12],submitted[12],wrist[12];
+    if(!NativeVisualReplay::MountInverse(correction,inverse))return;
+    NativeVisualReplay::MountMultiply(inverse,parent,submitted);
+    const bool reflected=VRMenu::LeftHandedActive()&&NativeVisualReplay::ReversesWinding(submitted);
+    if(reflected){
+        float canonical[12];NativeVisualReplay::MountMultiply(bodyReflection,submitted,canonical);
+        memcpy(submitted,canonical,sizeof(submitted));
+    }
+    NativeVisualReplay::MountMultiply(submitted,wristFromModel,wrist);
+    if(!HandFingerPose::Rigid(ArmGeometryCore06::A(wrist)))return;
+    const float* clavicle=claviclesView[side];const float* shoulder=shouldersView[side];
+    using namespace HandArmIK;
+    const Vector offset={double(wrist[3])-clavicle[0],double(wrist[7])-clavicle[1],double(wrist[11])-clavicle[2]};
+    const double reach=Length({double(shoulder[0])-clavicle[0],double(shoulder[1])-clavicle[1],double(shoulder[2])-clavicle[2]})
+        +Length(rig.upper[side])+Length(rig.lower[side]);
+    const double inset=16*std::numeric_limits<float>::epsilon()*(reach+Length({wrist[3],wrist[7],wrist[11]}));
+    const auto adjust=HandArmReach::WristCorrection(offset,reach,inset);
+    float eyeFromSubmitted[12];
+    if(reflected)NativeVisualReplay::MountMultiply(correction,bodyReflection,eyeFromSubmitted);
+    else memcpy(eyeFromSubmitted,correction,sizeof(eyeFromSubmitted));
+    for(unsigned axis=0;axis<3;++axis){
+        const float* row=eyeFromSubmitted+axis*4;
+        const float shift=float(row[0]*adjust.x+row[1]*adjust.y+row[2]*adjust.z);
+        parent[axis*4+3]+=shift;
+        delta[axis*4+3]+=shift;
+    }
+    float worldFromEye[12],worldFromSubmitted[12];
+    if(!NativeVisualReplay::MountInverse(G->vrCachedView3x4,worldFromEye))return;
+    NativeVisualReplay::MountMultiply(worldFromEye,eyeFromSubmitted,worldFromSubmitted);
+    float worldOffset[3];
+    for(unsigned axis=0;axis<3;++axis){const float* row=worldFromSubmitted+axis*4;
+        worldOffset[axis]=float(row[0]*offset.x+row[1]*offset.y+row[2]*offset.z);
+    }
+    VRPose::RecordCorpseGripReach(left,worldOffset,std::nextafter(float(reach),0.f));
+}
+#endif
 static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[1024]){
     const unsigned side=left?0:1,bit=1u<<side;
     if(!ArmGeometryCore06::Bindings()||!BeginFrame()||!(trackedHands&bit)){twistValid[side]=false;return false;}
@@ -117,8 +179,15 @@ static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[
         NativeVisualReplay::MountMultiply(parent,posedPalm,wrist);bool adjusted=false,held=false;double next;
         const bool seated=VRMenu::SeatedModeActive();
         ArmGeometryCore06::SeatedBend seatedBend={twistValid[side]?seatedElbowBends+side:nullptr,twistSeconds,{}};
+        bool* fixedLength=nullptr;
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+        bool refusedStretch=false;
+        if(VRPose::IsCorpseGripActive(left))fixedLength=&refusedStretch;
+#endif
         if(!ArmGeometryCore06::SolveSide(side,wrist,shouldersView[side],bodyView,claviclesView[side],staged,&adjusted,
-            seated?&seatedBend:nullptr)){twistValid[side]=false;return false;}
+            seated?&seatedBend:nullptr,fixedLength)){
+            twistValid[side]=false;return false;
+        }
 #if defined(METRO_SHARED_BODY_GRAB)
         memcpy(equipmentTargets[side][ArmEquipment::Upper],staged[3],48);memcpy(equipmentTargets[side][ArmEquipment::Forearm],staged[1],48);
 #endif

@@ -15,6 +15,8 @@ struct HandFrame {
     float modelFromReference[12]={};
     bool referenceValid=false;
     float worldFromHeadRotation[9]={}; // Same completed eye publication; no new inverse/query.
+    float requestedPalm[3]={};
+    float worldHeadOrigin[3]={};
     bool Matches(unsigned current,unsigned origin,unsigned controller,std::uint64_t bodyEpoch,
         std::uint64_t renderGeneration)const{
         return valid&&current-frame<=1&&origin==recenter&&controller==device
@@ -51,16 +53,30 @@ struct HandFrame {
         std::memcpy(submittedFromModel,submitted,sizeof(submittedFromModel));
         std::memcpy(worldFromModel,world,sizeof(worldFromModel));
         std::memcpy(trackingFromModel,tracking,sizeof(trackingFromModel));
-        for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)worldFromHeadRotation[r*3+c]=worldFromEye[r*4+c];
+        for(unsigned r=0;r<3;++r){
+            worldHeadOrigin[r]=worldFromEye[r*4+3];
+            for(unsigned c=0;c<3;++c){
+                worldFromHeadRotation[r*3+c]=worldFromEye[r*4+c];
+                // The same eye offset was added above to recover head space.
+                worldHeadOrigin[r]-=worldFromEye[r*4+c]*firstEyeOffset[c];
+            }
+        }
         frame=renderFrame;recenter=origin;device=controller;epoch=bodyEpoch;generation=renderGeneration;
         if(reference&&RigidAffine(reference)){
             std::memcpy(modelFromReference,reference,sizeof(modelFromReference));referenceValid=true;
+            float requested[12];
+            if(trackingEyeParent) MountMultiply(worldFromEye,trackingEyeParent,requested);
+            else std::memcpy(requested,world,sizeof(requested));
+            for(unsigned r=0;r<3;++r)
+                requestedPalm[r]=requested[r*4]*reference[3]+requested[r*4+1]*reference[7]
+                    +requested[r*4+2]*reference[11]+requested[r*4+3];
         }
         return valid=true;
     }
     // modelFromItem is a measured native-model grip and item frame, with no
     // material row. Both render and physics receive this same child transform.
-    bool Item(const float modelFromItem[12],float submittedItem[12],float nativePose[16],float physicalOrigin[3])const{
+    bool Item(const float modelFromItem[12],float submittedItem[12],float nativePose[16],float physicalOrigin[3],
+        float trackingFromItem[12]=nullptr)const{
         using namespace NativeVisualReplay;
         if(!valid||!submittedItem||!nativePose||!physicalOrigin||!MountFinite(modelFromItem,12))return false;
         float render[12],world[12],tracking[12],native[16]={};native[15]=1;
@@ -70,21 +86,26 @@ struct HandFrame {
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)native[c*4+r]=world[r*4+c];
         // Keep the item's origin and forward axis on release. Remove the
         // reflection from the lateral axis before sending the native pose.
-        if(ReversesWinding(world))for(unsigned r=0;r<3;++r)native[4+r]=-native[4+r];
+        const bool reflected=ReversesWinding(world);
+        if(reflected)for(unsigned r=0;r<3;++r)native[4+r]=-native[4+r];
         if(!RigidNativePose(native)||!MountFinite(render,12)||!MountFinite(tracking,12))return false;
         std::memcpy(submittedItem,render,sizeof(render));std::memcpy(nativePose,native,sizeof(native));
         for(unsigned r=0;r<3;++r)physicalOrigin[r]=tracking[r*4+3];
+        if(trackingFromItem){
+            if(reflected)for(unsigned r=0;r<3;++r)tracking[r*4+1]=-tracking[r*4+1];
+            std::memcpy(trackingFromItem,tracking,sizeof(tracking));
+        }
         return true;
     }
     // Reuse the existing measured syringe/palm reference from this SAME hand
     // publication. Right-hand native skinning may move that reference even when
     // the submitted model parent stays unchanged.
     bool ItemFromReference(const float referenceFromItem[12],float submittedItem[12],
-        float nativePose[16],float physicalOrigin[3])const{
+        float nativePose[16],float physicalOrigin[3],float trackingFromItem[12]=nullptr)const{
         if(!valid||!referenceValid||!RigidAffine(referenceFromItem))return false;
         float modelFromItem[12];
         NativeVisualReplay::MountMultiply(modelFromReference,referenceFromItem,modelFromItem);
-        return Item(modelFromItem,submittedItem,nativePose,physicalOrigin);
+        return Item(modelFromItem,submittedItem,nativePose,physicalOrigin,trackingFromItem);
     }
 };
 // Identity of the render/physical frame used to freeze a release. A newer hand

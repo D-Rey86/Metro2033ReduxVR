@@ -21,6 +21,7 @@ static int sHealingHeld=-1;
 static bool sHealingHandRight=false;
 static bool sHealingKnown=false;
 static volatile PVOID sHealingRequestedPlayer=nullptr;
+static unsigned sHealingRequestedRole=2;
 void SetHealingVisualReady(bool ready){InterlockedExchange(&sHealingVisualReady,ready?1:0);}
 
 // Reuse the renderer's anatomical palm centre. Cache it relative to the tracked
@@ -115,7 +116,10 @@ static void PollHealingCrashRequest()
             health=.5f;
         } __except(EXCEPTION_EXECUTE_HANDLER){return;}
     }
+    AcquireSRWLockExclusive(&sHealingVisualLock);
+    sHealingRequestedRole=2;
     InterlockedExchangePointer(&sHealingRequestedPlayer,player);
+    ReleaseSRWLockExclusive(&sHealingVisualLock);
 }
 #endif
 static void DispatchPendingHealingAction()
@@ -124,8 +128,15 @@ static void DispatchPendingHealingAction()
     PollHealingCrashRequest();
 #endif
     static void* awaitingPlayer=nullptr;
-    static unsigned beforeBits=0,usedBit=0;
-    void* requested=InterlockedExchangePointer(&sHealingRequestedPlayer,nullptr);
+    static unsigned beforeBits=0,usedBit=0,awaitingRole=2;
+    void* requested=nullptr;
+    unsigned requestedRole=2;
+    if(InterlockedCompareExchangePointer(&sHealingRequestedPlayer,nullptr,nullptr)){
+        AcquireSRWLockExclusive(&sHealingVisualLock);
+        requested=InterlockedExchangePointer(&sHealingRequestedPlayer,nullptr);
+        requestedRole=sHealingRequestedRole;
+        ReleaseSRWLockExclusive(&sHealingVisualLock);
+    }
     if(!requested&&!awaitingPlayer)return;
     void* player=nullptr;unsigned bits=0;
     if(!IsGameplayModeActive()||VRMenu::IsOpen()||VRMenu::GetSettings().gamepadMode
@@ -136,6 +147,7 @@ static void DispatchPendingHealingAction()
         if(player!=awaitingPlayer){HealingCrashMark(41);awaitingPlayer=nullptr;}
         else if(HealingInjection::Consumed(beforeBits,bits,usedBit)){
             HealingCrashMark(30,beforeBits,bits,usedBit);awaitingPlayer=nullptr;
+            QueueInteractionHaptic(awaitingRole,GameplayHaptics::Interaction::Injection);
             const bool cue=HealingPlayNativeCue(player);HealingCrashMark(39,cue);(void)cue;
         }
         else if(bits!=beforeBits){HealingCrashMark(42,beforeBits,bits);awaitingPlayer=nullptr;}
@@ -143,7 +155,7 @@ static void DispatchPendingHealingAction()
     if(!requested||awaitingPlayer||player!=requested||!bits)return;
     HealingCrashBegin(player,bits);
     usedBit=HealingInvokeWithoutAnimation(player,bits);HealingCrashMark(29,usedBit);
-    if(usedBit){awaitingPlayer=player;beforeBits=bits;}
+    if(usedBit){awaitingPlayer=player;beforeBits=bits;awaitingRole=requestedRole;}
 }
 
 bool GetHealingVisualTransforms(float out[5][12],unsigned* visible,int* held,bool* selectedRight)
@@ -418,6 +430,7 @@ static bool UpdateHealingVisualInput(bool grip,bool blocked,bool trigger,int pic
                 // Explicit trigger confirmation for either target. A trigger held
                 // before pickup must be released first; then it may be held during contact.
                 if(triggerReady&&trigger&&contact){
+                    sHealingRequestedRole=rightHand?1u:0u;
                     InterlockedExchangePointer(&sHealingRequestedPlayer,player);state=Requested;
                 }
 #if defined(METRO_HEALING_TRACE)

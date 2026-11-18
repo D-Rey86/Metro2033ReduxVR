@@ -24,23 +24,24 @@ Working areas include:
 - world collision for hands/weapons and full-blade knife contact with a minor arm gesture
 - tap the weapon-hand trigger while holding the regular melee knife to switch between normal and reverse grips, with fitted finger poses around its wooden handle
 - compatibility-oriented render resolution and frame-pacing controls
-- automatic Steam install discovery and explicit rejection of the incompatible Epic build
+- automatic Steam and GOG install discovery with Legacy version checks
 
 Important limitations:
 
 - The master Quality preset is protected at Medium. Support for Low, High and Very High is deferred, not established to be impossible; accidental selections are converted back to Medium. Native SSAA (0.5×, Off, 2×, 3×, 4×) and Texture Filtering (4×, 16×) remain selectable; higher SSAA still increases GPU cost. See [video settings verification](docs/VIDEO_SETTINGS_COMPATIBILITY_2026-11-08.md) for coverage and remaining limits.
-- VR gameplay prompt replacement is an unfinished, disabled-by-default prototype; the installed build does not replace all native prompts.
+- Empty-hand interaction prompts use Grip. The broader controller-specific prompt replacement remains a separate development build option.
 - Rendering both eyes is expensive. A true single-pass stereo path is not finished.
 - NVIDIA GPUs are the most-tested path; AMD compatibility still needs real hardware testing.
-- The verified executable is the Steam release of Metro 2033 Redux 1.0.0.3 with SHA-256 `183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15`. The tested Epic Games Store version is incompatible and is rejected by the installer.
-- After the October 22, 2026 Next-Gen update, select **Properties → Game Versions & Betas → `metro_2033_redux_legacy`** in Steam to obtain the supported version. The default public version is now 1.0.0.4 and is unsupported. OpenVR can initialize on that version while the game remains flat in the headset; a successful runtime connection alone does not establish game compatibility.
-- OpenVR is the supported runtime. The OpenXR backend is experimental and is not the normal launch path.
+- The mod targets verified Steam and GOG executables for Metro 2033 Redux Legacy 1.0.0.3. Use the [Steam or GOG Legacy installation steps](Packaging/Tester/README.md#requirements) to select `metro_2033_redux_legacy`. The mod blocks Next-Gen and unsupported store builds.
+- The launcher offers SteamVR and OpenXR. Hardware acceptance varies by headset, runtime, and graphics adapter.
 - Some hardware combinations have reported distant-scene flicker, menu double vision, or unusually low performance that has not yet been reproduced consistently.
 - Known localized issues include gun-range-only aiming behavior and lower-view clipping on some water effects.
 
 See [project status](docs/STATUS.md), [performance work](docs/PERFORMANCE.md), and [initial source provenance](docs/PROVENANCE.md) before starting a fix.
 
 Hold both thumbsticks for one second to open the VR menu. Enable **Left-Handed Mode** under **Controls** and restart Metro to make the left hand aim, fire, and draw from the left shoulder. **Seated Mode** also requires a restart. **Swap Analog Sticks** independently changes which stick moves and which stick turns; **Hand and Weapon Collision** applies live.
+
+For optional vest feedback, pair your TactSuit in bHaptics Player and leave Player running. Enable **bHaptics TactSuit** under **Controls** and adjust **Vest Strength** there. Vest direction follows your VR view. The option defaults off and applies live.
 
 New maintainers and coding agents should begin with the [maintainer/AI handoff](docs/AI_HANDOFF.md). The sanitized [full development log](docs/DEVELOPMENT_LOG.md) preserves the chronological investigation history and failed approaches, while the [historical engineering notes](docs/history/README.md) retain deeper subsystem handoffs cited by the log.
 

@@ -95,6 +95,19 @@ static bool Build(const View& v,Step step,ManualReloadHelp::Geometry& g){
     const float color[]={brightness,.85f*brightness,.12f};
     const float ghost[]={.18f,.65f,1.f};
     if(step==Step::Pouch){
+        if(!ManualReloadShoulder::UseWaistPouch){
+            EquipmentSnapshot equipment;
+            float tracking[12],marker[12];
+            const float units=GetTrackingWorldScale();
+            if(!GetEquipmentSnapshot(equipment)
+                ||!equipment.body.ItemTransform(ManualReloadShoulder::Center(VRMenu::LeftHandedActive()),tracking)
+                ||!TrackingItemToHead(equipment.head,tracking,units,marker))return false;
+            for(unsigned i=0;i<3;++i)marker[i*4+3]-=G->vrEyeOffsetView[VRPose::PrimaryRenderEye()][i];
+            const float half=.055f*units;
+            const float bounds[]={-half,-half,-half,half,half,half};
+            g.Box(marker,bounds,color);
+            return true;
+        }
         // Highlight the first occupied slot, using the same full-size
         // magazine or shell pose that the pickup path uses.
         float bounds[6],round[12];

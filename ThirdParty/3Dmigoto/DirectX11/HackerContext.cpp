@@ -14,6 +14,7 @@
 #include "StereoTwin.h"
 #if defined(METRO_MANUAL_RELOAD)
 #include "ManualReloadRevolver.h"
+#include "ManualReloadShoulder.h"
 #include "FlamePumpGeometry.h"
 #include "HellbreathCharge.h"
 #include "ManualReloadExtendedKalash.h"
@@ -98,6 +99,9 @@ static unsigned EquipmentEyeCount()
 
 #include "HackerDevice.h"
 #include "VRPose.h"
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+#include "WorldContact.h"
+#endif
 #include "StereoCensus.h"
 #include "VRPerf.h"
 #include "StereoSinglePass.h"
@@ -1775,9 +1779,8 @@ static bool IsJournalPresentationActive()
 	return VRPose::IsJournalPresented();
 }
 
-// The controller X uses one exact atlas cell through Metro's generic text
-// shader for every interaction type. Identify that glyph directly instead of
-// depending on a preceding hand/pickup icon, since those icons vary by object.
+// Metro submits the interaction button through its generic text shader.
+// Qualify its glyphs directly since the accompanying icon varies by object.
 static bool IsPromptTextDraw(UINT64 vsHash, UINT64 psHash)
 {
 	return vsHash == kAmmoDigitsVS && psHash == kAmmoDigitsPS;
@@ -5904,7 +5907,8 @@ void HackerContext::DrawVRMenu()
 		buttonAt(aaNames[static_cast<int>(ms.customAA)],-0.12f,ys[8],0.44f,true,true);
 		row(-0.76f,ys[9],0.76f,0.038f); resetAt("RESET PICTURE",ys[9]);
 	} else if(tab==1) {
-		const float ys[9]={0.48f,0.36f,0.24f,0.12f,-0.005f,-0.13f,-0.25f,-0.36f,-0.475f};
+		float ys[14];
+		for (unsigned i = 0; i < ARRAYSIZE(ys); ++i) ys[i] = 0.50f - 0.084f * i;
 		row(-0.76f,ys[0],0.76f,0.042f); text("TURNING",-0.66f,ys[0]+0.012f,0.0058f,0.88f,0.88f,0.88f); buttonAt("SMOOTH",-0.12f,ys[0],0.25f,ms.turning==VRMenu::TurningMode::Smooth,true); buttonAt("SNAP",0.18f,ys[0],0.22f,ms.turning==VRMenu::TurningMode::Snap,true);
 		row(-0.76f,ys[1],0.76f,0.042f); text("SNAP ANGLE",-0.66f,ys[1]+0.012f,0.0058f,0.88f,0.88f,0.88f); const int angles[4]={15,30,45,90}; for(int i=0;i<4;++i){char a[12];sprintf_s(a,"%d DEG",angles[i]);buttonAt(a,-0.08f+i*0.25f,ys[1],0.22f,ms.snapAngle==angles[i],true);}
 		row(-0.76f,ys[2],0.76f,0.038f); checkAt("SWAP ANALOG STICKS",-0.66f,ys[2],ms.swapAnalogSticks,true);
@@ -5919,7 +5923,19 @@ void HackerContext::DrawVRMenu()
 			-0.03f,ys[7]+0.01f,0.0042f,0.58f,0.60f,0.64f);
 		if (VRMenu::LeftHandedChangePending())
 			text("RESTART METRO TO SWITCH",-0.03f,ys[7]-0.025f,0.0042f,0.70f,0.65f,0.52f);
-		row(-0.76f,ys[8],0.76f,0.038f); resetAt("RESET CONTROLS",ys[8]);
+		row(-0.76f,ys[8],0.76f,0.038f); checkAt("IMMERSIVE PICKUPS",-0.66f,ys[8],ms.immersivePickups,true);
+		const auto pickupModeRow=[&](const char* title,float y,VRMenu::PickupMode mode){
+			row(-0.76f,y,0.76f,0.038f);
+			text(title,-0.66f,y+0.012f,0.0058f,0.88f,0.88f,0.88f);
+			buttonAt("IMMERSIVE",-0.28f,y,0.26f,mode==VRMenu::PickupMode::Immersive,true);
+			buttonAt("CLICK GRIP",0.01f,y,0.30f,mode==VRMenu::PickupMode::Grip,true);
+			buttonAt("BOTH",0.35f,y,0.19f,mode==VRMenu::PickupMode::Both,true);
+		};
+		pickupModeRow("WEAPON AMMO",ys[9],ms.weaponAmmoMode);
+		pickupModeRow("WORLD ITEMS",ys[10],ms.worldItemsMode);
+		row(-0.76f,ys[11],0.76f,0.038f); checkAt("BHAPTICS TACTSUIT",-0.66f,ys[11],ms.vestHaptics,true);
+		row(-0.76f,ys[12],0.76f,0.038f); sliderAt("VEST STRENGTH",-0.66f,ys[12],1.22f,float(ms.vestStrength),0,100,true);
+		row(-0.76f,ys[13],0.76f,0.038f); resetAt("RESET CONTROLS",ys[13]);
 	} else if(tab==2) {
 		const float ys[7]={0.48f,0.33f,0.17f,0.01f,-0.15f,-0.29f,-0.45f};
 		row(-0.76f,ys[0],0.76f,0.045f); checkAt("RETICLE",-0.66f,ys[0],ms.reticleEnabled,true);
@@ -5978,7 +5994,8 @@ void HackerContext::DrawVRMenu()
         text("FOLLOW THE HIGHLIGHT AND MOVING OUTLINE",-.66f,-.035f,.0042f,.58f,.60f,.64f);
         text("THE NEXT STEP APPEARS WHEN YOUR ACTION IS DONE",-.66f,-.105f,.0042f,.58f,.60f,.64f);
         text("HELP ENDS WHEN RELOADED OR WHEN YOU SWITCH GUNS",-.66f,-.175f,.0042f,.58f,.60f,.64f);
-        text("MOVE POUCH: BODY > EQUIPMENT PLACEMENT",-.66f,-.30f,.0042f,.58f,.60f,.64f);
+        text(ManualReloadShoulder::UseWaistPouch?"MOVE POUCH: BODY > EQUIPMENT PLACEMENT"
+            :"GRIP OVER YOUR FREE HAND'S SHOULDER FOR AMMO",-.66f,-.30f,.0042f,.58f,.60f,.64f);
         row(-.76f,ys[2],.76f,.038f);resetAt("RESET RELOAD",ys[2]);
 #endif
 	} else {
@@ -12569,7 +12586,14 @@ static bool GetInteractionPromptButtonCenter(ID3D11DeviceContext1 *ctx,
 	const DrawCallInfo &info, float *centerX, float *centerY)
 {
 	const UINT count = info.VertexCount ? info.VertexCount : info.IndexCount;
-	if (!ctx || count != 6 || !centerX || !centerY)
+	// The standalone [Grip] uses these six cells in the native 1024px font
+	// atlas. Inline tutorial text keeps its own native layout.
+	static constexpr float gripCells[][4] = {
+		{923, 955, 109, 209}, {405, 463, 317, 403}, {249, 287, 781, 847},
+		{405, 427, 685, 767}, {851, 901, 407, 491}, {963, 995, 109, 209},
+	};
+	const bool gripLabel = info.type == DrawCall::DrawIndexed && count == 6 * ARRAYSIZE(gripCells);
+	if (!ctx || (count != 6 && !gripLabel) || !centerX || !centerY)
 		return false;
 	ID3D11Buffer *vb = NULL;
 	UINT stride = 0, bindingOffset = 0;
@@ -12579,28 +12603,36 @@ static bool GetInteractionPromptButtonCenter(ID3D11DeviceContext1 *ctx,
 		return false;
 	}
 	const UINT start = bindingOffset + info.FirstVertex * stride;
-	const unsigned char *vertices = ViewDynamicShadowRange(vb, start, 4 * stride);
+	const UINT glyphs = gripLabel ? ARRAYSIZE(gripCells) : 1;
+	const unsigned char *vertices = ViewDynamicShadowRange(vb, start, glyphs * 4 * stride);
 	vb->Release();
 	if (!vertices)
 		return false;
 	float minX = FLT_MAX, maxX = -FLT_MAX, minY = FLT_MAX, maxY = -FLT_MAX;
-	float minU = FLT_MAX, maxU = -FLT_MAX, minV = FLT_MAX, maxV = -FLT_MAX;
-	for (UINT i = 0; i < 4; ++i) {
-		const float *position = (const float *)(vertices + i * stride);
-		const float *uv = (const float *)(vertices + i * stride + kAmmoTextUVOffset);
-		if (!isfinite(position[0]) || !isfinite(position[1])
-			|| !isfinite(uv[0]) || !isfinite(uv[1]))
+	for (UINT glyph = 0; glyph < glyphs; ++glyph) {
+		float minU = FLT_MAX, maxU = -FLT_MAX, minV = FLT_MAX, maxV = -FLT_MAX;
+		for (UINT corner = 0; corner < 4; ++corner) {
+			const auto *vertex = vertices + (glyph * 4 + corner) * stride;
+			const float *position = reinterpret_cast<const float *>(vertex);
+			const float *uv = reinterpret_cast<const float *>(vertex + kAmmoTextUVOffset);
+			if (!isfinite(position[0]) || !isfinite(position[1])
+				|| !isfinite(uv[0]) || !isfinite(uv[1]))
+				return false;
+			minX = min(minX, position[0]); maxX = max(maxX, position[0]);
+			minY = min(minY, position[1]); maxY = max(maxY, position[1]);
+			minU = min(minU, uv[0]); maxU = max(maxU, uv[0]);
+			minV = min(minV, uv[1]); maxV = max(maxV, uv[1]);
+		}
+		if (gripLabel) {
+			const auto& cell = gripCells[glyph];
+			if (fabsf(minU * 1024.0f - cell[0]) >= 0.5f || fabsf(maxU * 1024.0f - cell[1]) >= 0.5f
+				|| fabsf(minV * 1024.0f - cell[2]) >= 0.5f || fabsf(maxV * 1024.0f - cell[3]) >= 0.5f)
+				return false;
+		} else if (fabsf(minU - 0.000000f) > 0.002f || fabsf(maxU - 0.105469f) > 0.002f
+			|| fabsf(minV - 0.375000f) > 0.002f || fabsf(maxV - 0.482422f) > 0.002f) {
 			return false;
-		minX = min(minX, position[0]); maxX = max(maxX, position[0]);
-		minY = min(minY, position[1]); maxY = max(maxY, position[1]);
-		minU = min(minU, uv[0]); maxU = max(maxU, uv[0]);
-		minV = min(minV, uv[1]); maxV = max(maxV, uv[1]);
+		}
 	}
-	if (fabsf(minU - 0.000000f) > 0.002f
-		|| fabsf(maxU - 0.105469f) > 0.002f
-		|| fabsf(minV - 0.375000f) > 0.002f
-		|| fabsf(maxV - 0.482422f) > 0.002f)
-		return false;
 	*centerX = 0.5f * (minX + maxX);
 	*centerY = 0.5f * (minY + maxY);
 	return true;
@@ -17992,6 +18024,22 @@ static bool MatchesCapturedHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 #endif
 #endif
 
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
+static bool PinCorpseHandWithinReach(bool left,float parent[12],const float reference[12],float delta[12]
+#if defined(METRO_IK_ARMS)
+    ,unsigned family,const float* wrist,const float correction[12]
+#endif
+){
+    if(!VRPose::IsCorpseGripActive(left))return false;
+    float pinned[12];memcpy(pinned,parent,sizeof(pinned));
+    if(!VRPose::PinCorpseHandInEyeChart(left,pinned,reference,delta))return false;
+#if defined(METRO_IK_ARMS)
+    ArmGeometry06::FitCorpseGripToArm(left,family,pinned,wrist,correction,delta);
+#endif
+    memcpy(parent,pinned,sizeof(pinned));return true;
+}
+#endif
+
 // Returns true if it substituted, in which case the caller restores the
 // original binding afterwards so nothing else inherits our buffer.
 bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classifying,
@@ -17999,7 +18047,8 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 {
     bool mirroredWeapon=false;
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-    float worldHandBounds[6]={},worldHandReference[12]={};bool worldHandReady=false;
+    WorldContact::Proxy worldHandCollider;
+    float worldHandReference[12]={};bool worldHandReady=false;
     unsigned worldHandFamily=indexCount==12132?0u:indexCount==21762?1u:indexCount==17784?2u:indexCount==21252?3u:~0u;
 #if defined(METRO_IK_ARMS)
     if(indexCount==7161&&ArmCombined::openingRight)worldHandFamily=3;
@@ -18012,6 +18061,9 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 #if defined(METRO_SHARED_BODY_GRAB)
     float sharedRightPalm[3]={},sharedRightBounds[6]={},healingRightGrip[12]={};
     bool sharedRightPalmValid=false,sharedRightBoundsValid=false,healingRightGripValid=false;
+#endif
+#if defined(METRO_IK_ARMS) && defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_SHARED_BODY_GRAB)
+    float corpseWrist[12]={};bool corpseWristValid=false;
 #endif
 	// Exact captured flamethrower body, not a count-only world-mesh match.
 	if (indexCount == 40740 && !classifying && !leftHand && !rightHandOnly) {
@@ -18435,9 +18487,14 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                             if(worldHandFamily<4){
                                 static const unsigned palms[]={105,111,126,117};
                                 const auto* palette=reinterpret_cast<const float*>(boneBytes);
-                                worldHandReady=VRPose::GetWorldHandBounds(worldHandFamily,false,palette,964,worldHandBounds)
+                                worldHandReady=VRPose::GetWorldHandCollider(worldHandFamily,false,palette,964,worldHandCollider)
                                     &&ControllerHandMount::ModelFromGrip(palette,964,palms[worldHandFamily],false,worldHandReference);
                             }
+#endif
+#if defined(METRO_IK_ARMS) && defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_SHARED_BODY_GRAB)
+                            if(rightHandOnly&&VRPose::IsCorpseGripActive(false))
+                                corpseWristValid=ArmGeometry06::CorpseWristFromModel(1,worldHandFamily,
+                                    reinterpret_cast<const float*>(boneBytes),964,corpseWrist);
 #endif
 							static const unsigned palmBone[9] = {
 								60, 63, 66, 69, 72, 75, 99, 102, 105
@@ -19018,7 +19075,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                 if(rightHandOnly&&worldHandReady&&sWeaponFirstEyeCorrectionValid&&!VRPose::MountedTurretHandHeld(false)){
                     float eyeFromModel[12],delta[12],inverse[12];
                     NativeVisualReplay::MountMultiply(sWeaponFirstEyeCorrection,modernInst,eyeFromModel);
-                    if(VRPose::ConstrainWorldHandInEyeChart(false,eyeFromModel,worldHandBounds,
+                    if(VRPose::ConstrainWorldHandInEyeChart(false,eyeFromModel,worldHandCollider,
                         healingRightGripValid?healingRightGrip:worldHandReference,worldHandFamily,delta)
                         &&NativeVisualReplay::MountInverse(sWeaponFirstEyeCorrection,inverse))
                         NativeVisualReplay::MountMultiply(inverse,eyeFromModel,modernInst);
@@ -19030,6 +19087,19 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                         &&NativeVisualReplay::MountInverse(sWeaponFirstEyeCorrection,inverse))
                         NativeVisualReplay::MountMultiply(inverse,parent,modernInst);
                 }
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_SHARED_BODY_GRAB)
+                if(rightHandOnly&&healingRightGripValid&&sWeaponFirstEyeCorrectionValid){
+                    float parent[12],delta[12],inverse[12];
+                    NativeVisualReplay::MountMultiply(sWeaponFirstEyeCorrection,modernInst,parent);
+                    if(PinCorpseHandWithinReach(false,parent,healingRightGrip,delta
+#if defined(METRO_IK_ARMS)
+                        ,worldHandFamily,corpseWristValid?corpseWrist:nullptr,sWeaponFirstEyeCorrection
+#endif
+                        )
+                        &&NativeVisualReplay::MountInverse(sWeaponFirstEyeCorrection,inverse))
+                        NativeVisualReplay::MountMultiply(inverse,parent,modernInst);
+                }
+#endif
                 if(manualReloadRigidReady){
                     // Bigun joints and the Tikhar tube follow this draw's mount.
                     // A zero matrix hides the geometry in either representation.
@@ -25342,7 +25412,8 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 #endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
                 const unsigned family=collisionFamily<4?collisionFamily:prologueSkeleton?3u:lateVisibleSkeleton?2u:0u;
-                float bounds[6],delta[12];
+                WorldContact::Proxy handCollider;
+                float delta[12];
                 const bool turretHandAttached=VRPose::ApplyMountedTurretHandPose(family,true,
                     palette.data(),unsigned(palette.size()),desiredInstance);
                 if(turretHandAttached){
@@ -25387,11 +25458,27 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 #if defined(METRO_WEAPON_HOLSTER)
                     !weaponSupportAttached &&
 #endif
-                    !turretHandAttached && VRPose::GetWorldHandBounds(family,true,palette.data(),unsigned(palette.size()),bounds)
-                    &&VRPose::ConstrainWorldHandInEyeChart(true,desiredInstance,bounds,HealingVisual::ModelFromGrip(),family,delta)){
+                    !turretHandAttached && VRPose::GetWorldHandCollider(family,true,palette.data(),unsigned(palette.size()),handCollider)
+                    &&VRPose::ConstrainWorldHandInEyeChart(true,desiredInstance,handCollider,HealingVisual::ModelFromGrip(),family,delta)){
                     float correctedWatch[12];NativeVisualReplay::MountMultiply(delta,desiredWatchInstance,correctedWatch);
                     memcpy(desiredWatchInstance,correctedWatch,sizeof(correctedWatch));
                 }
+#if defined(METRO_PHYSICAL_THROWABLES)
+#if defined(METRO_IK_ARMS)
+                float corpseWrist[12];
+                const bool corpseWristValid=VRPose::IsCorpseGripActive(true)&&
+                    ArmGeometry06::CorpseWristFromModel(0,family,palette.data(),unsigned(palette.size()),corpseWrist);
+#endif
+                if(PinCorpseHandWithinReach(true,desiredInstance,HealingVisual::ModelFromGrip(),delta
+#if defined(METRO_IK_ARMS)
+                    ,family,corpseWristValid?corpseWrist:nullptr,G->vrViewCorrection3x4
+#endif
+                    )){
+                    float correctedWatch[12];
+                    NativeVisualReplay::MountMultiply(delta,desiredWatchInstance,correctedWatch);
+                    memcpy(desiredWatchInstance,correctedWatch,sizeof(correctedWatch));
+                }
+#endif
 #endif
 				float rigidInstance[16], rigidWatchInstance[16];
 				memcpy(rigidInstance, submittedInstance, sizeof(rigidInstance));

@@ -1,8 +1,11 @@
 #include "RuntimeChoice.h"
+#include "LegacyLaunch.h"
 
 #include <shellapi.h>
 #include <tlhelp32.h>
 #include <string>
+
+#pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 namespace {
 
@@ -105,6 +108,14 @@ void Launch(HWND window, Launcher& ui, MetroVR::Backend backend)
         SetWindowTextW(ui.status, L"Exit Metro before starting another VR session.");
         return;
     }
+    const auto legacy = MetroVR::CheckLegacyInstall(ui.directory.wstring());
+    const bool gog = legacy.store == MetroVR::LegacyStore::Gog;
+    if (legacy.status != MetroVR::LegacyLaunchStatus::Ready) {
+        SetWindowTextW(ui.status, gog ? L"Select the Legacy version in GOG GALAXY to play in VR."
+                                     : L"Select the Legacy version in Steam to play in VR.");
+        MetroVR::ShowLegacyLaunchBlock(window, legacy);
+        return;
+    }
     if (backend == MetroVR::Backend::OpenXR && ActiveOpenXRManifest().empty()) {
         RefreshRuntime(ui);
         SetWindowTextW(ui.status, L"Windows could not find an active OpenXR runtime.");
@@ -114,7 +125,7 @@ void Launch(HWND window, Launcher& ui, MetroVR::Backend backend)
     if (!std::filesystem::is_regular_file(ui.directory / L"metro.exe", error) ||
         !std::filesystem::is_regular_file(ui.directory / L"openvr_api.dll", error) ||
         !std::filesystem::is_regular_file(ui.directory / MetroVR::BackendLibrary(backend), error)) {
-        SetWindowTextW(ui.status, L"Install the launcher and its VR libraries in the Steam game folder.");
+        SetWindowTextW(ui.status, L"Install the launcher and its VR libraries in the game folder.");
         return;
     }
     const auto settings = ui.directory / MetroVR::settingsName;
@@ -125,14 +136,18 @@ void Launch(HWND window, Launcher& ui, MetroVR::Backend backend)
         return;
     }
 
-    const auto result = ShellExecuteW(window, L"open", L"steam://run/286690", nullptr, nullptr, SW_SHOWNORMAL);
+    const auto game = ui.directory / L"metro.exe";
+    const auto result = gog
+        ? ShellExecuteW(window, L"open", game.c_str(), nullptr, ui.directory.c_str(), SW_SHOWNORMAL)
+        : ShellExecuteW(window, L"open", L"steam://run/286690", nullptr, nullptr, SW_SHOWNORMAL);
     if (reinterpret_cast<INT_PTR>(result) <= 32) {
         const auto previousName = previous == MetroVR::Backend::OpenXR ? L"OpenXR" : L"SteamVR";
         WritePrivateProfileStringW(MetroVR::settingsSection, MetroVR::runtimeKey, previousName, settings.c_str());
-        SetWindowTextW(ui.status, L"Couldn't start Metro through Steam. Open Steam and try again.");
+        SetWindowTextW(ui.status, gog ? L"Couldn't start Metro. Verify the game files in GOG GALAXY."
+                                     : L"Couldn't start Metro through Steam. Open Steam and try again.");
         return;
     }
-    SetWindowTextW(ui.status, L"Starting Metro through Steam…");
+    SetWindowTextW(ui.status, gog ? L"Starting Metro…" : L"Starting Metro through Steam…");
     EnableWindow(ui.steamButton, FALSE);
     EnableWindow(ui.openXRButton, FALSE);
     ui.launchStarted = GetTickCount64();
@@ -194,7 +209,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
             } else if (GetTickCount64() - ui->launchStarted >= 45000) {
                 KillTimer(window, startupTimer);
                 ui->launchStarted = 0;
-                SetWindowTextW(ui->status, L"Metro hasn't started yet. Check Steam and try again.");
+                SetWindowTextW(ui->status, L"Metro hasn't started yet. Check your game installation and try again.");
                 EnableWindow(ui->steamButton, TRUE);
                 EnableWindow(ui->openXRButton, TRUE);
                 RefreshMetroOfxr(*ui);

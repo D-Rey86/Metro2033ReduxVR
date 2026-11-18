@@ -31,10 +31,17 @@ int main()
         || NativeScriptedAssembly::ForceLook(false, 3)
         || !NativeScriptedAssembly::ForceLook(true, 2)
         || !NativeScriptedAssembly::ForceLook(true, 3)) return 2;
+    using NativeScriptedAssembly::CameraOwner;
+    using NativeScriptedAssembly::CameraOwnership;
     for (int state = -1; state <= 6; ++state) {
-        if (NativeScriptedAssembly::OwnsCameraState(true, state) != (state == 5)) return 3;
-        if (NativeScriptedAssembly::OwnsCameraState(false, state)) return 4;
+        if (CameraOwnership(true, state, true, true) != (state == 5 ? CameraOwner::Replacement
+            : state == 0 ? CameraOwner::CreatureAttachment : CameraOwner::None)) return 3;
+        if (CameraOwnership(false, state, true, true) != CameraOwner::None) return 4;
     }
+    if (CameraOwnership(true, 0, false, true) != CameraOwner::CreatureAttachment
+        || CameraOwnership(true, 0, false, false) != CameraOwner::None
+        || CameraOwnership(true, 5, false, true) != CameraOwner::None
+        || CameraOwnership(true, 5, true, false) != CameraOwner::Replacement) return 8;
     if (!NativeScriptedAssembly::OwnsPerformanceCamera(true, true)
         || NativeScriptedAssembly::OwnsPerformanceCamera(false, true)
         || NativeScriptedAssembly::OwnsPerformanceCamera(true, false)
@@ -55,6 +62,6 @@ int main()
     if (NativeScriptedAssembly::FootstepTrack(&tracks[8], configured)
         || NativeScriptedAssembly::FootstepTrack(nullptr, configured)
         || NativeScriptedAssembly::FootstepTrack(&tracks[0], nullptr)) return 7;
-    std::printf("PASS: %u control/transition cases, 5 look cases, 16 camera-state cases, 4 performance-camera cases, 11 footstep track cases\n", checks);
+    std::printf("PASS: %u control/transition cases, 5 look cases, 20 camera ownership cases, 4 performance-camera cases, 11 footstep track cases\n", checks);
     return 0;
 }

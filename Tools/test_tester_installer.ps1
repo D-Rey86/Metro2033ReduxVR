@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$PackageRoot,
     [Parameter(Mandatory = $true)]
-    [string]$MetroExe
+    [string]$MetroExe,
+    [string]$GogMetroExe
 )
 
 $ErrorActionPreference = 'Stop'
@@ -107,12 +108,35 @@ try {
         LaunchExecutable = 'metro.exe'
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $epicManifests 'metro.item') -Encoding UTF8
     $pwshPath = (Get-Process -Id $PID).Path
-    & $pwshPath -NoProfile -File (Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1') -SteamRoot $disabledSteam -EpicManifestRoot $epicManifests -LocalAppDataRoot $localAppData3 -NonInteractive
+    & $pwshPath -NoProfile -File (Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1') -SteamRoot $disabledSteam -EpicManifestRoot $epicManifests -GogGamePath $disabledSteam -LocalAppDataRoot $localAppData3 -NonInteractive
     Assert-True ($LASTEXITCODE -eq 1) 'Installer did not reject the discovered Epic installation.'
     $global:LASTEXITCODE = 0
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $game3 'Metro2033ReduxVR.install.json'))) 'Epic rejection created an install record.'
     Assert-Setting (Read-All $config3) 'r_quality_level' '2' 'Epic rejection changed the Metro profile config.'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $game3 'd3d11.dll'))) 'Epic rejection changed the game folder.'
+
+    if ($GogMetroExe) {
+        $gog = Join-Path $testRoot 'gog-auto-discovery'
+        $localAppDataGog = Join-Path $testRoot 'gog-local-app-data'
+        $profileGog = Join-Path $localAppDataGog '4A Games\Metro 2033'
+        $gogCfg = Join-Path $profileGog 'user.cfg'
+        $steamCfg = Join-Path $profileGog '110000100000001\user.cfg'
+        New-Item -ItemType Directory -Path $gog,(Split-Path -Parent $steamCfg) -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $gog 'goggame-1436434037.info'), '{"gameId":"1436434037"}')
+        [IO.File]::WriteAllText($steamCfg, "r_quality_level 3`r`n")
+        Copy-Item -LiteralPath $MetroExe -Destination (Join-Path $gog 'metro.exe')
+        $install = Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1'
+        $rejection = & $pwshPath -NoProfile -File $install -GamePath $gog -LocalAppDataRoot $localAppDataGog -NonInteractive
+        Assert-True ($LASTEXITCODE -eq 1 -and ($rejection -join ' ') -match 'GOG GALAXY.*metro_2033_redux_legacy') 'GOG must reject a different executable with GOG-specific instructions.'
+        Assert-True (-not (Test-Path -LiteralPath $gogCfg)) 'Rejected GOG install created a config.'
+        $global:LASTEXITCODE = 0
+        Copy-Item -LiteralPath $GogMetroExe -Destination (Join-Path $gog 'metro.exe') -Force
+        & $install -SteamRoot $disabledSteam -EpicManifestRoot $epicManifests -GogGamePath $gog -LocalAppDataRoot $localAppDataGog -NonInteractive
+        Assert-Setting (Read-All $gogCfg) 'r_quality_level' '1' 'GOG install did not prepare its root config.'
+        Assert-Setting (Read-All $steamCfg) 'r_quality_level' '3' 'GOG install modified the Steam profile.'
+        & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -GamePath $gog -NonInteractive
+        Assert-True (-not (Test-Path -LiteralPath $gogCfg)) 'GOG uninstall retained an installer-created config.'
+    }
 
     # A clean Steam profile can be located before user.cfg exists by converting
     # Steam's most-recent 64-bit account ID to Metro's hexadecimal profile ID.
@@ -135,10 +159,10 @@ try {
 }
 "@
     [IO.File]::WriteAllText((Join-Path $steamRoot4 'config\loginusers.vdf'), $loginUsers, (New-Object Text.UTF8Encoding($false)))
-    & (Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1') -SteamRoot $steamRoot4 -EpicManifestRoot $null -LocalAppDataRoot $localAppData4 -NonInteractive
+    & (Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1') -SteamRoot $steamRoot4 -EpicManifestRoot $null -GogGamePath $disabledSteam -LocalAppDataRoot $localAppData4 -NonInteractive
     Assert-True (Test-Path -LiteralPath $config4 -PathType Leaf) 'Installer did not derive the clean Steam Metro profile path.'
     Assert-Setting (Read-All $config4) 'r_quality_level' '1' 'Installer did not configure the derived Steam profile.'
-    & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -SteamRoot $steamRoot4 -EpicManifestRoot $null -NonInteractive
+    & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -SteamRoot $steamRoot4 -EpicManifestRoot $null -GogGamePath $disabledSteam -NonInteractive
     Assert-True (-not (Test-Path -LiteralPath $config4)) 'Uninstaller did not remove the installer-created Steam profile config.'
 
     Write-Output 'Tester installer graphics enforcement, profile discovery, restoration, and Epic rejection tests passed.'

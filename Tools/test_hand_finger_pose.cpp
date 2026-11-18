@@ -138,4 +138,35 @@ static float Native(const char *path){
     std::printf("PASS native fixture %s: %u samples, max oracle error %.9g\n",path,samples,maxError);
     return maxError;
 }
-int main(int argc,char**argv){Controls();for(int i=1;i<argc;++i)Native(argv[i]);std::printf("PASS %u articulation/control checks\n",checks);return 0;}
+static void RagdollRotationDrift(){
+    // World transforms from the Frontline re-grab capture.
+    const Affine bones[]={
+        {{-.3879566133f,.9005816013f,-.1960362482f,106.9200341f,
+          -.8623975985f,-.2796310239f,.4220094507f,30.73141543f,
+          .3252437647f,.3327761324f,.8851400875f,-19.40529104f}},
+        {{.09483807951f,.9333084344f,.3462966865f,106.8716973f,
+          .8973083284f,-.2307888165f,.3762820534f,30.28826721f,
+          .43111666f,.2750424799f,-.8593575644f,-19.61813368f}},
+        {{.7852008297f,-.6035844595f,.1382874399f,107.0565688f,
+          -.1781548378f,-.006335600167f,.983993491f,30.33405152f,
+          -.5930173751f,-.7972899635f,-.1125088036f,-20.150245f}},
+    };
+    Affine corrected=Identity();
+    for(const auto& bone:bones){
+        Require(!Rigid(bone),"strict check rejects captured ragdoll rotation");
+        Require(RemoveSmallRotationDrift(bone,corrected)&&Rigid(corrected),"captured ragdoll rotation corrected");
+        for(unsigned i:{3u,7u,11u})Require(corrected.m[i]==bone.m[i],"ragdoll translation preserved");
+    }
+    const auto valid=corrected;
+    Require(RemoveSmallRotationDrift(valid,corrected)&&!std::memcmp(&valid,&corrected,sizeof(valid)),"rigid pose unchanged");
+    auto invalid=Identity();invalid.m[0]=-1;
+    Require(!RemoveSmallRotationDrift(invalid,corrected),"reflected pose rejected");
+    invalid=Identity();invalid.m[1]=.01f;
+    Require(!RemoveSmallRotationDrift(invalid,corrected),"sheared pose rejected");
+    invalid=Identity();invalid.m[0]=1.01f;
+    Require(!RemoveSmallRotationDrift(invalid,corrected),"scaled pose rejected");
+    invalid.m[0]=std::numeric_limits<float>::quiet_NaN();
+    Require(!RemoveSmallRotationDrift(invalid,corrected),"nonfinite pose rejected");
+    Require(!std::memcmp(&valid,&corrected,sizeof(valid)),"invalid pose leaves previous result intact");
+}
+int main(int argc,char**argv){Controls();RagdollRotationDrift();for(int i=1;i<argc;++i)Native(argv[i]);std::printf("PASS %u articulation/control checks\n",checks);return 0;}

@@ -39,6 +39,22 @@ inline Bounds SweepBounds(const WorldCollisionQuery::Transform& pose,const World
         b.Include(p,capsule.radius+inflation);b.Include(Add(p,travel),capsule.radius+inflation);
     }return b;
 }
+inline Bounds SweepBounds(const WorldCollisionQuery::Transform& pose,const WorldCollisionQuery::Box& box,
+    Vec direction,float distance,float inflation){
+    const auto& q=pose.q;
+    const float center[]={pose.p.x,pose.p.y,pose.p.z};
+    const auto axes=HandFingerPose::Transform({q[0],q[1],q[2],q[3]},center);
+    Vec extent;
+    float* e[]={&extent.x,&extent.y,&extent.z};
+    for(unsigned r=0;r<3;++r)
+        *e[r]=std::fabs(axes.m[4*r])*box.half.x+std::fabs(axes.m[4*r+1])*box.half.y
+            +std::fabs(axes.m[4*r+2])*box.half.z+inflation;
+    const auto end=Add(pose.p,Mul(direction,distance));
+    Bounds bounds;
+    bounds.Include(Sub(pose.p,extent));bounds.Include(Add(pose.p,extent));
+    bounds.Include(Sub(end,extent));bounds.Include(Add(end,extent));
+    return bounds;
+}
 inline bool MeshPose(const float matrix[16],WorldCollisionQuery::Transform& pose,float scale[3]){
     Affine rigid;
     for(unsigned c=0;c<3;++c){

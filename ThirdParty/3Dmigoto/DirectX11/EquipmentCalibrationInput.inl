@@ -34,7 +34,7 @@ static int FindRightCalibrationPickup(const EquipmentSnapshot& snapshot,bool siz
     ready[EquipmentLayout::MeleeKnife]=InterlockedCompareExchange(&sMeleeVisualReady,0,0)!=0;
 #endif
 #if defined(METRO_MANUAL_RELOAD)
-    ready[EquipmentLayout::AmmoPouch]=VRMenu::ManualReloadActive()&&InterlockedCompareExchange(&sReloadPouchVisualReady,0,0)!=0;
+    ready[EquipmentLayout::AmmoPouch]=ManualReloadShoulder::UseWaistPouch&&VRMenu::ManualReloadActive()&&InterlockedCompareExchange(&sReloadPouchVisualReady,0,0)!=0;
 #endif
 #endif
     int hit=-1;float nearest=1e9f;
@@ -176,7 +176,8 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
         touches[EquipmentLayout::MeleeKnife]=throwableContact&&InterlockedCompareExchange(&sMeleeVisualReady,0,0)!=0;
 #endif
 #if defined(METRO_MANUAL_RELOAD)
-        touches[EquipmentLayout::AmmoPouch]=throwableContact&&VRMenu::ManualReloadActive()&&InterlockedCompareExchange(&sReloadPouchVisualReady,0,0)!=0;
+        touches[EquipmentLayout::AmmoPouch]=ManualReloadShoulder::UseWaistPouch&&throwableContact
+            &&VRMenu::ManualReloadActive()&&InterlockedCompareExchange(&sReloadPouchVisualReady,0,0)!=0;
 #endif
 #endif
         float controller[12];

@@ -124,7 +124,7 @@ static bool UpdateFilterVisualInput(bool grip,bool blocked,int pickup=-1,bool ri
                 // cancelling a wrist turn or fabricating one. Either direction.
                 float trace=0;for(unsigned i=0;i<9;++i)trace+=current[i]*startRotation[i];
                 if(reachedMouth&&(trace-1.f)*.5f<=.939692621f){
-                    InterlockedExchange(&sPendingNativeFilterAction,1);state=Completed;
+                    InterlockedExchange(&sPendingNativeFilterAction,rightHand?2:1);state=Completed;
                 }
             }
             memcpy(previousRotation,current,sizeof(current));

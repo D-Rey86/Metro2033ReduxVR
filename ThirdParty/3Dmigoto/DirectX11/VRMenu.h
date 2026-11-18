@@ -29,6 +29,12 @@ enum class ReticleStyle {
 	Cross = 1,
 };
 
+enum class PickupMode {
+	Immersive = 0,
+	Grip = 1,
+	Both = 2,
+};
+
 struct Settings {
 	RenderMode renderMode;
 	AERPhase aerPhase;
@@ -61,6 +67,11 @@ struct Settings {
 	float hudSize;
 	bool seatedMode;
 	bool worldCollision;
+	bool immersivePickups;
+	PickupMode weaponAmmoMode;
+	PickupMode worldItemsMode;
+	bool vestHaptics;
+	int vestStrength;
 	ReticleStyle reticleStyle;
 	VRSceneAA::Mode customAA;
 };
@@ -84,6 +95,9 @@ bool SeatedModeChangePending();
 bool LeftHandedActive();
 bool LeftHandedChangePending();
 bool WorldCollisionActive();
+bool ImmersivePickupsActive();
+PickupMode ActiveWeaponAmmoMode();
+PickupMode ActiveWorldItemsMode();
 // The scene scale is only safe to use after Metro's active SSAA canvas has
 // been identified. Before that point this returns 1.0 so an unfamiliar SSAA
 // mode falls back to a readable native image instead of applying mismatched

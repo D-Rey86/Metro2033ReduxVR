@@ -46,6 +46,9 @@ struct Context {
 inline WorldContact::Affine Affine(const float m[12]){WorldContact::Affine a;std::memcpy(a.m,m,48);return a;}
 inline float Smooth(float t){t=ManualReloadGuide::Clamp(t,0,1);return t*t*(3-2*t);}
 inline float Scale(const float m[12]){return std::sqrt(m[0]*m[0]+m[4]*m[4]+m[8]*m[8]);}
+// Acquisition allowance around a small reload mechanism in tracking metres.
+// The original grasp offset and the receiver still define the pull stroke.
+constexpr float MechanismGrabMetres=.05f;
 inline bool PouchContact(const Context& c){
     const auto& s=c.sample;
     if(s.supplyValid&&s.pouch.Contains(s.visibleReference,.025f*c.unitsPerMetre))return true;
@@ -362,8 +365,12 @@ public:
                 const float latchDistance=LeafNear(true,local,latchAngle_);
                 const float coverDistance=latchAngle_>=LeafUsable(true)
                     ?LeafNear(false,local,coverAngle_):(std::numeric_limits<float>::infinity)();
-                const bool latch=latchDistance<=coverDistance;const float distance=latch?latchDistance:coverDistance;
-                if(distance<=c.contactRadius*c.contactRadius){
+                const float receiverScale=Scale(c.sample.receiver);
+                const float latchRadius=MechanismGrabMetres*units_;
+                const bool touchesLatch=latchDistance*receiverScale*receiverScale<=latchRadius*latchRadius;
+                const bool touchesCover=coverDistance<=c.contactRadius*c.contactRadius;
+                if(touchesLatch||touchesCover){
+                    const bool latch=touchesLatch&&(!touchesCover||latchDistance<=coverDistance);
                     float hinge[12],inverseHinge[12];const float angle=latch?latchAngle_:coverAngle_;
                     if(LeafHinge(latch,angle,hinge)&&MountInverse(hinge,inverseHinge)){
                         MountMultiply(inverseHinge,local,leafGrab_);leafStart_=angle;leafPolar_=LeafPolar(latch,local);
@@ -399,8 +406,11 @@ public:
                 &&CaptureMagazine(s.visibleReference,s.supply,s.strip,s.bullpup,s.beltBox,s.vsv,s.tikhar,s.helsing,s.hellbreath,s.flame,s.extended)&&session.PickUpFresh(type)){
                 mode_=Mode::Carry;released_=false;snapArmed_=true;carried_=session.Carried();Offset(c);return Cue::Grab;}
         }else if(phase==Phase::NeedsCycle&&!beltBox_&&!tikhar_&&c.sample.boltValid){
-            float local[3];if(ManualReloadGuide::ReferenceInMagazine(c.sample.boltHome,c.sample.visibleReference,local)
-                &&local[0]*local[0]+local[1]*local[1]+local[2]*local[2]<=c.contactRadius*c.contactRadius){
+            const auto bolt=WorldContact::Position(Affine(c.sample.boltHome));
+            const auto palm=WorldContact::Position(Affine(c.sample.visibleReference));
+            const auto offset=WorldContact::Sub(palm,bolt);
+            const float radius=MechanismGrabMetres*units_;
+            if(WorldContact::Dot(offset,offset)<=radius*radius){
                 float inverse[12];if(MountInverse(c.sample.boltHome,inverse)){
                     MountMultiply(inverse,c.sample.visibleReference,boltGrab_);mode_=Mode::Bolt;since_=c.now;cycle_.Reset();return Cue::Grab;
                 }

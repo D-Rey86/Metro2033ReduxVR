@@ -9,6 +9,7 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/MountedTurretNative.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/WorldCollisionRig.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentBodyFrame.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/GameplayHaptics.h"
 #define require(x) do{if(!(x)){std::fprintf(stderr,"line %d: %s\n",__LINE__,#x);std::abort();}}while(0)
 struct TestGlobals {
     unsigned frame_no=0;bool vrCachedViewValid=true,vrStereoParamsValid=true;
@@ -47,6 +48,15 @@ static void NotifyGameplayHUDConfirmed(){gameplay=true;++gameplayConfirmations;}
 static bool MetroNativeLookInputAllowed(BYTE*){return fixtureAllowed;}
 static bool ScriptedHandPerformanceActive(){return handLatch;}
 static void LogInfo(const char*,...){}
+static const BYTE* HapticEntity(const void* reference){
+    const auto cell=reference?*static_cast<const BYTE*const*>(reference):nullptr;
+    return cell?*reinterpret_cast<const BYTE*const*>(cell)-0xa0:nullptr;
+}
+static unsigned recoilCount=0;
+static GameplayHaptics::Pattern recoil{};
+static void QueueGameplayHaptics(GameplayHaptics::EventKind event,GameplayHaptics::Pattern pattern){
+    require(event==GameplayHaptics::EventKind::WeaponFire);++recoilCount;recoil=pattern;
+}
 static MountedTurretNative::AngularBounds::Evaluate trampoline_NativeAngularUpdate=nullptr;
 struct HookFixture {
     template<class F> DWORD Hook(SIZE_T*,LPVOID*,LPVOID,F){return ERROR_NOT_SUPPORTED;}
@@ -107,6 +117,15 @@ int main(){
     put(fixtureUsable,0,game.data()+0xb4d390);put(fixtureUsable,0x88,&usableRef);put(fixtureUsable,0x180,&gunRef);
     put(fixtureUsable,0x168,-.6f);put(fixtureUsable,0x16c,.6f);put(fixtureUsable,0x170,-.9f);put(fixtureUsable,0x174,.25f);
     api.base=game.data();api.assign=Assign;api.press=Press;api.release=Release;
+    void* shooter=&fixturePlayerRef;
+    void* otherShooter=&gunRef;
+    NoteMountedRecoil(api.base+0x37670c,&otherShooter,3);
+    NoteMountedRecoil(api.base+0x37670b,&shooter,3);
+    require(recoilCount==0);
+    NoteMountedRecoil(api.base+0x37670c,&shooter,0);
+    require(recoilCount==1&&recoil.weaponUs>0&&recoil.supportUs==0);
+    NoteMountedRecoil(api.base+0x37670c,&shooter,3);
+    require(recoilCount==2&&recoil.supportUs>0);
     ready=1;attempted=true;originalAction=RecordAction;pose.valid=true;
     ObserveMountedTurretAngular(nullptr,nullptr,0,1,false,nullptr,false,nullptr,1);
     require(!bounds[0].valid&&!bounds[1].valid);
@@ -185,20 +204,22 @@ int main(){
     const float* basis=reinterpret_cast<const float*>(gun.data()+0x750);
     const void* caller=game.data()+0x37670c;void* weapon=gun.data()+0x5f0;
     float physical[4]={};
-    require(PhysicalShotDirection(caller,weapon,basis,physical));
+    unsigned heldGrips=0;
+    require(PhysicalShotDirection(caller,weapon,basis,physical,heldGrips));
+    require(heldGrips==grips.Mask());
     require(memcmp(physical,muzzle+8,16)==0);
     require(MountedTurretNative::Pointer(gun.data()+0x7d0)==retainedTarget);
-    require(!PhysicalShotDirection(game.data()+0x37670d,weapon,basis,physical));
-    require(!PhysicalShotDirection(caller,visual.data(),basis,physical));
-    require(!PhysicalShotDirection(caller,weapon,muzzle,physical));
-    contextActive=0;require(!PhysicalShotDirection(caller,weapon,basis,physical));contextActive=1;
+    require(!PhysicalShotDirection(game.data()+0x37670d,weapon,basis,physical,heldGrips));
+    require(!PhysicalShotDirection(caller,visual.data(),basis,physical,heldGrips));
+    require(!PhysicalShotDirection(caller,weapon,muzzle,physical,heldGrips));
+    contextActive=0;require(!PhysicalShotDirection(caller,weapon,basis,physical,heldGrips));contextActive=1;
     const auto savedInput=input;input.allowed=false;
-    require(!PhysicalShotDirection(caller,weapon,basis,physical));input=savedInput;
-    input.frame-=2;require(!PhysicalShotDirection(caller,weapon,basis,physical));input=savedInput;
-    ownsMount=false;require(!PhysicalShotDirection(caller,weapon,basis,physical));ownsMount=true;
-    NativeState(130,true);require(!PhysicalShotDirection(caller,weapon,basis,physical));NativeState(81,true);
-    put(gun,0x4c0,&usableRef);require(!PhysicalShotDirection(caller,weapon,basis,physical));put(gun,0x4c0,&fixturePlayerRef);
-    put(gun,0x770,2.f);require(!PhysicalShotDirection(caller,weapon,basis,physical));put(gun,0x770,0.f);
+    require(!PhysicalShotDirection(caller,weapon,basis,physical,heldGrips));input=savedInput;
+    input.frame-=2;require(!PhysicalShotDirection(caller,weapon,basis,physical,heldGrips));input=savedInput;
+    ownsMount=false;require(!PhysicalShotDirection(caller,weapon,basis,physical,heldGrips));ownsMount=true;
+    NativeState(130,true);require(!PhysicalShotDirection(caller,weapon,basis,physical,heldGrips));NativeState(81,true);
+    put(gun,0x4c0,&usableRef);require(!PhysicalShotDirection(caller,weapon,basis,physical,heldGrips));put(gun,0x4c0,&fixturePlayerRef);
+    put(gun,0x770,2.f);require(!PhysicalShotDirection(caller,weapon,basis,physical,heldGrips));put(gun,0x770,0.f);
     // A different native caller is byte/pointer-preserving, including every
     // stack argument and the native return value, regardless of held grips.
     originalDisperseShot=RecordShot;float originalDirection[4]={.1f,0,.995f,0};

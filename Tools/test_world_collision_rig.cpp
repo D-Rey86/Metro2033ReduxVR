@@ -47,6 +47,10 @@ int main(){
         if(blocked){hit.normal={1,0,0};hit.distance=separation<0?separation:along;}
         return WorldCollisionQuery::Answer(true,false,4);
     };
+    Limits freeHand;freeHand.freeHandSliding=true;
+    const auto firstSlide=Resolve(rubbing.pose,rubbingTarget,&proxy,1,expensiveWall,freeHand);
+    Check(firstSlide.valid&&firstSlide.pose.m[3]>=.05f-1.e-6f&&firstSlide.pose.m[7]>.59f
+        &&firstSlide.queries<=freeHand.queries);
     for(unsigned frame=21;frame<33;++frame){
         Check(rubbing.Solve(frame,key,rubbingTarget,&proxy,1,expensiveWall,Limits{}));
         Check(rubbing.queries<=32&&rubbing.pose.m[3]>=.05f-1.e-6f);
@@ -56,6 +60,42 @@ int main(){
     for(unsigned frame=33;frame<45;++frame)
         Check(rubbing.Solve(frame,key,rubbingTarget,&proxy,1,expensiveWall,Limits{}));
     Check(std::memcmp(rubbing.pose.m,rubbingTarget.m,48)==0);
+    // A central knuckle envelope sets the radius while the narrower
+    // fingertip and wrist envelopes fit inside the end caps.
+    const Vec points[]={{-.12f,-.01f,0},{-.12f,.01f,0},{.15f,-.01f,0},{.15f,.01f,0},
+        {0,-.04f,0},{0,.04f,0},{0,0,-.035f},{0,0,.035f}};
+    Proxy enclosing,tight;
+    const Vec lo={-.12f,-.04f,-.035f},hi={.15f,.04f,.035f};
+    Check(FromBounds(lo,hi,enclosing)&&FitCapsule(points,8,lo,hi,tight));
+    Check(tight.geometry.radius<enclosing.geometry.radius-.01f);
+    Check(tight.geometry.radius+tight.geometry.halfHeight<enclosing.geometry.radius+enclosing.geometry.halfHeight-.04f);
+    for(const auto p:points){
+        const auto q=Sub(p,Position(tight.local));
+        const float ax=(std::max)(-tight.geometry.halfHeight,(std::min)(q.x,tight.geometry.halfHeight));
+        Check(Length(Sub(q,{ax,0,0}))<=tight.geometry.radius+1.e-6f);
+    }
+    Proxy box;
+    const Vec fixtureLow={.075f,-.224f,.115f},fixtureHigh={.269f,-.035f,1.056f},palm={.13f,-.16f,.42f};
+    Check(BoxBounds(fixtureLow,fixtureHigh,palm,1.5f,true,box)&&box.useBox);
+    const auto center=Position(box.local);
+    Check(std::fabs(center.z+box.box.half.z-(fixtureHigh.z-palm.z)*1.5f)<1.e-6f);
+    Check(std::fabs(center.x-box.box.half.x+(fixtureHigh.x-palm.x)*1.5f)<1.e-6f);
+    Check(std::fabs(center.x+box.box.half.x+(fixtureLow.x-palm.x)*1.5f)<1.e-6f);
+    // A native zero-depth contact has a direction-dependent fallback normal.
+    // Withdrawing from the triangle must clear the box without using that normal.
+    auto boxOrigin=HandFingerPose::Identity(),boxTarget=boxOrigin;
+    boxOrigin.m[7]=box.box.half.y-center.y;
+    boxTarget.m[7]=boxOrigin.m[7]+.3f;
+    auto zeroDepth=[&](const WorldCollisionQuery::Transform& p,const Proxy& shape,Vec direction,
+        float distance,float inflation,WorldCollisionQuery::Hit& hit,bool& blocked){
+        const float clearance=p.p.y-shape.box.half.y-inflation;
+        blocked=clearance<.0005f||(direction.y<0&&clearance<=-direction.y*distance);
+        if(blocked){hit.distance=0;hit.normal=Mul(direction,-1);}
+        return WorldCollisionQuery::Answer(true);
+    };
+    const auto withdrawn=Resolve(boxOrigin,boxTarget,&box,1,zeroDepth,Limits{});
+    Check(withdrawn.valid&&withdrawn.queries<=4
+        &&std::memcmp(withdrawn.pose.m,boxTarget.m,sizeof(boxTarget.m))==0);
     const float eye[]={-.0315f,.002f,-.001f};
     for(unsigned i=0;i<101;++i){
         const float theta=i*.041f;const float position[]={123.4f,-4.5f,7.8f};

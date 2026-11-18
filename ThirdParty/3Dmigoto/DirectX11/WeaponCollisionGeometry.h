@@ -93,16 +93,21 @@ struct Visibility {
         }
     }
 };
+struct Corners {
+    WorldContact::Vec points[MaxBones*8];
+    unsigned count=0;
+};
 // The current native skin matrix is +48 in each 144-byte bone record. Direct
 // C127 comparison proved byte identity with every compact palette matrix of
 // all three Duplet parts. The caller supplies the checked pose publication,
 // visibility words, and the actual parent/reference mapping for this model.
 inline bool Bounds(const Asset& asset,const float* skin,unsigned boneCount,unsigned strideFloats,
     const std::uint32_t* visible,const WorldContact::Affine& parent,
-    WorldContact::Vec& minimum,WorldContact::Vec& maximum,Visibility* cached=nullptr){
+    WorldContact::Vec& minimum,WorldContact::Vec& maximum,Visibility* cached=nullptr,Corners* corners=nullptr){
     using namespace WorldContact;
     if(!skin||!visible||!boneCount||boneCount>MaxBones||strideFloats<12||strideFloats>256
         ||!asset.count||asset.count>MaxBones||!HandFingerPose::Finite(parent))return false;
+    if(corners)corners->count=0;
     bool any=false;Vec lo,hi;
     for(unsigned i=0;i<asset.count;++i){const auto& b=asset.influences[i];
         if(b.bone>=boneCount)return false;
@@ -117,6 +122,7 @@ inline bool Bounds(const Asset& asset,const float* skin,unsigned boneCount,unsig
         for(unsigned corner=0;corner<8;++corner){
             const Vec p=Point(transform,{corner&1?b.high.x:b.low.x,corner&2?b.high.y:b.low.y,corner&4?b.high.z:b.low.z});
             if(!WorldCollisionQuery::Finite(p))return false;
+            if(corners)corners->points[corners->count++]=p;
             if(!any){lo=hi=p;any=true;}else{
                 lo={(std::min)(lo.x,p.x),(std::min)(lo.y,p.y),(std::min)(lo.z,p.z)};
                 hi={(std::max)(hi.x,p.x),(std::max)(hi.y,p.y),(std::max)(hi.z,p.z)};
@@ -129,6 +135,7 @@ inline bool Bounds(const Asset& asset,const float* skin,unsigned boneCount,unsig
     // measured weight fraction instead of expanding every tiny hidden weight
     // into an unnecessary full-length envelope to the model origin.
     const auto origin=Position(parent);
+    if(corners&&(visibility.fraction<1||visibility.origin))return false;
     if(visibility.fraction<1){
         const auto l=Add(origin,Mul(Sub(lo,origin),visibility.fraction));
         const auto h=Add(origin,Mul(Sub(hi,origin),visibility.fraction));

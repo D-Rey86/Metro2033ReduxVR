@@ -7,6 +7,22 @@ using namespace HandArmReach;
 static unsigned checks=0;
 static void Check(bool ok){++checks;if(!ok){printf("FAIL %u\n",checks);exit(1);}}
 int main(){
+    const double maximumReach=.77;
+    const double inset=.00001;
+    Check(Length(WristCorrection({0,-.6,.2},maximumReach,inset))==0);
+    const Vector standing={.14,-.91,.18};
+    const auto correction=WristCorrection(standing,maximumReach,inset);
+    Check(fabs(Length(Add(standing,correction))-(maximumReach-inset))<1e-12);
+    Check(correction.y>0&&correction.x<0&&correction.z<0);
+    Check(fabs(LimitTranslation({0,0,.75},{0,0,-.08},maximumReach)-.25)<1e-12);
+    Check(LimitTranslation({0,0,maximumReach},{0,0,-.08},maximumReach)==0);
+    Check(LimitTranslation({0,0,maximumReach},{0,0,.08},maximumReach)==1);
+    Check(LimitTranslation({0,0,.81},{0,0,.02},maximumReach)==1);
+    Check(LimitTranslation({0,0,.81},{0,0,-.02},maximumReach)==0);
+    const Vector offset={.16,.40,.61},step={.05,0,-.08};
+    const double permitted=LimitTranslation(offset,step,maximumReach);
+    Check(permitted>0&&permitted<1);
+    Check(fabs(Length(Subtract(offset,Scale(step,permitted)))-maximumReach)<1e-12);
     Result out;Check(Solve({0,0,0},{.15,0,0},{.4,0,0},.34,.28,{0,-1,0},out));Check(!out.adjusted&&out.shoulder.x==.15);
     Check(Solve({0,0,0},{.15,0,0},{0,0,.7},.34,.28,{0,-1,0},out));Check(out.adjusted);
     Check(fabs(Length(out.shoulder)-.15)<1e-12);Check(fabs(Length(Subtract({0,0,.7},out.shoulder))-.62)<1e-12);

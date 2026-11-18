@@ -6,6 +6,7 @@
 #include "HookedDXGI.h"
 #include "DLLMainHook.h"
 #include "LegacyGraphicsCompatibility.h"
+#include "../../../Tools/VRLauncher/LegacyLaunch.h"
 #include <intrin.h>
 
 #include "nvprofile.h"
@@ -449,10 +450,34 @@ PFN_D3D11ON12_CREATE_DEVICE _D3D11On12CreateDevice;
 
 
 
+static void RequireLegacyMetro()
+{
+	// This proxy also serves unrelated Direct3D tools. Gate Metro from the
+	// first graphics entry point, before applying any executable-specific VR hooks.
+	static const bool checked = [] {
+		std::wstring path(32768, L'\0');
+		const auto length = GetModuleFileNameW(nullptr, &path[0], static_cast<DWORD>(path.size()));
+		if (!length || length >= path.size())
+			return true;
+		path.resize(length);
+		if (_wcsicmp(MetroVR::FileName(path), L"metro.exe") != 0)
+			return true;
+
+		const auto check = MetroVR::CheckLegacyInstall(MetroVR::ParentPath(path));
+		if (check.status != MetroVR::LegacyLaunchStatus::Ready) {
+			MetroVR::ShowLegacyLaunchBlock(nullptr, check);
+			ExitProcess(ERROR_BAD_EXE_FORMAT);
+		}
+		return true;
+	}();
+	(void)checked;
+}
+
 void InitD311()
 {
 	UINT ret;
 
+	RequireLegacyMetro();
 	if (hD3D11) return;
 
 	InitializeCriticalSectionPretty(&G->mCriticalSection);

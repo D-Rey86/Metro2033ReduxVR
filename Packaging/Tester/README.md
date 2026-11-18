@@ -4,29 +4,45 @@ This directory is the installer template used in generated test packages. A pack
 
 ## Requirements
 
-- Steam version of Metro 2033 Redux x64 on Windows 10 or 11
+- Metro 2033 Redux x64 Legacy 1.0.0.3 from Steam or GOG on Windows 10 or 11
 - SteamVR or a compatible OpenXR runtime configured for your headset
 - a tracked headset and two motion controllers
 
-The installer accepts only the verified Steam Metro executable version 1.0.0.3 with SHA-256 `183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15`. The Epic Games Store executable has been tested and is not compatible with this build.
+The installer and launcher require the verified Legacy executable for your store. Next-Gen and the Epic Games Store version are unsupported.
+
+### Select Legacy in Steam
+
+In your Steam Library, right-click **Metro 2033 Redux** and choose
+**Properties → Game Versions & Betas** (or **Betas**). Select
+**metro_2033_redux_legacy** under **Selected Game Version** or **Beta
+Participation**, then wait for the download to finish. If the VR launcher blocks
+a launch, **Open Steam Library** opens Metro's Library page so you can change
+the selection there.
+
+### Select Legacy in GOG GALAXY
+
+Open **Metro 2033 Redux** in your GOG GALAXY library. In the menu beside
+**Play**, open **Manage installation → Configure → Installation** and select
+**metro_2033_redux_legacy** from **Beta channels**. Confirm and wait for the
+download. The launcher's **Open GOG rollback guide** button opens [GOG's channel selection guide](https://docs.gog.com/gc-beta-channels/).
 
 ## Install a generated package
 
 1. Extract the complete ZIP to a normal folder; do not run it inside the ZIP.
 2. Close Metro 2033 Redux.
 3. Double-click `Install.cmd`.
-4. If the package includes the VR launcher, open **Metro 2033 Redux VR.exe** in the Steam game folder. Choose **Play with SteamVR** or **Play with OpenXR**. Both use the same Steam saves. For packages without the launcher, start SteamVR and launch Metro from Steam.
+4. If the package includes the VR launcher, open **Metro 2033 Redux VR.exe** in the game folder. Choose **Play with SteamVR** or **Play with OpenXR**. Both use the same saves for that installation. For packages without the launcher, start SteamVR and launch Metro through your store.
 
 The installer verifies the payload, backs up every replaced file, records the installation, and applies the renderer combination used to validate the VR mod: Medium quality, Very High tessellation, VSync Off, SSAA Off, and 16x texture filtering. It updates the active profile under `%LOCALAPPDATA%\4A Games\Metro 2033`, not a stale game-folder copy. Steam's most-recent profile can be derived before `user.cfg` exists. The installer does not replace saves or personal VR settings, and it refuses unrecognized or Epic executables.
 
-For OpenXR, set your headset software as the active OpenXR runtime and connect your headset before starting Metro. The launcher displays the active runtime. Launching directly from Steam uses the last selected mode. The initial mode is SteamVR.
+For OpenXR, set your headset software as the active OpenXR runtime and connect your headset before starting Metro. The launcher displays the active runtime. Launching the game directly uses the last selected mode. The initial mode is SteamVR.
 
 ### Optional Metro OFXR frame generation
 
 If the package includes a `Payload/MetroOFXR` folder, the launcher offers
 **Metro OFXR frame generation**. Turn it on, choose **Play with OpenXR**, and
 use **True Stereo** in the VR menu. The launcher saves the choice for future
-Steam launches. Turn the checkbox off before the next launch to disable the
+launches. Turn the checkbox off before the next launch to disable the
 bundled layer.
 
 Metro OFXR uses its own settings in `MetroOFXR/ofxr_bridge.ini` beside the
@@ -39,8 +55,8 @@ release 34 and preserves the 16-bit eye output at higher render scales.
 
 ## Manual installation
 
-1. Install Steam Metro 2033 Redux x64 version **1.0.0.3** and the runtime for your headset. Use the matching mod ZIP for that game version. The ZIP contains the mod's runtime libraries.
-2. In Steam's library, right-click **Metro 2033 Redux**, choose **Manage → Browse local files**, then close the game. In File Explorer, back up any files in this folder that have the same names and relative paths as files in the ZIP's `Payload` folder. Back up your active `user.cfg` from `%LOCALAPPDATA%\4A Games\Metro 2033` if you intend to change the game's graphics settings.
+1. Install Metro 2033 Redux x64 **Legacy 1.0.0.3** from Steam or GOG as described above and the runtime for your headset. Use the matching mod ZIP for that game version. The ZIP contains the mod's runtime libraries.
+2. Close the game. Open its folder in File Explorer through **Manage → Browse local files** in Steam or **Manage installation → Show folder** in GOG GALAXY. Back up any files that share names and relative paths with files in the ZIP's `Payload` folder. Back up your active `user.cfg` from `%LOCALAPPDATA%\4A Games\Metro 2033` if you intend to change the game's graphics settings.
 3. Extract the ZIP. Copy the **contents** of `Payload` beside `metro.exe` and merge the included folders with their matching folders. Keep any backups outside the game folder.
 4. Use the launcher as described above. For the factory-tested video setup, set **Quality** to Medium, **Tessellation** to Very High, **VSync** to Off, **SSAA** to Off and **Texture Filtering** to 16× in the game's video options.
 5. To reverse the manual install, close Metro, remove the files added from `Payload`, and copy the backed-up originals to their previous paths. If created, `metro2033vr-runtime.ini` can be removed to clear the last runtime choice. Restore your backed-up `user.cfg` if you changed graphics settings and want to revert them.
@@ -55,6 +71,46 @@ source are included in the same mod ZIP.
 ## VR Controls
 
 - Open the VR menu by holding both L3 and R3.
+- Squeeze either grip with an empty hand to use a door, pick up an item, or
+  perform another action shown by Metro's interaction prompt. Physical grabs
+  and equipment gestures take priority for that hand.
+- **VR Menu > Controls > World Items** defaults to **Immersive**. Grip
+  a medkit, filter, gas mask, loose ammo, bolt, grenade, throwing knife,
+  diary page, or safe key and release it in front of your torso to collect it.
+  Release away from your body to set the item down. A collected safe key
+  lets you open its matching safe with Grip. Metro checks whether a gas mask
+  is an upgrade before swapping it. If the physical grab does not take,
+  aim at the supply and briefly squeeze and release Grip with an empty hand.
+- Choose **Click Grip** to collect supplies with an empty-hand squeeze.
+  **Both** lets you reach and grip to carry an item or look at it and squeeze
+  Grip with your empty hand away from the item to collect it.
+- In **Immersive** or **Both**, reach toward a dead human's belt to reveal
+  a loot pouch. Grip it and release it in front of your torso to collect what
+  Metro can transfer. Release away from your torso to leave the loot on the
+  body. Dropped guns can be picked up separately.
+- With **Immersive Pickups** enabled, grip a limb or the torso of a human
+  ragdoll to drag the body. Use both empty hands on separate parts of the
+  body to steady it while lifting, and release the grips to let it fall.
+  Reachable world pickups and ragdolls take priority over worn equipment.
+- Tap the menu button on the weapon controller to crouch lower for floor
+  pickups.
+- With **Immersive Pickups** enabled, bring a held world firearm back beside
+  either shoulder and release Grip to swap it with the gun you have drawn.
+  With your weapons holstered, this replaces the last gun you drew. The
+  previous gun drops nearby and can be picked up again.
+- In **VR Menu > Controls > Weapon Ammo**, **Immersive** is the default.
+  Hold a dropped gun in front of your torso and release Grip to transfer
+  its loaded ammo, including chambered rounds. The gun stays in the world.
+  You can also pull the Kalash magazine or grip near another gun's receiver
+  with your free hand, pull away until you feel a pulse, and release the ammo
+  in front of your torso. After pulling the magazine rounds, another pull can
+  take a chambered round. Release the ammo away from your torso to cancel.
+- **Click Grip** lets you aim at a dropped gun and squeeze Grip with an empty hand
+  to take the ammo. Reaching out and gripping the gun carries it. **Both**
+  enables aimed Grip, torso deposits, and physical ammo pulls. All three
+  modes use the shoulder gesture to swap guns. Ammo that exceeds your
+  reserve capacity stays in the gun.
+- Each **Immersive** setting hides its own contextual pickup prompts.
 - Holding the right menu button recenters the VR view, controller reference,
   and IK shoulders.
 - Holding the left trigger opens the equipment menu; the right analog stick functions as the D-pad while it is open.
@@ -64,6 +120,7 @@ source are included in the same mod ZIP.
 
 ## Physical equipment and arms
 
+- VR hand and weapon collision passes through dead human bodies.
 - Right grip beside the right side of your head/shoulder holsters or draws the gun;
   a short vibration indicates the eligible region.
 - Grip a stored grenade or knife with an available hand and keep grip held to carry.
@@ -81,21 +138,42 @@ source are included in the same mod ZIP.
 - Charger/lighter operations retain their native hand roles. Placement with either
   controller does not change an item's native operating hand.
 
+## Controller haptics
+
+- Recoil follows the weapon hand and varies by gun. A hand bracing the gun
+  also feels a smaller pulse.
+- Nearby grenade blasts send a pulse to both controllers that fades with
+  distance. The game’s built-in rumble still carries its scripted effects.
+- Taking damage gives both controllers a short jolt that gets stronger with
+  the severity of the hit. The included OpenXR bridge sends variable intensity
+  to the controllers.
+- Physical grabs, successful inventory transfers, and shoulder swaps give
+  distinct ticks in the hand that performed the action. A dry trigger gives a
+  small click. A firm collision gives one tap, and sliding contact stays quiet.
+- Hard landings and sharp increases in Metro's authored two-motor vibration
+  give a brief jolt in both hands.
+- A successful gas-mask filter twist or syringe injection gives a brief cue
+  in the hand that performed it. The pumping hand gets a light tick whenever
+  a charger or weapon pump stroke adds charge or pressure.
+
 ## Manual reloading
 
 Manual reloading defaults on. The VR menu's **Reload** tab also offers
 **Reload Help**. Press R3 to start help and follow the highlighted steps.
-Use **Manual Reloading** to return to native button and automatic reload,
-then restart Metro to apply the change.
+Press X for a button reload even while **Manual Reloading** is enabled.
+In left-handed mode, use the primary face button on the right controller.
+To enable automatic reloads when the gun is empty, turn off **Manual Reloading**
+and restart Metro.
 
-- Pull the magazine free or use R3 where the gun permits. Grab a fresh
-  magazine from the left-waist pouch and bring it close to the slot.
-  Use **Body > Equipment Placement** to move the pouch.
-- For Bastard, Kalash, Kalash 2012 and VSV, hold the left trigger at the
-  pouch and grip to select military-grade ammo. A short haptic tick and
-  brass cartridges identify it. A plain grip selects regular ammo.
-- R3 toggles the Revolver cylinder and Duplet barrels. Load from the pouch.
-  The Revolver also closes with a quick rightward arm flick and stop.
+- Pull the magazine free or use R3 where the gun permits. With your free
+  hand, reach over the shoulder on that side and squeeze Grip for a fresh
+  magazine or round. Use the left shoulder in right-handed mode and the
+  right shoulder in left-handed mode.
+- For Bastard, Kalash, Kalash 2012 and VSV, hold the free hand's trigger
+  as you grip over that shoulder to select military-grade ammo. A short
+  haptic tick and brass cartridges identify it. Grip alone selects regular ammo.
+- R3 toggles the Revolver cylinder and Duplet barrels. The Revolver also
+  closes with a quick arm flick toward the weapon-hand side and stop.
 
 See the source repository's November 6 manual reload handoff for the weapon
 mechanisms, verified game version, coverage, and recovery.

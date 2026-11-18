@@ -26,11 +26,13 @@ static bool ReadPumpNative(PumpNativeState& out){
         const unsigned kind=*(const unsigned short*)(equipment+(slot-1)*0x1E0+0x100);if(kind>3)return false;
         static const unsigned types[4]={1,2,16,6};
         BYTE* item=*(BYTE**)(equipment+0x38+8*types[kind]);
-        if(!item||item[0xAA]!=types[kind]||(*(const BYTE* const**)item)[0x2B0/8]!=base+0x1CE8C0)return false;
+        if(!item||item[0xAA]!=types[kind])return false;
         BYTE* weapon=item-0x430;
         const BYTE* identity=*(const BYTE**)weapon;
         const bool flame=identity==base+0xA6F4B0;
         const bool hellbreath=identity==base+0xA81990;
+        // Flame's override also admits its native 0x48 state.
+        if((*(const BYTE* const**)item)[0x2B0/8]!=base+(flame?0x1CE894:0x1CE8C0))return false;
 #if defined(METRO_MANUAL_RELOAD)
         if(flame&&(!VRMenu::ManualReloadActive()||!ManualReloadFlamePumpNativeHookInstalled()))return false;
         if(hellbreath&&(!VRMenu::ManualReloadActive()||!ManualReloadHellbreathChargeNativeHookInstalled()))return false;
@@ -66,6 +68,12 @@ struct PumpShared {
     int request=0;BYTE* requestWeapon=nullptr;void* requestPlayer=nullptr;
 };
 static PumpShared sPump;
+// A native stroke can outlive the visual hand state during an animation change.
+static struct PumpHapticCredit {
+    GameplayHaptics::PumpCredit pressure;
+    const void* player=nullptr;
+    const BYTE* weapon=nullptr;
+} sPumpHapticCredit;
 static volatile LONG sPumpBusy=0;
 #if defined(METRO_MANUAL_RELOAD)
 static volatile LONG sHellbreathChargeHandsReady=0;
@@ -76,9 +84,21 @@ static void QueuePumpAction(int action,const PumpNativeState& native){
 static void DispatchPendingPumpAction(){
     if(!IsGameplayModeActive()||VRMenu::IsOpen()||IsPauseMenuExpected())return;
     AcquireSRWLockShared(&sPumpLock);const int request=sPump.request;
-    BYTE* weapon=sPump.requestWeapon;void* player=sPump.requestPlayer;ReleaseSRWLockShared(&sPumpLock);
-    if(!request)return;PumpNativeState live;
-    const bool valid=ReadPumpNative(live)&&live.weapon==weapon&&live.player==player;
+    BYTE* weapon=sPump.requestWeapon;void* player=sPump.requestPlayer;
+    const bool awaitingCredit=sPumpHapticCredit.pressure.Pending();ReleaseSRWLockShared(&sPumpLock);
+    if(!request&&!awaitingCredit)return;PumpNativeState live;
+    const bool haveNative=ReadPumpNative(live);
+    if(awaitingCredit){
+        // The pump state adds pressure on the native update after dispatch.
+        const bool inFlight=live.state==0x45||live.target==0x45||live.pending==0x45;
+        AcquireSRWLockExclusive(&sPumpLock);
+        const bool sameWeapon=haveNative&&sPumpHapticCredit.weapon==live.weapon&&sPumpHapticCredit.player==live.player;
+        const bool credited=sPumpHapticCredit.pressure.Observe(sameWeapon?live.pressure:-1.f,sameWeapon&&inFlight);
+        ReleaseSRWLockExclusive(&sPumpLock);
+        if(credited)QueueInteractionHaptic(0,GameplayHaptics::Interaction::PumpStroke);
+    }
+    if(!request)return;
+    const bool valid=haveNative&&live.weapon==weapon&&live.player==player;
     // A completed hand stroke may precede the native entry animation finishing.
     if(valid&&request==3&&(live.state==0x43||live.state==0x45))return;
     // Releasing after a completed physical stroke must not truncate its native
@@ -109,11 +129,16 @@ static void DispatchPendingPumpAction(){
         typedef bool(*Event)(void*,int,int,int);
         if(request==1){
             BYTE* item=weapon+0x430;const BYTE* can=(*(const BYTE* const**)item)[0x2B0/8];
-            if(can==base+0x1CE8C0&&((bool(*)(void*))can)(item))((Event)event)(machine,0x20,1,0);
+            if(can==base+(live.flame?0x1CE894:0x1CE8C0)&&((bool(*)(void*))can)(item))((Event)event)(machine,0x20,1,0);
         }else if(request==2&&live.state>=0x43&&live.state<=0x45)((Event)event)(machine,0x1F,2,0);
         else if(request==3&&live.state==0x44&&live.pressure<live.maximum){
-            ((Event)event)(machine,0x1D,1,0);
+            const bool accepted=((Event)event)(machine,0x1D,1,0);
             AcquireSRWLockExclusive(&sPumpLock);
+            if(accepted){
+                sPumpHapticCredit.pressure.Start(live.pressure);
+                sPumpHapticCredit.player=player;
+                sPumpHapticCredit.weapon=weapon;
+            }
             if(sPump.native.weapon==weapon&&sPump.exitAfterStroke){QueuePumpAction(2,live);sPump.exitAfterStroke=false;}
             ReleaseSRWLockExclusive(&sPumpLock);
         }

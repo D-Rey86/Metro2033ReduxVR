@@ -28,6 +28,22 @@ struct Shoulder {
         return x*x+y*y+z*z<=r*r;
     }
 };
+inline bool DroppedWeaponShoulder(EquipmentBody::Point p){
+    if(!EquipmentBody::Finite(p))return false;
+    const Shoulder shoulder;
+    p.x=std::fabs(p.x);
+    const float x=p.x-shoulder.centre.x,y=p.y-shoulder.centre.y,z=p.z-shoulder.centre.z;
+    return p.z<0&&p.x>=shoulder.centre.x*.5f&&x*x+y*y+z*z<=shoulder.radius*shoulder.radius;
+}
+struct DroppedWeaponApproach {
+    bool carriedOutside=false,entered=false;
+    void Track(bool valid,bool inside){
+        if(!valid){*this={};return;}
+        if(!inside)carriedOutside=true;
+        entered=inside&&carriedOutside;
+    }
+    bool CanStow(bool inside)const{return entered&&inside;}
+};
 class Press {
     unsigned long long epoch_=0;
     unsigned device_=~0u;

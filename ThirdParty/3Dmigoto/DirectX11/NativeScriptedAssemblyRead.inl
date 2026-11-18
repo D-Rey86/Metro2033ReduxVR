@@ -3,6 +3,9 @@ using NativeReparentEntity = void *(__fastcall *)(BYTE *, void *, void *, const 
 static NativeReparentEntity sNativeReparentEntity = nullptr;
 static PVOID volatile sTrolleyBoardingPlayer = nullptr;
 static volatile LONG sTrolleyBoardingDetachFrame = -1;
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+namespace ImmersivePickup {static bool BlockStockWeaponPickup(BYTE*,const void*,const void*);}
+#endif
 
 template<size_t N>
 static bool NativeEntityNameEquals(const BYTE *name, const char (&expected)[N])
@@ -14,6 +17,12 @@ static bool NativeEntityNameEquals(const BYTE *name, const char (&expected)[N])
 static void * __fastcall ObserveNativeTrolleyBoardingHands(BYTE *child,
     void *result, void *parentRef, const BYTE *flags)
 {
+#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+    if(result&&ImmersivePickup::BlockStockWeaponPickup(child,parentRef,_ReturnAddress())){
+        *static_cast<void**>(result)=nullptr;
+        return result;
+    }
+#endif
     void *nativeResult = sNativeReparentEntity(child, result, parentRef, flags);
     __try {
         const BYTE *base = sNativeCameraOwnershipBase;
@@ -157,14 +166,15 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
         next = NativeScriptedAssemblySnapshot();
         weaponRestrictionWithoutTarget = false;
     }
-    next.scriptedCameraState = ReadNativeScriptedCameraState(player);
+    const auto cameraOwner = ReadNativeScriptedCameraOwner(player);
+    next.scriptedCameraState = cameraOwner == NativeScriptedAssembly::CameraOwner::Replacement;
     // Match the existing three-frame ownership handoff without carrying it into
     // another player/level. Camera release remains in the existing camera latch.
     if (next.hands)
         quietFrames = 0;
     else if (cached.hands && ++quietFrames < 3)
         next.hands = true;
-    next.scriptedCamera = next.scriptedCameraState
+    next.scriptedCamera = cameraOwner != NativeScriptedAssembly::CameraOwner::None
         || NativeScriptedAssembly::OwnsPerformanceCamera(next.hands,
             InterlockedCompareExchange(&sObservedNativePerformanceCamera, 0, 0) != 0);
 #if defined(METRO_WEAPON_HOLSTER)

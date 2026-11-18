@@ -2,6 +2,7 @@
 #include "WorldCollisionQuery.h"
 #include "HandFingerPose.h"
 #include <algorithm>
+#include <cfloat>
 
 namespace WorldContact {
 using Vec=WorldCollisionQuery::Vec;
@@ -54,10 +55,14 @@ struct Proxy {
     WorldCollisionQuery::Capsule geometry;
     Affine local=HandFingerPose::Identity();
     bool blade=false;
-    float Reach()const{return Length(Position(local))+geometry.halfHeight+geometry.radius;}
-    bool Valid()const{return HandFingerPose::Rigid(local)&&geometry.type==2
-        &&std::isfinite(geometry.radius)&&geometry.radius>0
-        &&std::isfinite(geometry.halfHeight)&&geometry.halfHeight>=0&&std::isfinite(Reach());}
+    WorldCollisionQuery::Box box;
+    bool useBox=false;
+    float Reach()const{
+        return Length(Position(local))+(useBox?Length(box.half):geometry.halfHeight+geometry.radius);
+    }
+    bool Valid()const{
+        return HandFingerPose::Rigid(local)&&(useBox?box.Valid():geometry.Valid())&&std::isfinite(Reach());
+    }
 };
 // A capsule enclosing the entire measured box is convex, so enclosing its eight
 // corners also encloses every mesh triangle inside it. No weapon-length guess.
@@ -75,6 +80,47 @@ inline bool FromBounds(Vec minimum,Vec maximum,Proxy& out){
     result.local.m[3]=c.x;result.local.m[7]=c.y;result.local.m[11]=c.z;
     if(!result.Valid())return false;out=result;return true;
 }
+
+// The fitted capsule encloses the same convex skinning envelope. Its radial
+// bound comes from measured corners and each end moves inward as far as its
+// spherical cap can still cover those corners.
+inline bool FitCapsule(const Vec* points,unsigned count,Vec low,Vec high,Proxy& out){
+    if(!points||!count||!WorldCollisionQuery::Finite(low)||!WorldCollisionQuery::Finite(high))return false;
+    const Vec center=Mul(Add(low,high),.5f),span=Sub(high,low);
+    const float size[]={span.x,span.y,span.z};
+    unsigned axis=size[1]>size[0]?1u:0u;
+    if(size[2]>size[axis])axis=2;
+    const unsigned u=(axis+1)%3,v=(axis+2)%3;
+    const auto radial=[&](Vec point){
+        const auto offset=Sub(point,center);
+        const float value[]={offset.x,offset.y,offset.z};
+        return value[u]*value[u]+value[v]*value[v];
+    };
+    float radius2=0;
+    for(unsigned i=0;i<count;++i)radius2=(std::max)(radius2,radial(points[i]));
+    if(!std::isfinite(radius2)||radius2<=1.e-12f)return false;
+    const float radius=std::sqrt(radius2)+.00001f;
+    float start=FLT_MAX,end=-FLT_MAX;
+    for(unsigned i=0;i<count;++i){
+        const Vec p=points[i];const float axial[]={p.x,p.y,p.z};
+        const float cap=std::sqrt((std::max)(0.f,radius*radius-radial(p)));
+        start=(std::min)(start,axial[axis]+cap);
+        end=(std::max)(end,axial[axis]-cap);
+    }
+    Proxy result;
+    result.geometry.radius=radius;
+    result.geometry.halfHeight=(std::max)(0.f,(end-start)*.5f);
+    float position[]={center.x,center.y,center.z};
+    position[axis]=(start+end)*.5f;
+    result.local={};
+    for(unsigned i=0;i<3;++i){
+        result.local.m[((axis+i)%3)*4+i]=1;
+        result.local.m[i*4+3]=position[i];
+    }
+    if(!result.Valid())return false;
+    out=result;
+    return true;
+}
 inline WorldCollisionQuery::Transform NativePose(const Affine& a){
     auto q=HandFingerPose::Rotation(a);HandFingerPose::Normalize(q);
     return {{q.x,q.y,q.z,q.w},Position(a)};
@@ -83,6 +129,7 @@ struct Limits {
     unsigned queries=32,recoverySteps=4,subdivisions=10;
     float skin=.002f,maximumRecovery=.5f;
     bool prioritizeSliding=false;
+    bool freeHandSliding=false;
     bool Valid()const{return queries>0&&queries<=128&&recoverySteps>0&&recoverySteps<=8
         &&subdivisions<=16&&std::isfinite(skin)&&skin>0
         &&std::isfinite(maximumRecovery)&&maximumRecovery>=skin;}
@@ -91,13 +138,15 @@ struct Result {
     Affine pose=HandFingerPose::Identity();
     unsigned queries=0;
     bool valid=false,contact=false,budgetLimited=false;
+    Vec impactNormal{};
 };
 // Oracle(pose, proxy, unit direction, distance, inflation, hit, blocked) returns
 // false on invalid native state. One caller-held scene read lock covers it all.
 // Each rotational segment is conservatively enclosed by inflating its starting
-// capsule by 2*reach*sin(angle/2). This bounds the entire arc, not just endpoints.
+// shape by 2*reach*sin(angle/2). This bounds the entire arc, not just endpoints.
 template<class Oracle> class Solver {
     const Proxy* proxies_;unsigned count_;Oracle& oracle_;const Limits& limits_;Result result_;
+    float reaches_[4]={};
     Vec lastNormal_,normals_[3];unsigned normalCount_=0;
     void Remember(Vec normal){
         for(unsigned i=0;i<normalCount_;++i)if(Dot(normals_[i],normal)>.999f)return;
@@ -138,6 +187,25 @@ template<class Oracle> class Solver {
         }
         return false;
     }
+    bool ClearBoxContact(unsigned i,float& recovered){
+        // The native box/triangle sweep can report zero depth with its normal
+        // set to -sweepDirection, including on withdrawal. Test only skin-sized
+        // displacements of the original uninflated box and accept a clear pose.
+        if(recovered+limits_.skin>limits_.maximumRecovery)return false;
+        const Vec axes[]={{0,1,0},{1,0,0},{0,0,1},{0,-1,0},{-1,0,0},{0,0,-1}};
+        for(const auto axis:axes){
+            Affine candidate=result_.pose;
+            Translate(candidate,Mul(axis,limits_.skin));
+            WorldCollisionQuery::Hit hit;bool blocked=false;
+            if(!Cast(candidate,i,{1,0,0},0,0,hit,blocked))return false;
+            if(blocked)continue;
+            result_.pose=candidate;
+            recovered+=limits_.skin;
+            result_.contact=true;
+            return true;
+        }
+        return false;
+    }
     bool Recover(){
         float recovered=0;
         for(unsigned step=0;step<limits_.recoverySteps;++step){
@@ -146,6 +214,10 @@ template<class Oracle> class Solver {
                 WorldCollisionQuery::Hit hit;bool blocked=false,ambiguous=false;
                 if(!Cast(result_.pose,i,{1,0,0},0,0,hit,blocked,&ambiguous)){
                     if(!ambiguous||!RecoverAmbiguous(i,recovered))return false;
+                    moved=true;continue;
+                }
+                if(blocked&&hit.distance==0&&proxies_[i].useBox){
+                    if(!ClearBoxContact(i,recovered))return false;
                     moved=true;continue;
                 }
                 if(!blocked||hit.distance>=0)continue;
@@ -158,7 +230,23 @@ template<class Oracle> class Solver {
         }
         // An unresolved overlap is never published as a valid contact pose.
         for(unsigned i=0;i<count_;++i){WorldCollisionQuery::Hit hit;bool blocked=false;
-            if(!Cast(result_.pose,i,{1,0,0},0,0,hit,blocked)|| (blocked&&hit.distance<0))return false;}
+            if(!Cast(result_.pose,i,{1,0,0},0,0,hit,blocked)
+                ||(blocked&&(hit.distance<0||(proxies_[i].useBox&&hit.distance==0))))return false;}
+        return true;
+    }
+    bool SlideToward(const Affine& desired,unsigned depth){
+        for(unsigned slide=0;slide<2&&normalCount_;++slide){
+            Vec remaining=Sub(Position(desired),Position(result_.pose));
+            // Keep the earlier contact planes in corners. Every translated
+            // candidate still goes through the native sweep.
+            for(unsigned pass=0;pass<3;++pass)for(unsigned i=0;i<normalCount_;++i){
+                const float inward=Dot(remaining,normals_[i]);
+                if(inward<0)remaining=Sub(remaining,Mul(normals_[i],inward));
+            }
+            if(Length(remaining)<1.e-6f)break;
+            Affine tangent=result_.pose;Translate(tangent,remaining);
+            if(!Segment(tangent,depth))return false;
+        }
         return true;
     }
     bool Segment(const Affine& target,unsigned depth){
@@ -170,13 +258,18 @@ template<class Oracle> class Solver {
         for(unsigned i=0;i<count_;++i){WorldCollisionQuery::Hit hit;bool blocked=false;
             // Keep rotation clearance above native float precision. Do not
             // inflate translations merely because quaternion roundoff is nonzero.
-            const float inflation=2*proxies_[i].Reach()*std::sin(angle*.5f)
+            const float inflation=2*reaches_[i]*std::sin(angle*.5f)
                 +(angle>1.e-5f?limits_.skin:0);
             if(!Cast(from,i,direction,distance,inflation,hit,blocked))return false;
             if(!blocked)continue;
             obstructed=true;initial=initial||hit.distance<=0;
             const float accepted=distance>1.e-8f?(std::max)(0.f,hit.distance-limits_.skin)/distance:0;
             if(accepted<=fraction){fraction=accepted;lastNormal_=hit.normal;}
+            // Only a real inward translation supplies a haptic normal.
+            // Inflated rotation bounds and overlap recovery are conservative.
+            if(angle<=1.e-5f&&distance>1.e-6f&&hit.distance>=0
+                &&Dot(direction,hit.normal)<-.25f&&Dot(result_.impactNormal,result_.impactNormal)==0)
+                result_.impactNormal=hit.normal;
         }
         if(!obstructed){result_.pose=target;return true;}
         result_.contact=true;
@@ -194,19 +287,19 @@ template<class Oracle> class Solver {
             if(!Segment(translation,depth+1))return false;
             if(Length(Sub(Position(result_.pose),Position(translation)))<=1.e-6f)
                 return Segment(target,depth+1);
-            if(limits_.prioritizeSliding){
-            // Preserve checked sliding progress before spending the budget on a blocked turn.
-            for(unsigned slide=0;slide<2&&normalCount_;++slide){
-                Vec remaining=Sub(Position(target),Position(result_.pose));
-                for(unsigned pass=0;pass<3;++pass)for(unsigned i=0;i<normalCount_;++i){
-                    const float inward=Dot(remaining,normals_[i]);
-                    if(inward<0)remaining=Sub(remaining,Mul(normals_[i],inward));
-                }
-                if(Length(remaining)<1.e-6f)break;
-                Affine tangent=result_.pose;Translate(tangent,remaining);
-                if(!Segment(tangent,depth+1))return false;
+            if(limits_.freeHandSliding){
+                // A conservative wrist rotation can exhaust its budget at
+                // contact. A free hand can slide first, then turn from the
+                // already checked position without throwing away that motion.
+                if(!SlideToward(target,depth+1))return false;
+                Affine rotation=target;
+                const auto p=Position(result_.pose);
+                rotation.m[3]=p.x;rotation.m[7]=p.y;rotation.m[11]=p.z;
+                return Segment(rotation,depth+1);
             }
-            if(Length(Sub(Position(result_.pose),Position(from)))>1.e-6f)return true;
+            if(limits_.prioritizeSliding){
+                if(!SlideToward(target,depth+1))return false;
+                if(Length(Sub(Position(result_.pose),Position(from)))>1.e-6f)return true;
             }
             result_.pose=from;
             Affine rotation=target;rotation.m[3]=from.m[3];rotation.m[7]=from.m[7];rotation.m[11]=from.m[11];
@@ -234,7 +327,10 @@ public:
         result_.pose=initial;
         if(!proxies_||count_==0||count_>4||!limits_.Valid()
             ||!HandFingerPose::Rigid(initial)||!HandFingerPose::Rigid(desired))return result_;
-        for(unsigned i=0;i<count_;++i)if(!proxies_[i].Valid())return result_;
+        for(unsigned i=0;i<count_;++i){
+            if(!proxies_[i].Valid())return result_;
+            reaches_[i]=proxies_[i].Reach();
+        }
         if(!Recover())return result_;
         // Recovery already checked every current capsule. A stationary clear
         // pose needs no duplicate zero-distance sweep; moving props are still
@@ -243,19 +339,7 @@ public:
         bool complete=Segment(desired,0);
         // At contact, preserve tangential translation. Two further planes
         // cover a corner; never iterate until convergence in a frame callback.
-        for(unsigned slide=0;complete&&result_.contact&&slide<2;++slide){
-            Vec remaining=Sub(Position(desired),Position(result_.pose));
-            if(!normalCount_)break;
-            // Retain earlier planes when a slide reaches another surface.
-            // Sequential projection is bounded; every proposed result still
-            // passes the native sweep, including non-orthogonal corners.
-            for(unsigned pass=0;pass<3;++pass)for(unsigned i=0;i<normalCount_;++i){
-                const float inward=Dot(remaining,normals_[i]);
-                if(inward<0)remaining=Sub(remaining,Mul(normals_[i],inward));
-            }
-            if(Length(remaining)<1.e-6f)break;
-            Affine target=result_.pose;Translate(target,remaining);complete=Segment(target,0);
-        }
+        if(complete&&result_.contact)complete=SlideToward(desired,0);
         // Budget exhaustion retains only an already checked pose. A native
         // error instead invalidates this solve and leaves fallback to the caller.
         result_.valid=complete||result_.budgetLimited;return result_;

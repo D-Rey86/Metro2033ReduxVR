@@ -312,7 +312,7 @@ static void NoteHand(const float hand[12],const float* modelFromGrip){
     float pouch[12],supply[12];
     if(next.receiverFrame!=G->frame_no||!next.receiverValid){if(!Receiver(current,next))return;}
     memcpy(next.rawHand,hand,48);MountMultiply(hand,modelFromGrip,next.reference);
-    next.supplyValid=Pouch(pouch);
+    next.supplyValid=ManualReloadShoulder::UseWaistPouch&&Pouch(pouch);
     next.pouch.valid=false;
     if(next.supplyValid){
         const float scale=ManualReloadHandling::Scale(next.receiver);
@@ -426,8 +426,9 @@ static bool GunCollision(const void* hud,const void** attachment,std::uint32_t e
     excluded[1]=excluded[2]=excluded[3]=0;return true;
 }
 static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
-    DupletGraspContact& dupletGrasp){
-    if(InterlockedCompareExchange(&bigunActive,0,0))return UpdateBigunInput(grip,trigger,blocked);
+    DupletGraspContact& dupletGrasp,const EquipmentSnapshot& equipment,bool body,bool shoulderContact){
+    if(InterlockedCompareExchange(&bigunActive,0,0))return UpdateBigunInput(grip,trigger,blocked,
+        equipment,body,shoulderContact);
     static bool wasActive=false;
     Native current;Presentation shown;Interaction held;Session state;ManualReloadShambler::Mechanism mechanism;ManualReloadShambler::Pose pump;float opening=0;bool enabled=false,drawReady=false,contents=false;ULONGLONG tick=0;
     AcquireSRWLockShared(&lock);current=native;shown=presentation;held=interaction;state=session;mechanism=shamblerMechanism;pump=shamblerPose;opening=angle;enabled=valid;tick=observed;
@@ -441,7 +442,6 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
     }
     const bool oldHeld=state.Held(),oldOpen=state.Open(),oldBundle=state.Bundle();const unsigned oldShells=state.HeldShells();const auto oldSequence=state.Pending().sequence;
     if(held.owner!=current.owner){held={};held.owner=current.owner;held.wasGrip=grip;}
-    EquipmentSnapshot equipment{};const bool body=GetEquipmentSnapshot(equipment);
     const bool tracked=body&&equipment.leftValid&&equipment.rightValid&&equipment.body.epoch==current.owner.epoch
         &&equipment.recenter==current.owner.recenter;
     const bool menus=VRMenu::IsOpen()||IsPauseMenuExpected()||IsNativeMainMenuCached()||IsInventoryMenuHeld()||IsJournalPresented();
@@ -526,7 +526,6 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
         if(MountInverse(shown.receiver,inverse)){
             MountMultiply(inverse,shown.reference,relative);
             const float scale=ManualReloadHandling::Scale(shown.receiver),units=GetTrackingWorldScale();
-            const float distance=PouchContactDistance(shown,ManualReloadLoose::Grip(current.revolver,current.shambler,current.bigun,current.quad&&current.ammo.reserve>1));
             const float radius=.028f*units/scale;
             const bool duplet=!current.revolver&&!current.shambler;
             const auto weapon=reinterpret_cast<const void*>(current.owner.weapon);
@@ -547,8 +546,13 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
                 :!woodContact
                     &&(ManualReloadLoose::Near(current.revolver,contact,opening,.028f*contactScale)
                     ||(InterlockedCompareExchange(&barrelAttachmentMask,0,0)&&NearBarrelAttachment(current,contact,opening,.028f*contactScale)));
-            const bool supply=!woodContact&&(shown.pouch.Contains(shown.reference,.025f*units)||distance<=.01f*scale*scale
-                ||(!mechanismContact&&current.ammo.reserve&&distance<=.14f*.14f*units*units&&ReloadPouchAssistClear()));
+            bool supply=shoulderContact;
+            if(ManualReloadShoulder::UseWaistPouch){
+                const float distance=PouchContactDistance(shown,ManualReloadLoose::Grip(
+                    current.revolver,current.shambler,current.bigun,current.quad&&current.ammo.reserve>1));
+                supply=!woodContact&&(shown.pouch.Contains(shown.reference,.025f*units)||distance<=.01f*scale*scale
+                    ||(!mechanismContact&&current.ammo.reserve&&distance<=.14f*.14f*units*units&&ReloadPouchAssistClear()));
+            }
             if(current.shambler){
                 if(supply&&!mechanism.needed&&state.SetOpen(true)&&state.PickUp()){held.worldValid=false;cue=700;}
                 else if(mechanismContact){

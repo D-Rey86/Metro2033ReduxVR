@@ -6,7 +6,7 @@
 
 namespace WorldStaticNative {
 using namespace WorldStaticContact;
-using GeometrySweep=bool(*)(const Vec*,float,const WorldCollisionQuery::Capsule*,const WorldCollisionQuery::Transform*,
+using GeometrySweep=bool(*)(const Vec*,float,const void*,const WorldCollisionQuery::Transform*,
     const Triangle*,const WorldCollisionQuery::Transform*,WorldCollisionQuery::Hit*,const unsigned short*,float);
 // The cache reader calls only the visual's GetName slot. Snapshot that interface
 // with a retained interned name, rather than retaining an engine entity/visual
@@ -153,9 +153,9 @@ struct Cache {
         __try {return Gather(native,current,requested,margin);}
         __except(1){failed=true;return false;}
     }
-    WorldCollisionQuery::Answer Query(const WorldCollisionQuery::Transform& pose,const WorldCollisionQuery::Capsule& capsule,
+    template<class Geometry> WorldCollisionQuery::Answer Query(const WorldCollisionQuery::Transform& pose,const Geometry& geometry,
         Vec direction,float distance,float inflation,WorldCollisionQuery::Hit& hit,bool& blocked,unsigned& used,unsigned limit){
-        const Bounds query=SweepBounds(pose,capsule,direction,distance,inflation);unsigned cost=0;
+        const Bounds query=SweepBounds(pose,geometry,direction,distance,inflation);unsigned cost=0;
         for(unsigned i=0;i<count;++i){const auto& c=candidates[i];if(!c.resource||!c.bounds.Intersects(query))continue;
             const unsigned parts=c.binding->count;
             for(unsigned part=0;part<parts;++part){
@@ -164,7 +164,7 @@ struct Cache {
                 if(used==limit)return WorldCollisionQuery::Answer(false,false,cost,true);
                 ++used;++cost;
                 WorldCollisionQuery::Hit candidate;const unsigned short flags=0x287;
-                if(!sweep(&direction,distance,&capsule,&pose,&mesh,&c.pose,&candidate,&flags,inflation))continue;
+                if(!sweep(&direction,distance,&geometry,&pose,&mesh,&c.pose,&candidate,&flags,inflation))continue;
                 if(candidate.distance>distance+1.e-3f||!Select(candidate,hit,blocked))return false;
             }
         }

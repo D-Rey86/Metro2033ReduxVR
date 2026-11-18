@@ -1,4 +1,5 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/ManualReloadHandling.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/ManualReloadShoulder.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/ManualReloadVisual.h"
 #include <cassert>
 #include <cstdio>
@@ -22,14 +23,46 @@ static void CompleteSample(Context& c,const Render& r){
     std::memcpy(c.sample.visibleReference,r.reference,48);if(r.magazineOverride||r.guide)std::memcpy(c.sample.magazine,r.magazine,48);
 }
 static Render Evaluate(const Handling& h,Context& c){const auto eye=HandFingerPose::Identity();return h.Evaluate(c.sample.rawReference,c.sample.seat,c.sample.supply,eye.m,c.sample.boltHome,c.sample.receiver,c.now);}
-static void StartBolt(Handling& h,Context& c,Session& s,bool strip=false){
+static void StartBolt(Handling& h,Context& c,Session& s,bool strip=false,float offset=0){
     s.Observe(OwnerValue(),AmmoValue(0,0,46));assert(s.BeginExtraction(false)&&s.FinishExtraction());
     AckNative(s,AmmoValue(0,0,46));assert(s.Stow()&&s.PickUpFresh()&&s.BeginInsertion()&&s.FinishInsertion());
     c=Initial();c.sample.strip=strip;Identity(c.sample.boltHome);c.sample.boltHome[3]=.04f;c.sample.boltValid=true;
-    std::memcpy(c.sample.rawReference,c.sample.boltHome,48);std::memcpy(c.sample.visibleReference,c.sample.rawReference,48);
+    std::memcpy(c.sample.rawReference,c.sample.boltHome,48);c.sample.rawReference[7]+=offset;
+    std::memcpy(c.sample.visibleReference,c.sample.rawReference,48);
     Grab(h,c,s);assert(h.State()==Mode::Bolt&&s.State()==Phase::NeedsCycle);
 }
 int main(){
+    for(const bool leftHanded : {false,true}){
+        // A lowered, turned torso still uses the free hand's own shoulder.
+        const EquipmentBody::Frame body{{.4f,1.1f,.2f},0.f,1.f,1,true};
+        const auto shoulder=ManualReloadShoulder::Center(leftHanded);
+        const auto contact=[&](EquipmentBody::Point local){
+            return ManualReloadShoulder::Contains(body,body.ToTracking(local),leftHanded);
+        };
+        assert(contact(shoulder));
+        assert(contact({shoulder.x,0.f,shoulder.z}));
+        assert(!contact({-shoulder.x,shoulder.y,shoulder.z}));
+        assert(!contact({shoulder.x,shoulder.y,-shoulder.z}));
+        assert(!contact({shoulder.x,-.55f,shoulder.z}));
+        assert(!ManualReloadShoulder::Contains({},body.ToTracking(shoulder),leftHanded));
+
+        Handling h;Session s;auto c=Initial();
+        s.Observe(c.owner,AmmoValue(0,0,46));
+        assert(s.BeginExtraction(false)&&s.FinishExtraction());
+        AckNative(s,AmmoValue(0,0,46));
+        assert(s.Stow());
+        c.pouchContactKnown=true;
+        c.pouchContact=c.sample.supplyValid=contact({shoulder.x,-.55f,shoulder.z});
+        h.Update(c,s);
+        c.grip=true;++c.now;
+        assert(h.Update(c,s)==Cue::None);
+        c.pouchContact=c.sample.supplyValid=contact(shoulder);
+        std::memcpy(c.sample.supply,c.sample.seat,48);
+        ++c.now;
+        assert(h.Update(c,s)==Cue::None);
+        Grab(h,c,s);
+        assert(h.HandHeld()&&s.Carried().fresh&&s.NativeAmmo().reserve==46);
+    }
     {
         auto c=Initial();
         Identity(c.sample.pouch.mount);
@@ -186,6 +219,21 @@ int main(){
         h.Update(c,s);c.releaseButton=true;
         assert(h.Update(c,s)==Cue::None&&!s.Pending().Valid()); // cannot pass a closed cover
     }
+    for(bool tikhar:{false,true})for(float scale:{.8f,1.2f}){
+        Handling h;Session s;auto c=Initial();s.Observe(c.owner,AmmoValue());
+        c.sample.tikhar=tikhar;c.sample.beltBox=!tikhar;
+        c.sample.receiver[0]=-scale;c.sample.receiver[5]=c.sample.receiver[10]=scale;
+        const auto* b=tikhar?ManualReloadTikhar::LeafBounds(true):ManualReloadAbzats::LeafBounds(true);
+        c.sample.visibleReference[3]=-b[3]*scale-.055f;
+        c.sample.visibleReference[7]=(b[1]+b[4])*.5f*scale;
+        c.sample.visibleReference[11]=(b[2]+b[5])*.5f*scale;
+        std::memcpy(c.sample.rawReference,c.sample.visibleReference,48);
+        h.Update(c,s);c.grip=true;assert(h.Update(c,s)==Cue::None);
+        c.grip=false;h.Update(c,s);
+        c.sample.visibleReference[3]+=.010f;
+        std::memcpy(c.sample.rawReference,c.sample.visibleReference,48);
+        c.grip=true;assert(h.Update(c,s)==Cue::Grab&&h.State()==Mode::Latch);
+    }
     {
         Handling h;Session s;auto c=Initial();s.Observe(c.owner,AmmoValue());
         c.presentationReady=false;c.sample.valid=false;
@@ -248,7 +296,8 @@ int main(){
         assert(h.Update(c,s)==(full?Cue::Cycle:Cue::None));assert(s.Pending().Valid()==full);
     }
     for(bool full:{false,true}){
-        Handling h;Context c;Session s;StartBolt(h,c,s);
+        Handling h;Context c;Session s;StartBolt(h,c,s,false,.045f);
+        assert(Evaluate(h,c).boltDistance==0 && !s.Pending().Valid());
         c.now+=100;c.sample.rawReference[11]-=full?ManualReloadGuide::BoltTravel:.03f;
         CompleteSample(c,Evaluate(h,c));h.Update(c,s);assert(!s.Pending().Valid());
         c.grip=false;const auto released=c.now;assert(h.Update(c,s)==Cue::None);

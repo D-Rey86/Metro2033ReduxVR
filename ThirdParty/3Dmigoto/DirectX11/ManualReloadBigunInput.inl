@@ -14,7 +14,8 @@ static bool ConstrainBigun(float hand[12],float watch[12],const float* modelFrom
     MountMultiply(reference,inverseGrip,desired);MountMultiply(desired,inverseHand,delta);MountMultiply(delta,watch,movedWatch);
     memcpy(hand,desired,48);memcpy(watch,movedWatch,48);return true;
 }
-static bool UpdateBigunInput(bool grip,bool trigger,bool blocked){
+static bool UpdateBigunInput(bool grip,bool trigger,bool blocked,
+    const EquipmentSnapshot& equipment,bool body,bool shoulderContact){
     static bool wasActive=false;
     if(!installed||!VRMenu::ManualReloadActive()){
         if(wasActive)Abort();wasActive=false;return false;
@@ -32,7 +33,6 @@ static bool UpdateBigunInput(bool grip,bool trigger,bool blocked){
     if(!active&&!state.Held()&&!held.barrel){AcquireSRWLockExclusive(&lock);automaticAllowed=false;interaction.wasGrip=grip;InterlockedExchange(&bigunActive,0);ReleaseSRWLockExclusive(&lock);return false;}
     const bool oldHeld=state.Held(),oldOpen=state.Open();const auto oldSequence=state.Pending().sequence;
     if(held.owner!=current.owner){held={};held.owner=current.owner;held.wasGrip=grip;}
-    EquipmentSnapshot equipment{};const bool body=GetEquipmentSnapshot(equipment);
     const bool tracked=body&&equipment.leftValid&&equipment.rightValid&&equipment.body.epoch==current.owner.epoch&&equipment.recenter==current.owner.recenter;
     const bool menus=VRMenu::IsOpen()||IsPauseMenuExpected()||IsNativeMainMenuCached()||IsInventoryMenuHeld()||IsJournalPresented();
     const bool safe=tracked&&!menus&&IsGameplayModeActive()&&!ScriptedHandPerformanceActive()&&!VRMenu::GetSettings().gamepadMode;
@@ -88,10 +88,13 @@ static bool UpdateBigunInput(bool grip,bool trigger,bool blocked){
             const bool hammer=mechanism.CanCock()&&ManualReloadBigun::NearPart(parts[1],shown.reference,ManualReloadBigun::HammerBounds(),radius);
             const bool loop=!hammer&&(mechanism.opening>0||!mechanism.needsCock)&&!mechanism.returning
                 &&ManualReloadBigun::NearPart(parts[0],shown.reference,ManualReloadBigun::LoopBounds(),radius);
-            const float distance=PouchContactDistance(shown,ManualReloadBigun::Grip());
-            const bool supply=shown.pouch.Contains(shown.reference,.025f*units)||distance<=.01f*scale*scale
-                ||(!hammer&&!loop&&mechanism.CanLoad()&&current.ammo.reserve
-                    &&distance<=.14f*.14f*units*units&&ReloadPouchAssistClear());
+            bool supply=shoulderContact;
+            if(ManualReloadShoulder::UseWaistPouch){
+                const float distance=PouchContactDistance(shown,ManualReloadBigun::Grip());
+                supply=shown.pouch.Contains(shown.reference,.025f*units)||distance<=.01f*scale*scale
+                    ||(!hammer&&!loop&&mechanism.CanLoad()&&current.ammo.reserve
+                        &&distance<=.14f*.14f*units*units&&ReloadPouchAssistClear());
+            }
             if(supply&&mechanism.CanLoad()&&state.PickUp()){held.worldValid=false;cue=700;}
             else if(hammer||loop){
                 const bool permitted=hammer||mechanism.opening>0||mechanism.BeginOpening(current.ammo.rounds);

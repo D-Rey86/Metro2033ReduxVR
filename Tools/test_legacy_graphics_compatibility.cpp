@@ -27,6 +27,11 @@ int main() {
     auto before=image;
     assert(ReadTarget(b,target)&&target.command==command&&target.execute==b+0x5e00);
     assert(image==before); // Resolution never edits native commands, UI limits or values.
+    *reinterpret_cast<unsigned*>(b+0x150)=0x1358000;
+    assert(ReadTarget(b,target)&&target.command==command&&target.execute==b+0x5e00);
+    *reinterpret_cast<unsigned*>(b+0x150)=0x156f000;
+    assert(!ReadTarget(b,target));
+    *reinterpret_cast<unsigned*>(b+0x150)=0x13ca000;
     b[0x108]^=1;assert(!ReadTarget(b,target));b[0x108]^=1;
     b[0xc00000]='x';assert(!ReadTarget(b,target));b[0xc00000]='r';
     b[0x5e00]^=1;assert(!ReadTarget(b,target));b[0x5e00]^=1;

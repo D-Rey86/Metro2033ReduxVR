@@ -1,6 +1,8 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bdae5b7..dcc22e3 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -521,6 +521,12 @@
+@@ -521,6 +521,12 @@ else ()
  	target_link_libraries(OCOVR OCCore DrvOpenXR)
  endif ()
  
@@ -13,9 +15,11 @@
  # If we're on Linux, compile everything as position-independent
  if (WIN32)
  else ()
+diff --git a/DrvOpenXR/XrBackend.cpp b/DrvOpenXR/XrBackend.cpp
+index 3e246d9..47c6c7e 100644
 --- a/DrvOpenXR/XrBackend.cpp
 +++ b/DrvOpenXR/XrBackend.cpp
-@@ -391,6 +391,12 @@
+@@ -391,6 +391,12 @@ void XrBackend::CheckOrInitCompositors(const vr::Texture_t* tex)
  
  void XrBackend::WaitForTrackingData()
  {
@@ -28,7 +32,7 @@
  	// Make sure the OpenXR session is active before doing anything else, and if not then skip
  	if (!sessionActive) {
  		renderingFrame = false;
-@@ -405,17 +411,14 @@
+@@ -405,17 +411,14 @@ void XrBackend::WaitForTrackingData()
  		OOVR_FAILED_XR_ABORT(xrWaitFrame(xr_session.get(), &waitInfo, &state));
  		xr_gbl->nextPredictedFrameTime = state.predictedDisplayTime;
  
@@ -48,7 +52,7 @@
  	const XrViewState& viewState = cachedViews.viewState;
  	const std::array<XrView, XruEyeCount>& views = cachedViews.views;
  
-@@ -442,7 +445,9 @@
+@@ -442,7 +445,9 @@ void XrBackend::WaitForTrackingData()
  	if (!usingApplicationGraphicsAPI) {
  		deferredRenderingStart = true;
  	} else {
@@ -58,7 +62,7 @@
  	}
  }
  
-@@ -455,6 +460,14 @@
+@@ -455,6 +460,14 @@ void XrBackend::StoreEyeTexture(
  {
  	CheckOrInitCompositors(texture);
  
@@ -73,7 +77,7 @@
  	XrCompositionLayerProjectionView& layer = projectionViews[eye];
  	layer.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
  
-@@ -462,24 +475,10 @@
+@@ -462,24 +475,10 @@ void XrBackend::StoreEyeTexture(
  	OOVR_FALSE_ABORT(compPtr.get() != nullptr);
  	Compositor& comp = *compPtr;
  
@@ -102,7 +106,7 @@
  }
  
  void XrBackend::SubmitFrames(bool showSkybox, bool postPresent)
-@@ -517,25 +516,17 @@
+@@ -517,25 +516,17 @@ void XrBackend::SubmitFrames(bool showSkybox, bool postPresent)
  	// Apps can use layers to provide GUIs and loading screens where a 3D environment is not being rendered.
  	// Only create the projection layer if we have a 3D environment to submit.
  	XrCompositionLayerProjection mainLayer{ XR_TYPE_COMPOSITION_LAYER_PROJECTION };
@@ -132,28 +136,7 @@
  		layer_count = overlay->_BuildLayers(app_layer, headers);
  	} else if (app_layer) {
  		layer_count = 1;
-@@ -547,7 +538,19 @@
- 	info.layers = headers;
- 	info.layerCount = layer_count;
- 
--	OOVR_FAILED_XR_SOFT_ABORT(xrEndFrame(xr_session.get(), &info));
-+	const XrResult result = xrEndFrame(xr_session.get(), &info);
-+	OOVR_FAILED_XR_SOFT_ABORT(result);
-+
-+	static const bool trace = GetEnv("METRO_VDXR_TRACE") == "1";
-+	if (trace && (nFrameIndex % 120 == 0 || XR_FAILED(result)) && nFrameIndex < 24000) {
-+		const auto& left = projectionViews[XruEyeLeft].subImage.imageRect.extent;
-+		const auto& right = projectionViews[XruEyeRight].subImage.imageRect.extent;
-+		const auto& pose = projectionViews[XruEyeLeft].pose;
-+		OOVR_LOGF("Metro trial frame=%u session=%d should-render=%d eyes=%u projection=%d layers=%u rects=%dx%d,%dx%d view=(%.3f,%.3f,%.3f) orientation=(%.4f,%.4f,%.4f,%.4f) result=%d",
-+		    nFrameIndex, sessionState, frameShouldRender, submittedEyeMask, app_layer != nullptr, info.layerCount,
-+		    left.width, left.height, right.width, right.height, pose.position.x, pose.position.y, pose.position.z,
-+		    pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w, result);
-+	}
- 
- 	BaseSystem* sys = GetUnsafeBaseSystem();
- 	if (sys) {
-@@ -706,7 +709,7 @@
+@@ -706,7 +697,7 @@ bool XrBackend::GetPlayAreaPoints(vr::HmdVector3_t* points, int* count)
  	XrExtent2Df bounds;
  	XrResult res = xrGetReferenceSpaceBoundsRect(xr_session.get(), XR_REFERENCE_SPACE_TYPE_STAGE, &bounds);
  
@@ -162,7 +145,7 @@
  		return false;
  
  	OOVR_FAILED_XR_ABORT(res);
-@@ -778,6 +781,11 @@
+@@ -778,6 +769,11 @@ void XrBackend::PumpEvents()
  				sessionActive = true;
  				break;
  			}
@@ -174,7 +157,7 @@
  			case XR_SESSION_STATE_STOPPING: {
  				// End the session. The session is still valid and we can still query some information
  				// from it, but we're not allowed to submit frames anymore. This is done when the engagement
-@@ -840,6 +848,10 @@
+@@ -840,6 +836,10 @@ void XrBackend::OnSessionCreated()
  	sessionState = XR_SESSION_STATE_UNKNOWN;
  	sessionActive = false;
  	renderingFrame = false;
@@ -185,7 +168,7 @@
  
  	PumpEvents();
  
-@@ -863,6 +875,7 @@
+@@ -863,6 +863,7 @@ void XrBackend::OnSessionCreated()
  
  void XrBackend::PrepareForSessionShutdown()
  {
@@ -193,12 +176,10 @@
  	for (std::unique_ptr<Compositor>& c : compositors) {
  		c.reset();
  	}
-@@ -873,6 +886,16 @@
- 		infoSet = XR_NULL_HANDLE;
- 		infoAction = XR_NULL_HANDLE;
+@@ -875,6 +876,16 @@ void XrBackend::PrepareForSessionShutdown()
  	}
-+}
-+
+ }
+ 
 +void XrBackend::RetireSeatedSpace(XrSpace space)
 +{
 +	// Recentring can occur after the frame's view poses have been sampled.
@@ -207,12 +188,16 @@
 +		retiredSeatedSpace = space;
 +	else
 +		OOVR_FAILED_XR_SOFT_ABORT(xrDestroySpace(space));
- }
- 
++}
++
  // On Android, add an event poll function for use while sleeping
+ #ifdef ANDROID
+ void OpenComposite_Android_EventPoll()
+diff --git a/DrvOpenXR/XrBackend.h b/DrvOpenXR/XrBackend.h
+index 775c088..f737021 100644
 --- a/DrvOpenXR/XrBackend.h
 +++ b/DrvOpenXR/XrBackend.h
-@@ -43,6 +43,7 @@
+@@ -43,6 +43,7 @@ public:
  	void OnSessionCreated();
  
  	void PrepareForSessionShutdown();
@@ -220,7 +205,7 @@
  
  	const void* GetCurrentGraphicsBinding();
  
-@@ -104,16 +105,19 @@
+@@ -104,16 +105,19 @@ private:
  
  	// The views for the two main eye layers
  	XrCompositionLayerProjectionView projectionViews[XruEyeCount];
@@ -242,37 +227,11 @@
  
  	// If the app is using PostPresentHandoff then we need to delay when we submit frame data through xrEndFrame
  	// until after all frame and layer data has been submitted and PostPresentHandoff is called. Otherwise we
---- a/DrvOpenXR/XrController.cpp
-+++ b/DrvOpenXR/XrController.cpp
-@@ -193,7 +193,24 @@
- 	// Find the hand transform matrix, and include that
- 	glm::mat4 transform = profile.GetGripToSteamVRTransform(GetHand());
- 
--	if (xr_utils::PoseFromSpace(pose, space, origin, transform)) {
-+	const bool gripPoseValid = xr_utils::PoseFromSpace(pose, space, origin, transform);
-+	static const bool trace = GetEnv("METRO_VDXR_TRACE") == "1";
-+	if (trace) {
-+		struct TraceState {
-+			unsigned count = 0;
-+			int last = -1;
-+		};
-+		static thread_local TraceState states[2];
-+		TraceState& state = states[GetHand() == HAND_RIGHT ? 1 : 0];
-+		if (state.last != static_cast<int>(gripPoseValid) && state.count < 64) {
-+			state.last = gripPoseValid;
-+			++state.count;
-+			const auto& matrix = pose->mDeviceToAbsoluteTracking.m;
-+			OOVR_LOGF("Metro trial controller=%d grip-valid=%d position=(%.3f,%.3f,%.3f)",
-+			    GetHand(), gripPoseValid, matrix[0][3], matrix[1][3], matrix[2][3]);
-+		}
-+	}
-+	if (gripPoseValid) {
- 		isPoseFromHandTracking = false;
- 		return;
- 	}
+diff --git a/DrvOpenXR/XrHMD.cpp b/DrvOpenXR/XrHMD.cpp
+index d2fe55c..b044976 100644
 --- a/DrvOpenXR/XrHMD.cpp
 +++ b/DrvOpenXR/XrHMD.cpp
-@@ -266,7 +266,14 @@
+@@ -266,7 +266,14 @@ void XrHMD::GetPose(vr::ETrackingUniverseOrigin origin, vr::TrackedDevicePose_t*
  		using namespace std::chrono_literals;
  		std::this_thread::sleep_for(20ms);
  	}
@@ -288,9 +247,11 @@
  }
  
  float XrHMD::GetIPD()
+diff --git a/OpenOVR/Compositor/dx11compositor.cpp b/OpenOVR/Compositor/dx11compositor.cpp
+index 7ed4506..7ea42d4 100644
 --- a/OpenOVR/Compositor/dx11compositor.cpp
 +++ b/OpenOVR/Compositor/dx11compositor.cpp
-@@ -271,7 +271,9 @@
+@@ -271,7 +271,9 @@ void DX11Compositor::CheckCreateSwapChain(const vr::Texture_t* texture, const vr
  		desc.usageFlags = XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
  
  		XrResult result = xrCreateSwapchain(xr_session.get(), &desc, &chain);
@@ -301,7 +262,7 @@
  			uint32_t formatCount = 0;
  			OOVR_FAILED_XR_ABORT(xrEnumerateSwapchainFormats(xr_session.get(), 0, &formatCount, nullptr));
  			std::vector<int64_t> supportedFormats(formatCount);
-@@ -282,7 +284,13 @@
+@@ -282,7 +284,13 @@ void DX11Compositor::CheckCreateSwapChain(const vr::Texture_t* texture, const vr
  				DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
  				DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
  			};
@@ -316,7 +277,7 @@
  				if (std::find(supportedFormats.begin(), supportedFormats.end(), static_cast<int64_t>(alternative)) == supportedFormats.end())
  					continue;
  				desc.format = alternative;
-@@ -290,7 +298,7 @@
+@@ -290,7 +298,7 @@ void DX11Compositor::CheckCreateSwapChain(const vr::Texture_t* texture, const vr
  				if (XR_SUCCEEDED(result)) {
  					type = alternative;
  					formatConversionNeeded = true;
@@ -325,7 +286,7 @@
  					break;
  				}
  			}
-@@ -572,6 +580,9 @@
+@@ -572,6 +580,9 @@ bool DX11Compositor::GetFormatInfo(DXGI_FORMAT format, DX11Compositor::DxgiForma
  		// Some larger linear-only types
  		DEF_FMT_NOSRGB(DXGI_FORMAT_R16G16B16A16, 64, 16, 4)
  		DEF_FMT_NOSRGB(DXGI_FORMAT_R10G10B10A2, 32, 10, 4)
@@ -335,9 +296,11 @@
  
  		// A jumble of other weird types
  		DEF_FMT_UNORM(DXGI_FORMAT_B5G6R5_UNORM, 16, 5, 3)
+diff --git a/OpenOVR/Misc/Input/OculusInteractionProfile.cpp b/OpenOVR/Misc/Input/OculusInteractionProfile.cpp
+index c362535..55eb97d 100644
 --- a/OpenOVR/Misc/Input/OculusInteractionProfile.cpp
 +++ b/OpenOVR/Misc/Input/OculusInteractionProfile.cpp
-@@ -114,6 +114,18 @@
+@@ -114,6 +114,18 @@ OculusTouchInteractionProfile::OculusTouchInteractionProfile()
  	this->rightHandGripTransform = glm::affineInverse(inverseGripTransformRight);
  
  	// Set up the component transforms
@@ -356,9 +319,11 @@
  	this->leftComponentTransforms["base"] = GetMat4x4FromOriginAndEulerRotations(
  	    { -0.0034, -0.0034, 0.1491 },
  	    { -0.4, 180.0, 0.0 });
+diff --git a/OpenOVR/Misc/xrmoreutils.cpp b/OpenOVR/Misc/xrmoreutils.cpp
+index 73ef147..f962990 100644
 --- a/OpenOVR/Misc/xrmoreutils.cpp
 +++ b/OpenOVR/Misc/xrmoreutils.cpp
-@@ -17,8 +17,8 @@
+@@ -17,8 +17,8 @@ bool xr_utils::PoseFromSpace(vr::TrackedDevicePose_t* pose, XrSpace space, vr::E
  
  	OOVR_FAILED_XR_SOFT_ABORT(xrLocateSpace(space, baseSpace, xr_gbl->GetBestTime(), &info));
  	
@@ -369,7 +334,7 @@
  		return false;
  
  	glm::mat4 mat = X2G_om34_pose(info.pose);
-@@ -30,9 +30,9 @@
+@@ -30,9 +30,9 @@ bool xr_utils::PoseFromSpace(vr::TrackedDevicePose_t* pose, XrSpace space, vr::E
  	}
  
  	pose->bDeviceIsConnected = true;
@@ -381,7 +346,7 @@
  	pose->vVelocity = X2S_v3f(velocity.linearVelocity); // No offsetting transform - this is in world-space
  	pose->vAngularVelocity = X2S_v3f(velocity.angularVelocity); // TODO find out if this needs a transform
  	return true;
-@@ -45,9 +45,8 @@
+@@ -45,9 +45,8 @@ void xr_utils::PoseFromHandTracking(vr::TrackedDevicePose_t* pose, XrHandJointLo
  	XrHandJointLocationEXT palmJoint = locations.jointLocations[boneToUse];
  	XrHandJointVelocityEXT velocity = velocities.jointVelocities[boneToUse];
  
@@ -393,9 +358,11 @@
  		return;
  	}
  
+diff --git a/OpenOVR/Misc/xrutil.cpp b/OpenOVR/Misc/xrutil.cpp
+index ebeb119..140f0cf 100644
 --- a/OpenOVR/Misc/xrutil.cpp
 +++ b/OpenOVR/Misc/xrutil.cpp
-@@ -133,7 +133,14 @@
+@@ -133,7 +133,14 @@ XrSessionGlobals::XrSessionGlobals()
  	spaceInfo.poseInReferenceSpace.orientation = G2X_quat(glm::identity<glm::quat>());
  
  	spaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_STAGE;
@@ -411,6 +378,8 @@
  
  	spaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
  	OOVR_FAILED_XR_ABORT(xrCreateReferenceSpace(xr_session.get(), &spaceInfo, &seatedSpace));
+diff --git a/OpenOVR/Misc/xrutil.h b/OpenOVR/Misc/xrutil.h
+index 03495bc..1250c9a 100644
 --- a/OpenOVR/Misc/xrutil.h
 +++ b/OpenOVR/Misc/xrutil.h
 @@ -2,6 +2,7 @@
@@ -421,7 +390,7 @@
  #include <mutex>
  #include <openxr/openxr.h>
  #include <shared_mutex>
-@@ -60,6 +61,7 @@
+@@ -60,6 +61,7 @@ public:
  
  	// Set by XrBackend
  	XrTime nextPredictedFrameTime = 1;
@@ -429,9 +398,11 @@
  
  	/**
  	 * The latest time we've observed from the runtime. This will be set before a frame is submitted, so for
+diff --git a/OpenOVR/Reimpl/BaseChaperoneSetup.cpp b/OpenOVR/Reimpl/BaseChaperoneSetup.cpp
+index 61b08a6..8ea1900 100644
 --- a/OpenOVR/Reimpl/BaseChaperoneSetup.cpp
 +++ b/OpenOVR/Reimpl/BaseChaperoneSetup.cpp
-@@ -38,7 +38,7 @@
+@@ -38,7 +38,7 @@ bool BaseChaperoneSetup::GetLiveCollisionBoundsInfo(VR_OUT_ARRAY_COUNT(punQuadsC
  	XrExtent2Df bounds;
  	XrResult result = xrGetReferenceSpaceBoundsRect(xr_session.get(), XR_REFERENCE_SPACE_TYPE_STAGE, &bounds);
  
@@ -440,69 +411,81 @@
  		if (punQuadsCount)
  			*punQuadsCount = 0;
  		return false; // TODO verify SteamVR returns this if Guardian isn't set up
+diff --git a/OpenOVR/Reimpl/BaseInput.cpp b/OpenOVR/Reimpl/BaseInput.cpp
+index 29969a9..971aa0e 100644
 --- a/OpenOVR/Reimpl/BaseInput.cpp
 +++ b/OpenOVR/Reimpl/BaseInput.cpp
-@@ -2798,7 +2798,7 @@
- 	bindButton(XR_NULL_HANDLE, XR_NULL_HANDLE, vr::k_EButton_Axis2); // FIXME clean up? Is this the grip?
+@@ -32,6 +32,7 @@
+ #include "Misc/xrmoreutils.h"
+ #include "Misc/xr_ext.h"
+ #include "Misc/EyeGaze.h"
++#include "Misc/Config.h"
+ #include <limits>
  
- 	// Read the analogue values
--	auto readFloat = [](XrAction action) -> float {
-+	auto readFloat = [](XrAction action, bool* active = nullptr) -> float {
- 		if (!action)
- 			return 0;
+ // Use RenderModels for the pose offsets, which are the same as component positions
+@@ -2846,15 +2847,20 @@ bool BaseInput::GetLegacyControllerState(vr::TrackedDeviceIndex_t controllerDevi
+ }
  
-@@ -2807,6 +2807,8 @@
- 
- 		XrActionStateFloat as = { XR_TYPE_ACTION_STATE_FLOAT };
- 		OOVR_FAILED_XR_ABORT(xrGetActionStateFloat(xr_session.get(), &getInfo, &as));
-+		if (active)
-+			*active = as.isActive == XR_TRUE;
- 		if (as.isActive) {
- 			return as.currentState;
- 		} else {
-@@ -2814,9 +2816,12 @@
- 		}
- 	};
- 
-+	static const bool trace = GetEnv("METRO_VDXR_TRACE") == "1";
-+	bool xActive = false;
-+	bool yActive = false;
- 	VRControllerAxis_t& thumbstick = state->rAxis[0];
--	thumbstick.x = readFloat(ctrl.stickX);
--	thumbstick.y = readFloat(ctrl.stickY);
-+	thumbstick.x = readFloat(ctrl.stickX, trace ? &xActive : nullptr);
-+	thumbstick.y = readFloat(ctrl.stickY, trace ? &yActive : nullptr);
- 
- 	VRControllerAxis_t& trigger = state->rAxis[1];
- 	trigger.x = readFloat(ctrl.trigger);
-@@ -2825,6 +2830,27 @@
- 	VRControllerAxis_t& grip = state->rAxis[2];
- 	grip.x = readFloat(ctrl.grip);
- 	grip.y = 0;
+ void BaseInput::TriggerLegacyHapticPulse(vr::TrackedDeviceIndex_t controllerDeviceIndex, uint64_t durationNanos)
++{
++	OOVR_FAILED_XR_ABORT(SubmitLegacyHaptic(controllerDeviceIndex, durationNanos, 1.0f));
++}
 +
-+	if (trace) {
-+		struct TraceState {
-+			unsigned count = 0;
-+			int flags = -1;
-+			uint64_t buttons = 0;
-+		};
-+		static thread_local TraceState traceStates[2];
-+		auto& last = traceStates[hand];
-+		const auto direction = [](float x) { return x > 0.35f ? 2 : (x < -0.35f ? 1 : 0); };
-+		const int flags = direction(thumbstick.x) | (direction(thumbstick.y) << 2)
-+		    | ((trigger.x > 0.5f) << 4) | ((grip.x > 0.5f) << 5) | (xActive << 6) | (yActive << 7);
-+		if (last.count < 200 && (last.flags != flags || last.buttons != state->ulButtonPressed)) {
-+			++last.count;
-+			last.flags = flags;
-+			last.buttons = state->ulButtonPressed;
-+			OOVR_LOGF("Metro trial input hand=%d id=%u active=%d,%d stick=(%.3f,%.3f) trigger=%.3f grip=%.3f buttons=0x%llx",
-+			    hand, controllerDeviceIndex, xActive, yActive, thumbstick.x, thumbstick.y,
-+			    trigger.x, grip.x, static_cast<unsigned long long>(state->ulButtonPressed));
-+		}
-+	}
++XrResult BaseInput::SubmitLegacyHaptic(vr::TrackedDeviceIndex_t controllerDeviceIndex, XrDuration duration, float amplitude)
+ {
+ 	int hand = DeviceIndexToHandId(controllerDeviceIndex);
+ 	if (hand == -1)
+-		return;
++		return XR_SUCCESS;
+ 	LegacyControllerActions& ctrl = legacyControllers[hand];
  
- 	// SteamVR seemingly writes to these two axis to represent finger curl on legacy input.
- 	VRSkeletalSummaryData_t skeletonData{};
+ 	if (!ctrl.haptic) {
+ 		OOVR_LOG_ONCE("Cannot trigger haptic pulse, no haptic action present");
+-		return;
++		return XR_SUCCESS;
+ 	}
+ 
+ 	XrHapticActionInfo info = { XR_TYPE_HAPTIC_ACTION_INFO };
+@@ -2862,10 +2868,22 @@ void BaseInput::TriggerLegacyHapticPulse(vr::TrackedDeviceIndex_t controllerDevi
+ 
+ 	XrHapticVibration vibration = { XR_TYPE_HAPTIC_VIBRATION };
+ 	vibration.frequency = XR_FREQUENCY_UNSPECIFIED;
+-	vibration.duration = durationNanos;
+-	vibration.amplitude = 1;
++	vibration.duration = duration;
++	vibration.amplitude = amplitude;
+ 
+-	OOVR_FAILED_XR_ABORT(xrApplyHapticFeedback(xr_session.get(), &info, (XrHapticBaseHeader*)&vibration));
++	return xrApplyHapticFeedback(xr_session.get(), &info, (XrHapticBaseHeader*)&vibration);
++}
++
++extern "C" __declspec(dllexport) void MetroOpenXRSubmitHaptic(uint32_t controller, uint32_t durationUs, float amplitude)
++{
++	if (!oovr_global_configuration.Haptics() || !std::isfinite(amplitude)
++	    || amplitude <= 0.0f || !durationUs || xr_session.get() == XR_NULL_HANDLE)
++		return;
++	// Use the bridge's existing haptic actions and interaction profile. A
++	// transient runtime focus or device error should simply drop this sample.
++	if (auto input = GetBaseInput())
++		input->SubmitLegacyHaptic(controller, XrDuration(std::min(durationUs, 50000u)) * 1000,
++		    std::min(amplitude, 1.0f));
+ }
+ 
+ int BaseInput::DeviceIndexToHandId(vr::TrackedDeviceIndex_t idx)
+diff --git a/OpenOVR/Reimpl/BaseInput.h b/OpenOVR/Reimpl/BaseInput.h
+index 0318e01..539f940 100644
+--- a/OpenOVR/Reimpl/BaseInput.h
++++ b/OpenOVR/Reimpl/BaseInput.h
+@@ -401,6 +401,7 @@ public: // INTERNAL FUNCTIONS
+ 	bool GetLegacyControllerState(vr::TrackedDeviceIndex_t controllerDeviceIndex, vr::VRControllerState_t* controllerState);
+ 
+ 	void TriggerLegacyHapticPulse(vr::TrackedDeviceIndex_t controllerDeviceIndex, uint64_t durationNanos);
++	XrResult SubmitLegacyHaptic(vr::TrackedDeviceIndex_t controllerDeviceIndex, XrDuration duration, float amplitude);
+ 
+ 	// aimPose defaults to false (grip), since OpenVR games are typically expecting a "raw"/natural controller pose, and
+ 	// the grip pose is the closest analog to that.
+diff --git a/OpenOVR/Reimpl/BaseOverlay.cpp b/OpenOVR/Reimpl/BaseOverlay.cpp
+index 7dd9931..f3617c8 100644
 --- a/OpenOVR/Reimpl/BaseOverlay.cpp
 +++ b/OpenOVR/Reimpl/BaseOverlay.cpp
 @@ -10,6 +10,7 @@
@@ -513,7 +496,7 @@
  #include <string>
  #ifndef _WIN32
  #include <unistd.h>
-@@ -49,6 +50,7 @@
+@@ -49,6 +50,7 @@ public:
  
  	// Transform
  	VROverlayTransformType transformType = VROverlayTransform_Absolute;
@@ -521,7 +504,7 @@
  	union {
  		struct {
  			HmdMatrix34_t offset;
-@@ -56,12 +58,35 @@
+@@ -56,12 +58,35 @@ public:
  		} deviceRelative;
  	} transformData;
  
@@ -562,7 +545,7 @@
  
  	OverlayData(string key, string name)
  	    : key(key), name(name)
-@@ -134,7 +159,7 @@
+@@ -134,7 +159,7 @@ int BaseOverlay::_BuildLayers(XrCompositionLayerBaseHeader* sceneLayer, XrCompos
  			// if (overlay.colour.a < 0.01)
  			//	continue;
  
@@ -571,7 +554,7 @@
  				continue;
  			}
  
-@@ -150,12 +175,29 @@
+@@ -150,12 +175,29 @@ int BaseOverlay::_BuildLayers(XrCompositionLayerBaseHeader* sceneLayer, XrCompos
  			// ... and use that to set the size of the overlay, as it will appear to the user
  			// Note we shouldn't do this when setting the texture, as the user may change the width of
  			//  the overlay without changing the texture.
@@ -607,7 +590,7 @@
  
  			layerHeaders.push_back((XrCompositionLayerBaseHeader*)&overlay.layerQuad);
  		}
-@@ -556,12 +598,13 @@
+@@ -556,12 +598,13 @@ EVROverlayError BaseOverlay::SetOverlayTransformAbsolute(VROverlayHandle_t ulOve
  {
  	USEH();
  
@@ -626,7 +609,7 @@
  
  	return VROverlayError_None;
  }
-@@ -572,7 +615,10 @@
+@@ -572,7 +615,10 @@ EVROverlayError BaseOverlay::GetOverlayTransformAbsolute(VROverlayHandle_t ulOve
  	if (overlay->transformType != VROverlayTransform_Absolute)
  		return VROverlayError_WrongTransformType;
  
@@ -638,7 +621,7 @@
  
  	return VROverlayError_None;
  }
-@@ -580,6 +626,8 @@
+@@ -580,6 +626,8 @@ EVROverlayError BaseOverlay::SetOverlayTransformTrackedDeviceRelative(VROverlayH
  {
  	USEH();
  
@@ -647,7 +630,7 @@
  	overlay->transformType = VROverlayTransform_TrackedDeviceRelative;
  	overlay->transformData.deviceRelative.device = unTrackedDevice;
  	overlay->transformData.deviceRelative.offset = *pmatTrackedDeviceToOverlayTransform;
-@@ -778,8 +826,6 @@
+@@ -778,8 +826,6 @@ EVROverlayError BaseOverlay::SetOverlayTexture(VROverlayHandle_t ulOverlayHandle
  	compositor->Invoke(&overlay->texture, &overlay->textureBounds, overlay->layerQuad.subImage);
  	compositor->ResetSubmitContext();
  
@@ -656,6 +639,8 @@
  	return VROverlayError_None;
  }
  EVROverlayError BaseOverlay::ClearOverlayTexture(VROverlayHandle_t ulOverlayHandle)
+diff --git a/OpenOVR/Reimpl/BaseRenderModels.cpp b/OpenOVR/Reimpl/BaseRenderModels.cpp
+index f19f598..ae1efd6 100644
 --- a/OpenOVR/Reimpl/BaseRenderModels.cpp
 +++ b/OpenOVR/Reimpl/BaseRenderModels.cpp
 @@ -15,6 +15,7 @@
@@ -666,7 +651,7 @@
  #include <vector>
  
  #ifndef GLM_ENABLE_EXPERIMENTAL
-@@ -506,6 +507,34 @@
+@@ -506,6 +507,34 @@ uint32_t BaseRenderModels::GetComponentRenderModelName(const char* pchRenderMode
  	return (uint32_t)name.length() + 1;
  }
  
@@ -701,7 +686,7 @@
  bool BaseRenderModels::GetComponentStateForDevicePath(const char* pchRenderModelName, const char* pchComponentName,
      vr::VRInputValueHandle_t devicePath, const OOVR_RenderModel_ControllerMode_State_t* pState,
      OOVR_RenderModel_ComponentState_t* pComponentState)
-@@ -530,19 +559,7 @@
+@@ -530,19 +559,7 @@ bool BaseRenderModels::GetComponentState(const char* pchRenderModelName, const c
  
  	std::string componentName = pchComponentName;
  
@@ -722,7 +707,7 @@
  
  	// See if we can get it properly
  	bool success = TryGetComponentState(hand, componentName, pComponentState);
-@@ -594,7 +611,7 @@
+@@ -594,7 +611,7 @@ bool BaseRenderModels::TryGetComponentState(ITrackedDevice::TrackedDeviceType ha
  	}
  
  	// The grip space is simple - it's just the hand-to-grip transform matrix
@@ -731,7 +716,7 @@
  		result->mTrackingToComponentLocal = G2S_m34(handToGripSpace);
  		result->mTrackingToComponentRenderModel = G2S_m34(handToGripSpace);
  		result->uProperties = VRComponentProperty_IsVisible | VRComponentProperty_IsStatic;
-@@ -634,7 +651,10 @@
+@@ -634,7 +651,10 @@ bool BaseRenderModels::TryGetComponentState(ITrackedDevice::TrackedDeviceType ha
  
  bool BaseRenderModels::RenderModelHasComponent(const char* pchRenderModelName, const char* pchComponentName)
  {
@@ -743,6 +728,8 @@
  }
  
  uint32_t BaseRenderModels::GetRenderModelThumbnailURL(const char* pchRenderModelName, VR_OUT_STRING() char* pchThumbnailURL, uint32_t unThumbnailURLLen, EVRRenderModelError* peError)
+diff --git a/OpenOVR/Reimpl/BaseSystem.cpp b/OpenOVR/Reimpl/BaseSystem.cpp
+index b16fb6c..82d1510 100644
 --- a/OpenOVR/Reimpl/BaseSystem.cpp
 +++ b/OpenOVR/Reimpl/BaseSystem.cpp
 @@ -19,9 +19,12 @@
@@ -759,7 +746,7 @@
  #ifndef OC_XR_PORT
  #include "OVR_CAPI_Vk.h"
  #endif
-@@ -910,7 +913,7 @@
+@@ -910,7 +913,7 @@ void BaseSystem::ResetSeatedZeroPose()
  			spaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
  			auto oldSpace = xr_gbl->seatedSpace;
  			OOVR_FAILED_XR_ABORT(xrCreateReferenceSpace(xr_session.get(), &spaceInfo, &xr_gbl->seatedSpace));
@@ -768,6 +755,8 @@
  		}
  	}
  }
+diff --git a/OpenOVR/logging.cpp b/OpenOVR/logging.cpp
+index 11b88c5..e7a7460 100644
 --- a/OpenOVR/logging.cpp
 +++ b/OpenOVR/logging.cpp
 @@ -9,6 +9,7 @@
@@ -778,7 +767,7 @@
  #include <iostream>
  #include <sstream>
  #include <stdarg.h>
-@@ -170,6 +171,17 @@
+@@ -170,6 +171,17 @@ static void init_stream()
  		// Try and write to standard location
  		// fall back to exe dir if can't create dir
  #ifdef _WIN32

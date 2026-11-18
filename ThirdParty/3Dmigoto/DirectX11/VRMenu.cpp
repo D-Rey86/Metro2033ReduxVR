@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "VRMenu.h"
+#include "VestHaptics.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -50,6 +51,9 @@ namespace {
 	bool sAppliedSeatedMode = false;
 	bool sAppliedLeftHandedMode = false;
 	std::atomic<bool> sWorldCollisionActive{true};
+	std::atomic<bool> sImmersivePickupsActive{false};
+	std::atomic<PickupMode> sWeaponAmmoMode{PickupMode::Immersive};
+	std::atomic<PickupMode> sWorldItemsMode{PickupMode::Immersive};
 	// Metro's actual internal scene canvas.  The 2560x1421 value is a
 	// viewport used by some passes; the render targets and final downsample
 	// source are 3620x2009 at the native 1.00x setting.
@@ -67,9 +71,9 @@ namespace {
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[] = { 10, 9, 7, 16, 9, 3 };
+		static const int rows[] = { 10, 14, 7, 16, 9, 3 };
 #else
-		static const int rows[] = { 10, 9, 7, 16, 6, 3 };
+		static const int rows[] = { 10, 14, 7, 16, 6, 3 };
 #endif
 		return rows[sCurrentTab];
 	}
@@ -86,7 +90,7 @@ namespace {
 				sSelectedRow == 2 || sSelectedRow == 3 ||
 				sSelectedRow == 4;
 		if (sCurrentTab == 1)
-			return sSelectedRow == 4;
+			return sSelectedRow == 4 || sSelectedRow == 12;
 #if defined(METRO_MANUAL_RELOAD)
         if(sCurrentTab==5)return false;
 #endif
@@ -141,7 +145,15 @@ namespace {
 			else if (sSelectedRow == 5) s.seatedMode = !s.seatedMode;
 			else if (sSelectedRow == 6) s.worldCollision = !s.worldCollision;
 			else if (sSelectedRow == 7) s.leftHandedMode = !s.leftHandedMode;
-			else if (sSelectedRow == 8) ResetCurrentCategory();
+			else if (sSelectedRow == 8) s.immersivePickups = !s.immersivePickups;
+			else if (sSelectedRow == 9 || sSelectedRow == 10) {
+				auto& setting = sSelectedRow == 9 ? s.weaponAmmoMode : s.worldItemsMode;
+				const int mode = static_cast<int>(setting);
+				setting = static_cast<PickupMode>((mode + (direction > 0 ? 1 : 2)) % 3);
+			}
+			else if (sSelectedRow == 11) s.vestHaptics = !s.vestHaptics;
+			else if (sSelectedRow == 12) s.vestStrength = max(0, min(100, s.vestStrength + (direction > 0 ? 5 : -5)));
+			else if (sSelectedRow == 13) ResetCurrentCategory();
 
 			break;
 		case 2:
@@ -236,6 +248,11 @@ namespace {
 		s.brightnessCorrection = true;
 		s.expandedVisibility = true;
 		s.worldCollision = true;
+		s.immersivePickups = true;
+		s.weaponAmmoMode = PickupMode::Immersive;
+		s.worldItemsMode = PickupMode::Immersive;
+		s.vestHaptics = false;
+		s.vestStrength = 100;
 		s.disableGamepadRightY = false;
         s.manualReload = true;
         s.reloadHelp = false;
@@ -314,6 +331,10 @@ void Save()
 {
 	if (!sInitialized) return;
 	sWorldCollisionActive.store(sSettings.worldCollision, std::memory_order_relaxed);
+	sImmersivePickupsActive.store(sSettings.immersivePickups, std::memory_order_relaxed);
+	sWeaponAmmoMode.store(sSettings.weaponAmmoMode, std::memory_order_relaxed);
+	sWorldItemsMode.store(sSettings.worldItemsMode, std::memory_order_relaxed);
+	VestHaptics::Configure(sSettings.vestHaptics, unsigned(sSettings.vestStrength));
 	FILE *f = NULL;
 	if (fopen_s(&f, Path(), "w") != 0 || !f) return;
 	const Settings &s = sSettings;
@@ -329,6 +350,10 @@ void Save()
 		s.swapAnalogSticks ? 1 : 0);
 	fprintf(f, "seated_mode=%d\nworld_collision=%d\n",
 		s.seatedMode ? 1 : 0, s.worldCollision ? 1 : 0);
+	fprintf(f, "immersive_pickups=%d\n", s.immersivePickups ? 1 : 0);
+	fprintf(f, "weapon_ammo_mode=%d\n", static_cast<int>(s.weaponAmmoMode));
+	fprintf(f, "world_items_mode=%d\n", static_cast<int>(s.worldItemsMode));
+	fprintf(f, "vest_haptics=%d\nvest_strength=%d\n", s.vestHaptics ? 1 : 0, s.vestStrength);
 	fprintf(f, "manual_reload=%d\n", s.manualReload ? 1 : 0);
 	fprintf(f, "reload_help=%d\n", s.reloadHelp ? 1 : 0);
     fprintf(f,"reload_pouch_x=%.4f\nreload_pouch_y=%.4f\nreload_pouch_z=%.4f\n",s.reloadPouch[0],s.reloadPouch[1],s.reloadPouch[2]);
@@ -436,6 +461,18 @@ void Initialize()
 		ReadBool(f, "swap_analog_sticks", &sSettings.swapAnalogSticks);
 		ReadBool(f, "seated_mode", &sSettings.seatedMode);
 		ReadBool(f, "world_collision", &sSettings.worldCollision);
+		ReadBool(f, "immersive_pickups", &sSettings.immersivePickups);
+		const auto readPickupMode = [&](const char* key, PickupMode& setting) {
+			int value = static_cast<int>(setting);
+			ReadInt(f, key, &value);
+			if (value >= 0 && value <= static_cast<int>(PickupMode::Both))
+				setting = static_cast<PickupMode>(value);
+		};
+		readPickupMode("weapon_ammo_mode", sSettings.weaponAmmoMode);
+		readPickupMode("world_items_mode", sSettings.worldItemsMode);
+		ReadBool(f, "vest_haptics", &sSettings.vestHaptics);
+		ReadInt(f, "vest_strength", &sSettings.vestStrength);
+		sSettings.vestStrength = max(0, min(100, sSettings.vestStrength));
 		ReadInt(f, "turning", (int *)&sSettings.turning);
 		ReadInt(f, "snap_angle", &sSettings.snapAngle);
 		ReadFloat(f, "equipment_turn_degrees", &sSettings.equipmentTurnDegrees);
@@ -479,6 +516,10 @@ void Initialize()
 	sAppliedSeatedMode = sSettings.seatedMode;
 	sAppliedLeftHandedMode = sSettings.leftHandedMode;
 	sWorldCollisionActive.store(sSettings.worldCollision, std::memory_order_relaxed);
+	sImmersivePickupsActive.store(sSettings.immersivePickups, std::memory_order_relaxed);
+	sWeaponAmmoMode.store(sSettings.weaponAmmoMode, std::memory_order_relaxed);
+	sWorldItemsMode.store(sSettings.worldItemsMode, std::memory_order_relaxed);
+	VestHaptics::Configure(sSettings.vestHaptics, unsigned(sSettings.vestStrength));
 	LogInfo("VR visibility: startup expanded mode latched=%d\n",
 		sAppliedExpandedVisibility ? 1 : 0);
 	if (retiredGamepadModeWasSaved) {
@@ -507,12 +548,23 @@ bool LeftHandedActive() { Initialize(); return sAppliedLeftHandedMode; }
 bool LeftHandedChangePending() { return GetSettings().leftHandedMode != LeftHandedActive(); }
 bool SeatedModeChangePending() { return GetSettings().seatedMode != SeatedModeActive(); }
 bool WorldCollisionActive() { Initialize(); return sWorldCollisionActive.load(std::memory_order_relaxed); }
+bool ImmersivePickupsActive() { Initialize(); return sImmersivePickupsActive.load(std::memory_order_relaxed); }
 Settings &MutableSettings() { Initialize(); return sSettings; }
 float ResolutionScale() { Initialize(); return sAppliedResolutionScale; }
 bool ExpandedVisibilityActive()
 {
 	Initialize();
 	return sAppliedExpandedVisibility;
+}
+
+PickupMode ActiveWeaponAmmoMode()
+{
+	return sWeaponAmmoMode.load(std::memory_order_relaxed);
+}
+
+PickupMode ActiveWorldItemsMode()
+{
+	return sWorldItemsMode.load(std::memory_order_relaxed);
 }
 bool ManualReloadActive()
 {
@@ -715,6 +767,11 @@ void ResetCurrentCategory()
 		sSettings.swapAnalogSticks = defaults.swapAnalogSticks;
 		sSettings.seatedMode = defaults.seatedMode;
 		sSettings.worldCollision = defaults.worldCollision;
+		sSettings.immersivePickups = defaults.immersivePickups;
+			sSettings.weaponAmmoMode = defaults.weaponAmmoMode;
+		sSettings.worldItemsMode = defaults.worldItemsMode;
+		sSettings.vestHaptics = defaults.vestHaptics;
+		sSettings.vestStrength = defaults.vestStrength;
 		sSettings.turning = defaults.turning;
 		sSettings.snapAngle = defaults.snapAngle;
 		break;

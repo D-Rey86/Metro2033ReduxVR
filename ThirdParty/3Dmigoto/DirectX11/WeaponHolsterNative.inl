@@ -122,13 +122,13 @@ static void DispatchWeaponHolster(){
     __try {DispatchWeaponHolsterLocked();}
     __finally {InterlockedExchange(&sWeaponHolsterBusy,0);}
 }
-static void UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
+static bool UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
     InstallWeaponHolsterNative();
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     if(MountedTurretKeepsHolster()){
         InterlockedExchange(&sWeaponHolsterTick,LONG(GetTickCount()));
         sWeaponShoulderPress.Update(false,true,~0u,0,grip,{},{});
-        sWeaponShoulderFeedback.Update(false,0);return;
+        sWeaponShoulderFeedback.Update(false,0);return false;
     }
 #endif
     EquipmentSnapshot pose={};void* player=NULL;WeaponNativeSnapshot native={};
@@ -136,7 +136,7 @@ static void UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
         &&!ScriptedHandPerformanceActive()
         &&ResolveMetroPlayer(&player)&&ReadWeaponNative(player,&native);
     if(!context){ResetWeaponHolster();sWeaponShoulderPress.Update(false,true,~0u,0,grip,{},{});
-        sWeaponShoulderFeedback.Update(false,0);return;}
+        sWeaponShoulderFeedback.Update(false,0);return false;}
     if(native.equipment!=InterlockedCompareExchangePointer(&sWeaponHolsterEquipment,NULL,NULL)){
         ResetWeaponHolster();InterlockedExchangePointer(&sWeaponHolsterEquipment,native.equipment);
     }
@@ -158,7 +158,9 @@ static void UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
     // Evaluate the same measured shoulder volume on the dominant side.
     if(VRMenu::LeftHandedActive())p.x=-p.x;
     const bool unavailable=blocked||!native.quiet||!sWeaponEquipmentCommit||IsPauseMenuExpected()||IsJournalPresented();
-    if(sWeaponShoulderPress.Update(poseValid,unavailable,sHealingInputRightIndex,pose.body.epoch,grip,p,{}))
+    const bool pressed = sWeaponShoulderPress.Update(
+        poseValid,unavailable,sHealingInputRightIndex,pose.body.epoch,grip,p,{});
+    if(pressed)
         InterlockedCompareExchange(&sWeaponHolsterPending,1,0);
     const bool feedbackReady=sVRSystem&&poseValid&&!unavailable
         &&sHealingInputRightIndex<vr::k_unMaxTrackedDeviceCount
@@ -169,10 +171,11 @@ static void UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
             native.kind,native.state,native.pendingKind,native.pendingState);
     if(sWeaponShoulderFeedback.Update(feedbackReady,now))
         sVRSystem->TriggerHapticPulse(sHealingInputRightIndex,0,1800);
+    return pressed;
 }
-static void UpdateWeaponShoulder(bool haveRight,bool grip,bool blocked){
-    if(InterlockedCompareExchange(&sWeaponHolsterBusy,1,0))return;
-    __try {UpdateWeaponShoulderLocked(haveRight,grip,blocked);}
+static bool UpdateWeaponShoulder(bool haveRight,bool grip,bool blocked){
+    if(InterlockedCompareExchange(&sWeaponHolsterBusy,1,0))return false;
+    __try {return UpdateWeaponShoulderLocked(haveRight,grip,blocked);}
     __finally {InterlockedExchange(&sWeaponHolsterBusy,0);}
 }
 #if defined(METRO_SHARED_BODY_GRAB)

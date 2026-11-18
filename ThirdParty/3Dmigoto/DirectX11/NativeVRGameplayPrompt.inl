@@ -7,27 +7,30 @@ static int __fastcall ResolveVRGameplayPrompt(const wchar_t** text, const wchar_
     wchar_t* expansion, unsigned* style, unsigned* spaces) {
     const wchar_t* start = *text;
     const int original = sNativePromptResolver(text, next, expansion, style, spaces);
-    if (original <= 0 || *start != L'<' || !sVRSystem || !IsGameplayModeActive()) return original;
+    if (original <= 0 || *start != L'<' || !sVRSystem || IsNativeMenuInputActive()) return original;
     const auto& settings = VRMenu::GetSettings();
     if (settings.gamepadMode) return original;
 
     const auto extent = *next - start;
     if (extent < 3 || extent > 34 || start[extent - 1] != L'>') return original;
+    const wchar_t* token = start + 1;
+    const auto size = static_cast<std::size_t>(extent - 2);
+#if defined(METRO_VR_GAMEPLAY_PROMPTS)
     VRGameplayPrompt::Controls controls;
     controls.leftDominant = VRMenu::LeftHandedActive();
     controls.swapSticks = settings.swapAnalogSticks;
     controls.support = sPromptControllerStyles[0].load(std::memory_order_relaxed);
     controls.weapon = sPromptControllerStyles[1].load(std::memory_order_relaxed);
-    if (VRGameplayPrompt::Token(start + 1, extent - 2, "xpad_left_thumb")) {
+    if (VRGameplayPrompt::Token(token, size, "xpad_left_thumb")) {
 #if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
         controls.trolley = MountedTurretTrolleyControlsActive();
 #endif
         controls.weaponWheel = IsWeaponInventoryHeld();
     }
-#if defined(METRO_MANUAL_RELOAD)
-    controls.manualReload = VRMenu::ManualReloadActive();
+    const wchar_t* label = VRGameplayPrompt::Label(token, size, controls);
+#else
+    const wchar_t* label = VRGameplayPrompt::GripLabel(token, size);
 #endif
-    const wchar_t* label = VRGameplayPrompt::Label(start + 1, extent - 2, controls);
     if (!label) return original;
     std::memcpy(expansion, label, (std::wcslen(label) + 1) * sizeof(wchar_t));
     return 0x112; // Native literal text, also used by timer and localized action expansions.

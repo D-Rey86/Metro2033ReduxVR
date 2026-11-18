@@ -1,7 +1,7 @@
 # Tester notes
 
 This build has extensive automated and headset validation on its development
-machine, but compatibility across hardware and clean Steam profiles remains the
+machine, but compatibility across hardware and clean Steam and GOG profiles remains the
 purpose of this package.
 
 Please exercise at least the following:
@@ -34,11 +34,10 @@ this is a troubleshooting baseline, not a claimed performance fix.
 
 Known limitations:
 
-- Only the Steam 1.0.0.3 executable hash listed in the package manifest is
-  supported. The Epic Games Store version has been tested and does not work
-  with this build; the installer rejects it.
-- The production runtime is OpenVR/SteamVR; the experimental OpenXR path is not
-  the supported configuration.
+- Use a Steam or GOG Legacy executable whose hash matches the package manifest.
+  The installer rejects Next-Gen and the tested Epic Games Store version.
+- Compare OpenXR and SteamVR with the same build and checkpoint when reporting
+  a runtime-specific issue.
 - The intro video and some non-gameplay screens have historically needed
   additional stereo work.
 - A genuinely open journal using an unknown book mesh variant may fall back to

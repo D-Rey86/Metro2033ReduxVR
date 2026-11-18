@@ -18,7 +18,6 @@ struct Controls {
     bool swapSticks = false;
     bool trolley = false;
     bool weaponWheel = false;
-    bool manualReload = false;
 };
 
 inline const wchar_t* Face(Controller controller, bool left, bool secondary) {
@@ -41,6 +40,12 @@ inline bool Token(const wchar_t* text, std::size_t size, const char* expected) {
     return expected[size] == '\0';
 }
 
+inline const wchar_t* GripLabel(const wchar_t* text, std::size_t size) {
+    if (Token(text, size, "use") || Token(text, size, "xpad_x"))
+        return L"[Grip]";
+    return nullptr;
+}
+
 // Use the action token, since the same stock icon can represent different
 // interactions. Leave unqualified and physical equipment actions to Metro.
 inline const wchar_t* Label(const wchar_t* text, std::size_t size, const Controls& controls) {
@@ -49,7 +54,9 @@ inline const wchar_t* Label(const wchar_t* text, std::size_t size, const Control
     const bool supportLeft = !weaponLeft;
     const bool moveLeft = !controls.swapSticks;
 
-    if (is("use") || is("xpad_x") || (!controls.manualReload && is("wpn_reload")))
+    if (const auto* grip = GripLabel(text, size))
+        return grip;
+    if (is("wpn_reload"))
         return Face(controls.support, supportLeft, false);
     if (is("jump") || is("menu_ok") || is("xpad_a"))
         return Face(controls.weapon, weaponLeft, false);

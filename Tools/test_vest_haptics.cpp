@@ -1,0 +1,174 @@
+#include "../ThirdParty/3Dmigoto/DirectX11/VestHaptics.h"
+#include <cassert>
+#include <limits>
+
+int main()
+{
+    using namespace VestHaptics;
+    assert(Locate(0, 1, 7, 3) == Panel::Front);
+    assert(Locate(0, -1, 7, 3) == Panel::Back);
+    assert(Locate(1, 0, -3, 7) == Panel::Back);
+    assert(Locate(0, 0, 1, -1) == Panel::Unknown);
+    assert(Locate(0, 1, 0, 0) == Panel::Unknown);
+    assert(Locate(0, 1, std::numeric_limits<float>::infinity(), 1) == Panel::Unknown);
+
+    assert(LocateDirection(0, 1, 0, 4) == Direction::Front);
+    assert(LocateDirection(0, 1, -4, 4) == Direction::FrontLeft);
+    assert(LocateDirection(0, 1, 4, 4) == Direction::FrontRight);
+    assert(LocateDirection(0, 1, 0, -4) == Direction::Back);
+    assert(LocateDirection(0, 1, -4, -4) == Direction::BackLeft);
+    assert(LocateDirection(0, 1, 4, -4) == Direction::BackRight);
+    assert(LocateDirection(0, 1, -4, 0) == Direction::Left);
+    assert(LocateDirection(0, 1, 4, 0) == Direction::Right);
+    assert(LocateDirection(1, 0, 0, 4) == Direction::Left);
+    assert(LocateDirection(0, 0, 0, 0) == Direction::Unknown);
+    assert(LocateDirection(0, 1, std::numeric_limits<float>::quiet_NaN(), 1) == Direction::Unknown);
+
+    const auto pistol = Incoming(WeaponHit(0xa7a460), Direction::Front, 0);
+    const auto automatic = Incoming(WeaponHit(0xa41b90), Direction::Front, 0);
+    const auto rifle = Incoming(WeaponHit(0xa454a0), Direction::Back, 0);
+    const auto shotgun = Incoming(WeaponHit(0xa72fe0), Direction::Front, 0);
+    const auto mounted = Incoming(WeaponHit(0xa1cfa0), Direction::Back, 0);
+    const auto generic = Incoming(WeaponHit(0), Direction::Back, 0);
+    assert(pistol.front == (1u << 5) && !pistol.back && pistol.duration > automatic.duration);
+    assert(!rifle.front && rifle.back == pistol.front && rifle.intensity > pistol.intensity);
+    assert(shotgun.front == (Chest | (1u << 14)) && shotgun.duration > rifle.duration);
+    assert(mounted.back == (Chest | Lower) && mounted.intensity > rifle.intensity);
+    assert(generic.back == Chest && generic.intensity < pistol.intensity && !generic.front);
+    assert(!Incoming(Hit::Rifle, Direction::Unknown, 0).duration);
+    const auto leftShot = Incoming(Hit::Rifle, Direction::Left, 0);
+    const auto rightShot = Incoming(Hit::Rifle, Direction::Right, 0);
+    const auto backRightSpread = Incoming(Hit::Shotgun, Direction::BackRight, 0);
+    assert(leftShot.front == (1u << 4) && leftShot.front == leftShot.back);
+    assert(rightShot.front == (1u << 7) && rightShot.front == rightShot.back);
+    assert(!backRightSpread.front && backRightSpread.back == ((12u << 4) | (12u << 8) | (1u << 14)));
+
+    const auto blast = Explosion(2.f, Direction::Front);
+    assert(blast.front == AllMotors && blast.back == AllMotors);
+    assert(blast.intensity > mounted.intensity && blast.duration > shotgun.duration);
+    const auto midBlast = Explosion(7.f, Direction::BackLeft);
+    const auto farBlast = Explosion(12.f, Direction::FrontRight);
+    assert(!midBlast.front && midBlast.back == ((3u << 8) | (3u << 12)));
+    assert(!farBlast.back && farBlast.front == midBlast.back << 2);
+    assert(farBlast.intensity < midBlast.intensity && midBlast.intensity < blast.intensity);
+    assert(farBlast.duration < midBlast.duration && midBlast.duration < blast.duration);
+    assert(!Explosion(15.f, Direction::Front).duration);
+    assert(!Explosion(-1.f, Direction::Unknown).duration);
+    const auto nearPass = NearMiss(.25f, Direction::Left);
+    const auto farPass = NearMiss(3.f, Direction::BackRight);
+    assert(nearPass.front == (1u << 4) && nearPass.back == nearPass.front);
+    assert(!farPass.front && farPass.back == (1u << 7));
+    assert(nearPass.channel == Channel::NearMiss && nearPass.intensity > farPass.intensity);
+    assert(!NearMiss(4.f, Direction::Front).duration);
+    AnomalySweep sweep;
+    const auto sweepStart = sweep.Tick(true, 1500);
+    assert(sweepStart.front == ((1u << 4) | (1u << 8)) && sweepStart.back == sweepStart.front);
+    assert(sweepStart.channel == Channel::Anomaly && sweep.Active());
+    assert(!sweep.Tick(true, 1589).duration);
+    const auto sweepMiddle = sweep.Tick(true, 1590);
+    assert(sweepMiddle.front == Chest && sweepMiddle.intensity > sweepStart.intensity);
+    const auto sweepEnd = sweep.Tick(true, 1680);
+    assert(sweepEnd.front == (sweepStart.front << 3) && sweepEnd.intensity < sweepMiddle.intensity);
+    assert(!sweep.Tick(true, 2150).duration);
+    assert(!sweep.Tick(false, 2200).duration && !sweep.Active());
+    assert(sweep.Tick(true, 2210).front == sweepStart.front);
+    const auto recoil = Recoil(3000, 36);
+    assert(recoil.front == 15 && !recoil.back && recoil.duration == 56);
+    assert(!Recoil(3000, 0).duration);
+
+    assert(NonGunfireKind(NativeHit::Wound) == Damage::Contact);
+    assert(NonGunfireKind(NativeHit::Burn) == Damage::Burn);
+    assert(NonGunfireKind(NativeHit::Suffocation) == Damage::Suffocation);
+    assert(NonGunfireKind(NativeHit::Radiation) == Damage::Radiation);
+    assert(NonGunfireKind(NativeHit::Trap) == Damage::Other);
+    constexpr unsigned otherRoutes[] = {2, 4, 5, 6, 13};
+    for (unsigned handledElsewhere : otherRoutes)
+        assert(NonGunfireKind(static_cast<NativeHit>(handledElsewhere)) == Damage::None);
+    const auto contact = NonGunfire(Damage::Contact, Panel::Back, .2f);
+    const auto burn = NonGunfire(Damage::Burn, Panel::Unknown, .04f);
+    const auto choke = NonGunfire(Damage::Suffocation, Panel::Unknown, .04f);
+    const auto radiation = NonGunfire(Damage::Radiation, Panel::Unknown, .05f);
+    assert(!contact.front && contact.back == (Chest | Lower) && contact.intensity == 72);
+    assert(burn.front && burn.back && burn.duration < contact.duration);
+    assert(choke.front && !choke.back && choke.duration > contact.duration);
+    assert(radiation.front == ((1u << 13) | (1u << 14)) && !radiation.back);
+    assert(radiation.channel == Channel::World && radiation.duration < choke.duration);
+    assert(!NonGunfire(Damage::Contact, Panel::Front, 0.f).duration);
+
+    const auto jeep = VehiclePass(Direction::Left);
+    const auto shove = Shove(Panel::Back);
+    const auto knockdown = Knockdown();
+    const auto rollover = VehicleCrash();
+    assert(jeep.front == jeep.back && jeep.front == ((1u << 4) | (1u << 8) | (1u << 12)));
+    assert(VehiclePass(Direction::Unknown).duration == jeep.duration);
+    assert(!shove.front && shove.back == (Chest | Lower));
+    assert(knockdown.front == Lower && knockdown.back == (Chest | Lower));
+    assert(rollover.front == AllMotors && rollover.back == AllMotors);
+    assert(shove.intensity > jeep.intensity && knockdown.intensity > shove.intensity);
+    assert(rollover.intensity > knockdown.intensity && rollover.duration > knockdown.duration);
+    HordeRumble horde;
+    const auto lightStomp = horde.Tick(true, 1000);
+    assert(lightStomp.front == Lower && lightStomp.back == Lower);
+    assert(lightStomp.channel == Channel::Horde && lightStomp.intensity < jeep.intensity);
+    assert(!horde.Tick(true, 1284).duration);
+    assert(horde.Tick(true, 1285).intensity > lightStomp.intensity);
+    assert(!horde.Tick(true, 1694).duration);
+    assert(!horde.Tick(false, 1695).duration);
+    assert(horde.Tick(true, 1696).intensity == lightStomp.intensity);
+
+    int handcar = 0, trolley = 0;
+    RailRide ride;
+    assert(!ride.Tick({&handcar, 1000, 0, 0, 0}).duration);
+    const auto start = ride.Tick({&handcar, 1100, .5f, 0, 0});
+    assert(start.front == Lower && start.back == Lower && start.channel == Channel::RailRide);
+    assert(start.intensity < jeep.intensity && start.duration == 70);
+    assert(!ride.Tick({&handcar, 1100, .5f, 0, 0}).duration);
+    assert(!ride.Tick({&handcar, 1300, 1.5f, 0, 0}).duration);
+    const auto clack = ride.Tick({&handcar, 1500, 2.5f, 0, 0});
+    assert(clack.intensity == start.intensity + 5 && clack.duration == 95);
+    assert(!ride.Tick({&handcar, 1600, 2.5f, 0, 0}).duration);
+    assert(!ride.Tick({&handcar, 1700, 102.5f, 0, 0}).duration);
+    assert(!ride.Tick({&handcar, 2200, 107.5f, 0, 0}).duration);
+    assert(!ride.Tick({&trolley, 2300, 0, 0, 0}).duration);
+    const auto fastClack = ride.Tick({&trolley, 2400, 1.6f, 0, 0});
+    assert(fastClack.intensity > start.intensity && fastClack.duration == start.duration);
+    assert(ride.Tick({&trolley, 2640, 5.44f, 0, 0}).duration == 95);
+    assert(!ride.Tick({}).duration);
+    assert(!ride.Tick({&trolley, 2700, 6.4f, 0, 0}).duration);
+    ride.Reset();
+    assert(!ride.Tick({&trolley, 2750, 7.2f, 0, 0}).duration);
+
+    AuthoredSingleMotor motors;
+    assert(!motors.Tick(false, 0, .6f, 1000).duration);
+    assert(!motors.Tick(true, .10f, 0, 1005).duration);
+    const auto accent = motors.Tick(true, 0, .6f, 1020);
+    assert(accent.front == Lower && accent.back == Lower && accent.channel == Channel::World);
+    assert(accent.intensity == 45 && accent.duration == 190);
+    assert(!motors.Tick(true, 0, .6f, 1050).duration);
+    assert(!motors.Tick(true, 0, 0, 1150).duration);
+    assert(!motors.Tick(true, .6f, .6f, 1200).duration);
+    assert(!motors.Tick(true, .6f, 0, 1210).duration);
+    assert(!motors.Tick(true, 0, 0, 1240).duration);
+    assert(motors.Tick(true, .5f, 0, 1300).duration == 175);
+    assert(!motors.Tick(false, 0, 0, 1310).duration);
+    assert(motors.Tick(true, 0, .5f, 1320).intensity == 42);
+
+    Heartbeat heart;
+    assert(!heart.Tick(.251f, 1000).duration);
+    const auto first = heart.Tick(.25f, 1050);
+    assert(first.front == Heart && !first.back && first.intensity == 45 && first.duration == 80);
+    assert(first.channel == Channel::Heartbeat);
+    assert(!heart.Tick(.25f, 1169).duration);
+    const auto second = heart.Tick(.25f, 1170);
+    assert(second.front == first.front && second.intensity == 30 && second.duration == 60);
+    assert(!heart.Tick(.25f, 1549).duration);
+    assert(heart.Tick(.25f, 1550).intensity == first.intensity);
+    assert(!heart.Tick(.5f, 1700).duration);
+    assert(heart.Tick(.1f, 1720).intensity == first.intensity);
+    assert(!heart.Tick(.1f, 1980).duration);
+    assert(!heart.Tick(0.f, 2000).duration);
+    assert(!heart.Tick(std::numeric_limits<float>::quiet_NaN(), 2010).duration);
+    assert(heart.Tick(.2f, 2020).intensity == first.intensity);
+    heart.Reset();
+    assert(heart.Tick(.2f, 2140).intensity == first.intensity);
+}

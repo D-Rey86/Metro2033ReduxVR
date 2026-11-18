@@ -7,7 +7,8 @@ unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity){
     for(unsigned id=0;id<EquipmentGrab::Count;++id){
         if(id==EquipmentLayout::AmmoPouch){
 #if defined(METRO_MANUAL_RELOAD)
-            if(!VRMenu::ManualReloadActive()||!InterlockedCompareExchange(&sReloadPouchVisualReady,0,0))continue;
+            if(!ManualReloadShoulder::UseWaistPouch||!VRMenu::ManualReloadActive()
+                ||!InterlockedCompareExchange(&sReloadPouchVisualReady,0,0))continue;
 #else
             continue;
 #endif

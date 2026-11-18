@@ -17,17 +17,17 @@ int main() {
     Controls c;
     c.support = FromRenderModel("oculus_quest2_controller_left");
     c.weapon = FromRenderModel("oculus_quest2_controller_right");
-    Expect(L"USE", c, L"[L X]");
+    Expect(L"USE", c, L"[Grip]");
+    Expect(L"xpad_x", c, L"[Grip]");
     Expect(L"xpad_a", c, L"[R A]");
     Expect(L"wpn_fire", c, L"[R Trigger]");
     Expect(L"popup_weapons", c, L"[L Y]");
     Expect(L"map", c, L"[L Trigger + L Stick Click]");
     Expect(L"wpn_reload", c, L"[L X]");
-    c.manualReload = true;
-    Expect(L"wpn_reload", c, nullptr);
 
     c.leftDominant = true;
-    Expect(L"use", c, L"[R A]");
+    Expect(L"use", c, L"[Grip]");
+    Expect(L"wpn_reload", c, L"[R A]");
     Expect(L"jump", c, L"[L X]");
     Expect(L"wpn_fire", c, L"[L Trigger]");
     Expect(L"sprint", c, L"[R Stick Click]");
@@ -44,7 +44,7 @@ int main() {
     c.weapon = FromRenderModel("valve_controller_knu_1_0_left");
     Expect(L"xpad_a", c, L"[L A]");
     c.support = FromRenderModel("unclassified_model");
-    Expect(L"use", c, L"[R Primary]");
+    Expect(L"use", c, L"[Grip]");
     Expect(L"use_item", c, nullptr);
     Expect(L"money", c, nullptr);
     Expect(L"br", c, nullptr);
