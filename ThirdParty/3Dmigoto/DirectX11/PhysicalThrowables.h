@@ -7,7 +7,7 @@
 // availability and launch acknowledgements; this never writes inventory.
 namespace PhysicalThrowables {
 enum class Item : unsigned { Knife, Grenade, Sticky, Incendiary, Count };
-enum class Action { None, Acquire, Arm, Return, Release, Cancel };
+enum class Action { None, Acquire, Arm, Return, Release, Cancel, Transfer };
 enum class Acknowledgement { None, Launched, Rejected };
 struct Vector { float x=0,y=0,z=0; };
 inline bool Finite(Vector p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);}
@@ -60,7 +60,7 @@ public:
 };
 
 struct Hand {
-    bool valid=false,free=false,grip=false,trigger=false,ignition=false;
+    bool valid=false,free=false,grip=false,trigger=false,ignition=false,transferContact=false;
     int contact=-1;
     float itemPose[12]={};
     Vector velocity,angular;
@@ -120,6 +120,10 @@ public:
     bool Armed()const{return armed_;}
     bool Pending()const{return pending_;}
     bool WantsPickup(unsigned hand,bool grip)const{return owner_<0&&grip&&!previousGrip_[hand];}
+    bool WantsTransfer(unsigned hand,bool grip)const{
+        return owner_>=0&&owner_!=int(hand)&&!pending_&&(item_==int(Item::Knife)||!armed_)
+            &&grip&&!previousGrip_[hand];
+    }
     bool GetRelease(Release& out)const{if(!pending_)return false;out=release_;return true;}
     unsigned DisplayCount(unsigned item,unsigned actual,bool nativeConsumed=false)const{
         const bool reserved=item_==int(item)&&!nativeConsumed;
@@ -151,6 +155,13 @@ public:
             // A dispatched native transaction is owned by its adapter until acknowledgement.
             if(pending_)return event;
             if(!hand.valid||!hand.free){Clear();return {Action::Cancel,h,event.item};}
+            const unsigned recipient=1-h;
+            const auto& other=c.hands[recipient];
+            if((item_==int(Item::Knife)||!armed_)&&gripEdge[recipient]&&!deviceChanged[recipient]
+                &&other.valid&&other.free&&other.transferContact){
+                owner_=int(recipient);triggerReady_=!other.trigger;
+                return {Action::Transfer,recipient,event.item};
+            }
             if(!hand.trigger)triggerReady_=true;
             if(item_!=int(Item::Knife)&&!armed_&&((triggerReady_&&triggerEdge[h])||(hand.grip&&hand.ignition))){
                 armed_=true;if(hand.grip)return {Action::Arm,h,event.item};

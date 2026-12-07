@@ -1,15 +1,55 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/WeaponHolster.h"
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 using namespace WeaponHolster;
 int main(){
+    {
+        const auto twoLongGuns=PlaceWeapons({0b011,0});
+        assert(twoLongGuns[Mount::Shoulder]==0&&twoLongGuns[Mount::CrossBodyShoulder]==1);
+        assert(twoLongGuns[Mount::Hip]==NoWeapon&&twoLongGuns[Mount::Backpack]==NoWeapon);
+        const auto survivalWithRevolver=PlaceWeapons({0b011,0b001});
+        assert(survivalWithRevolver[Mount::Shoulder]==1&&survivalWithRevolver[Mount::Hip]==0);
+        assert(survivalWithRevolver[Mount::CrossBodyShoulder]==NoWeapon);
+        const auto spartanWithRevolver=PlaceWeapons({0b111,0b010});
+        assert(spartanWithRevolver[Mount::Shoulder]==0&&spartanWithRevolver[Mount::CrossBodyShoulder]==2);
+        assert(spartanWithRevolver[Mount::Hip]==1&&spartanWithRevolver[Mount::Backpack]==NoWeapon);
+        const auto threeLongGuns=PlaceWeapons({0b111,0});
+        assert(threeLongGuns[Mount::Shoulder]==0&&threeLongGuns[Mount::CrossBodyShoulder]==1);
+        assert(threeLongGuns[Mount::Backpack]==2&&threeLongGuns[Mount::Hip]==NoWeapon);
+        for(const auto mount:{Mount::Shoulder,Mount::CrossBodyShoulder,Mount::Hip}){
+            const auto centre=BodyGrip(mount);
+            assert(AtBodyMount(mount,centre));
+            for(const auto other:{Mount::Shoulder,Mount::CrossBodyShoulder,Mount::Hip})
+                if(mount!=other)assert(!AtBodyMount(other,centre,true));
+        }
+        assert(AtBackpackMount(BackpackGrip,BackpackGrip));
+        assert(!AtBackpackMount({},BackpackGrip,true));
+    }
+    {
+        auto layout=PlaceWeapons({0b111,0});
+        const BackpackSwap swap{0,2};
+        assert(swap.CarriedMount(layout)==Mount::Shoulder);
+        assert(swap.Apply(layout));
+        assert(layout[Mount::Shoulder]==2&&layout[Mount::CrossBodyShoulder]==1
+            &&layout[Mount::Backpack]==0&&layout[Mount::Hip]==NoWeapon);
+        assert(!swap.Apply(layout)); // A repeated completion has no effect.
+        const BackpackSwap crossSwap{1,0};
+        assert(crossSwap.Apply(layout));
+        assert(layout[Mount::Shoulder]==2&&layout[Mount::CrossBodyShoulder]==0
+            &&layout[Mount::Backpack]==1);
+        const BackpackSwap emptyHand{NoWeapon,1}, alreadyHeld{1,1};
+        assert(!emptyHand.Apply(layout)&&!alreadyHeld.Apply(layout));
+        auto withRevolver=PlaceWeapons({0b111,0b001});
+        assert(!swap.Apply(withRevolver)&&withRevolver[Mount::Hip]==0);
+    }
     Shoulder zone;Press p;
     const EquipmentBody::Point away{.2f,-.5f,.4f};
     const auto near=zone.centre;
     const EquipmentBody::Point inFront{.22f,-.20f,.065f};
     assert(zone.Contains(inFront,zone.radius)&&!DroppedWeaponShoulder(inFront));
     assert(DroppedWeaponShoulder(near)&&DroppedWeaponShoulder({-.22f,-.18f,-.08f}));
-    assert(!DroppedWeaponShoulder({0,-.18f,-.08f})&&!DroppedWeaponShoulder({.22f,.10f,-.08f}));
+    assert(!DroppedWeaponShoulder({0,-.18f,-.08f})&&!DroppedWeaponShoulder({.22f,.23f,-.08f}));
     DroppedWeaponApproach approach;
     approach.Track(true,true);assert(!approach.CanStow(true));
     approach.Track(true,false);assert(!approach.CanStow(true));
@@ -24,6 +64,34 @@ int main(){
     assert(!zone.Contains({.22f,-.37f,-.08f},zone.radius));
     assert(!zone.Contains({.22f,0,.11f},zone.radius));
     assert(zone.Contains({.22f,0,.11f},zone.releaseRadius));
+    const EquipmentBody::Point rearReach{.28f,.025f,-.275f};
+    const EquipmentBody::Point higherCrossReach{-.315f,-.01f,.19f};
+    assert(!AtBodyMount(Mount::Shoulder,rearReach)&&AtShoulderReach(Mount::Shoulder,rearReach));
+    assert(!AtBodyMount(Mount::CrossBodyShoulder,higherCrossReach)
+        &&AtShoulderReach(Mount::CrossBodyShoulder,higherCrossReach));
+    assert(!AtShoulderReach(Mount::Shoulder,{.34f,-.065f,.15f})); // Dominant backpack strap.
+    assert(!AtShoulderReach(Mount::CrossBodyShoulder,{.22f,-.07f,.13f}));
+    assert(AtShoulderReach(Mount::CrossBodyShoulder,{-.17f,-.06f,.25f}));
+    assert(!AtBodyMount(Mount::CrossBodyShoulder,{-.17f,-.06f,.25f}));
+    assert(!AtShoulderReach(Mount::CrossBodyShoulder,{-.10f,-.07f,.15f}));
+    assert(!AtShoulderReach(Mount::CrossBodyShoulder,{-.40f,-.03f,.13f})); // Outside strap.
+    assert(AtShoulderReach(Mount::CrossBodyShoulder,{-.18f,-.06f,-.12f}));
+    assert(DroppedWeaponMount({.28f,-.02f,-.26f})==Mount::Shoulder);
+    assert(DroppedWeaponMount({-.28f,-.02f,-.26f})==Mount::CrossBodyShoulder);
+    assert(DroppedWeaponMount({-.10f,-.02f,-.26f})==Mount::Count);
+    auto hip=BodyGrip(Mount::Hip);
+    hip.x+=.13f;hip.y+=.075f;
+    assert(AtBodyMount(Mount::Hip,hip)&&!AtBodyGrip(Mount::Hip,hip));
+    Press retry;
+    assert(!retry.UpdateVolume(true,false,2,1,true,true,true,true));
+    assert(!retry.UpdateVolume(true,false,2,1,false,true,true,true));
+    assert(retry.Ready(true,true)&&!retry.Ready(true));
+    assert(retry.UpdateVolume(true,false,2,1,true,true,true,true));
+    assert(!retry.UpdateVolume(true,false,2,1,true,true,true,true));
+    assert(!retry.UpdateVolume(true,false,2,1,false,true,true,true));
+    assert(retry.UpdateVolume(true,false,2,1,true,true,true,true));
+    assert(!retry.UpdateVolume(true,true,2,1,false,true,true,true));
+    assert(!retry.UpdateVolume(true,false,2,1,true,true,true,true));
     auto invalidZone=zone;invalidZone.headHeight=-.19f;assert(!invalidZone.Contains(near,zone.radius));
     auto tick=[&](bool valid,bool blocked,unsigned device,unsigned long long epoch,bool grip,EquipmentBody::Point pos){
         return p.Update(valid,blocked,device,epoch,grip,pos,zone);

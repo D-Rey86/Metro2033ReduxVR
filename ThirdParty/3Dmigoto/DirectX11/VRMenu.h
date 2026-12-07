@@ -32,8 +32,20 @@ enum class ReticleStyle {
 enum class PickupMode {
 	Immersive = 0,
 	Grip = 1,
-	Both = 2,
 };
+
+constexpr PickupMode ReadPickupModeValue(int value, PickupMode fallback)
+{
+	switch (value) {
+	case 0:
+	case 2: // Older settings used 2 for Both.
+		return PickupMode::Immersive;
+	case 1:
+		return PickupMode::Grip;
+	default:
+		return fallback;
+	}
+}
 
 struct Settings {
 	RenderMode renderMode;
@@ -46,10 +58,10 @@ struct Settings {
 	bool brightnessCorrection;
 	bool expandedVisibility;
 	bool gamepadMode;
+	bool gamepadModeNextLaunch;
 	bool manualReload;
 	bool reloadHelp;
     float reloadPouch[3];
-	bool disableGamepadRightY;
 	bool scopeForcedADS;
 	float scopeSensitivityMeters;
 	bool leftHandedMode;
@@ -74,6 +86,7 @@ struct Settings {
 	int vestStrength;
 	ReticleStyle reticleStyle;
 	VRSceneAA::Mode customAA;
+	int seenTutorials;
 };
 
 void Initialize();
@@ -92,6 +105,7 @@ bool ManualReloadActive();
 bool ManualReloadChangePending();
 bool SeatedModeActive();
 bool SeatedModeChangePending();
+bool GamepadModeChangePending();
 bool LeftHandedActive();
 bool LeftHandedChangePending();
 bool WorldCollisionActive();
@@ -108,6 +122,7 @@ bool ResolutionChangePending();
 void ResetDefaults();
 void ResetCurrentCategory();
 void Save();
+void MarkTutorialSeen(unsigned bit);
 
 // Metro may select an NVIDIA DSR/DLDSR fullscreen mode when its Video menu is
 // opened even if the user changes nothing. Keep the VR presentation surface at
@@ -146,15 +161,42 @@ bool IsSceneResolution(unsigned width, unsigned height);
 bool ScaleRenderResolution(unsigned baseWidth, unsigned baseHeight,
 	unsigned *scaledWidth, unsigned *scaledHeight);
 bool CalculateResolutionForScale(float scale, unsigned *width, unsigned *height);
+float ReferenceSceneAspect();
 
-// L3+R3 toggles the menu only after a one-second hold, preventing accidental
-// openings from quick simultaneous stick clicks.
-	void UpdateToggleInput(bool leftStickClick, bool rightStickClick,
-		bool leftGrip, bool rightGrip);
-	void UpdateTabNavigation(bool previous, bool next);
+// Installs without the native Options row retain the one-second stick chord.
+void UpdateToggleInput(bool leftStickClick, bool rightStickClick,
+	bool leftGrip, bool rightGrip);
+void UpdateTabNavigation(bool previous, bool next);
 bool IsOpen();
+bool PracticePanelOpen();
+void OpenPracticePanel();
+struct PracticePanelCell {
+    const char* label;
+    const char* category;
+    bool fitted;
+};
+int PracticePanelSelection();
+bool PracticePanelShowsAttachments();
+PracticePanelCell PracticePanelEntry(int cell);
+bool OwnsConfirm();
+void OpenFromNativeOptions();
+bool ActivateNativeOption(const char *command);
+bool AdjustNativeOption(const char *label, int direction);
+bool CopyNativeOptionValue(const char *label, char (&value)[64], const char **restartNotice = nullptr);
+bool ScrollNativeOption(const char* label,int direction);
+const char* NativeScrollOptionTitle(const char* label);
+void EnableNativeOptionsEntry();
+bool OpenedFromNativeOptions();
+bool OwnsNativeOptionsCancel();
+bool CalibrationPreviewReady();
+bool UICalibrationPreviewActive();
+bool CalibrationTransitionActive();
+bool CalibrationBackInput(bool& down);
+unsigned CalibrationPreviewRevision();
+void CalibrationPreviewText(const char*& title, const char*& instruction, char (&value)[64]);
 void SetOpen(bool open);
 int CurrentTab();
+int TabCount();
 int SelectedRow();
 void UpdateNavigation(float leftX, float leftY, float rightX,
 	bool confirm, bool cancel);

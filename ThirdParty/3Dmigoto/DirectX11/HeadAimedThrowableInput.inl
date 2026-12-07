@@ -121,9 +121,26 @@ static int AvailableBodyThrowablePickup(const EquipmentSnapshot& snapshot,unsign
 static bool ThrowableWinsSyringeContact(const EquipmentSnapshot& snapshot,unsigned hand,int syringe){
     if(syringe<0)return false;
     float throwableDistance;
-    if(AvailableBodyThrowablePickup(snapshot,hand,&throwableDistance)<0)return false;
+    const int throwable=AvailableBodyThrowablePickup(snapshot,hand,&throwableDistance);
+    if(throwable<0)return false;
     float item[12],relative[12];EquipmentBody::Point half;const float scale=TrackingWorldScale();
     if(!EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(unsigned(syringe)),item))return false;
+    // On the Depot trolley the padded throwable contact can reach across the
+    // row of syringes. Compare the actual grip with both visible items before
+    // using the rendered palm to settle an ambiguous grab.
+    const float* grip=hand?snapshot.right:snapshot.left;
+    auto containsGrip=[&](unsigned id,const float mount[12]){
+        float inverse[12],local[12];
+        if(!NativeVisualReplay::MountInverse(mount,inverse))return false;
+        NativeVisualReplay::MountMultiply(inverse,grip,local);
+        for(unsigned axis=0;axis<3;++axis)local[4*axis+3]*=scale;
+        return GripCentreInsideItem(id,local,scale);
+    };
+    if(containsGrip(EquipmentLayout::Syringes,item)){
+        const unsigned id=EquipmentLayout::Knife+unsigned(throwable);
+        float neighbor[12];
+        if(!EquipmentMount(id,snapshot.body,EquipmentLayout::Anchor(id),neighbor)||!containsGrip(id,neighbor))return false;
+    }
     if(hand){float inverse[12],box[12];
         if(!SharedRightHandBox(snapshot,box,half)||!NativeVisualReplay::MountInverse(item,inverse))return false;
         NativeVisualReplay::MountMultiply(inverse,box,relative);for(float& v:relative)v*=scale;
@@ -136,6 +153,34 @@ static bool ThrowableWinsSyringeContact(const EquipmentSnapshot& snapshot,unsign
     }
     const float syringeDistance=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
     return throwableDistance<syringeDistance;
+}
+static bool TouchesHeldThrowable(const EquipmentSnapshot& snapshot,unsigned recipient,unsigned item,
+    const PhysicalThrowables::HandFrame (&frames)[2]){
+    using namespace NativeVisualReplay;
+    const unsigned donor=1-recipient;
+    const auto* grip=BodyThrowableHeldGeometry::ReferenceFromItem(donor,item);
+    if(!grip)return false;
+    float reference[12],held[12],inverse[12],box[12],relative[12];
+    MountMultiply(frames[donor].trackingFromModel,frames[donor].modelFromReference,reference);
+    MountMultiply(reference,grip,held);
+    if(!MountInverse(held,inverse))return false;
+    EquipmentBody::Point half;
+    if(recipient){
+        if(!SharedRightHandBox(snapshot,box,half))return false;
+        // This contact box uses metres, whereas its measured extents use game units.
+        const float scale=TrackingWorldScale();
+        if(!std::isfinite(scale)||scale<=0.f)return false;
+        for(unsigned r=0;r<3;++r)for(unsigned axis=0;axis<3;++axis)box[r*4+axis]/=scale;
+    }else{
+        HandContactDescriptor contact;
+        AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
+        if(!contact.valid||snapshot.frame-contact.frame>1||contact.epoch!=snapshot.body.epoch
+            ||contact.recenter!=snapshot.recenter||contact.device!=sChargerInputLeftIndex)return false;
+        MountMultiply(frames[recipient].trackingFromModel,ChargerHandleGrab::ModelFromContactBox(contact.prologue),box);
+        half=ChargerHandleGrab::ContactHalfSize(contact.prologue);
+    }
+    MountMultiply(inverse,box,relative);
+    return BodyThrowableGrab::Hit(item,relative,half);
 }
 static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,bool rightBusy,bool haveLeft,bool haveRight,
     bool leftTrigger=false,bool rightTrigger=false){
@@ -160,11 +205,11 @@ static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,
     BodyThrowableDisplay::Stock stock;if(c.enabled)stock=ThrowableStockForFrame(snapshot.frame,player);
     c.known=stock.known;memcpy(c.counts,stock.counts,sizeof(c.counts));
     PhysicalNativeRequest releaseRequest;
-    PhysicalThrowables::HandFrame fuseHand;bool haveFuseHand=false;
+    HandFrame frames[2];
+    const int owner=sHeadAimedThrowInteraction.Owner();
     for(unsigned h=0;h<2;++h){
-        auto& hand=c.hands[h];PhysicalThrowables::HandFrame frame;
+        auto& hand=c.hands[h];auto& frame=frames[h];
         hand.valid=c.enabled&&haveInput[h]&&GetPhysicalThrowableHand(h!=0,&frame)&&frame.referenceValid;
-        if(hand.valid&&sHeadAimedThrowInteraction.Owner()==int(h)){fuseHand=frame;haveFuseHand=true;}
         hand.free=hand.valid&&!busy[h]&&(!h||IsNativePrimaryEmptyForFreeHand());
         if(hand.free&&!hand.grip&&sHeadAimedThrowInteraction.Owner()==int(h)
             &&InterlockedCompareExchange(&sPhysicalNativeReady,0,0)){
@@ -182,8 +227,16 @@ static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,
         if(hand.free&&(sHeadAimedThrowInteraction.WantsPickup(h,hand.grip)
             ||(sHeadAimedThrowInteraction.Owner()==int(h)&&!hand.grip)))hand.contact=FindThrowablePickup(snapshot,h,stock);
     }
-    if(LighterTouchesHeldFuse(c,haveFuseHand?&fuseHand:nullptr,have?snapshot.frame:G->frame_no))
-        c.hands[sHeadAimedThrowInteraction.Owner()].ignition=true;
+    if(owner>=0&&c.hands[owner].valid){
+        const unsigned recipient=1-unsigned(owner);
+        auto& other=c.hands[recipient];
+        const unsigned item=unsigned(sHeadAimedThrowInteraction.HeldItem());
+        if(other.free&&sHeadAimedThrowInteraction.WantsTransfer(recipient,other.grip)
+            &&(unsigned(InterlockedCompareExchange(&sThrowableProfilesReady[recipient],0,0))&(1u<<item)))
+            other.transferContact=TouchesHeldThrowable(snapshot,recipient,item,frames);
+        if(LighterTouchesHeldFuse(c,&frames[owner],have?snapshot.frame:G->frame_no))
+            c.hands[owner].ignition=true;
+    }
     const auto event=sHeadAimedThrowInteraction.Update(c);
 #if defined(METRO_IK_DIAGNOSTICS)
     if(event.action==Action::Cancel){
@@ -208,7 +261,8 @@ static void UpdateThrowableBodyInput(bool leftGrip,bool rightGrip,bool leftBusy,
     next.prepared=next.item>0&&!sHeadAimedThrowInteraction.Pending()&&sHeadAimedThrowInteraction.Armed();
     AcquireSRWLockExclusive(&sThrowableHoldingLock);sThrowableHolding=next;ReleaseSRWLockExclusive(&sThrowableHoldingLock);
     InterlockedExchange(&sThrowableHeldHand,next.hand);
-    NativeThrowableFuse::Tick(next,player,haveFuseHand?&fuseHand:nullptr);
-    if((event.action==Action::Acquire||event.action==Action::Arm)&&sVRSystem&&event.hand<2&&c.devices[event.hand]<vr::k_unMaxTrackedDeviceCount)
+    NativeThrowableFuse::Tick(next,player,next.hand>=0&&c.hands[next.hand].valid?&frames[next.hand]:nullptr);
+    if((event.action==Action::Acquire||event.action==Action::Arm||event.action==Action::Transfer)
+        &&sVRSystem&&event.hand<2&&c.devices[event.hand]<vr::k_unMaxTrackedDeviceCount)
         sVRSystem->TriggerHapticPulse(c.devices[event.hand],0,1000);
 }

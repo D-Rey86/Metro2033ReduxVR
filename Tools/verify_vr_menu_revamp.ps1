@@ -168,9 +168,9 @@ foreach ($required in @(
 	'sWeaponNearFace = (height < releaseHeight);',
 	'sWeaponNearFace = (height < engageHeight);',
 	'sScopeNearEye = (height < releaseHeight',
-	'scopeDistance < releaseScopeDistance',
+	'scopeDistance < releaseScopeDistance && gripInFront',
 	'sScopeNearEye = (height < engageHeight',
-	'scopeDistance < engageScopeDistance'
+	'scopeDistance < engageScopeDistance && gripInFront'
 )) {
     if (!$poseSource.Contains($required)) {
         throw "Missing Scope Sensitivity runtime behavior: $required"

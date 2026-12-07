@@ -98,9 +98,11 @@ static void NativeState(unsigned flags,bool usingGun){
     put(gun,0x4a0,flags);put(gun,0x4b3,BYTE(usingGun));
     if(usingGun){put(gun,0x4c0,&fixturePlayerRef);put(fixturePlayer,0xf78,&gunRef);put(fixturePlayer,0xf90,WORD(0xffff));}
 }
+static unsigned trolleyHands=0;
+static bool stationaryFocus=false;
 static unsigned Tick(bool left,bool right,unsigned dt=16){
     ++G->frame_no;unsigned time=0;std::memcpy(&time,game.data()+0xd076a4,4);put(game,0xd076a4,time+dt);
-    const auto mask=UpdateMountedTurretInput(tracking[0],tracking[1],left,right,0,false,fixtureTurn);
+    const auto mask=UpdateMountedTurretInput(tracking[0],tracking[1],left,right,0,false,fixtureTurn,&trolleyHands,&stationaryFocus);
     DispatchMountedTurretInput();return mask;
 }
 int main(){
@@ -188,7 +190,7 @@ int main(){
     NativeState(130,true);Tick(true,true,700);require(grips.Mask()==3&&MountedTurretHandHeld(true));
     for(unsigned i=0;i<2;++i)boundsFrame[i]=G->frame_no;
     HookPublishPose(gun.data());require(aims==previousAims+1);
-    NativeState(81,true);Tick(true,true,700);require(wasMounted&&grips.Mask()==3);
+    NativeState(81,true);Tick(true,true,700);require(wasMounted&&grips.Mask()==3&&trolleyHands==0);
     const auto mountedAims=aims;HookPublishPose(gun.data());require(aims==mountedAims); // no double integration
     for(unsigned i=0;i<2;++i)boundsFrame[i]=G->frame_no;
     const unsigned storedAnchor=anchorMask;float cameraAngles[3]={0,0,.125f};
@@ -252,7 +254,7 @@ int main(){
     ConfirmMountedTrolleyGameplay();require(gameplay&&gameplayConfirmations==1);
     ConfirmMountedTrolleyGameplay();require(gameplayConfirmations==1);
     const auto usesBeforeTrolley=presses;
-    Tick(false,false);require(trolley&&grips.Mask()==3&&MountedTurretTrolleyControlsActive());
+    Tick(false,false);require(trolley&&grips.Mask()==3&&MountedTurretTrolleyControlsActive()&&trolleyHands==3);
     require(!preserveHolster&&presses==usesBeforeTrolley&&!wantsUnmount);
     // Render publication can precede the next simulation transform. Both
     // hands must follow the published visual, including rotation, while
@@ -285,7 +287,7 @@ int main(){
     // physical controllers start away from the ordinary grab volume.
     points[0]=points[1]={0,0,1};Tick(false,false);require(grips.Mask()==3);
     tracking[0]=tracking[1]=false;Tick(false,false);
-    require(!grips.Mask()&&!wantsUnmount&&presses==usesBeforeTrolley);
+    require(!grips.Mask()&&!wantsUnmount&&presses==usesBeforeTrolley&&trolleyHands==0);
     tracking[0]=tracking[1]=true;Tick(false,false);require(grips.Mask()==3);
     NativeState(3,true);Tick(false,false);require(!trolley&&!grips.Mask()&&!wantsUnmount);
     require(presses==usesBeforeTrolley);
@@ -294,7 +296,7 @@ int main(){
     put(fixtureUsable,0x168,-.6f);put(fixtureUsable,0x16c,.6f);
     gameplay=false;ConfirmMountedTrolleyGameplay();require(!gameplay);gameplay=true;
     points[0]=points[1]={0,0,.02f};Tick(false,false);require(!grips.Mask());
-    Tick(true,true);require(grips.Mask()==3&&!MountedTurretTrolleyControlsActive());
+    Tick(true,true);require(grips.Mask()==3&&!MountedTurretTrolleyControlsActive()&&trolleyHands==0);
 
     // Intentional release sends one Use; exit must not discard the holster.
     Tick(false,false);require(presses==2&&!grips.Mask());

@@ -6,22 +6,32 @@ namespace ManualReloadDuplet {
 using namespace NativeVisualReplay;
 constexpr float OpenAngle=1.8611f; // Native state9 ->76/77 open stop, both reloads.
 constexpr float UsableAngle=1.4f;
-enum class BarrelAttachment { None, Long, Quad, Suppressor };
+enum class BarrelAttachment { None, Long, Quad, Suppressor, Laser };
+constexpr unsigned BarrelAttachmentSlots = 3;
 
 inline BarrelAttachment AttachmentKind(unsigned indices){
     switch(indices){
     case 708: case 366: return BarrelAttachment::Long;
     case 5232: case 1731: case 501: return BarrelAttachment::Quad;
     case 792: case 96: return BarrelAttachment::Suppressor;
+    case 1392: case 114: case 24: case 36: return BarrelAttachment::Laser;
     default: return BarrelAttachment::None;
     }
 }
 inline unsigned AttachmentPartSlot(unsigned indices){
     switch(indices){
-    case 708: case 5232: case 792: return 0;
-    case 366: case 1731: case 96: return 1;
+    case 708: case 5232: case 792: case 1392: return 0;
+    case 366: case 1731: case 96: case 114: return 1;
+    case 36: return 3;
     default: return 2;
     }
+}
+inline bool LaserModelMatches(const unsigned char* sha){
+    static constexpr unsigned char expected[]={
+        0x27,0x96,0xe4,0xcf,0xb4,0x54,0xb3,0x61,0x0c,0xce,0x47,0xf6,0xe0,0xd6,0x62,0xb5,
+        0x05,0x5f,0x5e,0x96,0xc5,0xd3,0x39,0x4d,0x31,0x7c,0x37,0x67,0x6a,0xda,0x9a,0x2b
+    };
+    return sha&&!std::memcmp(sha,expected,sizeof(expected));
 }
 inline bool SuppressorModelMatches(const unsigned char* sha){
     static constexpr unsigned char expected[]={

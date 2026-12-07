@@ -2,12 +2,28 @@
 
 namespace VRSceneAA {
 
-enum class Mode { Off, FXAA, FXAAQuality, EdgeBlend, Count };
+enum class Mode { Off, FXAA, FXAAQuality, EdgeBlend, Temporal, Count };
 
 inline Mode FromValue(int value)
 {
     return value >= 0 && value < static_cast<int>(Mode::Count)
         ? static_cast<Mode>(value) : Mode::Off;
+}
+
+// Keep saved numeric IDs stable when opening a profile from an earlier build.
+inline Mode MenuMode(Mode mode)
+{
+    if (mode == Mode::Temporal) return mode;
+    return mode == Mode::Off ? Mode::Off : Mode::FXAAQuality;
+}
+
+inline Mode NextMenuMode(Mode current, bool forward)
+{
+    switch (MenuMode(current)) {
+    case Mode::Off: return forward ? Mode::FXAAQuality : Mode::Temporal;
+    case Mode::FXAAQuality: return forward ? Mode::Temporal : Mode::Off;
+    default: return forward ? Mode::Off : Mode::FXAAQuality;
+    }
 }
 
 // Used by the existing final scene copy, before its target receives HUD draws.

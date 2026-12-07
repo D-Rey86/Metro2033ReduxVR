@@ -27,6 +27,21 @@ static void AcquireLeaf(Context& c,Handling& h,Session& s,bool latch){
     assert(Tick(c,h,s,true)==Cue::Grab);assert(h.State()==(latch?Mode::Latch:Mode::Cover));
 }
 int main(){
+    {
+        // A centred tube should seat after a modest approach angle even
+        // when the leading tip alone would miss the snap radius.
+        float seat[12],incoming[12];Identity(seat);Identity(incoming);
+        constexpr float tilt=.5235987756f;
+        incoming[5]=incoming[10]=std::cos(tilt);
+        incoming[6]=-std::sin(tilt);incoming[9]=std::sin(tilt);
+        const auto* centre=ManualReloadTikhar::Centre();
+        for(unsigned r=0;r<3;++r)
+            for(unsigned c=0;c<3;++c)incoming[r*4+3]+=(seat[r*4+c]-incoming[r*4+c])*centre[c];
+        incoming[7]-=.02f;
+        assert(InSocket(seat,incoming,1,false,false,false,false,true));
+        incoming[7]-=.05f;
+        assert(!InSocket(seat,incoming,1,false,false,false,false,true));
+    }
     // Contact anywhere along the rotated tube must beat the surrounding cover,
     // even when the palm reference itself is outside the original 28 mm gate.
     for(float at:{0.f,.115f,.230f}){

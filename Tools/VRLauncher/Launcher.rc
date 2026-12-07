@@ -1,0 +1,20 @@
+#include "LauncherResource.h"
+#include <windows.h>
+
+IDI_METRO_VR ICON "MetroVR.ico"
+
+IDD_VR_DIAGNOSTICS DIALOGEX 0, 0, 293, 158
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Metro VR Diagnostics"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "Choose an optional capture for the next launch.", -1, 10, 9, 270, 12
+    CONTROL "Off", IDC_DIAGNOSTICS_OFF, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 10, 27, 260, 13
+    CONTROL "Headset and GPU compatibility", IDC_DIAGNOSTICS_COMPAT, "Button", BS_AUTORADIOBUTTON, 10, 43, 260, 13
+    CONTROL "Frame pacing", IDC_DIAGNOSTICS_FRAME, "Button", BS_AUTORADIOBUTTON, 10, 59, 260, 13
+    CONTROL "Input and tracking", IDC_DIAGNOSTICS_INPUT, "Button", BS_AUTORADIOBUTTON, 10, 75, 260, 13
+    LTEXT "For frame or input issues, use CAPTURE NOW under Controls in the in-game VR Menu. Then resume play.", -1, 10, 95, 271, 26
+    PUSHBUTTON "Open Diagnostics Folder", IDC_DIAGNOSTICS_FOLDER, 10, 130, 90, 17, WS_GROUP | WS_TABSTOP
+    DEFPUSHBUTTON "OK", IDOK, 180, 130, 48, 17
+    PUSHBUTTON "Cancel", IDCANCEL, 233, 130, 49, 17
+END

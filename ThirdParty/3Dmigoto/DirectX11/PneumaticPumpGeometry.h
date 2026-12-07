@@ -68,14 +68,15 @@ inline bool Touches(const float relative[12],EquipmentBody::Point handHalf){
 struct Stroke {
  bool held=false,previous=false,opened=false;float angle=0,initial=0;
  void Cancel(bool grip){held=false;opened=false;angle=0;previous=grip;}
- bool Update(bool grip,bool allowed,bool contact,float measured,float maximum=MaximumAngle){
+ bool Update(bool grip,bool allowed,bool contact,float measured,float maximum=MaximumAngle,
+     float openFraction=.9f,float returnFraction=.1f){
   if(!std::isfinite(maximum)||maximum<=0){Cancel(grip);return false;}
   if(!allowed||!grip||!std::isfinite(measured)){Cancel(grip);return false;}
   if(!previous&&contact){held=true;opened=false;initial=measured;angle=0;}
   previous=grip;if(!held)return false;
   angle=(std::max)(0.f,(std::min)(maximum,measured-initial));
-  if(angle>=maximum*.9f)opened=true;
-  if(opened&&angle<=maximum*.1f){opened=false;return true;}return false;
+  if(angle>=maximum*openFraction)opened=true;
+  if(opened&&angle<=maximum*returnFraction){opened=false;return true;}return false;
  }
 };
 }

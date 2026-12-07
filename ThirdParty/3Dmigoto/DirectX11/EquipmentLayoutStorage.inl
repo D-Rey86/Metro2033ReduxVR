@@ -33,9 +33,11 @@ const char* EquipmentCalibrationStatus(){
         "", "", "", "", "", "", // Retired shoulder-fit status slots.
         "INVALID ARM KNIFE FIT - USING DEFAULT", "KNIFE: MOVE / ROTATE; GRIP TO ATTACH", "ARM KNIFE PLACEMENT SAVED", "ARM KNIFE SAVE FAILED - RESTORED", "PLACEMENT CANCELLED - RESTORED", "ARM UNAVAILABLE / ENABLE IK OR MOVE CLOSER"};
     const LONG i=InterlockedCompareExchange(&sEquipmentCalibrationStatus,0,0);
-    return messages[i>=0&&i<22?i:0];
+    return messages[i>=0&&i<ARRAYSIZE(messages)?i:0];
 }
-static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point original,float out[12],bool requireCurrent=false){
+static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point original,float out[12],bool requireCurrent=false,bool* stockStowed=nullptr,bool* onBackpack=nullptr){
+    if(onBackpack)*onBackpack=false;
+    if(stockStowed)*stockStowed=false;
     if(id>=EquipmentLayout::Count||!out)return false;
     if(id==EquipmentLayout::Syringes&&VRMenu::LeftHandedActive()){
         // Mirror the row as well as its root. Both the renderer and the
@@ -47,12 +49,22 @@ static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,Equipmen
 #endif
     AcquireSRWLockShared(&sEquipmentLayoutLock);
 #if defined(METRO_SHARED_BODY_GRAB)
-    const bool ok=MountedEquipmentPoseLocked(id,snapshot,original,out,requireCurrent);
+    const bool ok=MountedEquipmentPoseLocked(id,snapshot,original,out,requireCurrent,stockStowed);
+    if(onBackpack)*onBackpack=ok&&sEquipmentLayout.targets[id]==EquipmentLayout::Backpack
+        &&!(EquipmentLayout::GrenadeItem(id)&&IsEquipmentCalibrationActive())&&BackpackAvailable();
 #else
     (void)requireCurrent;const bool ok=EquipmentLayout::Pose(sEquipmentLayout,id,body,original,out);
 #endif
     ReleaseSRWLockShared(&sEquipmentLayoutLock);return ok;
 }
+#if defined(METRO_SHARED_BODY_GRAB)
+static bool BodyCalibrationItem(unsigned id){
+    AcquireSRWLockShared(&sEquipmentLayoutLock);
+    const bool allowed=EquipmentLayout::GrenadeItem(id)||sEquipmentLayout.targets[id]!=EquipmentLayout::Backpack;
+    ReleaseSRWLockShared(&sEquipmentLayoutLock);
+    return allowed;
+}
+#endif
 static void LoadLegacyArmKnife(EquipmentLayout::Layout& layout){
     FILE* file=nullptr;if(fopen_s(&file,"vr_knife_arm_mount.txt","r")||!file)return;
     unsigned version=0;ArmEquipment::Placement p;
@@ -97,6 +109,9 @@ static EquipmentLayout::Layout DefaultEquipmentLayout(){
         for(const unsigned id : {EquipmentLayout::Filter,EquipmentLayout::Lighter})
             result.mounts[id][11]=EquipmentLayout::Anchor(id).z;
     }
+#if defined(METRO_SHARED_BODY_GRAB)
+    EquipmentLayout::ApplyRadioBackpackDefaults(result);
+#endif
     return result;
 }
 static EquipmentLayout::Layout LoadEquipmentLayout(){
@@ -107,8 +122,14 @@ static EquipmentLayout::Layout LoadEquipmentLayout(){
         if(!left){LoadLegacyThrowableLayout(result);LoadLegacyArmKnife(result);}
         return result;
     }
-    const bool valid=EquipmentLayout::Read(file,candidate,&version)&&(!left||version==5);fclose(file);
-    if(valid){result=candidate;if(!left&&version==1)LoadLegacyThrowableLayout(result);if(!left&&version<3)LoadLegacyArmKnife(result);}
+    const bool valid=EquipmentLayout::Read(file,candidate,&version)&&(!left||version>=5);fclose(file);
+    if(valid){
+        if(version<7)memcpy(candidate.mounts[EquipmentLayout::Revolver],result.mounts[EquipmentLayout::Revolver],48);
+        result=candidate;if(!left&&version==1)LoadLegacyThrowableLayout(result);if(!left&&version<3)LoadLegacyArmKnife(result);
+#if defined(METRO_SHARED_BODY_GRAB)
+        EquipmentLayout::ApplyRadioBackpackDefaults(result);
+#endif
+    }
     else InterlockedExchange(&sEquipmentCalibrationStatus,5);
     return result;
 }

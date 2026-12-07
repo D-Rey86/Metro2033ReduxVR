@@ -1,5 +1,20 @@
 // Included inside VRPose. Reuse the camera adapter's native replay boundary
 // to associate skinned draw packets with the engine's model instance.
+static bool ScriptedHandTrackCurrent(LONG frame)
+{
+    return G && frame != -1 && G->frame_no - unsigned(frame) <= 1;
+}
+
+bool NativeDryOpeningHandTrackActive()
+{
+    return ScriptedHandTrackCurrent(sDryOpeningHandsFrame);
+}
+
+bool NativeDeadCityHandTrackActive()
+{
+    return ScriptedHandTrackCurrent(sDeadCityHandsFrame);
+}
+
 namespace ActorCommandAdapter {
 using namespace AlternateEyeActors;
 
@@ -9,6 +24,7 @@ static std::atomic<unsigned> recordingEpoch{0};
 static SRWLOCK lock = SRWLOCK_INIT;
 static CommandQueue commands;
 static thread_local const CommandQueue::Replay *currentReplay = nullptr;
+static thread_local unsigned replacedHandsFrame = ~0u;
 using WriteFn = unsigned (__fastcall *)(void *, const BYTE *);
 static WriteFn writePacket = nullptr;
 
@@ -27,6 +43,95 @@ static bool IsDetachedScriptedHands(const BYTE *entity)
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+template<size_t N>
+static bool IsNumberedHandEffect(const BYTE *name,const char (&prefix)[N])
+{
+    if(!name||*reinterpret_cast<const DWORD *>(name+0xc)!=N+3||memcmp(name+0x14,prefix,N-1))
+        return false;
+    const auto *digits=name+0x14+N-1;
+    return digits[0]>='0'&&digits[0]<='9'&&digits[1]>='0'&&digits[1]<='9'
+        &&digits[2]>='0'&&digits[2]<='9'&&digits[3]>='0'&&digits[3]<='9';
+}
+
+static bool RailcarLeftHandReachesForward(const BYTE *actor, uintptr_t model)
+{
+    const auto *instance = *reinterpret_cast<const BYTE *const *>(actor + 0x100);
+    if (!instance || reinterpret_cast<uintptr_t>(instance) != model)
+        return false;
+    const auto *skin = *reinterpret_cast<const BYTE *const *>(instance + 0x100);
+    if (!skin || skin[0x89] != 96)
+        return false;
+    const auto *pose = *reinterpret_cast<const BYTE *const *>(skin + 0x50);
+    if (!pose)
+        return false;
+
+    // The shared Ranger cutscene skeleton stores bip01_l_hand at bone 25.
+    // Its model-space Z is -4.795 m at rest and about -3.96 m on the rail.
+    // The first sampled overlap was already forward of -4.55 m. Earlier
+    // parked poses were behind that point and needed the player's left arm.
+    constexpr unsigned leftHandBone = 25, poseStride = 144, zTranslation = 11 * sizeof(float);
+    const float z = *reinterpret_cast<const float *>(pose + leftHandBone * poseStride + zTranslation);
+    return std::isfinite(z) && z > -4.55f;
+}
+
+static const BYTE *ManagedHandActor(const BYTE *cell)
+{
+    const auto *payload = cell ? *reinterpret_cast<const BYTE *const *>(cell) : nullptr;
+    return payload && *reinterpret_cast<const BYTE *const *>(payload) == cell
+        ? payload - 0xa0 : nullptr;
+}
+
+static bool LocalCutsceneHandRig(const BYTE *entity)
+{
+    // The canonical split rig can be used by many chapters. Require a live
+    // player performance and its native interaction or camera binding.
+    if (!NativeScriptedHandAssemblyActive())
+        return false;
+    const auto *root = *reinterpret_cast<const BYTE *const *>(module + 0xd01ea8);
+    const auto *player = root ? *reinterpret_cast<const BYTE *const *>(root + 0x38) : nullptr;
+    if (!player || *reinterpret_cast<const BYTE *const *>(player) != module + 0xA28E70)
+        return false;
+    const auto *parent = ManagedHandActor(*reinterpret_cast<const BYTE *const *>(entity + 0x118));
+    const auto *target = ManagedHandActor(*reinterpret_cast<const BYTE *const *>(player + 0xf78));
+    if (parent && parent == target)
+        return true;
+
+    const auto *camera = *reinterpret_cast<const BYTE *const *>(player + 0x640);
+    if (!camera || *reinterpret_cast<const BYTE *const *>(camera + 0x30) != player)
+        return false;
+    const auto mode = *reinterpret_cast<const unsigned *>(camera + 0x68);
+    if (mode != 0 && mode != 5)
+        return false;
+    const auto *controller = *reinterpret_cast<const BYTE *const *>(camera + 0x38 + mode * 8);
+    if (!controller || *reinterpret_cast<const BYTE *const *>(controller) != module + 0xB44E40 ||
+        *reinterpret_cast<const unsigned short *>(controller + 0xf8) == 0xffff)
+        return false;
+    const auto *focus = ManagedHandActor(*reinterpret_cast<const BYTE *const *>(controller + 0xf0));
+    if (!focus || focus == player)
+        return false;
+    if (parent)
+        return parent == focus;
+
+    // Paired world-space hands can follow the same animation as a separate
+    // native camera dummy, as on the Cursed ladder. Their roots stay together
+    // while the animation moves both away from the player's gameplay capsule.
+    const auto *focusType = *reinterpret_cast<const BYTE *const *>(focus);
+    if (focusType != module + 0xABEFA0) {
+        // The seated Polis camera is bound to a static dummy. Its two
+        // authored hand sections follow that dummy without being its children.
+        const auto *visual = *reinterpret_cast<const BYTE *const *>(focus + 0x100);
+        if (focusType != module + 0xA102C0 || !visual ||
+            *reinterpret_cast<const BYTE *const *>(visual) != module + 0xC0C310 ||
+            !NativeEntityNameEquals(*reinterpret_cast<const BYTE *const *>(visual + 0x70),
+                "dynamic\\objects\\box\\dummy_01"))
+            return false;
+    }
+    const auto *rigRoot = reinterpret_cast<const float *>(entity + 0xf0);
+    const auto *cameraRoot = reinterpret_cast<const float *>(focus + 0xf0);
+    const float x = rigRoot[0] - cameraRoot[0], y = rigRoot[1] - cameraRoot[1], z = rigRoot[2] - cameraRoot[2];
+    return x*x + y*y + z*z <= .25f;
+}
+
 static void ClassifyScriptedHands(const BYTE *entity, const BYTE *visual,
     unsigned indexCount, Owner &owner)
 {
@@ -35,18 +140,43 @@ static void ClassifyScriptedHands(const BYTE *entity, const BYTE *visual,
             return;
         const auto *type = *reinterpret_cast<const BYTE *const *>(entity);
         if (type != module + 0xA28E70 && type != module + 0xABEFA0 &&
-            type != module + 0xABFD90 && type != module + 0xA175B0)
+            type != module + 0xABFD90 && type != module + 0xA175B0 &&
+            !(type == module + 0xA102C0 && (indexCount == 6630 || indexCount == 11820)))
             return;
         const auto *name = *reinterpret_cast<const BYTE *const *>(entity + 0x1b0);
         const auto *asset = *reinterpret_cast<const BYTE *const *>(visual + 0x70);
         const bool player = type == module + 0xA28E70 && NativeEntityNameEquals(name, "player");
-        if (indexCount == 12132 && owner.bones == 36 &&
-            NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\basic_suit:2")) {
-            if (player)
+        if ((indexCount == 6576 && owner.bones == 8 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\basic_suit:1")) ||
+            (indexCount == 12132 && owner.bones == 36 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\basic_suit:2"))) {
+            // These two native meshes contain sleeves and hands respectively.
+            // An authored copy of either mesh owns just that geometry.
+            const auto meshPart = indexCount == 6576 ? HandSectionOne : HandSectionTwo;
+            if (player) {
                 owner.playerHands = HandSuit::Basic;
-            else if ((type == module + 0xABEFA0 && NativeEntityNameEquals(name, "eff_pl_hands_0000")) ||
-                (type == module + 0xABFD90 && NativeEntityNameEquals(name, "player_hands_fake_0000")))
+                owner.playerMeshParts = meshPart;
+            } else if (type == module + 0xABEFA0 && LocalCutsceneHandRig(entity)) {
+                // Some performances reuse the ordinary mesh on a separate
+                // rig. The same camera attachment proves its ownership.
                 owner.replacesPlayerHands = HandSuit::Basic;
+                owner.replacedMeshParts = meshPart;
+            } else if (type == module + 0xABEFA0 && NativeEntityNameEquals(name, "fake_hands")) {
+                owner.replacesPlayerHands = HandSuit::Basic;
+                owner.replacementPart = meshPart;
+                owner.handScene = HandScene::DryOpening;
+            } else if (meshPart == HandSectionTwo && type == module + 0xABEFA0 &&
+                NativeEntityNameEquals(name, "eff_fake_hand") &&
+                IsDeadCityWorld()) {
+                // The detached effect can be submitted during gameplay. The
+                // skin shares the controller mesh but owns its authored pose.
+                owner.preserveNativeHandPose = true;
+            } else if ((type == module + 0xABEFA0 && (IsNumberedHandEffect(name, "eff_pl_hands_") ||
+                IsNumberedHandEffect(name, "fake_hands_") || NativeEntityNameEquals(name, "player_hands_soldier"))) ||
+                (type == module + 0xABFD90 && IsNumberedHandEffect(name, "player_hands_fake_"))) {
+                owner.replacesPlayerHands = HandSuit::Basic;
+                owner.replacedMeshParts = meshPart;
+            }
         } else if (indexCount == 21762 && owner.bones == 40 &&
             NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\stealth_suit:1")) {
             if (player)
@@ -56,10 +186,14 @@ static void ClassifyScriptedHands(const BYTE *entity, const BYTE *visual,
                 // Trolley also uses the actor, including during the gun ride.
                 owner.replacesPlayerHands = HandSuit::Stealth;
                 owner.requiresScriptedCamera = true;
+                owner.detachedHandParent = reinterpret_cast<uintptr_t>(
+                    ManagedHandActor(*reinterpret_cast<const BYTE *const *>(entity + 0x118)));
             } else if (type == module + 0xABEFA0 &&
                 NativeEntityNameEquals(name, "hands_csn_0000")) {
                 // Church's authored hands are from the earlier outfit.
                 owner.replacesPlayerHands = HandSuit::Ranger;
+            } else if (type == module + 0xABEFA0 && LocalCutsceneHandRig(entity)) {
+                owner.replacesPlayerHands = HandSuit::Stealth;
             }
         } else if (indexCount == 17784 && owner.bones == 46 &&
             NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\ranger_suit:1")) {
@@ -75,18 +209,97 @@ static void ClassifyScriptedHands(const BYTE *entity, const BYTE *visual,
                     && NearbyScriptedHandRoot(reinterpret_cast<const float *>(entity + 0xF0),
                         reinterpret_cast<const float *>(local + 0xF0)))
                     owner.replacesPlayerHands = HandSuit::Heavy;
+            } else if (type == module + 0xABEFA0 && LocalCutsceneHandRig(entity)) {
+                owner.replacesPlayerHands = HandSuit::Ranger;
             }
-        } else if (player && indexCount == 21252 && owner.bones == 42 &&
-            NativeEntityNameEquals(asset, "dynamic\\hud\\34_hand_heavy\\hud_hand_heavy:1")) {
+        } else if (player && indexCount == 21252 && ((owner.bones == 42 &&
+            NativeEntityNameEquals(asset, "dynamic\\hud\\34_hand_heavy\\hud_hand_heavy:1")) ||
+            (owner.bones == 40 && NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\heavy_suit:1")))) {
             owner.playerHands = HandSuit::Heavy;
-        } else if (type == module + 0xA175B0 && owner.bones == 44 &&
-            NativeEntityNameEquals(name, "players_hands_0012")) {
-            if (indexCount == 10638 && NativeEntityNameEquals(asset, "dynamic\\hud\\34_hand_heavy\\cut_hand_heavy:1")) {
-                owner.replacesPlayerHands = HandSuit::Heavy;
+        } else if (player && indexCount == 16734 && owner.bones == 46 &&
+            NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\soldier_suit:1")) {
+            owner.playerHands = HandSuit::Soldier;
+        } else if ((indexCount == 6630 || indexCount == 11820) &&
+            ((type == module + 0xA102C0 && NativeEntityNameEquals(name, "zlovistni_ruki_bez_tulubu")) ||
+             (type == module + 0xABEFA0 && LocalCutsceneHandRig(entity)))) {
+            // Cave and the D6 crane submit both Ranger sections. In the
+            // crane the hand rig is parented to the active camera's cabin.
+            if (indexCount == 6630 && owner.bones == 31 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\ranger_suit_cs:1")) {
+                owner.replacesPlayerHands = HandSuit::Ranger;
                 owner.replacementPart = HandSectionOne;
-            } else if (indexCount == 10614 && NativeEntityNameEquals(asset, "dynamic\\hud\\34_hand_heavy\\cut_hand_heavy:2")) {
-                owner.replacesPlayerHands = HandSuit::Heavy;
+            } else if (indexCount == 11820 && owner.bones == 67 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\ranger_suit_cs:2")) {
+                owner.replacesPlayerHands = HandSuit::Ranger;
                 owner.replacementPart = HandSectionTwo;
+            }
+        } else if (type == module + 0xA175B0) {
+            const bool namedRig = NativeEntityNameEquals(name, "players_hands_0012");
+            if ((indexCount == 6576 && owner.bones == 26 &&
+                    NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\basic_suit_cs:1")) ||
+                (indexCount == 12240 && owner.bones == 60 &&
+                    NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\basic_suit_cs:2"))) {
+                const bool deadCity = namedRig && NativeDeadCityHandTrackActive();
+                if (!deadCity && !LocalCutsceneHandRig(entity))
+                    return;
+                // Each section is required before replacing either gameplay draw.
+                owner.replacesPlayerHands = HandSuit::Basic;
+                owner.replacementPart = indexCount == 6576 ? HandSectionOne : HandSectionTwo;
+                if (deadCity)
+                    owner.handScene = HandScene::DeadCity;
+            } else if ((indexCount == 8112 && owner.bones == 28 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\stealth_suit_cs:1")) ||
+                (indexCount == 12132 && owner.bones == 68 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\stealth_suit_cs:2"))) {
+                const bool surrender = namedRig && ScriptedHandTrackCurrent(sBlackStationSurrenderHandsFrame);
+                if (!surrender && !LocalCutsceneHandRig(entity))
+                    return;
+                owner.replacesPlayerHands = HandSuit::Stealth;
+                owner.replacementPart = indexCount == 8112 ? HandSectionOne : HandSectionTwo;
+                if (surrender)
+                    owner.handScene = HandScene::BlackStationSurrender;
+            } else if (owner.bones == 44 && ((indexCount == 10638 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\34_hand_heavy\\cut_hand_heavy:1")) ||
+                (indexCount == 10614 && NativeEntityNameEquals(asset, "dynamic\\hud\\34_hand_heavy\\cut_hand_heavy:2")))) {
+                if (!namedRig && !LocalCutsceneHandRig(entity))
+                    return;
+                owner.replacesPlayerHands = HandSuit::Heavy;
+                owner.replacementPart = indexCount == 10638 ? HandSectionOne : HandSectionTwo;
+            } else if ((indexCount == 3486 && owner.bones == 33 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\heavy_suit_cs:1")) ||
+                (indexCount == 9204 && owner.bones == 60 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\heavy_suit_cs:2"))) {
+                if (!LocalCutsceneHandRig(entity))
+                    return;
+                owner.replacesPlayerHands = HandSuit::Heavy;
+                owner.replacementPart = indexCount == 3486 ? HandSectionOne : HandSectionTwo;
+            } else if ((indexCount == 5514 && owner.bones == 30 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\soldier_suit_cs:1")) ||
+                (indexCount == 12456 && owner.bones == 69 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\soldier_suit_cs:2"))) {
+                if (!LocalCutsceneHandRig(entity))
+                    return;
+                owner.replacesPlayerHands = HandSuit::Soldier;
+                owner.replacementPart = indexCount == 5514 ? HandSectionOne : HandSectionTwo;
+            } else if ((indexCount == 6630 && owner.bones == 31 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\ranger_suit_cs:1")) ||
+                (indexCount == 11820 && owner.bones == 67 &&
+                NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\ranger_suit_cs:2"))) {
+                const bool bound = !(namedRig && IsConnectedCampaignWorld("2033\\l30_darkstar"))
+                    && LocalCutsceneHandRig(entity);
+                if (!bound && !namedRig)
+                    return;
+                owner.replacesPlayerHands = HandSuit::Ranger;
+                owner.replacementPart = indexCount == 6630 ? HandSectionOne : HandSectionTwo;
+                if (bound)
+                    return;
+                // Dark Star's railcar rig holds the rail with its right arm,
+                // then briefly reaches up with its left as the car jolts.
+                // Both mesh sections share the same pose. Read it once.
+                owner.requiresScriptedCamera = true;
+                owner.handReplacement = HandReplacement::Right;
+                if (owner.replacementPart == HandSectionOne)
+                    owner.replacesLeftHand = RailcarLeftHandReachesForward(entity, owner.model);
             }
         }
     }
@@ -106,6 +319,60 @@ static void SetRecording(bool enabled)
     ReleaseSRWLockExclusive(&lock);
 }
 
+static void ObserveOpeningLadderPose(const BYTE *entry, const BYTE *visual, uintptr_t model)
+{
+    // This writer owns Metro's sampled draw poses. One sample covers any
+    // number of ladder mesh sections and both eyes.
+    static thread_local unsigned epoch = ~0u, lastFrame = ~0u;
+    static thread_local uintptr_t ladderModel = 0;
+    static thread_local VestHaptics::LadderMotion motion;
+    const auto currentEpoch = sVestLadderEpoch.load(std::memory_order_relaxed);
+    if (epoch != currentEpoch) {
+        epoch = currentEpoch;
+        lastFrame = ~0u;
+        ladderModel = 0;
+        motion = {};
+    }
+    if (!G || G->frame_no == lastFrame || !model || (ladderModel && model != ladderModel))
+        return;
+    __try {
+        if (!ladderModel) {
+            const auto *asset = *reinterpret_cast<const BYTE *const *>(visual + 0x70);
+            if (!WorldCollisionNative::ModelPrefix(asset, "dynamic\\objects\\stairs\\l_00:"))
+                return;
+            const auto *payload = *reinterpret_cast<const BYTE *const *>(entry + 8);
+            if (!payload || !NativeEntityNameEquals(
+                    *reinterpret_cast<const BYTE *const *>(payload - 0x60 + 0x1b0), "start_scene_ladder_0000"))
+                return;
+            ladderModel = model;
+        }
+        if (!ScriptedHapticsAllowed())
+            return;
+        const auto *skin = *reinterpret_cast<const BYTE *const *>(model + 0x100);
+        const auto *pose = skin ? *reinterpret_cast<const float *const *>(skin + 0x50) : nullptr;
+        if (!pose)
+            return;
+        // The root, joint 1 and joint 8 jolt separately. Joint 5 tips as the
+        // first rail breaks away. This is the ladder's actual presented pose.
+        constexpr unsigned joints[] = {0, 1, 8, 5};
+        float displacementSquared[4] = {};
+        for (unsigned i = 0; i < 4; ++i) {
+            const unsigned column = i == 0 ? 0 : 1;
+            const auto *basis = pose + joints[i] * 36 + column;
+            const float x = basis[0] - (column == 0 ? 1.f : 0.f);
+            const float y = basis[4] - (column == 1 ? 1.f : 0.f);
+            const float z = basis[8];
+            displacementSquared[i] = x*x + y*y + z*z;
+            if (!std::isfinite(displacementSquared[i]))
+                return;
+        }
+        lastFrame = G->frame_no;
+        const auto beat = motion.Tick(displacementSquared, GetTickCount64());
+        if (beat.duration)
+            VestHaptics::Submit(beat);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
 static unsigned __fastcall Write(void *renderer, const BYTE *batch)
 {
     const unsigned epoch = Epoch();
@@ -121,12 +388,21 @@ static unsigned __fastcall Write(void *renderer, const BYTE *batch)
     // This render-entry reference points 0x60 bytes into the source entity.
     Owner owner = {*reinterpret_cast<const uintptr_t *>(visual + 0x80),
         reinterpret_cast<uintptr_t>(visual), *reinterpret_cast<const uintptr_t *>(visual + 0x90), bones};
+    if (sVestLadderTrack.load(std::memory_order_relaxed))
+        ObserveOpeningLadderPose(entry, visual, owner.model);
     const auto *mesh = *reinterpret_cast<const BYTE *const *>(visual + 0x78);
     const unsigned triangles = mesh ? *reinterpret_cast<const unsigned *>(mesh + 0x24) : 0;
     const bool handMesh = (bones == 36 && triangles == 12132 / 3) ||
+        (triangles == 6576 / 3 && (bones == 8 || bones == 26)) ||
+        (bones == 60 && triangles == 12240 / 3) ||
+        (bones == 28 && triangles == 8112 / 3) || (bones == 68 && triangles == 12132 / 3) ||
         (bones == 40 && triangles == 21762 / 3) || (bones == 46 && triangles == 17784 / 3) ||
-        (bones == 42 && triangles == 21252 / 3) ||
-        (bones == 44 && (triangles == 10614 / 3 || triangles == 10638 / 3));
+        ((bones == 40 || bones == 42) && triangles == 21252 / 3) ||
+        (bones == 46 && triangles == 16734 / 3) ||
+        (bones == 30 && triangles == 5514 / 3) || (bones == 69 && triangles == 12456 / 3) ||
+        (bones == 33 && triangles == 3486 / 3) || (bones == 60 && triangles == 9204 / 3) ||
+        (bones == 44 && (triangles == 10614 / 3 || triangles == 10638 / 3)) ||
+        (bones == 31 && triangles == 6630 / 3) || (bones == 67 && triangles == 11820 / 3);
     if (handMesh) {
         const auto *payload = *reinterpret_cast<const BYTE *const *>(entry + 8);
         const auto *entity = payload ? payload - 0x60 : nullptr;
@@ -134,9 +410,9 @@ static unsigned __fastcall Write(void *renderer, const BYTE *batch)
             owner.detachedScriptedHands = IsDetachedScriptedHands(entity);
         ClassifyScriptedHands(entity, visual, triangles * 3, owner);
     }
-    const bool scriptedPair = owner.playerHands != HandSuit::None ||
-        owner.replacesPlayerHands != HandSuit::None;
-    if (!(epoch & 1) && !owner.detachedScriptedHands && !scriptedPair)
+    const bool handOwnership = owner.playerHands != HandSuit::None ||
+        owner.replacesPlayerHands != HandSuit::None || owner.preserveNativeHandPose;
+    if (!(epoch & 1) && !owner.detachedScriptedHands && !handOwnership)
         return writePacket(renderer, batch);
 
     // The writer can flush an earlier batch. Read the command stream after
@@ -150,7 +426,7 @@ static unsigned __fastcall Write(void *renderer, const BYTE *batch)
     const unsigned offset = words * 4 - Packet::kBytes;
     Packet packet;
     memcpy(&packet, stream + offset, sizeof(packet));
-    if (scriptedPair && (packet.words[1] & 0xffffffu) != triangles)
+    if (handOwnership && (packet.words[1] & 0xffffffu) != triangles)
         return result;
     AcquireSRWLockExclusive(&lock);
     if (epoch == Epoch()) commands.Record(reinterpret_cast<uintptr_t>(stream), offset, packet, owner);
@@ -216,10 +492,11 @@ static void SetAlternateEyeActorRecording(bool enabled)
         ActorCommandAdapter::SetRecording(enabled);
 }
 
-static uintptr_t GetAlternateEyeActorPacket(const void *caller, const void *returnSlot)
+static uintptr_t GetAlternateEyeActorPacket(const void *caller, const void *returnSlot,
+    bool allowWrappedDraw = false)
 {
     using namespace ActorCommandAdapter;
-    if (!currentReplay || caller != module + 0x7e294f) return 0;
+    if (!currentReplay || (!allowWrappedDraw && caller != module + 0x7e294f)) return 0;
 
     // The verified backend saves incoming RBX at entry RSP+8, then pushes
     // RDI, allocates 0x30 bytes and calls D3D. The opcode dispatcher keeps
@@ -238,22 +515,69 @@ bool FindAlternateEyeActorOwner(const void *caller, const void *returnSlot,
     return packet && ActorCommandAdapter::currentReplay->Find(packet, draw, owner);
 }
 
-bool IsRedundantScriptedHandDraw(const void *caller, const void *returnSlot,
+bool SuppressMountedHandDuplicate(const void *caller, const void *returnSlot,
     const AlternateEyeActors::Draw &draw)
 {
+    const auto packet = GetAlternateEyeActorPacket(caller, returnSlot, true);
+    AlternateEyeActors::Owner owner = {};
+    return packet && ActorCommandAdapter::currentReplay->Find(packet, draw, &owner)
+        && owner.detachedScriptedHands && owner.detachedHandParent
+        && MountedTurretOwnsDetachedHandRig(reinterpret_cast<const void*>(owner.detachedHandParent));
+}
+
+AlternateEyeActors::HandReplacement ScriptedHandReplacementForDraw(const void *caller, const void *returnSlot,
+    const AlternateEyeActors::Draw &draw,bool viewmodel,bool *nativeHands)
+{
+    using AlternateEyeActors::HandReplacement;
     using AlternateEyeActors::HandSuit;
-    const auto packet = GetAlternateEyeActorPacket(caller, returnSlot);
+    using AlternateEyeActors::HandScene;
+    // A draw wrapper can replace the immediate return address. The native
+    // dispatcher and the matching packet in this replay still own the draw.
+    const auto packet = GetAlternateEyeActorPacket(caller, returnSlot, true);
     if (!packet)
-        return false;
+        return HandReplacement::None;
     AlternateEyeActors::Owner owner = {};
     const auto &replay = *ActorCommandAdapter::currentReplay;
-    if (!replay.Find(packet, draw, &owner) || owner.playerHands == HandSuit::None)
-        return false;
+    if (!replay.Find(packet, draw, &owner))
+        return HandReplacement::None;
+    if (owner.preserveNativeHandPose) {
+        *nativeHands = true;
+        return HandReplacement::None;
+    }
+    const bool authoredAssembly = NativeScriptedHandAssemblyActive();
+    const bool replacementCamera = NativeScriptedReplacementCameraActive();
+    // Trolley Combat animates effect_hands while the native camera is in
+    // gameplay mode. The actor remains in the level after the animation.
+    const LONG trolleyFrame = sTrolleyOpeningHandsFrame;
+    const bool trolleyOpening = authoredAssembly && ScriptedHandTrackCurrent(trolleyFrame);
+    const auto activeScene = NativeDryOpeningHandTrackActive() ? HandScene::DryOpening :
+        ScriptedHandTrackCurrent(sBlackStationSurrenderHandsFrame) ? HandScene::BlackStationSurrender :
+        NativeDeadCityHandTrackActive() ? HandScene::DeadCity : HandScene::None;
+    if (owner.replacesPlayerHands != HandSuit::None &&
+        (authoredAssembly || replacementCamera) && owner.AllowsScriptedHands(replacementCamera, trolleyOpening, activeScene)) {
+        *nativeHands = true;
+        return HandReplacement::None;
+    }
+    if (!viewmodel || owner.playerHands == HandSuit::None)
+        return HandReplacement::None;
+    if (NativeCameraUsesSeparateHands()) {
+        ActorCommandAdapter::replacedHandsFrame = G->frame_no;
+        return HandReplacement::Both;
+    }
     // The opening animation starts before the camera enters its authored
     // state. Its complete replacement rig supplies the additional proof.
-    const bool authoredAssembly = NativeScriptedHandAssemblyActive();
     const bool ownsHands = authoredAssembly ||
         (owner.playerHands == HandSuit::Heavy && ScriptedHandPerformanceActive());
-    return ownsHands && replay.HasScriptedHandsAfter(packet, owner.playerHands,
-        NativeScriptedReplacementCameraActive());
+    if (!ownsHands)
+        return HandReplacement::None;
+    const auto replacement = replay.ScriptedHandsAfter(packet, owner.playerHands,
+        replacementCamera, trolleyOpening, activeScene, owner.playerMeshParts);
+    if (replacement == HandReplacement::Both && owner.playerMeshParts != AlternateEyeActors::HandSectionOne)
+        ActorCommandAdapter::replacedHandsFrame = G->frame_no;
+    return replacement;
+}
+
+bool ScriptedHandReplacementActiveThisFrame()
+{
+    return ActorCommandAdapter::replacedHandsFrame == G->frame_no;
 }

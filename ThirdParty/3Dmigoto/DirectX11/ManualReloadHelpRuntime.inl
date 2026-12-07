@@ -14,6 +14,8 @@ struct View {
     ManualReloadBreakAction::Session looseSession;
     ManualReloadShambler::Mechanism pump;
     ManualReloadBigun::Mechanism bigun;
+    float flameRoot[12]={},flameAngle=0;
+    bool flameRootValid=false;
     float angle=0,parts[3][12]={};bool partsValid=false;
 };
 static bool Safe(){return VRMenu::ManualReloadActive()&&VRMenu::GetSettings().reloadHelp
@@ -63,6 +65,30 @@ static View Read(){
     s.owner=native.owner;s.phase=session.State();s.rounds=native.ammo.magazine+native.ammo.chamber;
     s.capacity=native.ammo.capacity;s.reserve=native.ammo.reserve;
     s.held=v.handler.HandHeld();s.fresh=session.Carried().fresh;s.pending=session.Pending().Valid();
+    s.flame=native.flame;
+    if(s.flame&&s.rounds&&s.phase==ManualReload::Phase::Ready){
+        float controller[12];
+        AcquireSRWLockShared(&sPumpLock);
+        const bool same=sPump.native.flame&&reinterpret_cast<std::uintptr_t>(sPump.native.weapon)==s.owner.weapon
+            &&reinterpret_cast<std::uintptr_t>(sPump.native.player)==s.owner.player&&G->frame_no-sPump.frame<=1;
+        s.pumpKnown=same;
+        s.pump=same&&FlamePump::NeedsPressure(sPump.native.pressure,sPump.native.maximum);
+        const bool root=same&&sPump.rootValid&&G->frame_no-sPump.renderFrame<=1;
+        if(root)memcpy(controller,sPump.controllerFromRoot,48);
+        v.flameAngle=sPump.stroke.angle;
+        ReleaseSRWLockShared(&sPumpLock);
+        if(s.pump&&root){
+            EquipmentSnapshot snapshot;
+            float right[12];
+            if(GetEquipmentSnapshot(snapshot)&&snapshot.rightValid
+                &&TrackingItemToHead(snapshot.head,snapshot.right,GetTrackingWorldScale(),right)){
+                MountMultiply(right,controller,v.flameRoot);
+                for(unsigned r=0;r<3;++r)v.flameRoot[r*4+3]-=G->vrEyeOffsetView[VRPose::PrimaryRenderEye()][r];
+                v.flameRootValid=true;
+            }
+        }
+        s.visible|=v.flameRootValid;
+    }
     if(receipt.owner==s.owner&&receipt.issued&&receipt.verified
         &&(receipt.before.type!=receipt.after.type||receipt.before.reserve>receipt.after.reserve)
         &&receipt.after.magazine+receipt.after.chamber>receipt.before.magazine+receipt.before.chamber)s.loadReceipt=receipt.sequence;
@@ -72,10 +98,10 @@ static View Read(){
     s.latchClosed=v.handler.LatchAngle()==0;s.coverClosed=v.handler.CoverAngle()==0;
     return v;
 }
-static void Update(bool pressed,bool blocked){
+static void Update(){
     const bool enabled=VRMenu::ManualReloadActive()&&VRMenu::GetSettings().reloadHelp;
     View v;if(enabled)v=Read();v.state.visible=v.state.visible&&Safe();
-    AcquireSRWLockExclusive(&lock);sequence.Update(enabled,pressed,blocked,v.state);ReleaseSRWLockExclusive(&lock);
+    AcquireSRWLockExclusive(&lock);sequence.Update(enabled,v.state);ReleaseSRWLockExclusive(&lock);
 }
 static void Pair(ManualReloadHelp::Geometry& g,const float parent[12],const float bounds[6],
     const float current[12],const float preview[12],const float color[3]){
@@ -94,6 +120,16 @@ static bool Build(const View& v,Step step,ManualReloadHelp::Geometry& g){
     const float brightness=.7f+.3f*std::sin(t*3.14159265359f);
     const float color[]={brightness,.85f*brightness,.12f};
     const float ghost[]={.18f,.65f,1.f};
+    if(step==Step::Pump&&v.state.flame){
+        if(!v.flameRootValid)return false;
+        const auto* lo=FlamePump::Minimum();const auto* hi=FlamePump::Maximum();
+        const float bounds[]={lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]};
+        const float fraction=t<.5f?2*t:2-2*t;
+        float current[12],preview[12];
+        FlamePump::Lever(v.flameAngle,current);
+        FlamePump::Lever(fraction*FlamePump::MaximumAngle,preview);
+        Pair(g,v.flameRoot,bounds,current,preview,color);return true;
+    }
     if(step==Step::Pouch){
         if(!ManualReloadShoulder::UseWaistPouch){
             EquipmentSnapshot equipment;
@@ -124,6 +160,22 @@ static bool Build(const View& v,Step step,ManualReloadHelp::Geometry& g){
     }
     if(!v.state.loose){
         const auto& s=v.sample;const auto& p=v.profile;float bounds[6];MagazineBounds(v,bounds);
+        if(step==Step::Insert&&p.tikhar){
+            // The tube seats along the open channel. Show the axis and its
+            // graspable middle, using the same centre as the seating check.
+            const auto* centre=ManualReloadTikhar::Centre();
+            constexpr float channelStart=.008056640625f,channelEnd=.228515625f;
+            const float a[]={centre[0],centre[1],channelStart};
+            const float b[]={centre[0],centre[1],channelEnd};
+            float start[3],end[3];
+            for(unsigned r=0;r<3;++r){
+                start[r]=s.seat[r*4+3];end[r]=start[r];
+                for(unsigned c=0;c<3;++c){start[r]+=s.seat[r*4+c]*a[c];end[r]+=s.seat[r*4+c]*b[c];}
+            }
+            g.Line(start,end,color);
+            g.Ring(s.seat,centre,.010f,color);
+            return true;
+        }
         if(step==Step::Remove||step==Step::Insert){g.Box(s.seat,bounds,color);return true;}
         if(step==Step::Drop){
             g.Box(s.magazine,bounds,color);
@@ -156,7 +208,11 @@ static bool Build(const View& v,Step step,ManualReloadHelp::Geometry& g){
     if(step==Step::Insert){
         float target[12],center[3]={};
         if(n.bigun){if(!v.partsValid)return false;memcpy(target,v.parts[2],48);const auto* c=ManualReloadBigun::Chamber(v.state.rounds);if(!c)return false;memcpy(center,c,12);}
-        else if(n.shambler)MountMultiply(s.receiver,ManualReloadShambler::Port(),target);
+        else if(n.shambler){
+            MountMultiply(s.receiver,ManualReloadShambler::Port(),target);
+            // SeatNear validates the shell tip in this port chart.
+            memcpy(center,ManualReloadShambler::Tip(),12);
+        }
         else{
             ManualReloadLoose::Hinge(n.revolver,v.angle,current);MountMultiply(s.receiver,current,target);
             unsigned side=0;while(side<n.ammo.capacity&&(v.looseSession.NativeAmmo().Live()&(1u<<side)))++side;

@@ -2,8 +2,26 @@
 // Grenades stand alone; counts use their private albedo. Only the knife has a holder.
 {
     static std::unique_ptr<CachedHealing> throwable[6];
+    static std::unique_ptr<CachedHealing> stickySpikes;
     static GrenadeCountTexture grenadeCounts[3];
     static bool attemptedThrowables=false;
+    static std::unique_ptr<CachedHealing> backpack;
+    static bool attemptedBackpack=false,backpackPoseValid=false;
+    static float backpackParent[12];
+    static std::unique_ptr<CachedHealing> storedJournal;
+    static BackpackJournalInk storedJournalInk;
+    static bool storedJournalValid=false,backpackHeld=false;
+    static float storedJournalParent[12];
+#if defined(METRO_WEAPON_HOLSTER)
+    struct StoredGunAsset {
+        std::unique_ptr<CachedHealing> parts[2];
+        bool attempted=false,ready=false;
+    };
+    static StoredGunAsset storedGunAssets[static_cast<unsigned>(HolsteredWeaponAssets::Model::Count)];
+    static unsigned holsterGunCount=0;
+    static VRPose::HolsteredWeaponVisual holsterGuns[4];
+    static float holsterGunParents[4][12];
+#endif
     static Boundary throwableGate;
     static unsigned throwableFrame=~0u;
     static unsigned throwableArmRevision=~0u;
@@ -32,7 +50,7 @@
     if(ready&&device&&!attemptedThrowables){
         attemptedThrowables=true;
         static const wchar_t* names[5]={L"knife",L"grenade",L"sticky",L"incendiary",L"knife-holder"};
-        static const UINT vertices[5]={223,966,966,1184,108},indices[5]={807,3846,3846,4290,204};
+        static const UINT vertices[5]={278,966,966,1184,108},indices[5]={966,3846,3846,4290,204};
         wchar_t geometry[MAX_PATH],shaders[MAX_PATH],recipes[MAX_PATH],name[128];
         HRESULT result=E_INVALIDARG;
         if(BuildVisualChargerPath(L"cached-native-charger\\shaders",shaders)
@@ -43,10 +61,17 @@
                 result=BuildVisualChargerPath(name,geometry)?S_OK:E_INVALIDARG;
                 const bool grenade=i>0&&i<4;
                 if(SUCCEEDED(result)&&grenade)result=grenadeCounts[i-1].Load(device.Get(),geometry);
-                if(SUCCEEDED(result))result=CachedHealing::LoadRigid(device.Get(),context,
-                    geometry,shaders,recipes,vertices[i],indices[i],throwable[i],grenade);
+                if(SUCCEEDED(result)){
+                    result=CachedHealing::LoadRigid(device.Get(),context,
+                        geometry,shaders,recipes,vertices[i],indices[i],throwable[i],grenade);
+                    // Older equipment packs still contain the original open knife.
+                    if(i==0&&result==E_INVALIDARG)result=CachedHealing::LoadRigid(device.Get(),context,
+                        geometry,shaders,recipes,223,807,throwable[i]);
+                }
             }
         }
+        if(SUCCEEDED(result)&&BuildVisualChargerPath(L"native-throwables\\sticky-spikes",geometry))
+            CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,320,1152,stickySpikes);
         // Prepare the shared label pipeline during asset initialization, so
         // approaching a holder cannot trigger shader compilation in that frame.
         if(SUCCEEDED(result)){
@@ -69,6 +94,27 @@
 #endif
     }
     bool wantsCanvas=false;
+    if(ready&&device&&!attemptedBackpack){
+        attemptedBackpack=true;
+        wchar_t geometry[MAX_PATH],shaders[MAX_PATH],recipes[MAX_PATH];
+        if(BuildVisualChargerPath(L"native-backpack",geometry)&&GetFileAttributesW(geometry)!=INVALID_FILE_ATTRIBUTES
+            &&BuildVisualChargerPath(L"cached-native-charger\\shaders",shaders)
+            &&BuildVisualChargerPath(L"cached-native-charger\\pipeline",recipes)){
+            auto result=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,
+                BackpackCarry::VertexCount,BackpackCarry::IndexCount,backpack,false,1,true,RigidMaterial::MillerBackpack);
+            LogInfo("Backpack equipment visual: initialization %08X\n",unsigned(result));
+        }
+        VRPose::SetBackpackVisualReady(bool(backpack));
+        if(backpack&&BuildVisualChargerPath(L"native-backpack-journal",geometry)
+            &&GetFileAttributesW(geometry)!=INVALID_FILE_ATTRIBUTES){
+            auto result=storedJournalInk.Load(device.Get(),geometry);
+            if(SUCCEEDED(result)) result=CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,
+                BackpackJournal::VertexCount,BackpackJournal::IndexCount,storedJournal,true,1,true,
+                RigidMaterial::JournalCompass);
+            LogInfo("Backpack journal visual: initialization %08X\n",unsigned(result));
+        }
+        VRPose::SetBackpackJournalVisualReady(bool(storedJournal));
+    }
 #if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
     wantsCanvas=VRMenu::ImmersivePickupsActive();
 #endif
@@ -86,9 +132,6 @@
                 ReloadPouchReserve::MaxCarrierSlots+1);
         }
     }
-#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
-    if(ready&&device&&grabRenderer&&VRMenu::ImmersivePickupsActive())grabRenderer->InitWorldAmmo(device.Get());
-#endif
 #if defined(METRO_MANUAL_RELOAD)
     if(ready&&device&&VRMenu::ManualReloadActive()&&!attemptedPouch){
         attemptedPouch=true;
@@ -179,25 +222,59 @@
             &&ComposeHeadCenteredMount(pouchMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],identity,pouchMountParent);
         if(pouchValid){
             pouchModelScale=magazineScale;
-            float bounds[12];
             if(pouchShell){
-                // A quad reload may pick up a bundle, but each reserve
-                // cartridge has its own loop. The belt shows brass first.
+                // Each reserve cartridge has its own loop. The belt shows brass first.
                 ReloadPouchGeometry::CarrierRound(magazineScale,pouchBullet,pouchShambler,pouchBigun,pouchUnitLocal);
-                ReloadPouchGeometry::RoundBounds(pouchBullet,pouchShambler,pouchBigun,bounds);
+                ReloadPouchGeometry::CarrierRoundBounds(pouchUnitLocal,magazineScale,pouchBullet,pouchShambler,
+                    pouchBigun,pouchUnitLow,pouchUnitHigh);
             }else{
+                float bounds[12];
                 ReloadMagazineDrop::BoundsFor(pouchStrip,bounds,false,false,pouchBullpup,pouchBeltBox,pouchVSV,
                     false,pouchTikhar,pouchHelsing,pouchHellbreath,false,pouchFlame,pouchExtended);
                 ReloadPouchGeometry::CarrierMagazine(magazineScale,pouchUnitLocal,pouchStrip,pouchBullpup,
                     pouchBeltBox,pouchVSV,pouchTikhar,pouchHelsing,pouchHellbreath,pouchFlame,pouchExtended);
+                ReloadPouchGeometry::TransformedBounds(pouchUnitLocal,bounds,pouchUnitLow,pouchUnitHigh);
             }
-            ReloadPouchGeometry::TransformedBounds(pouchUnitLocal,bounds,pouchUnitLow,pouchUnitHigh);
-            pouchCarrier=ReloadPouchGeometry::CarrierFor(pouchUnitLow,pouchUnitHigh,magazineScale,pouchShell);
+            pouchCarrier=ReloadPouchGeometry::CarrierFor(pouchUnitLow,pouchUnitHigh,magazineScale,pouchShell,pouchBigun);
             pouchValid=pouchCarrier.Slots()!=0;
         }
 #endif
-        throwablePoseValid=throwable[4]&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid
+        const bool equipmentScene=ready&&sceneUpdate.replay&&G->vrCachedViewValid&&G->vrStereoParamsValid;
+        throwablePoseValid=throwable[4]&&equipmentScene&&known
             &&VRPose::GetThrowableHolders(holders);
+        float backpackMount[12];
+        const float identityMount[12]={1,0,0,0,0,1,0,0,0,0,1,0};
+        backpackPoseValid=backpack&&equipmentScene&&VRPose::GetBackpackVisualTransform(backpackMount,&backpackHeld)
+            &&ComposeHeadCenteredMount(backpackMount,G->vrViewCorrection3x4,
+                G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],identityMount,backpackParent);
+        storedJournalValid=storedJournal&&backpackPoseValid&&!VRPose::IsJournalPresented()
+            &&VRPose::BackpackJournalHand()<0;
+        if(storedJournalValid)BackpackJournal::Mount(backpackParent,storedJournalParent);
+#if defined(METRO_WEAPON_HOLSTER)
+        holsterGunCount=throwablePoseValid?VRPose::GetHolsteredWeaponVisuals(holsterGuns):0;
+        for(unsigned i=0;i<holsterGunCount;++i){
+            const unsigned model=holsterGuns[i].model;
+            const auto& visual=HolsteredWeaponAssets::Models[model];
+            auto& asset=storedGunAssets[model];
+            if(!asset.attempted){
+                wchar_t geometry[MAX_PATH],shaders[MAX_PATH],recipes[MAX_PATH],name[128];
+                asset.attempted=true;
+                asset.ready=BuildVisualChargerPath(L"cached-native-charger\\shaders",shaders)
+                    &&BuildVisualChargerPath(L"cached-native-charger\\pipeline",recipes);
+                for(unsigned part=0;part<2&&asset.ready&&visual.parts[part].vertices;++part){
+                    swprintf_s(name,L"native-weapon-holsters\\%s\\part-%u",visual.folder,part);
+                    asset.ready=BuildVisualChargerPath(name,geometry)
+                        &&SUCCEEDED(CachedHealing::LoadRigid(device.Get(),context,geometry,shaders,recipes,
+                            visual.parts[part].vertices,visual.parts[part].indices,asset.parts[part]));
+                }
+                if(asset.ready)VRPose::SetHolsteredWeaponVisualReady(model);
+                else LogInfo("Stored weapon visual unavailable for model %u\n",model);
+            }
+            holsterGuns[i].stowed=holsterGuns[i].stowed&&asset.ready
+                &&ComposeHeadCenteredMount(holsterGuns[i].mount,G->vrViewCorrection3x4,
+                    G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],identityMount,holsterGunParents[i]);
+        }
+#endif
         for(unsigned i=0;i<4&&throwablePoseValid;++i){
             if(!holders[i].valid)continue;
             float mesh[12];BodyThrowableGeometry::MeshToMount(i,mesh);
@@ -217,7 +294,7 @@
             meleePoseValid=ComposeHeadCenteredMount(storedMelee,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],mesh,meleeParent);}
 #endif
     }
-    const bool allowed=throwablePoseValid&&generation==current;
+    const bool allowed=(throwablePoseValid||backpackPoseValid)&&generation==current;
     if(!boundary)throwableGate.Draw(frame,current,phase,allowed);
     else{
         const unsigned nextPhase=unsigned(routes.Match(current,0,nextCount,next,nextDepth));
@@ -239,13 +316,60 @@
                     eye.psConstants[1].bytes=p.data();eye.psConstants[1].size=UINT(p.size());
                     eye.liveTextures[3]=textures[0].Get(baseDevice.Get(),frame,phase,current);
                 }
-                for(unsigned i=0;i<4&&passed;++i){
+                if(passed&&backpackPoseValid){
+                    memcpy(instance,backpackParent,12*sizeof(float));
+                    backpack->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,
+                        ReversesWinding(backpackParent));
+                }
+                bool heldJournal=false;
+#if defined(METRO_PHYSICAL_THROWABLES)
+                float heldParent[12];
+                heldJournal=passed&&storedJournal&&VRPose::GetBackpackJournalHeldPose(heldParent);
+#endif
+                if(passed&&(heldJournal||storedJournalValid)){
+                    const float* parent=storedJournalParent;
+                    EyeBindings journalEyes[2]={eyes[0],eyes[1]};
+#if defined(METRO_PHYSICAL_THROWABLES)
+                    if(heldJournal){
+                        parent=heldParent;
+                        // A physical book writes and tests the scene's depth in
+                        // each eye, like a held magazine in this same pass.
+                        for(auto& eye:journalEyes){eye.viewport.MinDepth=0;eye.viewport.MaxDepth=1;}
+                    }
+                    float dial[12];
+                    const bool compass=(heldJournal||backpackHeld)&&VRPose::GetBackpackCompassPose(parent,dial);
+                    storedJournal->UpdateCompass(context,compass?dial:nullptr);
+#endif
+                    storedJournalInk.Update(context,current,heldJournal||backpackHeld);
+                    for(auto& eye:journalEyes)eye.liveTextures[0]=storedJournalInk.View();
+                    memcpy(instance,parent,12*sizeof(float));
+                    storedJournal->ForReplay(0)->ReplayEyes(context,journalEyes,EquipmentEyeCount(),0,0,nullptr,
+                        ReversesWinding(parent));
+                }
+#if defined(METRO_WEAPON_HOLSTER)
+                if(passed){
+                    for (auto& eye:eyes) eye.liveTextures[0]=nullptr;
+                    for(unsigned i=0;i<holsterGunCount;++i){
+                        if(!holsterGuns[i].stowed)continue;
+                        memcpy(instance,holsterGunParents[i],12*sizeof(float));
+                        for(const auto& part:storedGunAssets[holsterGuns[i].model].parts)
+                            if(part)part->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,
+                                ReversesWinding(holsterGunParents[i]));
+                    }
+                }
+#endif
+                for(unsigned i=0;i<4&&passed&&throwablePoseValid;++i){
                     if(!i&&holders[i].valid){memcpy(instance,throwableParent[4],12*sizeof(float));
                         passed=throwable[4]->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount());}
                     if(passed&&holders[i].item){memcpy(instance,throwableParent[i],12*sizeof(float));
-                        if(i){grenadeCounts[i-1].Update(context,holders[i].count,holders[i].counter);
+                        if(i){grenadeCounts[i-1].Update(context,holders[i].count,holders[i].counter,holders[i].onBackpack);
                             for(auto& eye:eyes)eye.liveTextures[0]=grenadeCounts[i-1].View();}
-                        passed=throwable[i]->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount());}
+                        passed=throwable[i]->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount());
+                        if(passed && i==2 && stickySpikes){
+                            for(auto& eye:eyes)eye.liveTextures[0]=nullptr;
+                            passed=stickySpikes->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount());
+                        }
+                    }
                 }
 #if defined(METRO_PHYSICAL_THROWABLES)
                 if(passed&&heldThrowableValid){
@@ -255,6 +379,11 @@
                     for(auto& eye:eyes)eye.liveTextures[0]=heldThrowableItem?grenadeCounts[heldThrowableItem-1].View():nullptr;
                     passed=throwable[heldThrowableItem]->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,
                         VRMenu::LeftHandedActive()&&ReversesWinding(heldThrowableParent));
+                    if(passed && heldThrowableItem==2 && stickySpikes){
+                        for(auto& eye:eyes)eye.liveTextures[0]=nullptr;
+                        passed=stickySpikes->ForReplay(0)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,
+                            VRMenu::LeftHandedActive()&&ReversesWinding(heldThrowableParent));
+                    }
 
                 }
                 if(passed&&meleePoseValid){
@@ -345,39 +474,6 @@
                         if(count&&passed)passed=replayMagazine();
                         first+=count;
                     }while(passed&&count==1);
-                }
-#endif
-#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
-#if defined(METRO_WEAPON_HOLSTER)
-                VRPose::WorldAmmoVisual ammo;
-                if(passed&&grabRenderer&&VRPose::GetWorldAmmoVisual(ammo)){
-                    float worldToSubmitted[12],submitted[12];
-                    if(camera.WorldToSubmitted(worldToSubmitted)){
-                        MountMultiply(worldToSubmitted,ammo.pose,submitted);
-                        grabRenderer->DrawWorldAmmo(context,eyes,EquipmentEyeCount(),submitted,ammo);
-                    }
-                }
-#endif
-                if(passed&&reloadPouch&&VRMenu::ImmersivePickupsActive()){
-                    float world[2][12],worldToSubmitted[12],mesh[12];
-                    const unsigned count=VRPose::GetCorpseLootPouches(world);
-                    if(count&&camera.WorldToSubmitted(worldToSubmitted)){
-                        using namespace CorpseLootPouch;
-                        ReloadPouchGeometry::Sleeve(Width,Depth,Height*.5f,-Height*.5f,0,0,mesh);
-                        float lootInstances[2][16]={};
-                        for(unsigned i=0;i<count;++i){
-                            float object[12];
-                            MountMultiply(world[i],mesh,object);
-                            MountMultiply(worldToSubmitted,object,lootInstances[i]);
-                            lootInstances[i][15]=1;
-                        }
-                        EyeBindings lootEyes[2]={eyes[0],eyes[1]};
-                        for(auto& eye:lootEyes){
-                            eye.instance=lootInstances[0];eye.instanceCount=count;eye.liveTextures[0]=nullptr;
-                            eye.viewport.MinDepth=0;eye.viewport.MaxDepth=1;
-                        }
-                        reloadPouch->ForReplay(0)->ReplayEyes(context,lootEyes,EquipmentEyeCount());
-                    }
                 }
 #endif
             }

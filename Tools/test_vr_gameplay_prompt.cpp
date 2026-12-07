@@ -1,4 +1,7 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/VRGameplayPrompt.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/VRTutorials.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/VRMenu.h"
+#include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #include <cwchar>
@@ -48,5 +51,94 @@ int main() {
     Expect(L"use_item", c, nullptr);
     Expect(L"money", c, nullptr);
     Expect(L"br", c, nullptr);
-    std::puts("PASS VR gameplay prompt role, model, and action mappings");
+
+    VRTutorials::Controls tutorial{false, false, true, true, true};
+    const auto replacement = [&](const char* id) {
+        return VRTutorials::NativeText(id, std::strlen(id), tutorial);
+    };
+    const auto hasText = [&](const char* id, const char* words) {
+        const auto* result = replacement(id);
+        return result && std::strstr(result, words);
+    };
+    assert(hasText("$turret_control_hint", "right thumbstick"));
+    assert(hasText("hint_ingame_lantern_2_xbox", "Left Trigger"));
+    assert(hasText("$nightvision", "Pull down"));
+    assert(hasText("$weapon_use_hint", "Look at the gun and tap Grip with an empty hand."));
+    assert(hasText("$medkit_easy_hint", "press Trigger"));
+    tutorial.leftDominant = true;
+    tutorial.swapSticks = true;
+    assert(hasText("$turret_control_hint_xbox", "left thumbstick"));
+    assert(hasText("$flashlight_xbox", "Right Trigger"));
+    assert(hasText("$nightvision_popup", "Right Trigger"));
+    assert(replacement("$trolley_forward_xbox") == nullptr);
+    assert(replacement("$dialog_hint_1") == nullptr);
+    tutorial.mountedTrolley = false;
+    tutorial.manualReload = false;
+    assert(replacement("$turret_control_hint") == nullptr);
+    assert(replacement("pheumatics_xbox") == nullptr);
+
+    using VRTutorials::Tip;
+    const auto card = [&](const char* key) {
+        return VRTutorials::NativeCard(key, std::strlen(key), tutorial);
+    };
+    assert(card("$medkit_hint_xbox") == Tip::Syringe);
+    assert(card("$weapon_use_hint") == Tip::WeaponAmmo);
+    const auto immersiveAmmo = VRTutorials::Describe(Tip::WeaponAmmo, false, true);
+    const auto clickAmmo = VRTutorials::Describe(Tip::WeaponAmmo, false, false);
+    assert(std::strcmp(immersiveAmmo.first, "Look at the gun and tap Grip with an empty hand.") == 0);
+    assert(std::strcmp(immersiveAmmo.second, "You can also grab the gun to take its ammo.") == 0);
+    assert(std::strcmp(clickAmmo.first, immersiveAmmo.first) == 0);
+    assert(!clickAmmo.second);
+    using VRMenu::PickupMode;
+    static_assert(VRMenu::ReadPickupModeValue(0, PickupMode::Grip) == PickupMode::Immersive);
+    static_assert(VRMenu::ReadPickupModeValue(1, PickupMode::Immersive) == PickupMode::Grip);
+    static_assert(VRMenu::ReadPickupModeValue(2, PickupMode::Grip) == PickupMode::Immersive);
+    static_assert(VRMenu::ReadPickupModeValue(3, PickupMode::Grip) == PickupMode::Grip);
+    assert(card("$general_hint_32") == Tip::Aim);
+    assert(card("new_gasmask_hint") == Tip::GasMask);
+    assert(card("gasmask_small_hint") == Tip::PrologueMask);
+    assert(card("$gasmask_small_hint") == Tip::PrologueMask);
+    const auto prologueMask = VRTutorials::Describe(Tip::PrologueMask, false);
+    assert(std::strstr(prologueMask.first, "backpack"));
+    assert(std::strstr(prologueMask.first, "face"));
+    assert(std::strstr(prologueMask.second, "spare"));
+    assert(std::strstr(prologueMask.third, "watch"));
+    assert(card("hint_ingame_stealth") == Tip::Stealth);
+    assert(card("$turret_control_hint") == Tip::None);
+    assert(card("$dialog_hint_1") == Tip::None);
+    const auto hideJournalHint = [](const char* key) {
+        return VRTutorials::HideNativeJournalHint(key, std::strlen(key));
+    };
+    assert(hideJournalHint("$map_hint_first"));
+    assert(hideJournalHint("$map_hint_first_xbox"));
+    assert(hideJournalHint("$map_hint_4"));
+    assert(hideJournalHint("$map_hint_4_ps3"));
+    assert(hideJournalHint("Copy of $map_hint_1"));
+    assert(hideJournalHint("new_general_hint_35"));
+    assert(hideJournalHint("general_hint_37"));
+    assert(!hideJournalHint("$map_hint_name"));
+    assert(!hideJournalHint("$map_hint_6"));
+    assert(!hideJournalHint("diary_open_hint_xbox"));
+    assert(!hideJournalHint("ingame_menu_story"));
+    assert(!hideJournalHint("l02_exhibition_diary_0"));
+    assert(std::strstr(VRTutorials::Describe(Tip::Backpack, false).first, "left shoulder"));
+    assert(std::strstr(VRTutorials::Describe(Tip::Backpack, true).first, "right shoulder"));
+    assert(VRTutorials::Bit(Tip::Holsters) == 16u);
+    assert(std::strstr(VRTutorials::Describe(Tip::LoosePickup, false).second, "release Grip"));
+    assert(std::strstr(VRTutorials::Describe(Tip::DistancePickup, true).second, "Tap Grip"));
+    assert(std::strstr(VRTutorials::Describe(Tip::Container, false).first, "lid or door edge"));
+    assert(std::strstr(VRTutorials::Describe(Tip::SupportGrip, true).first, "free hand"));
+    assert(std::strstr(VRTutorials::Describe(Tip::BackpackJournal, true).first, "current objective"));
+    const auto firingRange = VRTutorials::Describe(Tip::FiringRange, false);
+    assert(std::strstr(firingRange.first, "Grip at LOADOUT"));
+    assert(std::strstr(firingRange.second, "ATTACHMENTS"));
+    assert(std::strstr(firingRange.third, "Exit under Reload"));
+    unsigned bits = 0;
+    for (unsigned i = 1; i < static_cast<unsigned>(Tip::Count); ++i) {
+        const auto tip = static_cast<Tip>(i);
+        assert(VRTutorials::Describe(tip, false).title != nullptr);
+        assert(!(bits & VRTutorials::Bit(tip)));
+        bits |= VRTutorials::Bit(tip);
+    }
+    std::puts("PASS VR gameplay prompt bindings, tutorial text, and control variants");
 }

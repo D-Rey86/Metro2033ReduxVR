@@ -1,0 +1,93 @@
+{
+  "menuHash": "24dc164cc52dea5a75b9adda58c4183e69131fcb824c7f3de5ca38d03c0dad04",
+  "files": {
+    "stable_us.lng": {
+      "file": "content00.vfs0",
+      "offset": 1426482,
+      "stored": 1084435,
+      "bytes": 1828539,
+      "sha256": "e916581e20819df8bf6bdddc64147d9c9b79333bcd8d3a002c879d96d2eb2eff",
+      "indexOffset": 1787
+    },
+    "stable_cz.lng": {
+      "file": "content00.vfs0",
+      "offset": 526828033,
+      "stored": 881328,
+      "bytes": 1491048,
+      "sha256": "977750e59484ae1a406ea97f354a77210cc6a52817f99a7cd404d940db0b7585",
+      "indexOffset": 1819
+    },
+    "stable_de.lng": {
+      "file": "content00.vfs0",
+      "offset": 527709361,
+      "stored": 1154697,
+      "bytes": 1948766,
+      "sha256": "960fc37df289637f853214f1c6809ee6821c281fd6bb9eee352b5d62b2edb2a5",
+      "indexOffset": 1851
+    },
+    "stable_es.lng": {
+      "file": "content00.vfs0",
+      "offset": 528864058,
+      "stored": 1096941,
+      "bytes": 1832710,
+      "sha256": "61571fcd0bf820aca6571d7ae9bf5e4c455d24c56de883b8988d3469bfa6a12f",
+      "indexOffset": 1883
+    },
+    "stable_fr.lng": {
+      "file": "content00.vfs0",
+      "offset": 529960999,
+      "stored": 1124239,
+      "bytes": 1907292,
+      "sha256": "6a857df603d7170cbd0d7adffb8b5b149513ebeaa8a1ea89578aa564e716917a",
+      "indexOffset": 1915
+    },
+    "stable_it.lng": {
+      "file": "content00.vfs0",
+      "offset": 531085238,
+      "stored": 1111655,
+      "bytes": 1869815,
+      "sha256": "12f4b90f66bd14978e154d649f79111fdaa2898426342ea8f2777f2e1d923f00",
+      "indexOffset": 1947
+    },
+    "stable_nl.lng": {
+      "file": "content00.vfs0",
+      "offset": 532196893,
+      "stored": 937981,
+      "bytes": 1640767,
+      "sha256": "cc4e48254943a6e9f6c4498922472870dae92f9fcefa8e64a1d1c0899b6b1008",
+      "indexOffset": 1979
+    },
+    "stable_pl.lng": {
+      "file": "content00.vfs0",
+      "offset": 533134874,
+      "stored": 877200,
+      "bytes": 1504336,
+      "sha256": "e1e7db7a57c51469a4fa678c6c78ca44c27ac50a92cfcb6114ae8aae84637e46",
+      "indexOffset": 2011
+    },
+    "stable_ru.lng": {
+      "file": "content00.vfs0",
+      "offset": 534012074,
+      "stored": 1126122,
+      "bytes": 1784883,
+      "sha256": "55aa94afb1db9733d4775820a5bebf075deeac065e3340280c809a9f70ae8e8f",
+      "indexOffset": 2043
+    },
+    "stable_uk.lng": {
+      "file": "content00.vfs0",
+      "offset": 535138196,
+      "stored": 1029495,
+      "bytes": 1653565,
+      "sha256": "73797139a4887398c991985617c2f9bc5ecd5cd945e19162b583a9a9b9ffe7cc",
+      "indexOffset": 2075
+    },
+    "config.bin": {
+      "file": "content00.vfs0",
+      "offset": 8,
+      "stored": 1426474,
+      "bytes": 4642605,
+      "sha256": "4ee5755e938465bba2eff71b32af3f4ae8aa38488eba8e68802f9564a394c7f5",
+      "indexOffset": 1758
+    }
+  }
+}

@@ -114,6 +114,6 @@ static bool UpdateManualReloadInput(bool grip,bool trigger,bool blocked,bool rel
     bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp,bool& shoulderContact){
     const bool consumed=UpdateManualReloadInteraction(grip,trigger,blocked,releaseButton,releaseBlocked,
         ammoSelect,ammoSelectConsumed,dupletGrasp,shoulderContact);
-    ManualReloadHelpRuntime::Update(releaseButton,releaseBlocked||trigger);
+    ManualReloadHelpRuntime::Update();
     return consumed;
 }

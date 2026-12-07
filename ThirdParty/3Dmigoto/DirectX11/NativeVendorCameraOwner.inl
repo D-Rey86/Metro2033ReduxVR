@@ -4,6 +4,36 @@ typedef uintptr_t (__fastcall *OwnerEventFn)(void *);
 static OwnerEventFn originalActivate = NULL;
 static OwnerEventFn originalDeactivate = NULL;
 static PVOID volatile activeOwner = NULL;
+static const BYTE *moduleBase = NULL;
+
+static void GuardMissingDisplayOnClose(BYTE *base)
+{
+	// The native close routine walks every displayed row. An empty item
+	// reference or a missing render owner must still take the reference
+	// release path, but has no preview to clear.
+	static constexpr BYTE original[] = {
+		0x74,0x1a,0x48,0x8b,0x08,0x48,0x85,0xc9,0x74,0x12,
+		0x48,0x81,0xc1,0x60,0xff,0xff,0xff,0x48,0x8b,0x01,
+		0xff,0x90,0xe8,0x06,0x00,0x00,0xeb,0x03,0x48,0x8b,0xc5
+	};
+	static constexpr BYTE guarded[] = {
+		0x74,0x4e,0x48,0x8b,0x08,0x48,0x85,0xc9,0x74,0x46,
+		0x48,0x81,0xc1,0x60,0xff,0xff,0xff,0x48,0x8b,0x01,
+		0xff,0x90,0xe8,0x06,0x00,0x00,0x48,0x85,0xc0,0x74,0x31
+	};
+	static constexpr BYTE release[] = {0x48,0x8b,0x4c,0x24,0x40,0x48,0x85,0xc9,0x74,0x21};
+	auto *site = base + 0x54DECE;
+	if (memcmp(site, original, sizeof(original)) ||
+		memcmp(base + 0x54DF1E, release, sizeof(release)))
+		return;
+	DWORD protection;
+	if (!VirtualProtect(site, sizeof(guarded), PAGE_EXECUTE_READWRITE, &protection))
+		return;
+	memcpy(site, guarded, sizeof(guarded));
+	FlushInstructionCache(GetCurrentProcess(), site, sizeof(guarded));
+	DWORD previous;
+	VirtualProtect(site, sizeof(guarded), protection, &previous);
+}
 
 static uintptr_t __fastcall Activate(void *owner)
 {
@@ -65,6 +95,37 @@ static bool NativeVendorCameraOwnerActive()
 		NativeVendorCameraOwnerPointer());
 }
 
+static bool NativeVendorMenuInputActive()
+{
+	if (InterlockedCompareExchange(&sNativeVendorCameraOwnerInstalled, 0, 0) != 1)
+		return false;
+	const auto *owner = static_cast<const BYTE *>(NativeVendorCameraOwnerPointer());
+	if (!owner)
+		return false;
+	__try {
+		const auto *base = VendorCameraOwnerAdapter::moduleBase;
+		if (!base || *reinterpret_cast<const BYTE *const *>(owner) != base + 0xB7A760)
+			return false;
+		const auto *root = *reinterpret_cast<const BYTE *const *>(base + 0xD01E50);
+		const auto *input = root ? *reinterpret_cast<const BYTE *const *>(root + 8) : nullptr;
+		if (!input)
+			return false;
+		// The vendor opens one of two native modal interfaces with &owner[0x68].
+		// The main seller list owns input before it selects a camera or a weapon.
+		const bool alternate = owner[0x1570] != 0;
+		const auto *modal = *reinterpret_cast<const BYTE *const *>(input + (alternate ? 0x1D8 : 0x1C8));
+		if (!modal)
+			return false;
+		modal += alternate ? 0 : 8;
+		const auto *methods = *reinterpret_cast<const BYTE *const *>(modal);
+		return methods && *reinterpret_cast<const BYTE *const *>(methods + 0x48)
+				== base + (alternate ? 0x56DD50 : 0x562740)
+			&& modal[0xB4] != 0 && *reinterpret_cast<const BYTE *const *>(modal + 0xB8) == owner + 0x68;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
 static void InstallNativeVendorCameraOwner()
 {
 	using namespace VendorCameraOwnerAdapter;
@@ -101,6 +162,10 @@ static void InstallNativeVendorCameraOwner()
 		error = cHookMgr.Hook(&activateId,
 			(LPVOID *)&originalActivate, activate, Activate);
 	const bool installed = !error && originalActivate && originalDeactivate;
+	if (installed) {
+		moduleBase = base;
+		GuardMissingDisplayOnClose(base);
+	}
 	InterlockedExchange(&sNativeVendorCameraOwnerInstalled, installed ? 1 : -1);
 	LogInfo("VRPose vendor camera owner: %s at trade/customize +0x42DDE0/+0x42DE3C\n",
 		installed ? "installed" : "install failed");

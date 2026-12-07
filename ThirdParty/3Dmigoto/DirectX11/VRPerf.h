@@ -16,8 +16,8 @@
 //
 // Output goes to <game>\vr_perf\<timestamp>_frames.csv (one row per frame)
 // and <game>\vr_perf\<timestamp>_summary.txt (a report every few seconds).
-// Off unless vr_perf.txt sits beside d3d11.dll (vr_perf_hud.txt also shows the
-// in-headset HUD). Independent of d3dx.ini [Logging].
+// In a test-harness build, vr_perf.txt enables the profiler and
+// vr_perf_hud.txt enables its in-headset HUD.
 
 #include <intrin.h>
 
@@ -28,9 +28,11 @@ struct ID3D11DepthStencilView;
 
 namespace VRPerf {
 
-	// Compile-time kill switch. At run time the profiler is also off unless
-	// vr_perf.txt sits beside d3d11.dll; see Active().
-	static const bool kEnabled = true;
+#if defined(METRO_TEST_HARNESS)
+	constexpr bool kEnabled = true;
+#else
+	constexpr bool kEnabled = false;
+#endif
 
 	// Decided once. While false no file, thread, GPU query or hook timer is created.
 	bool Active();

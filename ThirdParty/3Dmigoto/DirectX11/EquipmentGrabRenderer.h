@@ -23,11 +23,6 @@ class EquipmentGrabRenderer {
     Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster_;
     struct Vertex {float p[4],color[4];};
     bool attempted_=false,ready_=false;
-#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
-    Microsoft::WRL::ComPtr<ID3D11VertexShader> ammoVS_;
-    Microsoft::WRL::ComPtr<ID3D11DepthStencilState> ammoDepth_;
-    bool ammoAttempted_=false;
-#endif
 #if defined(METRO_PHYSICAL_THROWABLES)
     Microsoft::WRL::ComPtr<ID3D11PixelShader> fusePS_;
     Microsoft::WRL::ComPtr<ID3D11BlendState> fuseBlend_;
@@ -66,96 +61,6 @@ public:
             &&SUCCEEDED(device->CreateRasterizerState(&raster,raster_.GetAddressOf()));
         return ready_;
     }
-#if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
-    void InitWorldAmmo(ID3D11Device1* device){
-        if(ammoAttempted_||!ready_)return;
-        ammoAttempted_=true;
-        const char* source="struct V{float4 p:POSITION;float4 c:COLOR;};struct O{float4 p:SV_Position;float4 c:COLOR;};"
-            "O vs(V v){O o;o.p=v.p;o.c=v.c;return o;}";
-        Microsoft::WRL::ComPtr<ID3DBlob> shader;
-        if(FAILED(D3DCompile(source,strlen(source),"world_ammo",nullptr,nullptr,"vs","vs_5_0",
-            D3DCOMPILE_OPTIMIZATION_LEVEL3,0,shader.GetAddressOf(),nullptr))
-            ||FAILED(device->CreateVertexShader(shader->GetBufferPointer(),shader->GetBufferSize(),nullptr,ammoVS_.GetAddressOf())))return;
-        D3D11_DEPTH_STENCIL_DESC depth={};
-        depth.DepthEnable=TRUE;
-        depth.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ZERO;
-        depth.DepthFunc=D3D11_COMPARISON_LESS_EQUAL;
-        device->CreateDepthStencilState(&depth,ammoDepth_.GetAddressOf());
-    }
-
-    void DrawWorldAmmo(ID3D11DeviceContext1* context,const NativeVisualReplay::EyeBindings (&eyes)[2],
-        unsigned eyeCount,const float submitted[12],const VRPose::WorldAmmoVisual& ammo){
-        if(!ammoVS_||!ammoDepth_||!ammo.count||!NativeVisualReplay::MountFinite(submitted,12))return;
-        using Shape=VRPose::WorldAmmoShape;
-        struct Profile {float radius[5],axis[5];float body[3],tip[3];};
-        // Axis lengths and case diameters are in metres. Only a representative
-        // pair is drawn when taking a handful of ammunition out of a gun.
-        static constexpr Profile profiles[]={
-            {{0,.005f,.005f,.003f,0},{-.032f,-.032f,.013f,.018f,.026f},{.27f,.19f,.10f},{.61f,.41f,.18f}},
-            {{0,.010f,.010f,.009f,0},{-.035f,-.035f,-.023f,.035f,.035f},{.57f,.40f,.17f},{.42f,.055f,.035f}},
-            {{0,.006f,.006f,.005f,0},{-.021f,-.021f,.011f,.016f,.024f},{.52f,.33f,.15f},{.36f,.36f,.34f}},
-            {{0,.005f,.002f,.002f,0},{-.10f,-.086f,-.050f,.080f,.100f},{.25f,.19f,.13f},{.51f,.47f,.38f}},
-            {{0,.006f,.0075f,.006f,0},{-.0075f,-.004f,0,.004f,.0075f},{.32f,.34f,.36f},{.38f,.39f,.41f}},
-            {{0,.016f,.018f,.012f,0},{-.032f,-.032f,.027f,.034f,.034f},{.30f,.28f,.19f},{.61f,.45f,.20f}},
-            {{0,.005f,.005f,.003f,0},{-.032f,-.032f,.013f,.018f,.026f},{.55f,.36f,.16f},{.75f,.49f,.21f}},
-        };
-        static constexpr float ring[8][2]={{1,0},{.707107f,.707107f},{0,1},{-.707107f,.707107f},
-            {-1,0},{-.707107f,-.707107f},{0,-1},{.707107f,-.707107f}};
-        const auto shape=unsigned(ammo.shape);
-        if(shape>=ARRAYSIZE(profiles))return;
-        const auto& profile=profiles[shape];
-        const unsigned units=ammo.count>1&&ammo.shape!=Shape::Bolt&&ammo.shape!=Shape::Fuel?2:1;
-        NativeVisualReplay::Scope scope(context,state_);
-        if(!scope.Active())return;
-        context->VSSetShader(ammoVS_.Get(),nullptr,0);context->PSSetShader(ps_.Get(),nullptr,0);
-        context->GSSetShader(nullptr,nullptr,0);context->HSSetShader(nullptr,nullptr,0);context->DSSetShader(nullptr,nullptr,0);
-        context->IASetInputLayout(layout_.Get());
-        const UINT stride=sizeof(Vertex),offset=0;
-        ID3D11Buffer* buffer=vertices_.Get();
-        context->IASetVertexBuffers(0,1,&buffer,&stride,&offset);
-        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        context->OMSetDepthStencilState(ammoDepth_.Get(),0);context->OMSetBlendState(nullptr,nullptr,~0u);
-        context->RSSetState(raster_.Get());
-        for(unsigned eye=0;eye<eyeCount;++eye){
-            const auto& binding=eyes[eye];
-            if(!binding.depth||!binding.outputCount||binding.vsConstants[1].size<160)continue;
-            float projection[16],clip[16]={};
-            memcpy(projection,static_cast<const BYTE*>(binding.vsConstants[1].bytes)+96,sizeof(projection));
-            for(unsigned r=0;r<4;++r)for(unsigned c=0;c<4;++c){
-                clip[4*r+c]=c==3?projection[4*r+3]:0.f;
-                for(unsigned j=0;j<3;++j)clip[4*r+c]+=projection[4*r+j]*submitted[4*j+c];
-            }
-            Vertex triangles[384];unsigned count=0;
-            for(unsigned unit=0;unit<units;++unit)for(unsigned section=0;section<4;++section)for(unsigned side=0;side<8;++side){
-                const float left=units==2?profile.radius[1]*1.1f*(unit?1.f:-1.f):0.f;
-                const float shade=.74f+.22f*ring[side][0];
-                const float* color=section>=2?profile.tip:profile.body;
-                static constexpr unsigned corners[6][2]={{0,0},{0,1},{1,1},{0,0},{1,1},{1,0}};
-                for(const auto& corner:corners){
-                    const unsigned row=section+corner[0],angle=(side+corner[1])%8;
-                    const float point[]={ammo.scale*(left+profile.radius[row]*ring[angle][0]),
-                        ammo.scale*profile.radius[row]*ring[angle][1],ammo.scale*profile.axis[row]};
-                    auto& vertex=triangles[count++];
-                    for(unsigned r=0;r<4;++r){
-                        const float* m=clip+4*r;
-                        vertex.p[r]=m[0]*point[0]+m[1]*point[1]+m[2]*point[2]+m[3];
-                    }
-                    for(unsigned k=0;k<3;++k)vertex.color[k]=color[k]*shade;
-                    vertex.color[3]=1.f;
-                }
-            }
-            D3D11_MAPPED_SUBRESOURCE mapped={};
-            if(FAILED(context->Map(vertices_.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped)))return;
-            memcpy(mapped.pData,triangles,sizeof(Vertex)*count);
-            context->Unmap(vertices_.Get(),0);
-            auto viewport=binding.viewport;
-            viewport.MinDepth=0.f;viewport.MaxDepth=1.f;
-            context->RSSetViewports(1,&viewport);
-            context->OMSetRenderTargets(1,binding.outputs,binding.depth);
-            context->Draw(count,0);
-        }
-    }
-#endif
 #if defined(METRO_PHYSICAL_THROWABLES)
     bool InitFuse(ID3D11Device1* device){
         if(fuseAttempted_)return fuseReady_;fuseAttempted_=true;

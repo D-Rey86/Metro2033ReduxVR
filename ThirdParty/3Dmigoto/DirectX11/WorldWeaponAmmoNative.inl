@@ -1,16 +1,3 @@
-static WorldAmmoShape AmmoShape(unsigned id){
-    // Legacy inventory descriptors identified by the native stock lookup.
-    switch(id){
-    case 388636190u: case 1521760059u:return WorldAmmoShape::Shell;
-    case 4072692658u: case 2172024321u:return WorldAmmoShape::Revolver;
-    case 3899199307u:return WorldAmmoShape::Bolt;
-    case 3366911219u:return WorldAmmoShape::Pellet;
-    case 1447873323u: case 3186309746u:return WorldAmmoShape::Fuel;
-    case 1282134546u:return WorldAmmoShape::Military;
-    default:return WorldAmmoShape::Cartridge;
-    }
-}
-
 namespace WorldWeaponAmmo {
 using SetCount=void(*)(void*,int);
 using SetLoaded=void(*)(void*,int,BYTE);
@@ -23,9 +10,9 @@ struct Load {
     SetLoaded set=nullptr;
 };
 
-static bool ReadLoad(BYTE* gun,Load& load){
+static bool ReadLoad(BYTE* gun,Load& load,bool allowEmpty=false,const BYTE* owner=nullptr){
     if(!gun||!api.findAmmo||Type(gun)!=Supply::Weapon||Resolve(Pointer(gun+0xa0))!=gun
-        ||Resolve(Pointer(gun+0x118))||!Pointer(gun+0x1b8))return false;
+        ||Resolve(Pointer(gun+0x118))!=owner||!Pointer(gun+0x1b8))return false;
     const auto* table=Pointer(gun);
     const auto* setter=Pointer(table+0x1340);
     const auto* descriptor=Pointer(table+0xed0);
@@ -36,7 +23,7 @@ static bool ReadLoad(BYTE* gun,Load& load){
         ||(descriptor!=api.image+0x2c0db0&&descriptor!=api.image+0x1ce188))return false;
     const auto rounds=*reinterpret_cast<const unsigned*>(gun+0x448);
     const auto chamber=gun[0xb38];
-    if(rounds>unsigned(INT_MAX)-chamber||(!rounds&&!chamber))return false;
+    if(rounds>unsigned(INT_MAX)-chamber||(!allowEmpty&&!rounds&&!chamber))return false;
     const auto* id=reinterpret_cast<Descriptor>(descriptor)(gun);
     if(!id)return false;
     load={rounds,chamber,*id,setter==api.image+0x2c0a60?api.setMagazine:reinterpret_cast<SetLoaded>(setter)};
@@ -48,6 +35,7 @@ struct Reserve {
     const unsigned* count=nullptr;
     SetCount set=nullptr;
     unsigned room=0;
+    BYTE* payload=nullptr;
 };
 
 static bool ReadReserve(BYTE* player,unsigned id,Reserve& reserve){
@@ -71,14 +59,19 @@ static bool ReadReserve(BYTE* player,unsigned id,Reserve& reserve){
     unsigned available[2]={};
     api.ammoRoom(equipment,available,payload,1,0,0,nullptr);
     next.room=available[0];
+    next.payload=payload;
     reserve=next;
     return true;
 }
 
-static void Remember(const Load& load,Hold& hold){
-    hold.rounds=load.rounds;
-    hold.chamber=load.chamber;
-    hold.ammoId=load.id;
+static void NotifyPickup(BYTE* player,const Reserve& reserve,unsigned amount){
+    static constexpr BYTE nativePickup[]={0x48,0x89,0x5c,0x24,0x10,0x57,0x48,0x83,0xec,0x30,0x41,0x8b,0xd8};
+    if(Pointer(player)!=api.image+0xa28e70||Pointer(Pointer(player)+0x1270)!=api.image+0x1fba00
+        ||memcmp(api.image+0x1fba00,nativePickup,sizeof(nativePickup)))return;
+    // Stock world-weapon unloading sends the acquired payload and delta
+    // through this callback after updating the reserve.
+    using Feedback=void(*)(BYTE*,const void*,unsigned);
+    reinterpret_cast<Feedback>(api.image+0x1fba00)(player,reserve.payload,amount);
 }
 
 static void UpdateFeed(BYTE* gun,unsigned rounds){
@@ -97,11 +90,61 @@ static void UpdateFeed(BYTE* gun,unsigned rounds){
     reinterpret_cast<SetCount>(Pointer(table+0x10d0))(gun,int(rounds));
 }
 
-static bool Transfer(BYTE* gun,const Load& load,BYTE* player,bool includeChamber){
+static BYTE* PracticeDrawnWeapon(BYTE* player){
+    WeaponNativeSnapshot native{};
+    if(!ReadWeaponNative(player,&native,api.image)||!native.settled||native.state!=1
+        ||native.pendingKind!=native.kind||native.pendingState!=1)return nullptr;
+    return ReadPrimaryWeapon(native,native.kind);
+}
+
+static bool EmptyPracticeWeapon(BYTE* player){
+    auto* gun=PracticeDrawnWeapon(player);
+    Load load;
+    if(!ReadLoad(gun,load,true,player))return false;
+    if(!load.rounds&&!load.chamber)return true;
+    const auto* rounds=reinterpret_cast<const unsigned*>(gun+0x448);
+    bool committed=false;
+    __try {
+        load.set(gun,0,load.chamber?1:0);
+        committed=!*rounds&&!gun[0xb38];
+        if(committed)UpdateFeed(gun,0);
+    }__finally {
+        if(!committed){
+            if(gun[0xb38]!=load.chamber)
+                load.set(gun,int(load.rounds+load.chamber),1);
+            if(*rounds!=load.rounds)load.set(gun,int(load.rounds),0);
+        }
+    }
+    return committed;
+}
+
+enum class PracticeReserveResult { Unavailable, Full, Refilled };
+
+static PracticeReserveResult RefillPracticeReserve(BYTE* player,BYTE* gun){
+    using Result=PracticeReserveResult;
+    Load load;
+    if(!ReadLoad(gun,load,true,player))return Result::Unavailable;
+    Reserve reserve;
+    if(!ReadReserve(player,load.id,reserve))return Result::Unavailable;
+    const auto current=*reserve.count;
+    if(current>unsigned(INT_MAX)||reserve.room>unsigned(INT_MAX)-current)return Result::Unavailable;
+    if(!reserve.room)return current ? Result::Full : Result::Unavailable;
+    const auto total=current+reserve.room;
+    bool committed=false;
+    __try {
+        reserve.set(reserve.object,int(total));
+        committed=*reserve.count==total;
+    }__finally {
+        if(!committed&&*reserve.count!=current)reserve.set(reserve.object,int(current));
+    }
+    return committed ? Result::Refilled : Result::Unavailable;
+}
+
+static bool Transfer(BYTE* gun,const Load& load,BYTE* player){
     Reserve reserve;
     if(!ReadReserve(player,load.id,reserve))return false;
     const auto current=*reserve.count;
-    const auto amount=(std::min)(reserve.room,load.rounds+(includeChamber?unsigned(load.chamber):0));
+    const auto amount=(std::min)(reserve.room,load.rounds+unsigned(load.chamber));
     if(!amount||current>unsigned(INT_MAX)||amount>unsigned(INT_MAX)-current)return false;
     const auto magazineTransfer=(std::min)(amount,load.rounds);
     const auto remaining=load.rounds-magazineTransfer;
@@ -124,44 +167,18 @@ static bool Transfer(BYTE* gun,const Load& load,BYTE* player,bool includeChamber
             if(*rounds!=load.rounds)load.set(gun,int(load.rounds),0);
         }
     }
-    if(committed)UpdateFeed(gun,remaining);
+    if(committed){
+        UpdateFeed(gun,remaining);
+        NotifyPickup(player,reserve,amount);
+    }
     return committed;
 }
 
 static bool TakeAll(BYTE* gun,BYTE* player){
     Load load;
-    return ReadLoad(gun,load)&&Transfer(gun,load,player,true);
+    return ReadLoad(gun,load)&&Transfer(gun,load,player);
 }
 
-static bool Transfer(BYTE* gun,const Hold& hold,BYTE* player){
-    Load load;
-    if(!ReadLoad(gun,load)||load.rounds!=hold.rounds||load.chamber!=hold.chamber||load.id!=hold.ammoId)return false;
-    // A physical magazine grab keeps the chamber sealed. A loose-round grab
-    // can retrieve the chambered round once there are no magazine rounds.
-    return Transfer(gun,load,player,!load.rounds&&hold.kind==Supply::WeaponAmmo);
-}
-
-static bool Begin(unsigned role,Hand& hand,Hold& carried,const Sample& sample,BYTE* player,float scale){
-    if(carried.kind!=Supply::Weapon)return false;
-    auto* gun=Resolve(carried.reference);
-    if(!gun)return false;
-    const Candidate target={gun,nullptr,nullptr,Transform(gun),carried.low,carried.high,Supply::Weapon};
-    if(!Reachable(player,target,sample,scale,nullptr))return false;
-    Load load;
-    if(!ReadLoad(gun,load))return false;
-    Hold next;
-    if(!NativeVisualReplay::MountInverse(target.pose.m,next.fromHand.m))return false;
-    next.fromHand=Product(next.fromHand,sample.hand);
-    api.assign(&next.reference,gun);
-    if(!next.reference)return false;
-    next.kind=Supply::WeaponAmmo;
-    next.player=player;
-    next.hand=role;
-    next.pose=sample.hand;
-    Remember(load,next);
-    hand.hold=next;
-    return true;
-}
 }
 
 // The common CWeapon Use callbacks receive the engine-selected target and
@@ -177,8 +194,9 @@ static bool HandleWorldWeaponUse(BYTE* gun,const void* actorRef,bool press){
         auto* actor=Resolve(Pointer(actorRef));
         void* player=nullptr;
         if(!actor||!ResolveMetroPlayer(&player)||actor!=player)return false;
-        if(IsHunterStartingRevolver(gun,actor))return false;
-        if(press&&GripWeaponAmmo()
+        if(IsCampaignWeaponGrant(gun,actor))return false;
+        if(IsMerchantDisplay(gun,Supply::Weapon))return true;
+        if(press
             &&Resolve(swap.incoming.reference)!=gun
             &&Resolve(hands[0].hold.reference)!=gun&&Resolve(hands[1].hold.reference)!=gun
             &&WorldWeaponAmmo::TakeAll(gun,actor)){
@@ -186,8 +204,7 @@ static bool HandleWorldWeaponUse(BYTE* gun,const void* actorRef,bool press){
             if(sources==1||sources==2)
                 QueueInteractionHaptic(sources==1?0u:1u,GameplayHaptics::Interaction::Collect);
         }
-        // Native hold equips and native release can unload the gun. Consume
-        // the whole interaction so each VR ammo mode has exclusive control.
+        // Keep native hold-to-equip separate from the VR ammo pickup.
         return true;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }

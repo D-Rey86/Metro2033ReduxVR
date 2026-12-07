@@ -5,16 +5,20 @@
 
 namespace AlternateEyeActors {
 
-enum class HandSuit : unsigned char { None, Basic, Stealth, Ranger, Heavy };
+enum class HandSuit : unsigned char { None, Basic, Stealth, Ranger, Heavy, Soldier };
+enum class HandReplacement : unsigned char { None, Both, Right };
+enum class HandScene : unsigned char { None, DryOpening, BlackStationSurrender, DeadCity };
 
 enum HandPart : unsigned char { HandSectionOne = 1, HandSectionTwo = 2, BothHands = HandSectionOne | HandSectionTwo };
 
 inline bool NearbyScriptedHandRoot(const float actor[3], const float player[3])
 {
-    // The detached world rig is rooted around the player's upper body while
-    // it acts for them. Its dormant draws can be in the same command buffer.
+    // The grate rig reaches forward from the player. The live animation
+    // put its root up to 1.04 m away horizontally in replay, while the
+    // parked rig was over 36 m away. Both can be in the command buffer.
+    constexpr float horizontalRange = 1.10f;
     const float x = actor[0] - player[0], y = actor[1] - player[1], z = actor[2] - player[2];
-    return x*x + z*z <= .75f*.75f && y >= 0.f && y <= 2.2f;
+    return x*x + z*z <= horizontalRange*horizontalRange && y >= 0.f && y <= 2.2f;
 }
 
 struct Owner {
@@ -25,6 +29,19 @@ struct Owner {
     HandSuit replacesPlayerHands = HandSuit::None;
     bool requiresScriptedCamera = false;
     HandPart replacementPart = BothHands;
+    HandReplacement handReplacement = HandReplacement::Both;
+    bool replacesLeftHand = false;
+    HandScene handScene = HandScene::None;
+    bool preserveNativeHandPose = false;
+    HandPart playerMeshParts = BothHands;
+    HandPart replacedMeshParts = BothHands;
+    uintptr_t detachedHandParent = 0;
+
+    bool AllowsScriptedHands(bool scriptedCamera, bool trolleyOpening, HandScene activeScene) const
+    {
+        return (handScene == HandScene::None || handScene == activeScene)
+            && (!requiresScriptedCamera || scriptedCamera || (detachedScriptedHands && trolleyOpening));
+    }
 
     bool operator==(const Owner &other) const
     {
@@ -79,35 +96,45 @@ public:
         Entry entries_[kEntries];
 
     public:
-        bool HasScriptedHandsAfter(uintptr_t packetAddress, HandSuit suit,
-            bool scriptedCamera) const
+        HandReplacement ScriptedHandsAfter(uintptr_t packetAddress, HandSuit suit,
+            bool scriptedCamera, bool trolleyOpening = false, HandScene activeScene = HandScene::None,
+            HandPart meshParts = BothHands) const
         {
             if (invalid_ || packetAddress < stream_ ||
                 packetAddress - stream_ > kStreamBytes - Packet::kBytes)
-                return false;
-            uintptr_t splitActor = 0;
-            unsigned parts = 0;
+                return HandReplacement::None;
+            const auto eligible = [&](const Entry &entry) {
+                const auto &owner = entry.owner;
+                const auto address = stream_ + entry.offset;
+                return address > packetAddress && owner.replacesPlayerHands == suit &&
+                    (owner.replacedMeshParts & meshParts) == meshParts &&
+                    owner.AllowsScriptedHands(scriptedCamera, trolleyOpening, activeScene) &&
+                    !memcmp(entry.packet.words, reinterpret_cast<const void *>(address), Packet::kBytes);
+            };
             for (unsigned i = count_; i > 0; --i) {
                 const Entry &entry = entries_[i - 1];
-                const auto address = stream_ + entry.offset;
-                if (address <= packetAddress)
-                    return false;
+                if (stream_ + entry.offset <= packetAddress)
+                    break;
                 const auto &owner = entry.owner;
-                if (owner.replacesPlayerHands != suit || (owner.requiresScriptedCamera && !scriptedCamera) ||
-                    memcmp(entry.packet.words, reinterpret_cast<const void *>(address), Packet::kBytes))
+                if (!eligible(entry))
                     continue;
                 if (owner.replacementPart == BothHands)
-                    return true;
-                // The heavy costume uses two sections of a single animated rig.
-                if (!splitActor)
-                    splitActor = owner.model;
-                if (!splitActor || splitActor != owner.model)
-                    continue;
-                parts |= owner.replacementPart;
-                if (parts == BothHands)
-                    return true;
+                    return owner.handReplacement;
+                // Unrelated or incomplete assemblies may interleave with a
+                // complete rig. Pair two distinct sections of the same model.
+                for (unsigned j = i - 1; owner.model && j > 0; --j) {
+                    const Entry &other = entries_[j - 1];
+                    if (stream_ + other.offset <= packetAddress)
+                        break;
+                    const auto &part = other.owner;
+                    if (part.model == owner.model &&
+                        part.replacementPart != owner.replacementPart && part.replacementPart != BothHands &&
+                        part.handReplacement == owner.handReplacement && eligible(other))
+                        return (owner.replacesLeftHand || part.replacesLeftHand)
+                            ? HandReplacement::Both : owner.handReplacement;
+                }
             }
-            return false;
+            return HandReplacement::None;
         }
 
         bool Find(uintptr_t packetAddress, const Draw &draw, Owner *owner) const

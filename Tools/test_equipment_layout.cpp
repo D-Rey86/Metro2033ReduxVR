@@ -59,19 +59,17 @@ int main(int argc,char** argv){
     }
     // Independent recorded calibration is the authority for embedded defaults.
     assert(argc==4);FILE* recorded=nullptr;assert(!fopen_s(&recorded,argv[1],"r")&&recorded);
-    unsigned version=0;assert(fscanf_s(recorded,"METRO_BODY_LAYOUT %u",&version)==1&&version==3);
-    for(unsigned i=0;i<ThrowableLayoutCount;++i){unsigned id=~0u;float expected[12];
-        assert(fscanf_s(recorded," %u",&id)==1&&id==i);
-        for(unsigned j=0;j<12;++j)assert(fscanf_s(recorded," %f",&expected[j])==1);
-        assert(!memcmp(saved.mounts[i],expected,sizeof(expected))&&ValidMount(saved.mounts[i]));
-        unsigned target=~0u,segment=~0u;float arm[12];
-        assert(fscanf_s(recorded," %u %u",&target,&segment)==2);
-        for(float& v:arm)assert(fscanf_s(recorded," %f",&v)==1);
-        assert(saved.targets[i]==target&&saved.arms[i].segment==segment);
-        assert(!memcmp(saved.arms[i].local.m,arm,sizeof(arm)));
-
-    }
+    Layout accepted;
+    assert(Read(recorded,accepted));
     fclose(recorded);
+    auto shipped=DefaultEquipmentLayout();
+    ApplyRadioBackpackDefaults(shipped);
+    for(unsigned i=0;i<Count;++i){
+        assert(!memcmp(saved.mounts[i],accepted.mounts[i],sizeof(saved.mounts[i]))&&ValidMount(saved.mounts[i]));
+        assert(shipped.targets[i]==accepted.targets[i]&&saved.arms[i].segment==accepted.arms[i].segment);
+        assert(!memcmp(saved.arms[i].local.m,accepted.arms[i].local.m,sizeof(saved.arms[i].local.m)));
+    }
+    unsigned version=0;
     auto missing=LoadEquipmentLayout();same(saved.mounts[0],missing.mounts[0],Count*12);
     // Older custom layouts retain their five original poses; missing slots use new defaults.
     Layout oldExpected=saved;
@@ -216,7 +214,7 @@ int main(int argc,char** argv){
     auto invalid=preview;invalid.mounts[Knife][0]=2;
     assert(!SaveEquipmentLayout(invalid));loaded=LoadEquipmentLayout();same(preview.mounts[0],loaded.mounts[0],Count*12);
     FILE* header=nullptr;assert(!fopen_s(&header,"vr_equipment_layout.txt","r"));
-    assert(fscanf_s(header,"METRO_BODY_LAYOUT %u",&version)==1&&version==5);fclose(header);
+    assert(fscanf_s(header,"METRO_BODY_LAYOUT %u",&version)==1&&version==7);fclose(header);
     FILE* file=nullptr;fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 1\n0 nan",file);fclose(file);
     loaded=LoadEquipmentLayout();Layout defaults;same(defaults.mounts[0],loaded.mounts[0],Count*12);
     fopen_s(&file,"vr_equipment_layout.txt","w");assert(file);fputs("METRO_BODY_LAYOUT 2\n",file);
@@ -235,7 +233,9 @@ int main(int argc,char** argv){
     loaded=LoadEquipmentLayout();same(left.mounts[0],loaded.mounts[0],Count*12);
     VRMenu::leftHanded=false;
     loaded=LoadEquipmentLayout();same(defaults.mounts[0],loaded.mounts[0],Count*12);
-    static_assert(sizeof(EquipmentGrab::Settings)==EquipmentLayout::Count*3*sizeof(float),"Every equipment item needs three grab-size axes");
+    static_assert(sizeof(EquipmentGrab::Settings)==EquipmentGrab::Count*3*sizeof(float),
+        "Every equipment pickup needs three grab-size axes");
+    static_assert(EquipmentGrab::Count==Revolver,"The revolver uses weapon holster grab geometry");
     EquipmentGrab::Settings sizes;sizes.scale[2][0]=1.75f;sizes.scale[3][2]=.5f;
     assert(SaveEquipmentGrabSettings(sizes));auto loadedSizes=LoadEquipmentGrabSettings();
     assert(!memcmp(&sizes,&loadedSizes,sizeof(sizes)));

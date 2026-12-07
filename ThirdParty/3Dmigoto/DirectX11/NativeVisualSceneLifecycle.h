@@ -10,17 +10,18 @@ class SceneLifecycle {
     unsigned changedFrame_=0;
     bool observed_=false,active_=false,attempted_=false,pending_=false,ready_=false;
 public:
-    struct Update { bool invalidate=false,collect=false,replay=false; };
+    struct Update { bool invalidate=false,collect=false,replay=false,worldChanged=false; };
     Update Observe(unsigned frame,unsigned long long generation,bool active) {
         active=active&&generation!=0;
-        const bool changed=!observed_||generation!=generation_||active!=active_;
+        const bool worldChanged=active!=active_;
+        const bool changed=!observed_||generation!=generation_||worldChanged;
         if(changed){
             observed_=true;generation_=generation;active_=active;
             changedFrame_=frame;++epoch_;attempted_=pending_=ready_=false;
         }
         // Even a same-frame loss/recovery cannot reuse partially completed phases.
         const bool stable=active_&&frame!=changedFrame_;
-        return {changed,stable&&!attempted_,stable&&ready_};
+        return {changed,stable&&!attempted_,stable&&ready_,worldChanged};
     }
     // One complete configuration attempt per epoch; incomplete scene observations
     // do not call this. Failure stays closed until actual invalidation/re-entry.

@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <cstring>
 #include "../ThirdParty/3Dmigoto/DirectX11/SharedBodyGrab.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/BackpackJournal.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/PhysicalThrowableHandFrame.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentGrabGeometry.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/GasMaskDamage.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/GasMaskWipeGesture.h"
@@ -23,11 +25,25 @@ static void UpdateGasMaskWipe(const EquipmentSnapshot&, void*, GasMaskWipe::Avai
 static bool fixturePrimaryEmpty=true;
 static bool IsNativePrimaryEmptyForFreeHand(){return fixturePrimaryEmpty;}
 static bool fixtureShoulderReady=false;
-static bool WeaponShoulderDrawAreaOwned(const EquipmentSnapshot&){return fixtureShoulderReady;}
+static bool fixtureHolsterHandle=false;
+static bool WeaponShoulderDrawAreaOwned(const EquipmentSnapshot&,bool exactGrip=false){
+    return exactGrip?fixtureHolsterHandle:fixtureShoulderReady;
+}
 static bool GetEquipmentSnapshot(EquipmentSnapshot& out){out=sample;return true;}
 static float TrackingWorldScale(){return 1;}
-static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point,float out[12]){
-    EquipmentLayout::Layout layout;return EquipmentLayout::Pose(layout,id,body,EquipmentLayout::Anchor(id),out);
+static SRWLOCK sEquipmentLayoutLock=SRWLOCK_INIT;
+static EquipmentLayout::Layout sEquipmentLayout;
+static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point,float out[12],
+    bool=false,bool* stockStowed=nullptr){
+    if(stockStowed)*stockStowed=true;
+    return EquipmentLayout::Pose(sEquipmentLayout,id,body,EquipmentLayout::Anchor(id),out);
+}
+static bool BackpackWeaponOwnsDirectGrip(const EquipmentSnapshot&){return false;}
+// This fixture exercises body routing with the backpack stowed.
+static bool GetBackpackSample(const EquipmentBody::Frame&,BackpackCarry::Sample&){return false;}
+static bool GetPhysicalThrowableHand(bool,PhysicalThrowables::HandFrame*){return false;}
+static bool SharedRightHandBox(const EquipmentSnapshot& s,float box[12],EquipmentBody::Point& half){
+    std::memcpy(box,s.right,sizeof(s.right));half=ChargerHandleGrab::ContactHalfSize(false);return s.rightValid;
 }
 struct HandContactDescriptor { bool prologue=false,valid=false;unsigned frame=1,recenter=1,device=1;unsigned long long epoch=1;float controllerFromModel[12]={};float eyeOffset[3]={}; } sRenderedContact;
 static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
@@ -87,6 +103,7 @@ static bool tick(bool grip,bool blocked=false){
     return filter;
 }
 int main(){
+    check(!BackpackFilterTakesGrip(sample,true));
     sample.body.valid=true;sample.body.epoch=1;
     const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
     std::memcpy(sample.head,identity,sizeof(identity));std::memcpy(sample.left,identity,sizeof(identity));std::memcpy(sample.right,identity,sizeof(identity));
@@ -143,6 +160,10 @@ int main(){
     sSharedBodyLeftBusy=1;check(!tick(true));check(!sSharedBodyRightOwns);
     sSharedBodyLeftBusy=0;check(!tick(true));check(!sSharedBodyRightOwns);
     check(!tick(false));check(!tick(true));check(sSharedBodyRightSyringe==4);check(!tick(false));
+    fixtureHolsterHandle=true;
+    check(!tick(true));check(!sSharedBodyRightOwns&&sSharedBodyRightSyringe==-1);
+    fixtureHolsterHandle=false;
+    check(!tick(true));check(!sSharedBodyRightOwns);check(!tick(false));
     fixtureWorn=true;sample.right[3]=.02364004f;sample.right[7]=-.04686297f;sample.right[11]=-.02905381f;
     const auto beforeSyringeMaskActions=maskActions;
     check(!tick(false));check(!tick(true));

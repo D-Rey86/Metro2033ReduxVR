@@ -67,6 +67,10 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
         memcpy(out,cached,sizeof(cached));return true;
     }
     auto stock=ThrowableStockForFrame(snapshot.frame,player);
+#if defined(METRO_SHARED_BODY_GRAB)
+    if (BackpackAvailable() && (stock.counts[1] || stock.counts[2] || stock.counts[3]))
+        QueueTutorial(VRTutorials::Tip::Grenades);
+#endif
 #if defined(METRO_PHYSICAL_THROWABLES)
     const int reserved=ThrowableReservedItem();
     if(reserved>=0&&reserved<4&&stock.counts[reserved])--stock.counts[reserved];
@@ -87,7 +91,9 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
     epoch=snapshot.body.epoch;lastFrame=snapshot.frame;
     for(unsigned i=0;i<4;++i){float item[12];
         out[i]={};
-        const bool mounted=EquipmentMount(EquipmentLayout::Knife+i,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::Knife+i),item,true);
+        bool onBackpack=false;
+        const bool mounted=EquipmentMount(EquipmentLayout::Knife+i,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::Knife+i),item,true,nullptr,&onBackpack);
+        out[i].onBackpack=onBackpack;
         out[i].valid=mounted&&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,out[i].mount);
         if(!out[i].valid){nearMask&=~(1u<<i);continue;}
         const EquipmentBody::Point p={item[3],item[7],item[11]};
@@ -96,7 +102,7 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
             out[i].mount,contact.eyeOffset,relative,contact.prologue)
             &&BodyThrowableGeometry::Near({relative[3]/scale,relative[7]/scale,relative[11]/scale},{},(nearMask&(1u<<i))!=0);
         const bool close=leftClose||(rightValid&&BodyThrowableGeometry::Near(rightPalm,p,(nearMask&(1u<<i))!=0));
-        if(close)nearMask|=1u<<i;else nearMask&=~(1u<<i);
+        if(close||(i&&onBackpack))nearMask|=1u<<i;else nearMask&=~(1u<<i);
     }
     const auto view=BodyThrowableDisplay::Evaluate(stock,nearMask,true,IsEquipmentCalibrationActive()&&!IsEquipmentGrabCalibrationActive());
     for(unsigned i=0;i<4;++i){out[i].count=stock.counts[i];out[i].item=out[i].valid&&(view.items&(1u<<i))!=0;out[i].counter=out[i].valid&&(view.counters&(1u<<i))!=0;}

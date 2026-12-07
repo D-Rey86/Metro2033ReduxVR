@@ -374,7 +374,8 @@ static ReadResult Read(void* hud,NativeState& out){
             &&!(weapon[(ammoType==2||ammoType==3?0xbf8:0xa88)+0x7c]&8);
         const bool allowed=equipment.kind==spec.kind&&equipment.pendingKind==spec.kind
             &&equipment.state==1&&equipment.pendingState==1
-            &&(equipment.quiet||(unlimited&&equipment.settled&&TrainingAllowsHeldReload(player,e,slot)));
+            &&(equipment.quiet||PracticeAllowsHeldWeapon(equipment)||
+                (unlimited&&equipment.settled&&TrainingAllowsHeldReload(player,e,slot)));
         BYTE* stock=nullptr;
         if(helsing){
             // Only bind a new item for the local gun once the firing state is

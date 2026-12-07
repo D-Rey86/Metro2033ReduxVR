@@ -20,8 +20,9 @@ bool UsesPhysicalGasMaskPresentation()
 }
 
 void SetGasMaskVisualReady(bool ready){InterlockedExchange(&sGasMaskVisualReady,ready?1:0);}
-bool GetGasMaskVisualTransform(float out[12],bool* grabbed,bool* cracked,bool* selectedRight)
+bool GetGasMaskVisualTransform(float out[12],bool* grabbed,bool* cracked,bool* selectedRight,bool* stockStowed)
 {
+    if(stockStowed)*stockStowed=false;
     if(!out||!InterlockedCompareExchange(&sGasMaskVisualReady,0,0))return false;
     EquipmentSnapshot snapshot;if(!GetEquipmentSnapshot(snapshot))return false;
     NativeVisualReplay::ControllerAttachment attachment;
@@ -36,7 +37,8 @@ bool GetGasMaskVisualTransform(float out[12],bool* grabbed,bool* cracked,bool* s
     float item[12];
     if(held){if(!(rightHand?snapshot.rightValid:snapshot.leftValid)
         ||!attachment.Pose(rightHand?snapshot.right:snapshot.left,snapshot.body.epoch,item))return false;}
-    else if(!EquipmentMount(EquipmentLayout::Mask,snapshot.body,{kGasMaskAnchor[0],kGasMaskAnchor[1],kGasMaskAnchor[2]},item))return false;
+    else if(!EquipmentMount(EquipmentLayout::Mask,snapshot.body,
+        {kGasMaskAnchor[0],kGasMaskAnchor[1],kGasMaskAnchor[2]},item,false,stockStowed))return false;
     return NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out);
 }
 static bool TouchesVisibleGasMask(const EquipmentSnapshot& snapshot,bool rightHand=false)

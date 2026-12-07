@@ -16,17 +16,19 @@ namespace NativeScriptedAssembly {
         return false;
     }
 
-    enum class CameraOwner { None, Replacement, CreatureAttachment };
+    enum class CameraOwner { None, Replacement, CreatureAttachment, Ladder };
 
     // The native attachment action can bind a creature joint in state 0.
     // Replacement camera state 5 has its own authored descriptor.
     inline CameraOwner CameraOwnership(bool coherentState, int stateIndex,
-        bool replacementDescriptor, bool creatureJoint)
+        bool replacementDescriptor, bool creatureJoint, bool ladderTarget=false)
     {
         if (coherentState && stateIndex == 5 && replacementDescriptor)
             return CameraOwner::Replacement;
         if (coherentState && stateIndex == 0 && creatureJoint)
             return CameraOwner::CreatureAttachment;
+        if (coherentState && stateIndex == 1 && ladderTarget)
+            return CameraOwner::Ladder;
         return CameraOwner::None;
     }
 

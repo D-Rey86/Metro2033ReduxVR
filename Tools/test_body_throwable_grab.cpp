@@ -47,5 +47,35 @@ int main(){
         Check(event.action==PhysicalThrowables::Action::Return||event.action==PhysicalThrowables::Action::Cancel);
         Check(interaction.Owner()<0&&!interaction.Pending()&&interaction.DisplayCount(item,3)==3);
     }
+    for(unsigned donor=0;donor<2;++donor){
+        using namespace PhysicalThrowables;
+        Interaction interaction;
+        Context c;
+        c.enabled=true;c.player=1;c.epoch=1;c.known=2;c.counts[1]=3;
+        c.devices[0]=1;c.devices[1]=2;
+        for(auto& hand:c.hands)hand.valid=hand.free=true;
+        const unsigned recipient=1-donor;
+        auto& from=c.hands[donor];auto& to=c.hands[recipient];
+        interaction.Update(c);
+        from.grip=true;from.contact=1;
+        Check(interaction.Update(c).action==Action::Acquire);
+        to.grip=true;
+        Check(interaction.Update(c).action==Action::None);
+        to.transferContact=true;
+        Check(interaction.Update(c).action==Action::None);
+        to.grip=false;
+        interaction.Update(c);
+        to.grip=true;to.trigger=true;
+        Check(interaction.Update(c).action==Action::Transfer);
+        Check(interaction.Owner()==int(recipient)&&!interaction.Armed()&&interaction.DisplayCount(1,3)==2);
+        from.grip=false;
+        Check(interaction.Update(c).action==Action::None);
+        to.trigger=false;
+        interaction.Update(c);
+        to.trigger=true;
+        Check(interaction.Update(c).action==Action::Arm);
+        from.grip=true;from.transferContact=true;
+        Check(interaction.Update(c).action==Action::None&&interaction.Owner()==int(recipient));
+    }
     std::printf("Body throwable pickup: %u checks passed\n",checks);
 }

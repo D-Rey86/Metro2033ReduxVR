@@ -1,7 +1,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
-static BYTE image[0xC00000];
+static BYTE image[0xD02000];
 static BYTE *testModule = image;
 static HMODULE TestGetModuleHandleA(LPCSTR) { return (HMODULE)testModule; }
 static unsigned checks;
@@ -55,7 +55,31 @@ int main()
 	SetSelection(&b, 1, 2);
 	Check(VendorCameraOwnerAdapter::Activate(&a) == 17); Check(NativeVendorCameraOwnerActive());
 	Check(NativeVendorCameraOwnerPointer() == &a);
+	BYTE root[0x10] = {}, input[0x1E0] = {}, normal[0xC8] = {}, alternate[0xC0] = {};
+	BYTE normalMethods[0x50] = {}, alternateMethods[0x50] = {};
+	*(void **)(image + 0xD01E50) = root;
+	*(void **)(root + 8) = input;
+	*(void **)(input + 0x1C8) = normal;
+	*(void **)(normal + 8) = normalMethods;
+	*(void **)(normalMethods + 0x48) = image + 0x562740;
+	*(void **)(input + 0x1D8) = alternate;
+	*(void **)alternate = alternateMethods;
+	*(void **)(alternateMethods + 0x48) = image + 0x56DD50;
 	SetSelection(&a, -1, 1); Check(!NativeVendorCameraOwnerActive());
+	Check(!NativeVendorMenuInputActive());
+	normal[8 + 0xB4] = 1;
+	*(void **)(normal + 8 + 0xB8) = b.bytes + 0x68;
+	Check(!NativeVendorMenuInputActive());
+	*(void **)(normal + 8 + 0xB8) = a.bytes + 0x68;
+	Check(NativeVendorMenuInputActive());
+	a.bytes[0x1570] = 1;
+	Check(!NativeVendorMenuInputActive());
+	alternate[0xB4] = 1;
+	*(void **)(alternate + 0xB8) = a.bytes + 0x68;
+	Check(NativeVendorMenuInputActive());
+	alternate[0xB4] = 0;
+	Check(!NativeVendorMenuInputActive());
+	a.bytes[0x1570] = 0;
 	SetSelection(&a, 1, 1); Check(!NativeVendorCameraOwnerActive());
 	SetEquippedWeaponTrack(&a, true); Check(NativeVendorCameraOwnerActive());
 	SetEquippedWeaponTrack(&a, false); Check(!NativeVendorCameraOwnerActive());

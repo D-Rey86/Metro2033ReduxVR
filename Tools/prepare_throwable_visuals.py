@@ -43,6 +43,7 @@ def prepare(models, textures, aliases, bootstrap, output):
         ('knife', 'dynamic/hud/weapon/knives/att_knife.model', 'wpn34/wpn34_4knifes', 223, 807),
         ('grenade', 'dynamic/hud/weapon/bomb/att_bomb_low.model', 'wpn/wpn_bomb', 966, 3846),
         ('sticky', 'dynamic/hud/weapon/bomb/predohranitel/bomb_shipy.mesh', 'wpn/wpn_bomb', 966, 3846),
+        ('sticky-spikes', 'dynamic/hud/weapon/bomb/att_bomb_hard.model', 'wpn/wpn_zazig', 320, 1152),
         ('incendiary', 'dynamic/hud/weapon/bomb/att_bomb_flame.model', 'wpn34/wpn34_bomb_molotov', 1092, 4290),
         ('knife-holder', 'dynamic/objects/equipment/attaches/att_knives0_01.model', 'wpn/wpn_atach', 108, 204),
         ('grenade-holder', 'dynamic/objects/equipment/attaches/stalker_grenade_holder.model', 'act34/act34_ataches01', 362, 792),
@@ -51,7 +52,7 @@ def prepare(models, textures, aliases, bootstrap, output):
     for name, relative, stem, vertices, indices in definitions:
         model = models / relative
         report, streams = audit(model)
-        part = report['parts'][0]
+        part = report['parts'][1 if name == 'sticky-spikes' else 0]
         selected = report['parts'][:2] if name == 'incendiary' else [part]
         require(sum(p['vertex_count'] for p in selected) == vertices
                 and sum(p['index_count'] for p in selected) == indices
@@ -70,6 +71,10 @@ def prepare(models, textures, aliases, bootstrap, output):
         # frame. A stored rigid prop uses identity skinning, not its HUD animation.
         for i in range(vertices):
             vb[i*32+20:i*32+24] = bytes(4)
+            if name == 'sticky-spikes':
+                # Preserve the calibrated centre of the previous HUD casing.
+                x,y,z = struct.unpack_from('<3h', vb, i*32)
+                struct.pack_into('<3h', vb, i*32, x+178, y, z+4)
         folder = output/name
         body = folder/'body'
         body.mkdir(parents=True)

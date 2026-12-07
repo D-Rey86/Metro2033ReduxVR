@@ -1,9 +1,11 @@
 // Called by the shared once-per-frame snapshot, independently guarded so an
 // unreadable camera never invalidates the accepted hand/inventory observation.
 static BYTE *sNativeScriptedCameraModule = NULL;
-static NativeScriptedAssembly::CameraOwner ReadNativeScriptedCameraOwner(void *player)
+static NativeScriptedAssembly::CameraOwner ReadNativeScriptedCameraOwner(void *player,
+    bool *separatePerformanceHands)
 {
     using NativeScriptedAssembly::CameraOwner;
+    if (separatePerformanceHands) *separatePerformanceHands = false;
     if (!sNativeScriptedCameraModule)
         sNativeScriptedCameraModule = (BYTE *)GetModuleHandleA(NULL);
     __try {
@@ -35,20 +37,31 @@ static NativeScriptedAssembly::CameraOwner ReadNativeScriptedCameraOwner(void *p
         if (!camera || *(void **)(camera + 0x30) != player)
             return CameraOwner::None;
         const LONG stateIndex = *(volatile LONG *)(camera + 0x68);
-        if (stateIndex != 5 && (stateIndex != 0 || !creatureAttachmentSupported))
+        if (stateIndex != 5 && stateIndex != 1 && (stateIndex != 0 || !creatureAttachmentSupported))
             return CameraOwner::None;
         BYTE *volatile *slot = (BYTE *volatile *)(camera + 0x38 + stateIndex * sizeof(void *));
         BYTE *state = *slot;
-        if (!state || *(void **)state != base + 0xB44E40)
+        if (!state || *(void **)state != base + (stateIndex==1 ? 0xC1DE70 : 0xB44E40))
             return CameraOwner::None;
 
         bool replacementDescriptor = false;
         using ManagedTarget = BYTE *volatile *;
         ManagedTarget attachmentRef = nullptr;
+        ManagedTarget ladderRef = nullptr;
         BYTE *attached = nullptr;
+        BYTE *ladder = nullptr;
+        bool handPerformanceDummy = false;
         WORD joint = 0xFFFF;
         if (stateIndex == 5) {
             replacementDescriptor = *(void **)(state + 0x108) != nullptr;
+        } else if (stateIndex == 1) {
+            // Metro selects its dedicated ladder camera with this live
+            // ladder target. The target uses the ordinary non-forced flag.
+            ladderRef = *reinterpret_cast<ManagedTarget volatile *>(p + 0xF78);
+            ladder = ladderRef ? *ladderRef : nullptr;
+            if (!ladder || *reinterpret_cast<ManagedTarget *>(ladder) != ladderRef
+                || *reinterpret_cast<const BYTE **>(ladder - 0xA0) != base + 0xA1EFD0)
+                return CameraOwner::None;
         } else {
             // The attach action at +3A9520 sets the active controller's
             // managed target and joint through +208EC0. Detach clears both.
@@ -63,9 +76,24 @@ static NativeScriptedAssembly::CameraOwner ReadNativeScriptedCameraOwner(void *p
             // models can use the same native bone attachment.
             if (*(const void *const *)actor != base + 0xA2B520) {
                 const auto *visual = *(const BYTE *const *)(actor + 0x100);
-                if (!visual || *(const void *const *)visual != base + 0xC0C310
-                    || !WorldCollisionNative::ModelPrefix(
-                        *(const BYTE *const *)(visual + 0x70), "dynamic\\monsters\\"))
+                if (!visual || *(const void *const *)visual != base + 0xC0C310)
+                    return CameraOwner::None;
+                const auto *model = *(const BYTE *const *)(visual + 0x70);
+                // These performances bind a separate animated rig to an ordinary
+                // camera. Its hands can leave the frame before the camera detaches.
+                const auto *name = *(const BYTE *const *)(actor + 0x1B0);
+                handPerformanceDummy = separatePerformanceHands && joint == 0
+                    && *(const void *const *)actor == base + 0xA102C0
+                    && NativeEntityNameEquals(model, "dynamic\\objects\\box\\dummy_01")
+                    && ((NativeEntityNameEquals(name, "cut_dummy") && IsConnectedCampaignWorld("2033\\l11_dry"))
+                        || (NativeEntityNameEquals(name, "dummy_first_scene") && IsConnectedCampaignWorld("2033\\l19_defence")));
+                const auto* server = *reinterpret_cast<const BYTE *const *>(base + 0xD01EA8);
+                const bool cavePerformanceDummy = server && *(const void *const *)actor == base + 0xA102C0
+                    && NativeEntityNameEquals(*(const BYTE *const *)(actor + 0x1B0), "player_camera_dummy")
+                    && NativeEntityNameEquals(model, "dynamic\\objects\\box\\dummy_01")
+                    && NativeEntityNameEquals(*(const BYTE *const *)(server + 0x130), "2033\\l32_cave");
+                if (!handPerformanceDummy && !cavePerformanceDummy
+                    && !WorldCollisionNative::ModelPrefix(model, "dynamic\\monsters\\"))
                     return CameraOwner::None;
             }
         }
@@ -78,8 +106,15 @@ static NativeScriptedAssembly::CameraOwner ReadNativeScriptedCameraOwner(void *p
             && attachmentRef == *reinterpret_cast<ManagedTarget volatile *>(state + 0xF0)
             && attached == *attachmentRef
             && joint == *(volatile WORD *)(state + 0xF8);
+        const bool ladderTarget = ladderRef
+            && ladderRef == *reinterpret_cast<ManagedTarget volatile *>(p + 0xF78)
+            && ladder == *ladderRef;
+        if (handPerformanceDummy) {
+            *separatePerformanceHands = coherent && creatureJoint;
+            return CameraOwner::None;
+        }
         return NativeScriptedAssembly::CameraOwnership(coherent, stateIndex,
-            replacementDescriptor, creatureJoint);
+            replacementDescriptor, creatureJoint, ladderTarget);
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
         return CameraOwner::None;

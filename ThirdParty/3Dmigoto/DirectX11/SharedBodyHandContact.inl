@@ -11,7 +11,9 @@ static SharedBodyGrab::Pickup SharedBodyRightPickup(){
 static SharedBodyGrab::OtherHandRelease sSharedLeftRelease;
 static bool StoreHealingRightGrip(const SharedBodyGrab::Contact& identity,const float controllerModel[12],const float modelGrip[12],float scale);
 bool PublishSharedBodyRightPalm(const float parent[12],const float palm[3],const float* bounds,const float* modelGrip){
-    if((!IsNativePrimaryEmptyForFreeHand()&&!IsChargerHeldInDominantHand())
+    // Authored unarmed scenes keep weapon selection locked while the visible
+    // dominant hand is available for world interaction, including Hunter.
+    if((!IsNativePrimaryEmptyForFreeHand()&&!NativeUnarmedControllerHands()&&!IsChargerHeldInDominantHand())
         ||!G->vrCachedViewValid||!G->vrStereoParamsValid)return false;
     AcquireSRWLockShared(&sSharedRightContactLock);
     const bool published=sSharedRightContact.valid&&sSharedRightContact.frame==G->frame_no;

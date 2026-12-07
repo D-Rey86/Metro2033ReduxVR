@@ -4,8 +4,10 @@ namespace ArmDeferred09 {
 using NativeVisualReplay::ComPtr;
 static std::unique_ptr<NativeVisualReplay::Pass> pass;
 static ComPtr<ID3D11Device1> device;static ComPtr<ID3D11DeviceContext1> owner;
+static ComPtr<ID3D11PixelShader> worldPositionPS;
+static ComPtr<ID3D11Buffer> fittedSleeve;
 static ComPtr<ID3D11RenderTargetView> outputs[2][3];static ComPtr<ID3D11DepthStencilView> depths[2];
-static unsigned stagedFrame=~0u,flushedFrame=~0u;
+static unsigned stagedFrame=~0u,flushedFrame=~0u,fittedHandFrame=~0u;
 #if defined(METRO_IK_DIAGNOSTICS)
 static unsigned stageCalls=0,stages=0,flushes=0,qualified=0,draws=0,lastSides=0,lastGate=0;
 #endif
@@ -63,18 +65,21 @@ static HRESULT CompactSleeve14(ID3D11DeviceContext1* context,UINT start,INT base
  D3D11_BUFFER_DESC desc{};desc.Usage=D3D11_USAGE_IMMUTABLE;desc.BindFlags=D3D11_BIND_VERTEX_BUFFER;desc.ByteWidth=UINT(vertexBytes);
  D3D11_SUBRESOURCE_DATA data{};data.pSysMem=rawVertices.get();ARM_DIAGNOSTIC(compactStep14=4);
  HRESULT hr=device->CreateBuffer(&desc,&data,vertices.GetAddressOf());if(FAILED(hr))return hr;
+ FitNormalOpenCuff(rawVertices.get(), UINT(vertexBytes)/32);
+ device->CreateBuffer(&desc,&data,fittedSleeve.GetAddressOf());
  desc.BindFlags=D3D11_BIND_INDEX_BUFFER;desc.ByteWidth=indexBytes;data.pSysMem=rawIndices.get();ARM_DIAGNOSTIC(compactStep14=5);
  hr=device->CreateBuffer(&desc,&data,indices.GetAddressOf());if(FAILED(hr))return hr;
  ARM_DIAGNOSTIC(compactVertexBytes14=UINT(vertexBytes);compactIndexBytes14=indexBytes);ARM_DIAGNOSTIC(compactStep14=6);return S_OK;
 }
 // Capture immutable mesh/material/shaders independently of native draw order.
-static bool Stage(ID3D11DeviceContext1* context,UINT start,INT base){
+static bool Stage(ID3D11DeviceContext1* context,UINT start,INT base,ID3D11PixelShader* positionPS){
  ARM_DIAGNOSTIC(++stageCalls;lastGate=0);
  if(!Mode()||ArmGeometryCore06::family!=HandArmFamily::Kind::Normal||!ArmGeometry06::Allowed()||!context)return false;ARM_DIAGNOSTIC(lastGate|=1);
  const auto raw=sBonePaletteCPUSnapshots.find(sBoundVSCB[8]);const auto gen=StereoTwin::gViewGeneration;
  if(raw==sBonePaletteCPUSnapshots.end()||raw->second.frame!=G->frame_no||raw->second.data.size()!=3856||!gen)return false;ARM_DIAGNOSTIC(lastGate|=2);
  if(!owner){ComPtr<ID3D11Device> d;context->GetDevice(d.GetAddressOf());if(FAILED(d.As(&device)))return false;owner=context;}
  if(owner.Get()!=context)return false;
+ if(worldPositionPS.Get()!=positionPS)worldPositionPS=positionPS;
  if(!pass){
   pass.reset(new NativeVisualReplay::Pass);NativeVisualReplay::PassSpec spec;
   spec.indexCount=6576;spec.outputCount=3;spec.phase=1;spec.preserveTessellation=true;
@@ -144,6 +149,10 @@ static bool PrepareHand(ID3D11DeviceContext1* context){
 static ID3D11Buffer* PaletteForHand(ID3D11DeviceContext1* context){
  const auto* geometry=pass?pass->NativeGeometry(context):nullptr;return stagedFrame==G->frame_no&&geometry?geometry->constants[8].Get():nullptr;
 }
+static bool CanFitCuff(ID3D11DeviceContext1* context){
+ return owner.Get()==context&&templateReady18&&fittedSleeve;
+}
+static void NoteFittedHand(){fittedHandFrame=G->frame_no;}
 static bool Flush(ID3D11DeviceContext1* context){
  ARM_DIAGNOSTIC(++flushes;lastSides=0);
  if(!Mode()||ArmGeometryCore06::family!=HandArmFamily::Kind::Normal||nativeQualifiedFrame20!=G->frame_no||stagedFrame!=G->frame_no||flushedFrame==G->frame_no||generation!=StereoTwin::gViewGeneration||!pass||context!=owner.Get())return false;
@@ -152,8 +161,11 @@ static bool Flush(ID3D11DeviceContext1* context){
  if(Mode()!=2)return true;const unsigned sides=ArmGeometry06::frame==G->frame_no?ArmGeometry06::readyMask:0;if(!sides)return false;
  float palette[964];memcpy(palette,nativePalette,sizeof(palette));
  if(!ArmGeometryCore06::Skin(ArmGeometry06::targets,nativeParent,true,false,sides,palette)||!pass->UploadSharedVSConstant(context,8,palette,sizeof(palette)))return false;
+ auto* positionPS=viewport.MinDepth==0.f&&viewport.MaxDepth==1.f?worldPositionPS.Get():nullptr;
+ auto* cuff=fittedHandFrame==G->frame_no?fittedSleeve.Get():nullptr;
  const auto replay=[&](unsigned mask,bool reflected){
-  return !mask||pass->ReplayEyes(context,eyes,EquipmentEyeCount(),mask==1?3288:0,mask==3?6576:3288,nullptr,reflected);
+  return !mask||pass->ReplayEyes(context,eyes,EquipmentEyeCount(),mask==1?3288:0,mask==3?6576:3288,
+     nullptr,reflected,cuff,positionPS);
  };
  const unsigned reflected=(unsigned(ArmGeometry06::reflectedArm[0])|(unsigned(ArmGeometry06::reflectedArm[1])<<1))&sides;
  if(!replay(sides&~reflected,false))return false;

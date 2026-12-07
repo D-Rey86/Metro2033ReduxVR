@@ -58,6 +58,8 @@ private:
 	HackerSwapChain *mHackerSwapChain;
 	Microsoft::WRL::ComPtr<ID3D11PixelShader> mGhostsWallAlbedoPS;
 	ID3D11PixelShader *mGhostsWallNativePS = nullptr;
+	Microsoft::WRL::ComPtr<ID3D11PixelShader> mTrackedArmPositionPS[2];
+	ID3D11PixelShader *mTrackedArmNativePS[2] = {};
 
 	// Utility routines
 	char *_ReplaceShaderFromShaderFixes(UINT64 hash, const wchar_t *shaderType, const void *pShaderBytecode,
@@ -176,6 +178,13 @@ public:
 	ID3D11PixelShader *GhostsWallAlbedoShader(ID3D11PixelShader *native) const
 	{
 		return native == mGhostsWallNativePS ? mGhostsWallAlbedoPS.Get() : nullptr;
+	}
+	ID3D11PixelShader *TrackedArmPositionShader(ID3D11PixelShader *native) const
+	{
+		for (unsigned i = 0; i < 2; ++i)
+			if (native == mTrackedArmNativePS[i])
+				return mTrackedArmPositionPS[i].Get();
+		return nullptr;
 	}
 	ID3D11DeviceContext1* GetPossiblyHookedOrigContext1();
 	ID3D11DeviceContext1* GetPassThroughOrigContext1();

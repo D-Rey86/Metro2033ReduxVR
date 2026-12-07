@@ -16,10 +16,11 @@ int main(int argc,char** argv){
     {
         const float grip[] = {.14f, -.22f, -.51f};
         const float near[] = {.16f, -.20f, -.49f};
-        const float sideways[] = {.19f, -.22f, -.51f};
+        const float sideways[] = {.193f, -.22f, -.51f};
+        const float outside[] = {.215f, -.22f, -.51f};
         const float ahead[] = {.14f, -.22f, -.62f};
-        require(SupportContact(near, grip));
-        require(!SupportContact(sideways, grip) && !SupportContact(ahead, grip));
+        require(SupportContact(near, grip) && SupportContact(sideways, grip));
+        require(!SupportContact(outside, grip) && !SupportContact(ahead, grip));
         float idle[12], next[12];
         turn(1, .6f, idle);
         std::memcpy(next, idle, 48);
@@ -124,6 +125,20 @@ int main(int argc,char** argv){
     }
     fclose(f);require(poses>0);
     SharedWeaponCalibration::State state;
+    for(float yaw : {-1.57079632679f,-.4f,.6f,1.57079632679f}){
+        SharedWeaponCalibration::Offset known,base,matched;
+        known.position[0]=.031f;known.position[1]=-.075f;known.position[2]=.021f;
+        known.rotation[0]=.29f;known.rotation[1]=yaw;known.rotation[2]=-.19f;
+        base.rotation[0]=-.29f;base.rotation[1]=.42f;base.rotation[2]=.10f;
+        require(known.Rebuild()&&base.Rebuild());
+        float reference[12],reconstructed[12];
+        require(known.Apply(base.local,reference));
+        require(SharedWeaponCalibration::MatchPose(base.local,reference,matched));
+        require(matched.Apply(base.local,reconstructed));
+        for(unsigned i=0;i<12;++i)close(reference[i],reconstructed[i]);
+        reference[3]+=2.f;
+        require(!SharedWeaponCalibration::MatchPose(base.local,reference,matched));
+    }
     if(argc==4){
         FILE* approved=nullptr;require(!fopen_s(&approved,argv[3],"r")&&approved);
         SharedWeaponCalibration::Offset saved;require(SharedWeaponCalibration::Read(approved,saved));fclose(approved);

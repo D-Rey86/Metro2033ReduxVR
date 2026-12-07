@@ -74,20 +74,23 @@ static bool BigunPart(const ManualReloadBigun::Range& range,std::uint64_t vertex
     }
     AcquireSRWLockExclusive(&lock);
     if(bigunFrame.owner!=current.owner||bigunFrame.frame!=G->frame_no){ReleaseSRWLockExclusive(&lock);return false;}
-    if(range.indexCount==7929){
-        bool joined=ManualReloadVisual::RigidParentNear(bigunFrame.expected[21],parent,bigunFrame.tolerance);
-        // On the turn boundary the HUD world sample can be one camera tick
-        // behind all of the GPU instances. Only an already-qualified packed
-        // receiver can supply the new chart. Its children must still match it.
-        if(!joined&&!bigunFrame.rootEyes&&bigunFrame.layout.Find(range,current.owner.weapon,G->frame_no)
-            &&HandFingerPose::Rigid(ManualReloadHandling::Affine(parent))){
-            float inverse[12],correction[12];
-            if(MountInverse(bigunFrame.expected[21],inverse)){
-                MountMultiply(parent,inverse,correction);
-                for(auto& expected:bigunFrame.expected)MountMultiply(correction,expected,expected);
-                joined=true;
-            }
+    part=bigunFrame.layout.Find(range,current.owner.weapon,G->frame_no);
+    // The opaque barrel and rear cocking linkage can draw before the receiver.
+    // Their packed draws already contain the new camera on a body turn, while
+    // the HUD sample can still contain the previous one.
+    const bool cockingLink=part&&bigunFrame.modified[part->bone]
+        &&(range.indexCount==2106||range.indexCount==192||range.indexCount==84||range.indexCount==576);
+    if(part&&!bigunFrame.rootEyes&&(range.indexCount==7929||range.indexCount==6693||cockingLink)
+        &&!ManualReloadVisual::RigidParentNear(bigunFrame.expected[part->bone],parent,bigunFrame.tolerance)
+        &&HandFingerPose::Rigid(ManualReloadHandling::Affine(parent))){
+        float inverse[12],correction[12];
+        if(MountInverse(bigunFrame.expected[part->bone],inverse)){
+            MountMultiply(parent,inverse,correction);
+            for(auto& expected:bigunFrame.expected)MountMultiply(correction,expected,expected);
         }
+    }
+    if(range.indexCount==7929){
+        const bool joined=ManualReloadVisual::RigidParentNear(bigunFrame.expected[21],parent,bigunFrame.tolerance);
         if(joined&&bigunFrame.layout.RootRange(range,current.owner.weapon,G->frame_no,vertexSize,indexSize,true)){
             bigunFrame.vertexBuffer=range.vertices;bigunFrame.indexBuffer=range.indices;bigunFrame.vertexSize=vertexSize;bigunFrame.indexSize=indexSize;
         }

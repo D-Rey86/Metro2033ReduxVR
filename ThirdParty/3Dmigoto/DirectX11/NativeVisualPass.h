@@ -325,6 +325,7 @@ public:
         geometry_.mask=spec.vsConstants&~spec.liveVSConstants;
         for(unsigned i=0;i<14;++i)if(geometry_.mask&(1u<<i))geometry_.constants[i]=vsCB_[i];
         hull_=hs;
+        originalPS_=ps;
         spec_=spec; ready_=true; return S_OK;
     }
     const Geometry* NativeGeometry(ID3D11DeviceContext1*c)const {
@@ -464,7 +465,8 @@ public:
         return ReplayEyes(context,eyes,2,first,count,baseColor,reflected);
     }
     bool ReplayEyes(ID3D11DeviceContext1* context,const EyeBindings (&eyes)[2],unsigned eyeCount,
-        UINT first=0,UINT count=0,ID3D11ShaderResourceView* baseColor=nullptr,bool reflected=false) {
+        UINT first=0,UINT count=0,ID3D11ShaderResourceView* baseColor=nullptr,bool reflected=false,
+        ID3D11Buffer* alternateVertices=nullptr,ID3D11PixelShader* alternatePS=nullptr) {
         if(first>spec_.indexCount)return false;
         if(!count)count=spec_.indexCount-first;
         if(!count||count>spec_.indexCount-first||first>UINT_MAX-spec_.startIndex)return false;
@@ -473,8 +475,10 @@ public:
         if(baseColor&&!(spec_.materialTextures&1))return false;
         Scope scope(context,state_); if(!scope.Active())return false;
         if(reflected&&!rasterParity_.Begin(context,device_.Get(),hull_.Get()))return false;
+        if(alternateVertices)context->IASetVertexBuffers(0,1,&alternateVertices,&geometry_.stride,&geometry_.offset);
         if(baseColor)context->PSSetShaderResources(0,1,&baseColor);
         const bool remapping=eyes[0].remapForegroundDepth||(eyeCount==2&&eyes[1].remapForegroundDepth);
+        if(alternatePS&&!remapping)context->PSSetShader(alternatePS,nullptr,0);
         for(unsigned e=0;e<eyeCount;++e) {
             const auto& eye=eyes[e];
             if(remapping){
@@ -517,6 +521,7 @@ public:
         // Never retain transient scene inputs or eye targets in an asset state.
         if(remapping){context->PSSetShader(originalPS_.Get(),nullptr,0);
             ID3D11Buffer*b=nullptr;context->PSSetConstantBuffers(13,1,&b);}
+        else if(alternatePS)context->PSSetShader(originalPS_.Get(),nullptr,0);
         for(UINT i=0;i<14;++i){
             if(eyes[0].dsConstants[i].gpu||(eyeCount==2&&eyes[1].dsConstants[i].gpu)){auto* b=dsCB_[i].Get();context->DSSetConstantBuffers(i,1,&b);}
             if(eyes[0].vsConstants[i].gpu||(eyeCount==2&&eyes[1].vsConstants[i].gpu)){ID3D11Buffer*b=vsCB_[i].Get();context->VSSetConstantBuffers(i,1,&b);}
@@ -528,6 +533,10 @@ public:
         if(baseColor){
             auto* nativeColor=materialViews_[0].Get();
             context->PSSetShaderResources(0,1,&nativeColor);
+        }
+        if(alternateVertices){
+            auto* nativeVertices=geometry_.vertices.Get();
+            context->IASetVertexBuffers(0,1,&nativeVertices,&geometry_.stride,&geometry_.offset);
         }
         rasterParity_.End(context);
         return true;

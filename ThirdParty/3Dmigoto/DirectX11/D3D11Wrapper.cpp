@@ -924,13 +924,19 @@ static HackerDevice* wrap_d3d11_device_and_context(ID3D11Device **ppDevice, ID3D
 
 namespace {
 
-bool IsOpenXRObsMirrorDeviceCaller(const void *returnAddress)
+bool IsOpenXRAuxiliaryDeviceCaller(const void *returnAddress)
 {
 	HMODULE module = nullptr;
 	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
 		| GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
 		reinterpret_cast<LPCWSTR>(returnAddress), &module))
 		return false;
+
+	// OpenComposite creates a temporary device for its initial OpenXR session.
+	// The runtime and API layers can allocate textures on it before the game
+	// submits its first frame.
+	if (module == GetModuleHandleW(L"metrovr_openxr.dll"))
+		return true;
 
 	wchar_t path[MAX_PATH];
 	const DWORD length = GetModuleFileNameW(module, path, ARRAYSIZE(path));
@@ -946,14 +952,14 @@ bool IsOpenXRObsMirrorDeviceCaller(const void *returnAddress)
 	return extension && _wcsicmp(extension, L".dll") == 0;
 }
 
-using QualityExecute = void (*)(void*, const char*);
-QualityExecute originalQualityExecute = nullptr;
-void* legacyQualityCommand = nullptr;
-void GuardedQualityExecute(void* command, const char* argument) {
-    originalQualityExecute(command, LegacyGraphicsCompatibility::QualityArgument(
-        command, legacyQualityCommand, argument));
+using GraphicsExecute = void (*)(void*, const char*);
+GraphicsExecute originalGraphicsExecute = nullptr;
+LegacyGraphicsCompatibility::Target legacyGraphicsTarget{};
+void GuardedGraphicsExecute(void* command, const char* argument) {
+    originalGraphicsExecute(command, LegacyGraphicsCompatibility::ProtectedArgument(
+        command, legacyGraphicsTarget, argument));
 }
-void InstallLegacyQualityGuard() {
+void InstallLegacyGraphicsGuard() {
     static volatile LONG attempted = 0;
     if (InterlockedCompareExchange(&attempted, 1, 0)) return;
     LegacyGraphicsCompatibility::Target target;
@@ -963,15 +969,16 @@ void InstallLegacyQualityGuard() {
         InterlockedExchange(&attempted, 0);
         return;
     }
-    legacyQualityCommand = target.command;
+    legacyGraphicsTarget = target;
     SIZE_T hookId = 0;
-    const DWORD error = cHookMgr.Hook(&hookId, (LPVOID*)&originalQualityExecute,
-        target.execute, GuardedQualityExecute);
-    if (error || !originalQualityExecute) {
+    const DWORD error = cHookMgr.Hook(&hookId, (LPVOID*)&originalGraphicsExecute,
+        target.execute, GuardedGraphicsExecute);
+    if (error || !originalGraphicsExecute) {
         if (hookId) cHookMgr.Unhook(hookId);
-        LogInfo("VR Quality protection: native assignment hook failed (%u)\n", error);
+        LogInfo("VR graphics protection: native assignment hook failed (%u)\n", error);
     } else {
-        LogInfo("VR Quality protection: Medium preset preserved; SSAA and filtering remain native\n");
+        LogInfo("VR graphics protection: Medium Quality; Very High Tessellation protection %s\n",
+            target.tessellation ? "enabled" : "unavailable on this executable");
     }
 }
 }
@@ -1002,10 +1009,10 @@ HRESULT WINAPI D3D11CreateDevice(
 	}
 
 	InitD311();
-	// OBS Mirror creates its own offscreen device. Wrapping its context lets
-	// mirror draws overwrite Metro's tracked game bindings between Presents.
-	if (G->bIntendedTargetExe && IsOpenXRObsMirrorDeviceCaller(_ReturnAddress())) {
-		LogInfo("D3D11: OpenXR OBS Mirror device uses the native context\n");
+	// Runtime and mirror devices use native D3D objects. Tracking allocations
+	// or draws from these devices can invalidate Metro's game render state.
+	if (G->bIntendedTargetExe && IsOpenXRAuxiliaryDeviceCaller(_ReturnAddress())) {
+		LogInfo("D3D11: OpenXR auxiliary device uses native D3D objects\n");
 		get_tls()->hooking_quirk_protection = true;
 		const HRESULT result = _D3D11CreateDevice(pAdapter, DriverType, Software,
 			Flags, pFeatureLevels, FeatureLevels, SDKVersion,
@@ -1013,7 +1020,7 @@ HRESULT WINAPI D3D11CreateDevice(
 		get_tls()->hooking_quirk_protection = false;
 		return result;
 	}
-	if (G->bIntendedTargetExe) InstallLegacyQualityGuard();
+	if (G->bIntendedTargetExe) InstallLegacyGraphicsGuard();
 
 	LogInfo("\n\n *** D3D11CreateDevice called with\n");
 	LogInfo("    pAdapter = %p\n", pAdapter);
@@ -1136,7 +1143,7 @@ HRESULT WINAPI D3D11CreateDeviceAndSwapChain(
 	DXGI_SWAP_CHAIN_DESC origSwapChainDesc;
 
 	InitD311();
-	if (G->bIntendedTargetExe) InstallLegacyQualityGuard();
+	if (G->bIntendedTargetExe) InstallLegacyGraphicsGuard();
 
 	LogInfo("\n\n *** D3D11CreateDeviceAndSwapChain called with\n");
 	LogInfo("    pAdapter = %p\n", pAdapter);

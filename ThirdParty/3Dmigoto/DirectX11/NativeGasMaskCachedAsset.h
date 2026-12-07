@@ -14,6 +14,7 @@ namespace NativeVisualReplay {
 class CachedGasMask {
     Pass parts_[2];
     ComPtr<ID3D11ShaderResourceView> glass_[2];
+    ComPtr<ID3D11Buffer> stowed_[2];
     // Immutable authored palette. Every animation update starts here, retaining
     // the canonical root and all non-bone payload; never accumulate transforms.
     bool ready_=false;
@@ -171,5 +172,22 @@ public:
     }
     Pass* ForReplay(unsigned slot){return ready_&&slot<2?&parts_[slot]:nullptr;}
     ID3D11ShaderResourceView* Glass(bool cracked)const{return glass_[cracked?1:0].Get();}
+    HRESULT LoadStowed(ID3D11Device1* device,const wchar_t* root){
+        constexpr const wchar_t* names[]={L"stowed-mask-body.bin",L"stowed-mask-glass.bin"};
+        constexpr UINT sizes[]={1821*32,76*32};
+        ComPtr<ID3D11Buffer> buffers[2];
+        for(unsigned i=0;i<2;++i){
+            wchar_t path[MAX_PATH];
+            if(!Path(path,root,names[i]))return E_INVALIDARG;
+            std::vector<unsigned char> bytes;
+            auto result=Bytes(path,bytes,sizes[i]);
+            if(FAILED(result))return result;
+            result=Buffer(device,bytes,D3D11_BIND_VERTEX_BUFFER,buffers[i]);
+            if(FAILED(result))return result;
+        }
+        for(unsigned i=0;i<2;++i)stowed_[i]=std::move(buffers[i]);
+        return S_OK;
+    }
+    ID3D11Buffer* StowedVertices(unsigned slot)const{return stowed_[slot].Get();}
 };
 }

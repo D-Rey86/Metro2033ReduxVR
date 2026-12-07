@@ -16,7 +16,7 @@ namespace BodyThrowableDisplay {struct Stock {unsigned known=0,counts[4]={};};}
 static bool ResolveMetroPlayer(void**){return false;}
 static bool ReadWeaponNative(void*,WeaponNativeSnapshot*){return false;}
 static bool ReadThrowableStock(void*,BodyThrowableDisplay::Stock*){return false;}
-struct HookManager {template<class T> DWORD Hook(SIZE_T*,LPVOID*,BYTE*,T){return ERROR_NOT_SUPPORTED;}void Unhook(SIZE_T){} };
+struct HookManager {template<class T> DWORD Hook(SIZE_T*,LPVOID*,void*,T){return ERROR_NOT_SUPPORTED;}void Unhook(SIZE_T){} };
 static HookManager cHookMgr;
 struct FrameGlobal {unsigned frame_no=10;};
 static FrameGlobal globalFrame;static FrameGlobal* G=&globalFrame;
@@ -71,6 +71,12 @@ static ULONG_PTR OriginalConsume(void* component,void*,float,int skip){++origina
 static void Velocity(void*,const float* v){++velocityCalls;std::memcpy(lastVelocity,v,sizeof(lastVelocity));}
 static void OtherVelocity(void*,const float*){}
 static unsigned aimCalls=0;
+static void* localHelsingPlayer=nullptr;
+static bool ApplyHelsingReleaseAim(void* arrow,void* player,float* position,float* direction,float* right){
+    if(!arrow||player!=localHelsingPlayer)return false;
+    position[0]=11;direction[1]=-1;right[2]=0;
+    return true;
+}
 static void OriginalAim(void*,float* position,float* direction,float* right){
     ++aimCalls;
     const float p[4]={7,8,9,10},d[4]={1,2,3,4},r[4]={5,6,7,8};
@@ -294,6 +300,7 @@ int main(){
     // Original provider position, fourth lanes, unrelated callers and physical
     // mode all remain unchanged. Native strength/velocity/spin stay native.
     sPhysicalNativeAim=OriginalAim;sPhysicalNativeHeadOnly=true;
+    sPhysicalNativeAimCaller=sPhysicalNativeBase+0x263CB7;
     const PhysicalNativeSweepScope aimScope={object,request.player};
     float p[4],d[4],r[4];sPhysicalNativeRequest.pose[0]=1;sPhysicalNativeRequest.pose[1]=0;sPhysicalNativeRequest.pose[2]=0;
     sPhysicalNativeRequest.pose[8]=0;sPhysicalNativeRequest.pose[9]=0;sPhysicalNativeRequest.pose[10]=1;
@@ -308,6 +315,14 @@ int main(){
         check(scenario?r[0]==5&&r[1]==6&&r[2]==7:r[0]==1&&r[1]==0&&r[2]==0);
     }
     check(aimCalls==5);sPhysicalNativeSweepScope=nullptr;sPhysicalNativeHeadOnly=true;
+    localHelsingPlayer=player;sReleasingHelsingArrow=object;
+    PhysicalNativeAimCall(player,p,d,r,sPhysicalNativeAimCaller);
+    check(p[0]==11&&d[1]==-1&&r[2]==0&&p[3]==10&&d[3]==4&&r[3]==8);
+    PhysicalNativeAimCall(player,p,d,r,sPhysicalNativeAimCaller+1);
+    check(p[0]==7&&d[1]==2&&r[2]==7);
+    PhysicalNativeAimCall(unrelated,p,d,r,sPhysicalNativeAimCaller);
+    check(p[0]==7&&d[1]==2&&r[2]==7);
+    sReleasingHelsingArrow=nullptr;localHelsingPlayer=nullptr;
     sPhysicalNativePhase=0;request.request=200;
     check(!QueuePhysicalNativeRelease(&request));check(QueueHeadAimedNativeRelease(&request));
     sPhysicalNativeObject=object;sPhysicalNativePhase=2;expectedLaunchScope=true;applyAngular=false;

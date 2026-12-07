@@ -17,6 +17,8 @@ struct HandFrame {
     float worldFromHeadRotation[9]={}; // Same completed eye publication; no new inverse/query.
     float requestedPalm[3]={};
     float worldHeadOrigin[3]={};
+    float trackingFromHeadPose[12]={};
+    float trackingFromControllerPose[12]={};
     bool Matches(unsigned current,unsigned origin,unsigned controller,std::uint64_t bodyEpoch,
         std::uint64_t renderGeneration)const{
         return valid&&current-frame<=1&&origin==recenter&&controller==device

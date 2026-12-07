@@ -5,18 +5,29 @@
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+#include <wchar.h>
 #include <atomic>
 #include <cmath>
 #include "log.h"
 #include "VRPose.h"
+#include "VRDiagnostics.h"
+#include "PracticeRangeWeapons.h"
+#include "PracticeRangeParts.h"
 
 namespace VRMenu {
+
+static void ResetCategory(int tab);
 
 namespace {
 	Settings sSettings;
 	bool sInitialized = false;
 	bool sOpen = false;
+	std::atomic<bool> sPracticePanelOpen{false};
+	std::atomic<int> sPracticePanelSelection{0};
+	std::atomic<bool> sPracticePanelParts{false};
+	bool sPracticePanelStickLatched = false;
 	bool sChordLatched = false;
+	bool sNativeOptionsAvailable = false;
 	ULONGLONG sChordHeldSince = 0;
 	bool sLeftGripLatched = false;
 	bool sRightGripLatched = false;
@@ -27,7 +38,23 @@ namespace {
 	ULONGLONG sRightXRepeatAt = 0;
 	int sRightXDirection = 0;
 	bool sConfirmLatched = false;
+	std::atomic<bool> sConfirmOwned{false};
 	bool sCancelLatched = false;
+    std::atomic<bool> sNativeOptionsRequested{false};
+    std::atomic<bool> sNativeOptionsCancelOwned{false};
+    std::atomic<bool> sOpenedFromOptions{false};
+    SRWLOCK sNativeOptionTextLock=SRWLOCK_INIT;
+    std::atomic<bool> sNativeOptionTextDirty{true};
+    wchar_t sNativeOptionText[6][18][48]{};
+    enum class RestartNotice { None, Required, Pending };
+    RestartNotice sNativeRestartNotice[6][18]{};
+    enum class Calibration { None, UI, Weapon, Match, Body, GrabAreas };
+    std::atomic<Calibration> sCalibration{Calibration::None};
+    std::atomic<bool> sCalibrationReady{false};
+    std::atomic<unsigned> sCalibrationRevision{0};
+    std::atomic<int> sCalibrationRow{0};
+    std::atomic<const char*> sCalibrationMessage{nullptr};
+    std::atomic<ULONGLONG> sCalibrationStarted{0};
 	unsigned sCurrentResolutionWidth = 0;
 	unsigned sCurrentResolutionHeight = 0;
 	unsigned sRequestedOutputResolutionWidth = 0;
@@ -67,13 +94,19 @@ namespace {
 #endif
 	int RowCount()
 	{
+		if (sSettings.gamepadMode && sCurrentTab == 1)
+			return 4;
+#if defined(METRO_MANUAL_RELOAD)
+		if (sCurrentTab == 5 && VRPose::PracticeRangeAtBooth())
+			return 8;
+#endif
 		// Picture, Controls, UI, Advanced, Body. Display-only headings and the current
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[] = { 10, 14, 7, 16, 9, 3 };
+		static const int rows[] = { 10, 15, 7, 16, 9, 3 };
 #else
-		static const int rows[] = { 10, 14, 7, 16, 6, 3 };
+		static const int rows[] = { 10, 15, 7, 16, 6, 3 };
 #endif
 		return rows[sCurrentTab];
 	}
@@ -86,13 +119,13 @@ namespace {
 		// the player reach Low through Max without using the confirm button.
 		// Leave radio buttons and checkboxes confirm-only for now.
 		if (sCurrentTab == 0)
-			return sSelectedRow == 0 || sSelectedRow == 1 ||
-				sSelectedRow == 2 || sSelectedRow == 3 ||
-				sSelectedRow == 4;
+			return sSelectedRow >= 1 && sSelectedRow <= 5;
 		if (sCurrentTab == 1)
-			return sSelectedRow == 4 || sSelectedRow == 12;
+			return sSettings.gamepadMode ? sSelectedRow == 3
+				: sSelectedRow == 4 || sSelectedRow == 12;
 #if defined(METRO_MANUAL_RELOAD)
-        if(sCurrentTab==5)return false;
+		if (sCurrentTab == 5)
+			return VRPose::PracticeRangeAtBooth() && (sSelectedRow == 3 || sSelectedRow == 4);
 #endif
 		if (sCurrentTab == 2)
 			return sSelectedRow >= 1 && sSelectedRow <= 3;
@@ -108,63 +141,67 @@ namespace {
 		return false;
 	}
 
-	void Adjust(float direction)
+	void Adjust(int tab, int row, float direction, bool confirm = false, bool nativeOptions = false)
 	{
 		Settings &s = sSettings;
-		switch (sCurrentTab) {
+		switch (tab) {
 		case 0:
-			if (sSelectedRow == 0) s.stereoSeparationMm = max(40.0f, min(90.0f, s.stereoSeparationMm + direction * 0.5f));
-			else if (sSelectedRow == 1) s.resolutionScale = max(0.5f, min(2.0f, s.resolutionScale + direction * 0.05f));
-			else if (sSelectedRow == 2) {
+			if (row == 0) {
+				ToggleRenderMode();
+				return;
+			}
+			else if (row == 1) s.stereoSeparationMm = max(40.0f, min(90.0f, s.stereoSeparationMm + direction * 0.5f));
+			else if (row == 2) s.resolutionScale = max(0.5f, min(2.0f, s.resolutionScale + direction * 0.05f));
+			else if (row == 3) {
 				s.resolutionPreset = max(0, min(4, s.resolutionPreset + (direction > 0 ? 1 : -1)));
 				static const float presetScale[5] = { 0.50f, 0.75f, 1.00f, 1.50f, 2.00f };
 				s.resolutionScale = presetScale[s.resolutionPreset];
 			}
-			else if (sSelectedRow == 3) s.worldScale = max(0.5f, min(2.0f, s.worldScale + direction * 0.05f));
-			else if (sSelectedRow == 4) s.brightness = max(0.0f, min(1.0f, s.brightness + direction * 0.05f));
-			else if (sSelectedRow == 5) s.brightnessCorrection = !s.brightnessCorrection;
-			else if (sSelectedRow == 6) s.expandedVisibility = !s.expandedVisibility;
-			else if (sSelectedRow == 7) {
-				ToggleRenderMode();
-				return;
-			}
-			else if (sSelectedRow == 8) {
-				const int count = static_cast<int>(VRSceneAA::Mode::Count);
-				const int mode = static_cast<int>(s.customAA);
-				s.customAA = VRSceneAA::FromValue((mode + (direction > 0 ? 1 : count - 1)) % count);
-			}
-			else ResetCurrentCategory();
+			else if (row == 4) s.worldScale = max(0.5f, min(2.0f, s.worldScale + direction * 0.05f));
+			else if (row == 5) s.brightness = max(0.0f, min(1.0f, s.brightness + direction * 0.05f));
+			else if (row == 6) s.brightnessCorrection = !s.brightnessCorrection;
+			else if (row == 7) s.expandedVisibility = !s.expandedVisibility;
+			else if (row == 8) s.customAA = VRSceneAA::NextMenuMode(s.customAA, direction > 0);
+			else ResetCategory(tab);
 			break;
 		case 1:
-			if (sSelectedRow == 0) s.turning = s.turning == TurningMode::Smooth ? TurningMode::Snap : TurningMode::Smooth;
-			else if (sSelectedRow == 1) { const int a[4] = {15,30,45,90}; int i=0; while (i<3 && a[i]!=s.snapAngle) ++i; s.snapAngle = a[(i + (direction > 0 ? 1 : 3)) % 4]; }
-			else if (sSelectedRow == 2) s.swapAnalogSticks = !s.swapAnalogSticks;
-			else if (sSelectedRow == 3) s.scopeForcedADS = !s.scopeForcedADS;
-			else if (sSelectedRow == 4) s.scopeSensitivityMeters = max(0.01f,
-				min(0.30f, s.scopeSensitivityMeters + direction * 0.01f));
-			else if (sSelectedRow == 5) s.seatedMode = !s.seatedMode;
-			else if (sSelectedRow == 6) s.worldCollision = !s.worldCollision;
-			else if (sSelectedRow == 7) s.leftHandedMode = !s.leftHandedMode;
-			else if (sSelectedRow == 8) s.immersivePickups = !s.immersivePickups;
-			else if (sSelectedRow == 9 || sSelectedRow == 10) {
-				auto& setting = sSelectedRow == 9 ? s.weaponAmmoMode : s.worldItemsMode;
-				const int mode = static_cast<int>(setting);
-				setting = static_cast<PickupMode>((mode + (direction > 0 ? 1 : 2)) % 3);
+			if (s.gamepadMode && !nativeOptions) {
+				if (row == 0) s.gamepadModeNextLaunch = !s.gamepadModeNextLaunch;
+				else if (row == 1) VRPose::RecenterAiming();
+				else if (row == 2) s.vestHaptics = !s.vestHaptics;
+				else if (row == 3) s.vestStrength = max(0, min(100, s.vestStrength + (direction > 0 ? 5 : -5)));
+				break;
 			}
-			else if (sSelectedRow == 11) s.vestHaptics = !s.vestHaptics;
-			else if (sSelectedRow == 12) s.vestStrength = max(0, min(100, s.vestStrength + (direction > 0 ? 5 : -5)));
-			else if (sSelectedRow == 13) ResetCurrentCategory();
+			if (row == 0) s.turning = s.turning == TurningMode::Smooth ? TurningMode::Snap : TurningMode::Smooth;
+			else if (row == 1) { const int a[4] = {15,30,45,90}; int i=0; while (i<3 && a[i]!=s.snapAngle) ++i; s.snapAngle = a[(i + (direction > 0 ? 1 : 3)) % 4]; }
+			else if (row == 2) s.swapAnalogSticks = !s.swapAnalogSticks;
+			else if (row == 3) s.scopeForcedADS = !s.scopeForcedADS;
+			else if (row == 4) s.scopeSensitivityMeters = max(0.01f,
+				min(0.30f, s.scopeSensitivityMeters + direction * 0.01f));
+			else if (row == 5) s.seatedMode = !s.seatedMode;
+			else if (row == 6) s.worldCollision = !s.worldCollision;
+			else if (row == 7) s.leftHandedMode = !s.leftHandedMode;
+			else if (row == 8) s.immersivePickups = !s.immersivePickups;
+			else if (row == 9 || row == 10) {
+				auto& setting = row == 9 ? s.weaponAmmoMode : s.worldItemsMode;
+				setting = setting == PickupMode::Immersive ? PickupMode::Grip : PickupMode::Immersive;
+			}
+			else if (row == 11) s.vestHaptics = !s.vestHaptics;
+			else if (row == 12) s.vestStrength = max(0, min(100, s.vestStrength + (direction > 0 ? 5 : -5)));
+			else if (row == 13) ResetCategory(tab);
+			else if (row == 14) s.gamepadModeNextLaunch = !s.gamepadModeNextLaunch;
+			else if (row == 15 && nativeOptions) VRPose::RecenterAiming();
 
 			break;
 		case 2:
-			if (sSelectedRow == 0) s.reticleEnabled = !s.reticleEnabled;
-			else if (sSelectedRow == 1) s.hudPosition[0] += direction * 0.01f;
-			else if (sSelectedRow == 2) s.hudPosition[1] += direction * 0.01f;
-			else if (sSelectedRow == 3) s.hudSize = max(0.25f, min(2.0f, s.hudSize + direction * 0.05f));
-			else if (sSelectedRow == 4) s.ammoCounterEnabled = !s.ammoCounterEnabled;
-			else if (sSelectedRow == 5)
+			if (row == 0) s.reticleEnabled = !s.reticleEnabled;
+			else if (row == 1) s.hudPosition[0] += direction * 0.01f;
+			else if (row == 2) s.hudPosition[1] += direction * 0.01f;
+			else if (row == 3) s.hudSize = max(0.25f, min(2.0f, s.hudSize + direction * 0.05f));
+			else if (row == 4) s.ammoCounterEnabled = !s.ammoCounterEnabled;
+			else if (row == 5)
 				s.reticleStyle = s.reticleStyle == ReticleStyle::Classic ? ReticleStyle::Cross : ReticleStyle::Classic;
-			else if (sSelectedRow == 6) ResetCurrentCategory();
+			else if (row == 6) ResetCategory(tab);
 			// These are angular sight-zero offsets, not unrestricted HUD
 			// translation. Keep calibration fine-grained and bounded for now.
 			s.hudPosition[0] = max(-1.0f, min(1.0f, s.hudPosition[0]));
@@ -174,19 +211,19 @@ namespace {
 			s.hudPosition[2] = 0.0f;
 			break;
 		case 3:
-			if (sSelectedRow >= 0 && sSelectedRow <= 2)
-				VRPose::AdjustCurrentWeaponMenuPosition(sSelectedRow, direction * 0.002f);
-			else if (sSelectedRow >= 3 && sSelectedRow <= 5)
-				VRPose::AdjustCurrentWeaponMenuRotation(sSelectedRow - 3, direction * 0.2f);
-			else if (sSelectedRow == 6)
+			if (row >= 0 && row <= 2)
+				VRPose::AdjustCurrentWeaponMenuPosition(row, direction * 0.002f);
+			else if (row >= 3 && row <= 5)
+				VRPose::AdjustCurrentWeaponMenuRotation(row - 3, direction * 0.2f);
+			else if (row == 6)
 				VRPose::SaveCurrentWeaponMenuAdjust();
-			else if (sSelectedRow >= 7 && sSelectedRow <= 9)
-				VRPose::AdjustCurrentLeftHandMenuPosition(sSelectedRow - 7, direction * 0.002f);
-			else if (sSelectedRow >= 10 && sSelectedRow <= 12)
-				VRPose::AdjustCurrentLeftHandMenuRotation(sSelectedRow - 10, direction * 0.2f);
-			else if (sSelectedRow == 13)
+			else if (row >= 7 && row <= 9)
+				VRPose::AdjustCurrentLeftHandMenuPosition(row - 7, direction * 0.002f);
+			else if (row >= 10 && row <= 12)
+				VRPose::AdjustCurrentLeftHandMenuRotation(row - 10, direction * 0.2f);
+			else if (row == 13)
 				VRPose::SaveCurrentLeftHandMenuAdjust();
-			else if (sSelectedRow == 14) {
+			else if (row == 14) {
 				float position[3] = {}, rotation[3] = {};
 				VRPose::GetCurrentWeaponMenuAdjust(position, rotation);
 				for (int axis = 0; axis < 3; ++axis) {
@@ -199,38 +236,66 @@ namespace {
 					VRPose::AdjustCurrentLeftHandMenuRotation(axis, -rotation[axis]);
 				}
 			}
-			else if (sSelectedRow == 15) ResetDefaults();
+			else if (row == 15) ResetDefaults();
 			break;
 		case 4:
-			if (sSelectedRow == 0) VRPose::ToggleEquipmentCalibration();
-			else if (sSelectedRow == 1) VRPose::ResetEquipmentLayout();
-			else if (sSelectedRow == 2) VRPose::ToggleEquipmentGrabCalibration();
-			else if (sSelectedRow == 3) VRPose::ResetEquipmentGrabSizes();
-			else if (sSelectedRow == 4) s.equipmentTurnDegrees = max(25.f, min(80.f, s.equipmentTurnDegrees + direction * 5.f));
+			if (row == 0) {
+				if (!s.gamepadMode) VRPose::ToggleEquipmentCalibration();
+			}
+			else if (row == 1) VRPose::ResetEquipmentLayout();
+			else if (row == 2) {
+				if (!s.gamepadMode) VRPose::ToggleEquipmentGrabCalibration();
+			}
+			else if (row == 3) VRPose::ResetEquipmentGrabSizes();
+			else if (row == 4) s.equipmentTurnDegrees = max(25.f, min(80.f, s.equipmentTurnDegrees + direction * 5.f));
 #if defined(METRO_IK_ARMS)
-			else if (sSelectedRow == 5) s.ikArms = !s.ikArms;
-			else if (sSelectedRow == 6) s.ikShoulderHeightCm = max(-15.f, min(15.f, s.ikShoulderHeightCm + direction));
-			else if (sSelectedRow == 7) {
+			else if (row == 5) s.ikArms = !s.ikArms;
+			else if (row == 6) s.ikShoulderHeightCm = max(-15.f, min(15.f, s.ikShoulderHeightCm + direction));
+			else if (row == 7) {
 #if defined(METRO_SHARED_BODY_GRAB)
                 VRPose::CycleEquipmentPlacementDestination(direction);
 #endif
             }
-            else if (sSelectedRow == 8) ResetCurrentCategory();
+            else if (row == 8) ResetCategory(tab);
 #else
-			else if (sSelectedRow == 5) ResetCurrentCategory();
+			else if (row == 5) ResetCategory(tab);
 #endif
 			break;
 #if defined(METRO_MANUAL_RELOAD)
         case 5:
-            if(sSelectedRow==0)s.manualReload=!s.manualReload;
-            else if(sSelectedRow==1)s.reloadHelp=!s.reloadHelp;
-            else if(sSelectedRow==2)ResetCurrentCategory();
+            if(row==0)s.manualReload=!s.manualReload;
+            else if(row==1)s.reloadHelp=!s.reloadHelp;
+            else if(row==2)ResetCategory(tab);
+            else if(row>=3){
+                if (!VRPose::PracticeRangeAtBooth()) return;
+                if (!confirm) {
+                    if (row == 3)
+                        VRPose::CyclePracticeRangeWeapon(direction > 0 ? 1 : -1);
+                    else if (row == 4)
+                        VRPose::CyclePracticeRangeAttachment(direction > 0 ? 1 : -1);
+                    return;
+                }
+                bool accepted = false;
+                if (row == 7)
+                    accepted = VRPose::ExitPracticeRange();
+                else if (row == 3)
+                    accepted = VRPose::QueuePracticeRangeWeapon();
+                else if (row == 4) {
+                    VRPose::QueuePracticeRangeAttachment();
+                    return;
+                }
+                else
+                    accepted = VRPose::QueuePracticeRangeAmmo(row == 6);
+                if (accepted)
+                    SetOpen(false);
+                return;
+            }
             break;
 #endif
 		}
 		// Advanced offsets preview live and persist only through their explicit
 		// Apply buttons. Other categories retain immediate persistence.
-		if (sCurrentTab != 3) {
+		if (tab != 3) {
 			Save();
 		}
 	}
@@ -253,7 +318,6 @@ namespace {
 		s.worldItemsMode = PickupMode::Immersive;
 		s.vestHaptics = false;
 		s.vestStrength = 100;
-		s.disableGamepadRightY = false;
         s.manualReload = true;
         s.reloadHelp = false;
         s.reloadPouch[0]=-.16f;s.reloadPouch[1]=-.55f;s.reloadPouch[2]=.17f;
@@ -278,6 +342,8 @@ namespace {
 	{
 		return "vr_menu_settings.txt";
 	}
+
+	constexpr char rangeTutorialPath[] = "vr_range_tutorial_seen";
 
 	void ReadFloat(FILE *f, const char *key, float *out)
 	{
@@ -329,12 +395,15 @@ namespace {
 
 void Save()
 {
+	sNativeOptionTextDirty.store(true, std::memory_order_release);
 	if (!sInitialized) return;
 	sWorldCollisionActive.store(sSettings.worldCollision, std::memory_order_relaxed);
 	sImmersivePickupsActive.store(sSettings.immersivePickups, std::memory_order_relaxed);
 	sWeaponAmmoMode.store(sSettings.weaponAmmoMode, std::memory_order_relaxed);
 	sWorldItemsMode.store(sSettings.worldItemsMode, std::memory_order_relaxed);
 	VestHaptics::Configure(sSettings.vestHaptics, unsigned(sSettings.vestStrength));
+	if (VRPose::PracticeRangeSessionActive())
+		return;
 	FILE *f = NULL;
 	if (fopen_s(&f, Path(), "w") != 0 || !f) return;
 	const Settings &s = sSettings;
@@ -343,8 +412,8 @@ void Save()
 	fprintf(f, "resolution_scale=%.4f\nresolution_preset=%d\nbrightness=%.4f\nbrightness_correction=%d\nexpanded_visibility=%d\n",
 		s.resolutionScale, s.resolutionPreset, s.brightness,
 		s.brightnessCorrection ? 1 : 0, s.expandedVisibility ? 1 : 0);
-	fprintf(f, "gamepad_mode=%d\ndisable_gamepad_right_y=%d\nscope_forced_ads=%d\nscope_sensitivity_meters=%.4f\nleft_dominant_controls=%d\nswap_analog_sticks=%d\n",
-		s.gamepadMode ? 1 : 0, s.disableGamepadRightY ? 1 : 0,
+	fprintf(f, "gamepad_head_aim=%d\nscope_forced_ads=%d\nscope_sensitivity_meters=%.4f\nleft_dominant_controls=%d\nswap_analog_sticks=%d\n",
+		s.gamepadModeNextLaunch ? 1 : 0,
 		s.scopeForcedADS ? 1 : 0, s.scopeSensitivityMeters,
 		s.leftHandedMode ? 1 : 0,
 		s.swapAnalogSticks ? 1 : 0);
@@ -356,6 +425,7 @@ void Save()
 	fprintf(f, "vest_haptics=%d\nvest_strength=%d\n", s.vestHaptics ? 1 : 0, s.vestStrength);
 	fprintf(f, "manual_reload=%d\n", s.manualReload ? 1 : 0);
 	fprintf(f, "reload_help=%d\n", s.reloadHelp ? 1 : 0);
+	fprintf(f, "seen_vr_tutorials=%d\n", s.seenTutorials);
     fprintf(f,"reload_pouch_x=%.4f\nreload_pouch_y=%.4f\nreload_pouch_z=%.4f\n",s.reloadPouch[0],s.reloadPouch[1],s.reloadPouch[2]);
 	fprintf(f, "turning=%d\nsnap_angle=%d\nreticle_enabled=%d\nammo_counter_enabled=%d\nhud_size=%.4f\n",
 		(int)s.turning, s.snapAngle, s.reticleEnabled ? 1 : 0,
@@ -371,6 +441,22 @@ void Save()
 	fprintf(f, "hud_position=%.5f,%.5f,%.5f\n",
 		s.hudPosition[0], s.hudPosition[1], s.hudPosition[2]);
 	fclose(f);
+}
+
+void MarkTutorialSeen(unsigned bit)
+{
+	if (sSettings.seenTutorials & bit) return;
+	sSettings.seenTutorials |= bit;
+	if (bit == VRTutorials::Bit(VRTutorials::Tip::FiringRange)) {
+		// Practice settings remain temporary. Persist only the tutorial acknowledgement.
+		FILE* marker = nullptr;
+		if (fopen_s(&marker, rangeTutorialPath, "wb") == 0 && marker) {
+			fputc('1', marker);
+			fclose(marker);
+		}
+		return;
+	}
+	Save();
 }
 
 bool ClampOversizedOutputResolution(unsigned *width, unsigned *height)
@@ -444,17 +530,17 @@ void Initialize()
 		ReadInt(f, "resolution_preset", &sSettings.resolutionPreset);
 		int customAA = 0;
 		ReadInt(f, "custom_aa", &customAA);
-		sSettings.customAA = VRSceneAA::FromValue(customAA);
+		sSettings.customAA = VRSceneAA::MenuMode(VRSceneAA::FromValue(customAA));
 		ReadFloat(f, "brightness", &sSettings.brightness);
 		ReadBool(f, "brightness_correction", &sSettings.brightnessCorrection);
 		ReadBool(f, "expanded_visibility", &sSettings.expandedVisibility);
-		ReadBool(f, "gamepad_mode", &sSettings.gamepadMode);
+		ReadBool(f, "gamepad_head_aim", &sSettings.gamepadModeNextLaunch);
 		ReadBool(f, "manual_reload", &sSettings.manualReload);
 		ReadBool(f, "reload_help", &sSettings.reloadHelp);
+		ReadInt(f, "seen_vr_tutorials", &sSettings.seenTutorials);
         ReadFloat(f,"reload_pouch_x",sSettings.reloadPouch);ReadFloat(f,"reload_pouch_y",sSettings.reloadPouch+1);ReadFloat(f,"reload_pouch_z",sSettings.reloadPouch+2);
         const float pouchDefaults[]={-.16f,-.55f,.17f};for(unsigned i=0;i<3;++i)
             if(!std::isfinite(sSettings.reloadPouch[i])||fabsf(sSettings.reloadPouch[i])>1.f)sSettings.reloadPouch[i]=pouchDefaults[i];
-		ReadBool(f, "disable_gamepad_right_y", &sSettings.disableGamepadRightY);
 		ReadBool(f, "scope_forced_ads", &sSettings.scopeForcedADS);
 		ReadFloat(f, "scope_sensitivity_meters", &sSettings.scopeSensitivityMeters);
 		ReadBool(f, "left_dominant_controls", &sSettings.leftHandedMode);
@@ -465,8 +551,7 @@ void Initialize()
 		const auto readPickupMode = [&](const char* key, PickupMode& setting) {
 			int value = static_cast<int>(setting);
 			ReadInt(f, key, &value);
-			if (value >= 0 && value <= static_cast<int>(PickupMode::Both))
-				setting = static_cast<PickupMode>(value);
+			setting = ReadPickupModeValue(value, setting);
 		};
 		readPickupMode("weapon_ammo_mode", sSettings.weaponAmmoMode);
 		readPickupMode("world_items_mode", sSettings.worldItemsMode);
@@ -490,18 +575,25 @@ void Initialize()
 		ReadVec3(f, "hud_position", sSettings.hudPosition);
 		fclose(f);
 	}
+	if (VRPose::PracticeRangeSessionActive()) {
+		FILE* marker = nullptr;
+		if (fopen_s(&marker, rangeTutorialPath, "rb") == 0 && marker) {
+			if (fgetc(marker) == '1')
+				sSettings.seenTutorials |= VRTutorials::Bit(VRTutorials::Tip::FiringRange);
+			fclose(marker);
+		}
+		sSettings.manualReload = true;
+		sSettings.reloadHelp = true;
+		sSettings.gamepadModeNextLaunch = false;
+	}
 	sInitialized = true;
 	if (!std::isfinite(sSettings.ikShoulderHeightCm)) sSettings.ikShoulderHeightCm = -3.f;
 	sSettings.ikShoulderHeightCm = max(-15.f, min(15.f, sSettings.ikShoulderHeightCm));
 	if (sSettings.renderMode != RenderMode::AlternateEye)
 		sSettings.renderMode = RenderMode::TrueStereo;
-	// The primary package is now exclusively the 6DOF controller mod. Keep the
-	// old implementation dormant for extraction into a separate gamepad build,
-	// but never allow a persisted setting from an older build to enter that
-	// hybrid path here.
-	const bool retiredGamepadModeWasSaved = sSettings.gamepadMode;
-	sSettings.gamepadMode = false;
-	sSettings.disableGamepadRightY = false;
+	// The input owner and native viewmodel route are fixed for the process.
+	// Only the explicit head-aim key can activate this profile.
+	sSettings.gamepadMode = sSettings.gamepadModeNextLaunch;
 	sSettings.resolutionScale = max(0.5f, min(2.0f, sSettings.resolutionScale));
 	sSettings.resolutionPreset = max(0, min(4, sSettings.resolutionPreset));
 	sSettings.scopeSensitivityMeters = max(0.01f,
@@ -522,10 +614,6 @@ void Initialize()
 	VestHaptics::Configure(sSettings.vestHaptics, unsigned(sSettings.vestStrength));
 	LogInfo("VR visibility: startup expanded mode latched=%d\n",
 		sAppliedExpandedVisibility ? 1 : 0);
-	if (retiredGamepadModeWasSaved) {
-		LogInfo("VRPose menu: retired saved Gamepad Mode from primary 6DOF build\n");
-		Save();
-	}
 	// Use Metro's native scene canvas for the target-resolution readout. The
 	// submitted eye image is 2560x1440, but the game scene is 3620x2009.
 	sResolutionBaseWidth = kNativeSceneWidth;
@@ -544,9 +632,11 @@ void ToggleRenderMode()
 	Save();
 }
 bool SeatedModeActive() { Initialize(); return sAppliedSeatedMode; }
-bool LeftHandedActive() { Initialize(); return sAppliedLeftHandedMode; }
-bool LeftHandedChangePending() { return GetSettings().leftHandedMode != LeftHandedActive(); }
+bool LeftHandedActive() { Initialize(); return !sSettings.gamepadMode && sAppliedLeftHandedMode; }
+bool LeftHandedChangePending() { return GetSettings().leftHandedMode != sAppliedLeftHandedMode; }
 bool SeatedModeChangePending() { return GetSettings().seatedMode != SeatedModeActive(); }
+bool GamepadModeChangePending() { return GetSettings().gamepadModeNextLaunch != sSettings.gamepadMode; }
+int TabCount() { return GetSettings().gamepadMode ? 3 : kTabCount; }
 bool WorldCollisionActive() { Initialize(); return sWorldCollisionActive.load(std::memory_order_relaxed); }
 bool ImmersivePickupsActive() { Initialize(); return sImmersivePickupsActive.load(std::memory_order_relaxed); }
 Settings &MutableSettings() { Initialize(); return sSettings; }
@@ -570,7 +660,7 @@ bool ManualReloadActive()
 {
 	Initialize();
 #if defined(METRO_MANUAL_RELOAD)
-	return sAppliedManualReload;
+	return !sSettings.gamepadMode && (sAppliedManualReload || VRPose::PracticeRangeSessionActive());
 #else
 	return false;
 #endif
@@ -674,6 +764,11 @@ float SceneCanvasScaleToReference()
 	return (float)kNativeSceneWidth / (float)sResolutionBaseWidth;
 }
 
+float ReferenceSceneAspect()
+{
+	return static_cast<float>(kNativeSceneWidth) / static_cast<float>(kNativeSceneHeight);
+}
+
 bool IsBaseSceneResolution(unsigned width, unsigned height)
 {
 	Initialize();
@@ -737,16 +832,20 @@ bool CalculateResolutionForScale(float scale, unsigned *width, unsigned *height)
 
 void ResetDefaults()
 {
+	const bool appliedGamepadMode = sSettings.gamepadMode;
+	const int seenTutorials = sSettings.seenTutorials;
 	SetDefaults(sSettings);
+	sSettings.gamepadMode = appliedGamepadMode;
+	sSettings.seenTutorials = seenTutorials;
 	Save();
 }
 
-void ResetCurrentCategory()
+static void ResetCategory(int tab)
 {
 	Initialize();
 	Settings defaults;
 	SetDefaults(defaults);
-	switch (sCurrentTab) {
+	switch (tab) {
 	case 0:
 		sSettings.renderMode = defaults.renderMode;
 		sSettings.stereoSeparationMm = defaults.stereoSeparationMm;
@@ -759,8 +858,7 @@ void ResetCurrentCategory()
 		sSettings.customAA = defaults.customAA;
 		break;
 	case 1:
-		sSettings.gamepadMode = defaults.gamepadMode;
-		sSettings.disableGamepadRightY = defaults.disableGamepadRightY;
+		sSettings.gamepadModeNextLaunch = defaults.gamepadModeNextLaunch;
 		sSettings.scopeForcedADS = defaults.scopeForcedADS;
 		sSettings.scopeSensitivityMeters = defaults.scopeSensitivityMeters;
 		sSettings.leftHandedMode = defaults.leftHandedMode;
@@ -805,11 +903,18 @@ void ResetCurrentCategory()
 	Save();
 }
 
+void ResetCurrentCategory() { ResetCategory(sCurrentTab); }
+
 void UpdateToggleInput(bool leftStickClick, bool rightStickClick,
 	bool leftGrip, bool rightGrip)
 {
 	Initialize();
-	const bool chord = leftStickClick && rightStickClick;
+	const bool chord = !sNativeOptionsAvailable && leftStickClick && rightStickClick;
+	if (VRPose::PracticeLoadingViewActive()) {
+		sChordHeldSince = 0;
+		sChordLatched = chord;
+		return;
+	}
 	if (chord) {
 		const ULONGLONG now = GetTickCount64();
 		if (!sChordHeldSince) {
@@ -817,6 +922,7 @@ void UpdateToggleInput(bool leftStickClick, bool rightStickClick,
 		}
 		if (!sChordLatched && now - sChordHeldSince >= 1000) {
 			sOpen = !sOpen;
+			sOpenedFromOptions = false;
 			sChordLatched = true;
 			LogInfo("VRPose menu: %s (L3+R3 held 1 second)\n",
 				sOpen ? "OPEN" : "CLOSED");
@@ -826,13 +932,13 @@ void UpdateToggleInput(bool leftStickClick, bool rightStickClick,
 		sChordLatched = false;
 	}
 	if (sOpen) {
-	if (leftGrip && !sLeftGripLatched) {
-			sCurrentTab = (sCurrentTab + kTabCount - 1) % kTabCount;
+		if (leftGrip && !sLeftGripLatched) {
+			sCurrentTab = (sCurrentTab + TabCount() - 1) % TabCount();
 			sSelectedRow = 0;
 			sRightXLatched = false;
 		}
 		if (rightGrip && !sRightGripLatched) {
-			sCurrentTab = (sCurrentTab + 1) % kTabCount;
+			sCurrentTab = (sCurrentTab + 1) % TabCount();
 			sSelectedRow = 0;
 			sRightXLatched = false;
 		}
@@ -848,12 +954,12 @@ void UpdateTabNavigation(bool previous, bool next)
 	static bool previousLatched = false;
 	static bool nextLatched = false;
 	if (previous && !previousLatched) {
-		sCurrentTab = (sCurrentTab + kTabCount - 1) % kTabCount;
+		sCurrentTab = (sCurrentTab + TabCount() - 1) % TabCount();
 		sSelectedRow = 0;
 		sRightXLatched = false;
 	}
 	if (next && !nextLatched) {
-		sCurrentTab = (sCurrentTab + 1) % kTabCount;
+		sCurrentTab = (sCurrentTab + 1) % TabCount();
 		sSelectedRow = 0;
 		sRightXLatched = false;
 	}
@@ -861,8 +967,517 @@ void UpdateTabNavigation(bool previous, bool next)
 	nextLatched = next;
 }
 
-bool IsOpen() { return sOpen; }
-void SetOpen(bool open) { sOpen = open; }
+namespace {
+constexpr int kPracticeFooter = 16;
+constexpr int kPracticeCellCount = 20;
+struct PracticeChoices {
+    int part[12]{};
+    int count = 0;
+};
+
+struct PracticeChoiceTable {
+    PracticeChoices weapon[PracticeRange::WeaponCount]{};
+    constexpr PracticeChoiceTable() {
+        for (int slot = 0; slot <= static_cast<int>(PracticeRange::AttachmentSlot::Handle); ++slot) {
+            for (int i = 0; i < PracticeRange::AttachmentCount; ++i) {
+                const auto& part = PracticeRange::Attachments[i];
+                if (static_cast<int>(part.slot) == slot) {
+                    auto& list = weapon[part.weapon];
+                    list.part[list.count++] = i;
+                }
+            }
+        }
+    }
+};
+constexpr PracticeChoiceTable kPracticeChoices{};
+
+int PracticePanelPart(int cell) {
+    const auto& choices = kPracticeChoices.weapon[VRPose::PracticeRangeEquippedWeapon()];
+    return cell >= 0 && cell < choices.count ? choices.part[cell] : -1;
+}
+
+bool PracticePanelSelectable(int cell) {
+    return cell >= kPracticeFooter || (sPracticePanelParts ?
+        PracticePanelPart(cell) >= 0 : cell < PracticeRange::WeaponCount);
+}
+
+void MovePracticePanel(int dx, int dy) {
+    const int cell = sPracticePanelSelection.load(std::memory_order_relaxed);
+    int row = cell / 4, col = cell % 4;
+    for (int i = 0; i < 5; ++i) {
+        row = (row + dy + kPracticeCellCount / 4) % (kPracticeCellCount / 4);
+        col = (col + dx + 4) % 4;
+        const int next = row * 4 + col;
+        if (PracticePanelSelectable(next)) {
+            sPracticePanelSelection.store(next, std::memory_order_relaxed);
+            return;
+        }
+    }
+}
+}
+
+bool PracticePanelOpen() { return sPracticePanelOpen.load(std::memory_order_acquire); }
+bool CalibrationPreviewReady() { return sCalibrationReady.load(std::memory_order_relaxed); }
+bool UICalibrationPreviewActive() {
+    return sCalibration.load(std::memory_order_acquire)==Calibration::UI&&CalibrationPreviewReady();
+}
+bool CalibrationTransitionActive() {
+    return sCalibration.load(std::memory_order_acquire)!=Calibration::None&&!CalibrationPreviewReady();
+}
+unsigned CalibrationPreviewRevision() { return sCalibrationRevision.load(std::memory_order_acquire); }
+bool IsOpen() {
+    return sOpen||PracticePanelOpen()||sCalibration.load(std::memory_order_acquire)!=Calibration::None;
+}
+void OpenPracticePanel() {
+    if (IsOpen() || !VRPose::PracticeRangeAtBooth()) return;
+    sPracticePanelParts = false;
+    sPracticePanelSelection.store(VRPose::PracticeRangeEquippedWeapon(), std::memory_order_relaxed);
+    sPracticePanelStickLatched = true;
+    sPracticePanelOpen.store(true, std::memory_order_release);
+}
+int PracticePanelSelection() { return sPracticePanelSelection.load(std::memory_order_relaxed); }
+bool PracticePanelShowsAttachments() { return sPracticePanelParts.load(std::memory_order_relaxed); }
+PracticePanelCell PracticePanelEntry(int cell) {
+    if (cell < 0 || cell >= kPracticeCellCount) return {};
+    switch (cell) {
+    case 16: return {sPracticePanelParts ? "WEAPONS" : "ATTACHMENTS", nullptr, false};
+    case 17: return {"REFILL RESERVE", nullptr, false};
+    case 18: return {"EMPTY WEAPON", nullptr, false};
+    case 19: return {"CLOSE", nullptr, false};
+    }
+    if (!sPracticePanelParts) {
+        if (cell >= PracticeRange::WeaponCount) return {};
+        return {PracticeRange::Weapons[cell].label, nullptr, cell == VRPose::PracticeRangeEquippedWeapon()};
+    }
+    const int index = PracticePanelPart(cell);
+    if (index < 0) return {};
+    constexpr const char* slots[] = {"FEED", "RAIL", "SIGHT", "MUZZLE", "LASER", "STOCK",
+        "RECEIVER", "BARREL", "PIVOT", "TANK", "BATTERY", "BELL", "HANDLE"};
+    const auto& part = PracticeRange::Attachments[index];
+    return {part.label, slots[static_cast<int>(part.slot)], VRPose::PracticeRangeAttachmentFitted(index)};
+}
+
+bool OwnsConfirm() { return sConfirmOwned.load(std::memory_order_relaxed); }
+void SetOpen(bool open) {
+    sOpen = open;
+    if (!open) {
+        sOpenedFromOptions = false;
+        sPracticePanelOpen.store(false, std::memory_order_release);
+    }
+}
+
+void OpenFromNativeOptions() { sNativeOptionsRequested.store(true, std::memory_order_release); }
+
+static constexpr int kNativeVisibleRows = 5;
+static constexpr const char* kNativeTitles[6][18] = {
+    {"RENDER MODE", "STEREO SEPARATION", "RESOLUTION SCALE", "RESOLUTION PRESET", "WORLD SCALE",
+     "BRIGHTNESS", "ENHANCED BLACKS", "EXPANDED VISIBILITY", "ANTI-ALIASING", "RESTORE PICTURE DEFAULTS"},
+    {"TURNING", "SNAP ANGLE", "SWAP STICKS", "FORCE SCOPE ADS", "SCOPE SENSITIVITY", "SEATED MODE",
+     "WORLD COLLISION", "LEFT DOMINANT", "IMMERSIVE PICKUPS", "DROPPED WEAPON AMMO", "WORLD ITEMS",
+     "BHAPTICS VEST", "VEST STRENGTH", "RESTORE CONTROL DEFAULTS", "GAMEPAD MODE", "RECENTER", "CAPTURE NOW"},
+    {"RETICLE", "RETICLE YAW", "RETICLE PITCH", "RETICLE SIZE", "AMMO COUNTER", "RETICLE STYLE", "RESTORE UI DEFAULTS",
+     "PREVIEW UI IN GAME"},
+    {"WEAPON POSITION X", "WEAPON POSITION Y", "WEAPON POSITION Z", "WEAPON PITCH", "WEAPON YAW", "WEAPON ROLL",
+     "SAVE WEAPON FIT", "SUPPORT HAND POSITION X", "SUPPORT HAND POSITION Y", "SUPPORT HAND POSITION Z",
+     "SUPPORT HAND PITCH", "SUPPORT HAND YAW", "SUPPORT HAND ROLL", "SAVE SUPPORT HAND FIT", "RESET WEAPON AND HAND FIT",
+     "RESTORE ALL VR DEFAULTS", "MATCH CONTROLLER POSE", "PREVIEW WEAPON FIT"},
+    {"MOVE BODY ITEMS", "RESET BODY ITEM LOCATIONS", "RESIZE BODY GRAB AREAS", "RESET BODY GRAB AREAS", "BODY TURN ANGLE",
+     "IK ARMS", "SHOULDER HEIGHT", "ITEM PLACEMENT", "RESTORE BODY DEFAULTS"},
+    {"MANUAL RELOAD", "RELOAD HELP", "RESTORE RELOAD DEFAULTS", "RANGE WEAPON", "RANGE ATTACHMENT", "REFILL RESERVE",
+     "EMPTY WEAPON", "FIRING RANGE"}
+};
+static constexpr int kNativeOptionCounts[] = {10, 17, 8, 18, 9, 8};
+static std::atomic<int> sNativeScrollStart[ARRAYSIZE(kNativeOptionCounts)]{};
+
+static int NativeOptionCount(int tab) {
+    if(tab==1)
+        return VRPose::IsNativeMainMenuActive() ? 15 : VRDiagnostics::CaptureAvailable() ? 17 : 16;
+    if (tab == 5 && !VRPose::PracticeRangeAtBooth())
+        return 3;
+    if(VRPose::IsNativeMainMenuActive()){
+        if(tab==2)return 7;
+    }
+#if !defined(METRO_CONTROLLER_GRIP_HANDS)
+    if(tab==3)return 17;
+#endif
+    return kNativeOptionCounts[tab];
+}
+
+static int NativeOptionRowAt(int tab,int index) {
+    if(tab==1&&!VRPose::IsNativeMainMenuActive()&&VRDiagnostics::CaptureAvailable())
+        return index==0?16:index-1;
+    // Present the gameplay previews before the fine adjustments while
+    // retaining the established IDs for the existing native controls.
+    if(tab==2&&!VRPose::IsNativeMainMenuActive())return index==0?7:index-1;
+    if(tab==3){
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        return index<2?16+index:index-2;
+#else
+        return index==0?17:index-1;
+#endif
+    }
+    return index;
+}
+
+static int NativeScrollStart(int tab,int count) {
+    return min(sNativeScrollStart[tab].load(std::memory_order_relaxed), max(0,count-kNativeVisibleRows));
+}
+
+static bool ParseNativeOption(const char *id, int &tab, int &row) {
+    if (id[0]<'0' || id[0]>'5' || id[1]<'0' || id[1]>'9' || id[2]<'0' || id[2]>'9' || id[3])
+        return false;
+    tab=id[0]-'0';
+    row=(id[1]-'0')*10+id[2]-'0';
+    return row<kNativeOptionCounts[tab];
+}
+
+static bool ParseNativeScrollRow(const char* label,int& tab,int& row) {
+    constexpr char prefix[] = "$metro_vr_scroll_";
+    return label && !strncmp(label,prefix,sizeof(prefix)-1)
+        && ParseNativeOption(label+sizeof(prefix)-1,tab,row) && row<kNativeVisibleRows;
+}
+
+bool ScrollNativeOption(const char* label,int direction) {
+    int tab=0,row=0;
+    if (!ParseNativeScrollRow(label,tab,row)) return false;
+    const int count=NativeOptionCount(tab);
+    const int start=NativeScrollStart(tab,count);
+    if ((direction<0 && row==0 && start>0) ||
+        (direction>0 && row==kNativeVisibleRows-1 && start+kNativeVisibleRows<count)) {
+        sNativeScrollStart[tab].store(start+direction,std::memory_order_relaxed);
+        return true;
+    }
+    return false;
+}
+
+const char* NativeScrollOptionTitle(const char* label) {
+    int tab=0,row=0;
+    if (!ParseNativeScrollRow(label,tab,row)) return nullptr;
+    const int count = NativeOptionCount(tab);
+    const int index = row + NativeScrollStart(tab, count);
+    return index < count ? kNativeTitles[tab][NativeOptionRowAt(tab, index)] : "";
+}
+
+static bool ParseNativeOptionLabel(const char *label,int &tab,int &row) {
+    if (ParseNativeScrollRow(label,tab,row)) {
+        const int count = NativeOptionCount(tab);
+        const int index = row + NativeScrollStart(tab, count);
+        if (index >= count)
+            return false;
+        row = NativeOptionRowAt(tab, index);
+        return true;
+    }
+    constexpr char prefix[]="$metro_vr_label_";
+    return label && !strncmp(label,prefix,sizeof(prefix)-1)
+        && ParseNativeOption(label+sizeof(prefix)-1,tab,row);
+}
+
+bool AdjustNativeOption(const char *label,int direction) {
+    int tab=0,row=0;
+    if (!ParseNativeOptionLabel(label,tab,row)) return false;
+    constexpr unsigned adjustable[]={0x1ff,0x5fff,0x3f,0x1fbf,0xf0,0x1b};
+    if (!(adjustable[tab]&(1u<<row))) return false;
+    Initialize();
+    Adjust(tab,row,direction,false,true);
+    sNativeOptionTextDirty.store(true,std::memory_order_release);
+    return true;
+}
+
+static bool StartCalibration(Calibration mode,int row) {
+    if(sCalibration.load(std::memory_order_acquire)!=Calibration::None
+        ||(mode!=Calibration::UI&&sSettings.gamepadMode)||!VRPose::IsGameplayModeActive()
+        ||VRPose::IsNativeMainMenuActive()||!VRPose::IsVRCalibrationPaused())
+        return false;
+    sCalibrationReady.store(false,std::memory_order_relaxed);
+    sCalibrationRow.store(row,std::memory_order_relaxed);
+    sCalibrationMessage.store(nullptr,std::memory_order_relaxed);
+    sCalibrationStarted.store(GetTickCount64(),std::memory_order_relaxed);
+    sConfirmLatched=true;
+    sConfirmOwned.store(true,std::memory_order_relaxed);
+    sCalibration.store(mode,std::memory_order_release);
+    ++sCalibrationRevision;
+    return true;
+}
+
+bool CalibrationBackInput(bool& down) {
+    if(!CalibrationTransitionActive()||!VRPose::IsVRCalibrationPaused())return false;
+    // The native Back path removes each notebook page and finally resumes
+    // from Pause. A console unpause leaves those pages capturing input.
+    const auto elapsed=GetTickCount64()-sCalibrationStarted.load(std::memory_order_relaxed);
+    down=elapsed>=150&&(elapsed-150)%320<140;
+    return true;
+}
+
+bool ActivateNativeOption(const char *command) {
+    int tab=0, row=0;
+    constexpr char prefix[]="metro_vr_";
+    constexpr char scroll[]="metro_vrs_";
+    if (!command) return false;
+    if (!strncmp(command,scroll,sizeof(scroll)-1)) {
+        if (!ParseNativeOption(command+sizeof(scroll)-1,tab,row) || row>=kNativeVisibleRows) return false;
+        const int count = NativeOptionCount(tab);
+        const int index = row + NativeScrollStart(tab, count);
+        if (index >= count)
+            return true;
+        row = NativeOptionRowAt(tab, index);
+    } else if (strncmp(command,prefix,sizeof(prefix)-1) ||
+        !ParseNativeOption(command+sizeof(prefix)-1,tab,row)) return false;
+    Initialize();
+    if (tab==1&&row==16) {
+        VRDiagnostics::RequestCapture();
+        return true;
+    }
+    if (tab==2&&row==7) { StartCalibration(Calibration::UI,1); return true; }
+    if (tab==3&&row>=16) {
+        StartCalibration(row==16?Calibration::Match:Calibration::Weapon,0);
+        return true;
+    }
+    if (tab==4&&(row==0||row==2)) {
+        StartCalibration(row==0?Calibration::Body:Calibration::GrabAreas,0);
+        return true;
+    }
+    Adjust(tab,row,1.0f,true,true);
+    sNativeOptionTextDirty.store(true,std::memory_order_release);
+    return true;
+}
+
+static void RefreshNativeOptionText() {
+    const auto &s=sSettings;
+    const auto label=[](int tab,int row,const wchar_t *text) {
+        wcscpy_s(sNativeOptionText[tab][row],text);
+    };
+    const auto format=[](int tab,int row,const wchar_t *fmt,auto value) {
+        swprintf_s(sNativeOptionText[tab][row],fmt,value);
+    };
+    const auto toggle=[&](int tab,int row,bool enabled) { label(tab,row,enabled?L"ON":L"OFF"); };
+    const auto restart=[](int tab,int row,bool changed) {
+        sNativeRestartNotice[tab][row]=changed?RestartNotice::Pending:RestartNotice::Required;
+    };
+    label(0,0,s.renderMode==RenderMode::TrueStereo?L"TRUE STEREO":L"AER");
+    format(0,1,L"%.1f MM",s.stereoSeparationMm);
+    format(0,2,L"%.2f X",s.resolutionScale);
+    constexpr const wchar_t *presets[]={L"LOW",L"MEDIUM",L"DEFAULT",L"QUALITY",L"MAX"};
+    label(0,3,presets[max(0,min(4,s.resolutionPreset))]);
+    const bool resolutionPending=ResolutionChangePending();
+    restart(0,2,resolutionPending);
+    restart(0,3,resolutionPending);
+    format(0,4,L"%.2f X",s.worldScale);
+    format(0,5,L"%.0f%%",s.brightness*100);
+    toggle(0,6,s.brightnessCorrection);
+    toggle(0,7,s.expandedVisibility);
+    restart(0,7,ExpandedVisibilityChangePending());
+    switch (s.customAA) {
+        case VRSceneAA::Mode::FXAAQuality: label(0,8,L"FXAA QUALITY"); break;
+        case VRSceneAA::Mode::Temporal: label(0,8,L"TEMPORAL AA"); break;
+        default: label(0,8,L"OFF"); break;
+    }
+    label(1,0,s.turning==TurningMode::Smooth?L"SMOOTH":L"SNAP");
+    format(1,1,L"%d DEG",s.snapAngle);
+    toggle(1,2,s.swapAnalogSticks);
+    toggle(1,3,s.scopeForcedADS);
+    format(1,4,L"%.0f CM",s.scopeSensitivityMeters*100);
+    toggle(1,5,s.seatedMode);
+    restart(1,5,SeatedModeChangePending());
+    toggle(1,6,s.worldCollision);
+    toggle(1,7,s.leftHandedMode);
+    restart(1,7,LeftHandedChangePending());
+    toggle(1,8,s.immersivePickups);
+    label(1,9,s.weaponAmmoMode==PickupMode::Immersive?L"IMMERSIVE":L"QUICK GRIP");
+    label(1,10,s.worldItemsMode==PickupMode::Immersive?L"IMMERSIVE":L"QUICK GRIP");
+    toggle(1,11,s.vestHaptics);
+    format(1,12,L"%d%%",s.vestStrength);
+    toggle(1,14,s.gamepadModeNextLaunch);
+    restart(1,14,GamepadModeChangePending());
+    toggle(2,0,s.reticleEnabled);
+    format(2,1,L"%.2f DEG",s.hudPosition[0]);
+    format(2,2,L"%.2f DEG",s.hudPosition[1]);
+    format(2,3,L"%.2f X",s.hudSize);
+    toggle(2,4,s.ammoCounterEnabled);
+    label(2,5,s.reticleStyle==ReticleStyle::Classic?L"CLASSIC":L"CROSS");
+    float position[3]={},rotation[3]={};
+    VRPose::GetCurrentWeaponMenuAdjust(position,rotation);
+    for (int axis=0;axis<3;++axis) {
+        format(3,axis,L"%.1f CM",position[axis]*100);
+        format(3,axis+3,L"%.1f DEG",rotation[axis]);
+    }
+    VRPose::GetCurrentLeftHandMenuAdjust(position,rotation);
+    for (int axis=0;axis<3;++axis) {
+        format(3,axis+7,L"%.1f CM",position[axis]*100);
+        format(3,axis+10,L"%.1f DEG",rotation[axis]);
+    }
+    format(4,4,L"%.0f DEG",s.equipmentTurnDegrees);
+    toggle(4,5,s.ikArms);
+    format(4,6,L"%.0f CM",s.ikShoulderHeightCm);
+#if defined(METRO_SHARED_BODY_GRAB)
+    static constexpr const wchar_t* destinations[]={L"KEEP CURRENT MOUNT",L"BODY",L"LEFT ARM",L"RIGHT ARM"};
+    unsigned destination=VRPose::EquipmentPlacementDestination();
+    if(destination>=2&&LeftHandedActive())destination^=1;
+    label(4,7,destinations[min(destination,3u)]);
+#endif
+#if defined(METRO_MANUAL_RELOAD)
+    toggle(5,0,s.manualReload);
+    restart(5,0,ManualReloadChangePending());
+    toggle(5,1,s.reloadHelp);
+    if (VRPose::PracticeRangeAtBooth()) {
+        format(5,3,L"%.40hs",VRPose::PracticeRangeWeaponLabel());
+        format(5,4,L"%.40hs",VRPose::PracticeRangeAttachmentLabel());
+        label(5,7,L"EXIT");
+    } else {
+        for (int row=3;row<=7;++row) label(5,row,L"");
+    }
+#endif
+}
+
+bool CopyNativeOptionValue(const char *label,char (&value)[64],const char **restartNotice) {
+    if (restartNotice) *restartNotice=nullptr;
+    int tab=0,row=0;
+    if (!ParseNativeOptionLabel(label,tab,row)) return false;
+    if (tab==1&&row==16) {
+        strcpy_s(value,VRDiagnostics::CaptureStatus());
+        return true;
+    }
+    if ((tab==2&&row==7)||(tab==3&&row>=16)) {
+        strcpy_s(value,tab==3&&sSettings.gamepadMode?"MOTION CONTROLLERS ONLY":"OPEN");
+        return true;
+    }
+    if (tab==4 && (row==0 || row==2)) {
+        const bool active=VRPose::IsEquipmentCalibrationActive();
+        const bool sizing=active && VRPose::IsEquipmentGrabCalibrationActive();
+        strcpy_s(value,sSettings.gamepadMode?"MOTION CONTROLLERS ONLY"
+            :(active && (row==2)==sizing)?"ON":"OFF");
+        return true;
+    }
+    if (sNativeOptionTextDirty.load(std::memory_order_acquire)) {
+        Initialize();
+        AcquireSRWLockExclusive(&sNativeOptionTextLock);
+        if (sNativeOptionTextDirty.exchange(false,std::memory_order_acq_rel)) RefreshNativeOptionText();
+        ReleaseSRWLockExclusive(&sNativeOptionTextLock);
+    }
+    AcquireSRWLockShared(&sNativeOptionTextLock);
+    const auto &text=sNativeOptionText[tab][row];
+    const auto restart=sNativeRestartNotice[tab][row];
+    if (restartNotice && restart!=RestartNotice::None)
+        *restartNotice=restart==RestartNotice::Pending?"REQUIRES RESTART!":"REQUIRES RESTART";
+    if (!text[0]) value[0]='\0';
+    else if (tab==5 && row==7) sprintf_s(value,"%ls",text);
+    else sprintf_s(value,"<  %ls  >",text);
+    ReleaseSRWLockShared(&sNativeOptionTextLock);
+    return true;
+}
+
+void CalibrationPreviewText(const char*& title,const char*& instruction,char (&value)[64]) {
+    const auto mode=sCalibration.load(std::memory_order_acquire);
+    const int row=sCalibrationRow.load(std::memory_order_relaxed);
+    title=mode==Calibration::Match?"MATCH CONTROLLER POSE":kNativeTitles[mode==Calibration::UI?2:3][row];
+    instruction=sCalibrationMessage.load(std::memory_order_relaxed);
+    value[0]='\0';
+    if(mode==Calibration::Match){
+        if(!instruction)instruction=VRPose::CalibrationWeaponPoseLocked()
+            ?"MATCH YOUR CONTROLLER TO THE GRIP. A SAVE   B CANCEL"
+            :"HOLD THE GUN IN VIEW. A LOCK POSE   B CANCEL";
+        return;
+    }
+    if(!instruction)instruction="LEFT STICK SELECT   RIGHT STICK ADJUST   A APPLY   B DONE";
+    char label[32];
+    sprintf_s(label,"$metro_vr_label_%d%02d",mode==Calibration::UI?2:3,row);
+    CopyNativeOptionValue(label,value);
+}
+
+static void CloseCalibration() {
+    VRPose::ClearCalibrationWeaponPose();
+    sCalibration.store(Calibration::None,std::memory_order_release);
+    sCalibrationReady.store(false,std::memory_order_relaxed);
+    sNativeOptionsCancelOwned.store(true,std::memory_order_relaxed);
+}
+
+static bool UpdateCalibrationPreview(float leftY,float rightX,bool confirm,bool cancel) {
+    const auto mode=sCalibration.load(std::memory_order_acquire);
+    if(mode==Calibration::None)return false;
+    if(cancel||!VRPose::IsGameplayModeActive()||VRPose::IsNativeMainMenuActive()){
+        CloseCalibration();
+        return true;
+    }
+    if(!CalibrationPreviewReady()){
+        if(VRPose::IsVRCalibrationPaused()){
+            if(GetTickCount64()-sCalibrationStarted.load(std::memory_order_relaxed)>=3000)CloseCalibration();
+            return true;
+        }
+        if(mode==Calibration::Body||mode==Calibration::GrabAreas){
+            const bool sizing=VRPose::IsEquipmentGrabCalibrationActive();
+            if(mode==Calibration::Body){
+                if(!VRPose::IsEquipmentCalibrationActive()||sizing)VRPose::ToggleEquipmentCalibration();
+            }else if(!sizing)VRPose::ToggleEquipmentGrabCalibration();
+            sCalibration.store(Calibration::None,std::memory_order_release);
+            return true;
+        }
+        sCalibrationReady.store(true,std::memory_order_relaxed);
+        sLeftYLatched=fabsf(leftY)>=.55f;
+        sRightXLatched=fabsf(rightX)>=.55f;
+        sRightXRepeatAt=GetTickCount64()+250;
+        sRightXDirection=rightX>0?1:-1;
+        ++sCalibrationRevision;
+    }else if(VRPose::IsVRCalibrationPaused()){
+        CloseCalibration();
+        return true;
+    }
+    if(confirm)sConfirmOwned.store(true,std::memory_order_relaxed);
+    const bool activated=confirm&&!sConfirmLatched;
+    if(confirm)sConfirmLatched=true;
+    if(mode==Calibration::Match){
+        if(activated){
+            if(VRPose::CalibrationWeaponPoseLocked()){
+                if(VRPose::SaveMatchedWeaponPose()){
+                    sNativeOptionTextDirty.store(true,std::memory_order_release);
+                    CloseCalibration();
+                    return true;
+                }
+                sCalibrationMessage.store("COULD NOT SAVE. MATCH THE GRIP AND TRY AGAIN.",std::memory_order_relaxed);
+            }else if(VRPose::LockCalibrationWeaponPose())
+                sCalibrationMessage.store(nullptr,std::memory_order_relaxed);
+            else sCalibrationMessage.store("DRAW A GUN AND HOLD IT IN VIEW. A RETRY   B CANCEL",std::memory_order_relaxed);
+            ++sCalibrationRevision;
+        }
+        return true;
+    }
+    const int tab=mode==Calibration::UI?2:3;
+    int row=sCalibrationRow.load(std::memory_order_relaxed);
+    if(fabsf(leftY)<.55f)sLeftYLatched=false;
+    else if(!sLeftYLatched){
+        const int count=tab==2?7:15;
+        row=(row+(leftY>0?count-1:1))%count;
+        sCalibrationRow.store(row,std::memory_order_relaxed);
+        sCalibrationMessage.store(nullptr,std::memory_order_relaxed);
+        sLeftYLatched=true;
+        ++sCalibrationRevision;
+    }
+    const bool horizontal=fabsf(rightX)>=.55f;
+    const int direction=rightX>0?1:-1;
+    const bool repeatable=tab==2?(row>=1&&row<=3):(row<=5||(row>=7&&row<=12));
+    const bool first=horizontal&&(!sRightXLatched||direction!=sRightXDirection);
+    const auto now=horizontal?GetTickCount64():0;
+    const bool adjust=first||(horizontal&&repeatable&&now>=sRightXRepeatAt);
+    if(adjust){
+        sRightXDirection=direction;
+        sRightXRepeatAt=now+(first?250:55);
+    }
+    sRightXLatched=horizontal;
+    constexpr unsigned adjustable[]={0x3f,0x1fbf};
+    if(activated||(adjust&&(adjustable[tab-2]&(1u<<row)))){
+        if(tab==3&&row<=6&&!VRPose::CanCalibrateWeaponPose())
+            sCalibrationMessage.store("DRAW A GUN TO PREVIEW WEAPON FIT. B DONE",std::memory_order_relaxed);
+        else {
+            Adjust(tab,row,activated||rightX>0?1.f:-1.f,activated,true);
+            sCalibrationMessage.store(nullptr,std::memory_order_relaxed);
+            sNativeOptionTextDirty.store(true,std::memory_order_release);
+        }
+        ++sCalibrationRevision;
+    }
+    return true;
+}
+
+void EnableNativeOptionsEntry() { sNativeOptionsAvailable = true; }
+bool OpenedFromNativeOptions() { return sOpenedFromOptions.load(std::memory_order_relaxed); }
+bool OwnsNativeOptionsCancel() { return sNativeOptionsCancelOwned.load(std::memory_order_relaxed); }
 int CurrentTab() { return sCurrentTab; }
 int SelectedRow() { return sSelectedRow; }
 
@@ -870,7 +1485,76 @@ void UpdateNavigation(float leftX, float leftY, float rightX,
 	bool confirm, bool cancel)
 {
 	Initialize();
+	if (!confirm) {
+		sConfirmLatched = false;
+		sConfirmOwned.store(false, std::memory_order_relaxed);
+	}
+	if (!cancel) {
+        sCancelLatched = false;
+        sNativeOptionsCancelOwned.store(false, std::memory_order_relaxed);
+    }
+    if(UpdateCalibrationPreview(leftY,rightX,confirm,cancel))return;
+    if(cancel&&!sCancelLatched&&VRPose::IsEquipmentCalibrationActive()&&!VRPose::IsPauseMenuActive()){
+        sCancelLatched=true;
+        sNativeOptionsCancelOwned.store(true,std::memory_order_relaxed);
+        if(VRPose::IsEquipmentGrabCalibrationActive())VRPose::ToggleEquipmentGrabCalibration();
+        else VRPose::ToggleEquipmentCalibration();
+        return;
+    }
+    if (PracticePanelOpen()) {
+        if (!VRPose::PracticeRangeAtBooth() || cancel) {
+            sCancelLatched = cancel;
+            sNativeOptionsCancelOwned.store(cancel, std::memory_order_relaxed);
+            sPracticePanelOpen.store(false, std::memory_order_release);
+            return;
+        }
+        if (fabsf(leftX) < .55f && fabsf(leftY) < .55f) sPracticePanelStickLatched = false;
+        else if (!sPracticePanelStickLatched) {
+            if (fabsf(leftX) > fabsf(leftY)) MovePracticePanel(leftX > 0.f ? 1 : -1, 0);
+            else MovePracticePanel(0, leftY > 0.f ? -1 : 1);
+            sPracticePanelStickLatched = true;
+        }
+        if (confirm) {
+            sConfirmOwned.store(true, std::memory_order_relaxed);
+            if (!sConfirmLatched) {
+                sConfirmLatched = true;
+                const int cell = PracticePanelSelection();
+                if (cell == 16) {
+                    sPracticePanelParts = !sPracticePanelParts;
+                    sPracticePanelSelection.store(sPracticePanelParts ? (PracticePanelPart(0) >= 0 ? 0 : 16)
+                        : VRPose::PracticeRangeEquippedWeapon(), std::memory_order_relaxed);
+                } else if (cell == 17 || cell == 18) {
+                    VRPose::QueuePracticeRangeAmmo(cell == 18);
+                } else if (cell == 19) {
+                    sPracticePanelOpen.store(false, std::memory_order_release);
+                } else if (sPracticePanelParts) {
+                    VRPose::QueuePracticeRangeAttachment(PracticePanelPart(cell));
+                } else {
+                    VRPose::QueuePracticeRangeWeapon(cell);
+                }
+            }
+        }
+        return;
+    }
+    if (sNativeOptionsRequested.exchange(false, std::memory_order_acquire)) {
+        sOpenedFromOptions = true;
+        sOpen = true;
+        sConfirmLatched = confirm;
+        sConfirmOwned.store(confirm, std::memory_order_relaxed);
+        sLeftYLatched = fabsf(leftY) >= 0.55f;
+        sRightXLatched = fabsf(rightX) >= 0.55f;
+        return;
+    }
 	if (!sOpen) return;
+	if (confirm)
+		sConfirmOwned.store(true, std::memory_order_relaxed);
+	if ((sSettings.gamepadMode || sOpenedFromOptions) && cancel && !sCancelLatched) {
+        sNativeOptionsCancelOwned.store(OpenedFromNativeOptions(), std::memory_order_relaxed);
+        sOpenedFromOptions = false;
+		sCancelLatched = true;
+		sOpen = false;
+		return;
+	}
 	const float dead = 0.55f;
 	if (fabsf(leftY) < dead) sLeftYLatched = false;
 	else if (!sLeftYLatched) {
@@ -893,7 +1577,7 @@ void UpdateNavigation(float leftX, float leftY, float rightX,
 			&& now >= sRightXRepeatAt;
 		if ((firstPress && IsHeldAdjustment()) ||
 			(directionChanged && IsHeldAdjustment()) || repeat) {
-			Adjust((float)direction);
+			Adjust(sCurrentTab, sSelectedRow, (float)direction);
 			sRightXLatched = true;
 			sRightXDirection = direction;
 			// One immediate step, then a short initial pause and smooth repeats.
@@ -901,9 +1585,8 @@ void UpdateNavigation(float leftX, float leftY, float rightX,
 			LogInfo("VRPose menu: adjusted tab=%d row=%d\n", sCurrentTab, sSelectedRow);
 		}
 	}
-	if (confirm && !sConfirmLatched) { Adjust(1.0f); sConfirmLatched = true; LogInfo("VRPose menu: activated tab=%d row=%d\n", sCurrentTab, sSelectedRow); }
-	if (!confirm) sConfirmLatched = false;
-	if (cancel && !sCancelLatched) { ResetDefaults(); sCancelLatched = true; }
+	if (confirm && !sConfirmLatched) { Adjust(sCurrentTab, sSelectedRow, 1.0f, true); sConfirmLatched = true; LogInfo("VRPose menu: activated tab=%d row=%d\n", sCurrentTab, sSelectedRow); }
+	if (!sSettings.gamepadMode && cancel && !sCancelLatched) { ResetDefaults(); sCancelLatched = true; }
 	if (!cancel) sCancelLatched = false;
 }
 

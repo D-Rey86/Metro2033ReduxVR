@@ -1624,6 +1624,84 @@ static std::vector<byte> BuildPointShadowTileShader(const void *bytecode, SIZE_T
 	return {};
 }
 
+static std::vector<byte> BuildWaterShoreDepthShader(UINT64 hash, const void *bytecode, SIZE_T length)
+{
+	// The native view-space interpolant can be offset from the eye that
+	// rasterized the water. For the shoreline comparison, use the surface's
+	// rasterized eye depth. Leave the authored mask, fog and reflections intact.
+	const bool sunlit = hash == 0xC04B62B752A877F2ull;
+	const std::string depth = sunlit ? "r1.w" : "r1.x";
+	const std::string fade = "add " + depth + ", " + depth + ", -v2.z";
+	const std::string declaration = "dcl_input_ps_siv linear noperspective v0.xy, position";
+	std::string text = BinaryToAsmText(bytecode, length, false);
+	const auto param = text.find("// SV_Position");
+	const auto used = text.find("float   xy", param);
+	if (param == std::string::npos || used == std::string::npos || used >= text.find('\n', param) ||
+		text.find(declaration) == std::string::npos || text.find(fade) == std::string::npos)
+		return {};
+	// Update the component-use mask in the DXBC signature as well as the instruction.
+	text.insert(used + sizeof("float   xy") - 1, " w");
+	text.replace(text.find(declaration), declaration.size(), "dcl_input_ps_siv linear noperspective v0.xyw, position");
+	text.replace(text.find(fade), fade.size(), "add " + depth + ", " + depth + ", -v0.w");
+	std::vector<char> assembly(text.begin(), text.end());
+	std::vector<byte> patched;
+	try {
+		std::vector<AssemblerParseError> errors;
+		if (SUCCEEDED(AssembleFluganWithSignatureParsing(&assembly, &patched, &errors)) && errors.empty())
+			return patched;
+	} catch (const std::exception &) {
+		return {};
+	}
+	return {};
+}
+
+static std::vector<byte> BuildStableTessellationShader(
+	UINT64 hash, const void *bytecode, SIZE_T length)
+{
+	if (hash != 0x647D8234D43B9F3Cull && hash != 0xBBB19263865EF677ull &&
+		hash != 0xC49472541BE90009ull)
+		return {};
+
+	// Interpolate the original clip-space control points and project only the
+	// displacement vector. The native world-space round trip loses enough
+	// precision on nearby surfaces to make stereo depth wobble with head motion.
+	static const char original[] =
+		"mad r2.xyz, r1.xzwx, r0.xxxx, r3.xywx\n"
+		"mov r2.w, l(1.000000)\n"
+		"dp4 o0.x, r2.xyzw, cb1[14].xyzw\n"
+		"dp4 o0.y, r2.xyzw, cb1[15].xyzw\n"
+		"dp4 o0.z, r2.xyzw, cb1[16].xyzw\n"
+		"dp4 o0.w, r2.xyzw, cb1[17].xyzw";
+	static const char stable[] =
+		"mul r2.xyz, r1.xzwx, r0.xxxx\n"
+		"mov r2.w, l(0.000000)\n"
+		"dp4 r5.x, r2.xyzw, cb1[14].xyzw\n"
+		"dp4 r5.y, r2.xyzw, cb1[15].xyzw\n"
+		"dp4 r5.z, r2.xyzw, cb1[16].xyzw\n"
+		"dp4 r5.w, r2.xyzw, cb1[17].xyzw\n"
+		"mad r5.xyzw, r3.zzzz, vicp[1][0].xyzw, r5.xyzw\n"
+		"mad r5.xyzw, r0.yyyy, vicp[0][0].xyzw, r5.xyzw\n"
+		"mad o0.xyzw, r1.yyyy, vicp[2][0].xyzw, r5.xyzw";
+
+	std::string text = BinaryToAsmText(bytecode, length, false);
+	const auto position = text.find(original);
+	if (position == std::string::npos ||
+		text.find(original, position + sizeof(original) - 1) != std::string::npos)
+		return {};
+	text.replace(position, sizeof(original) - 1, stable);
+
+	std::vector<char> assembly(text.begin(), text.end());
+	std::vector<byte> patched;
+	try {
+		std::vector<AssemblerParseError> errors;
+		if (SUCCEEDED(AssembleFluganWithSignatureParsing(&assembly, &patched, &errors)) && errors.empty())
+			return patched;
+	} catch (const std::exception &) {
+		return {};
+	}
+	return {};
+}
+
 static std::vector<byte> BuildGhostsWallAlbedoShader(const void *bytecode, SIZE_T length)
 {
 	// Preserve the wall's native material and its position and normal outputs.
@@ -1667,6 +1745,29 @@ static std::vector<byte> BuildGhostsWallAlbedoShader(const void *bytecode, SIZE_
 		return {};
 	text.insert(albedo, stain);
 
+	std::vector<char> assembly(text.begin(), text.end());
+	std::vector<byte> patched;
+	try {
+		std::vector<AssemblerParseError> errors;
+		if (SUCCEEDED(AssembleFluganWithSignatureParsing(&assembly, &patched, &errors)) && errors.empty())
+			return patched;
+	} catch (const std::exception &) {
+		return {};
+	}
+	return {};
+}
+
+static std::vector<byte> BuildTrackedArmPositionShader(const void *bytecode, SIZE_T length)
+{
+	// The native arms compress position.z in their foreground G-buffer pass.
+	// The tracked world-depth pass needs position.z in the same units as the
+	// hardware depth, while the normal and material targets stay native.
+	const std::string compressed = "mul o0.z, r1.z, cb5[3].w";
+	std::string text = BinaryToAsmText(bytecode, length, false);
+	const auto write = text.find(compressed);
+	if (write == std::string::npos || text.find(compressed, write + compressed.size()) != std::string::npos)
+		return {};
+	text.replace(write, compressed.size(), "mov o0.z, r1.z");
 	std::vector<char> assembly(text.begin(), text.end());
 	std::vector<byte> patched;
 	try {
@@ -1778,10 +1879,17 @@ HRESULT HackerDevice::ProcessShaderNotFoundInShaderFixes(UINT64 hash,
 	HRESULT hr = E_FAIL;
 
 	*ppShader = NULL; // Appease the static analysis gods
-	if (!pClassLinkage && wcscmp(shaderType, L"ps") == 0 && !G->hunting && shader_regex_groups.empty()) {
-		const auto clamped = BuildPointShadowTileShader(pShaderBytecode, BytecodeLength);
-		if (!clamped.empty())
-			hr = (mOrigDevice1->*OrigCreateShader)(clamped.data(), clamped.size(), nullptr, ppShader);
+	if (!pClassLinkage && !G->hunting && shader_regex_groups.empty()) {
+		std::vector<byte> patched;
+		if (wcscmp(shaderType, L"ps") == 0) {
+			if (hash == 0x6D7BE4D64280551Cull || hash == 0xC04B62B752A877F2ull)
+				patched = BuildWaterShoreDepthShader(hash, pShaderBytecode, BytecodeLength);
+			else
+				patched = BuildPointShadowTileShader(pShaderBytecode, BytecodeLength);
+		} else if (wcscmp(shaderType, L"ds") == 0)
+			patched = BuildStableTessellationShader(hash, pShaderBytecode, BytecodeLength);
+		if (!patched.empty())
+			hr = (mOrigDevice1->*OrigCreateShader)(patched.data(), patched.size(), nullptr, ppShader);
 	}
 	if (FAILED(hr))
 		hr = (mOrigDevice1->*OrigCreateShader)(pShaderBytecode, BytecodeLength, pClassLinkage, ppShader);
@@ -3568,6 +3676,20 @@ STDMETHODIMP HackerDevice::CreatePixelShader(THIS_
 			BytecodeLength, *ppPixelShader);
 		if (!pClassLinkage) {
 			const auto shader = lookup_shader_hash(*ppPixelShader);
+			if (shader != G->mShaders.end()) {
+				const auto hash = shader->second;
+				const int slot = hash == 0x32B3ADE9DE302235ull ? 0 : hash == 0xBC31139F95CF5B4Cull ? 1 : -1;
+				if (slot >= 0) {
+					if (!mTrackedArmPositionPS[slot]) {
+						const auto patched = BuildTrackedArmPositionShader(pShaderBytecode, BytecodeLength);
+						if (!patched.empty())
+							mOrigDevice1->CreatePixelShader(patched.data(), patched.size(), nullptr,
+								mTrackedArmPositionPS[slot].GetAddressOf());
+					}
+					if (mTrackedArmPositionPS[slot])
+						mTrackedArmNativePS[slot] = *ppPixelShader;
+				}
+			}
 			if (shader != G->mShaders.end() && shader->second == 0x099BAE35166C6DC5ull) {
 				if (!mGhostsWallAlbedoPS) {
 					const auto patched = BuildGhostsWallAlbedoShader(pShaderBytecode, BytecodeLength);

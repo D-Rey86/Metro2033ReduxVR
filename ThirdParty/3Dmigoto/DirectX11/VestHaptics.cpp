@@ -230,7 +230,11 @@ bool Session(HINTERNET connection, HANDLE attention)
             const bool current = Enabled() && request.generation == generation;
             ReleaseSRWLockShared(&lock);
             const auto channel = request.frame.channel;
-            const auto maxAge = channel == Channel::Heartbeat || channel == Channel::RailRide ? 100 : MaxAgeMs;
+            const auto maxAge = channel == Channel::Heartbeat || channel == Channel::RailRide || channel == Channel::RailRoll
+                || channel == Channel::MachineryRide
+                || channel == Channel::Wind || channel == Channel::RailAnomaly
+                || channel == Channel::RailSpark || channel == Channel::ChasePursuit
+                || channel == Channel::ChaseFlame ? 100 : MaxAgeMs;
             if (age <= maxAge && current) {
                 outgoing = FramePacket(request);
                 if (!send()) break;

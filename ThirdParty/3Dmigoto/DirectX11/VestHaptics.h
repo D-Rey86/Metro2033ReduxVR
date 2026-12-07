@@ -13,7 +13,10 @@ enum class NativeHit : unsigned {
     Burn = 0, Shock = 1, Wound = 3, FireWound = 5, Suffocation = 7,
     PhysicsShock = 8, MassScaled = 9, Radiation = 10, Trap = 11, Water = 12
 };
-enum class Channel { Impact, Recoil, World, Equipment, Heartbeat, NearMiss, Anomaly, Horde, RailRide, Count };
+enum class Channel { Impact, Recoil, World, Equipment, Heartbeat, NearMiss, Anomaly,
+    Horde, RailRide, Wind, Thunder, Ladder, RailBrake, RailLanding, RailAnomaly, RailSpark,
+    ChaseFall, ChasePass, ChasePursuit, ChasePull, ChaseFlame, Radiation, RailRoll, RailImpact,
+    MachineryRide, CraneImpact, GhostTrain, ScriptedBlast, WaterCrossing, CampaignImpact, Count };
 
 struct Frame {
     std::uint32_t front = 0, back = 0;
@@ -32,20 +35,57 @@ struct RailRideSample {
     float x = 0.f, y = 0.f, z = 0.f;
 };
 
-class RailRide {
+struct RailRideFrames {
+    Frame clack, roll;
+};
+
+class MachineryRide {
     RailRideSample previous_{};
     std::uint32_t lastPulse_ = 0;
-    bool pulsing_ = false, accent_ = false;
+    bool playing_ = false;
 
 public:
     void Reset() { *this = {}; }
 
-    Frame Tick(const RailRideSample& sample)
+    Frame Tick(const RailRideSample& sample, bool crane)
+    {
+        if (!sample.vehicle || previous_.vehicle != sample.vehicle) {
+            previous_ = sample;
+            playing_ = false;
+            return {};
+        }
+        const auto elapsed = sample.time - previous_.time;
+        if (!elapsed) return {};
+        const float dx = sample.x - previous_.x, dy = sample.y - previous_.y, dz = sample.z - previous_.z;
+        const float speed = std::sqrt(dx * dx + dy * dy + dz * dz) * 1000.f / elapsed;
+        previous_ = sample;
+        if (elapsed > 250 || !std::isfinite(speed) || speed > 12.f || (!crane && speed < .075f)) {
+            playing_ = false;
+            return {};
+        }
+        if (playing_ && sample.time - lastPulse_ < 150) return {};
+        playing_ = true;
+        lastPulse_ = sample.time;
+        const unsigned intensity = crane ? (speed >= .075f ? 27u : 12u) : 17u;
+        return {Lower, Lower, intensity, 150, Channel::MachineryRide};
+    }
+};
+
+class RailRide {
+    RailRideSample previous_{};
+    std::uint32_t lastPulse_ = 0;
+    std::uint32_t lastRoll_ = 0;
+    bool pulsing_ = false, accent_ = false, rolling_ = false;
+
+public:
+    void Reset() { *this = {}; }
+
+    RailRideFrames Tick(const RailRideSample& sample, bool pullingAway = false)
     {
         const auto previous = previous_;
         if (!sample.vehicle || previous.vehicle != sample.vehicle) {
             previous_ = sample;
-            pulsing_ = accent_ = false;
+            pulsing_ = accent_ = rolling_ = false;
             return {};
         }
 
@@ -55,22 +95,184 @@ public:
         const float dx = sample.x - previous.x, dy = sample.y - previous.y, dz = sample.z - previous.z;
         const float speed = std::sqrt(dx * dx + dy * dy + dz * dz) * 1000.f / elapsed;
         // A stalled frame or a streamed transform jump starts a fresh cadence.
-        if (elapsed > 250 || !std::isfinite(speed) || speed < .6f || speed > 45.f) {
-            pulsing_ = accent_ = false;
+        // While the native wheels start, the handcar moves quite slowly.
+        // At other times keep the idle-jitter threshold.
+        const float movementFloor = pullingAway ? .015f : .075f;
+        if (elapsed > 250 || !std::isfinite(speed) || speed < movementFloor || speed > 45.f) {
+            pulsing_ = accent_ = rolling_ = false;
             return {};
         }
 
         const float pace = speed > 16.f ? 16.f : speed;
+        RailRideFrames frames{};
+        if (!rolling_ || sample.time - lastRoll_ >= 150) {
+            // The bottom back motors carry a soft rolling texture below the
+            // existing rail-joint clacks, with a separate vest playback slot.
+            constexpr std::uint32_t seat = (1u << 17) | (1u << 18);
+            frames.roll = {0, seat, static_cast<unsigned>(9.f + pace * .25f), 150, Channel::RailRoll};
+            rolling_ = true;
+            lastRoll_ = sample.time;
+        }
         const auto gap = static_cast<unsigned>(480.f - 16.f * pace);
-        if (pulsing_ && sample.time - lastPulse_ < gap) return {};
+        if (pulsing_ && sample.time - lastPulse_ < gap) return frames;
         const auto intensity = static_cast<unsigned>(13.f + .75f * pace) + (accent_ ? 5u : 0u);
         const unsigned duration = accent_ ? 95 : 70;
         lastPulse_ = sample.time;
         pulsing_ = true;
         accent_ = !accent_;
-        return {Lower, Lower, intensity, duration, Channel::RailRide};
+        frames.clack = {Lower, Lower, intensity, duration, Channel::RailRide};
+        return frames;
     }
 };
+
+inline Frame RailBrake()
+{
+    return {Chest | Lower, Lower, 48, 320, Channel::RailBrake};
+}
+
+struct MonorailFrames {
+    Frame roll, transition;
+};
+
+inline Frame MonorailDeparture()
+{
+    return {Lower, Chest | Lower, 38, 230, Channel::RailRide};
+}
+
+class MonorailRide {
+    RailRideSample previous_{};
+    float speed_ = 0.f;
+    std::uint32_t lastPulse_ = 0;
+    bool moving_ = false, atRest_ = false, braking_ = false;
+
+public:
+    void Reset() { *this = {}; }
+
+    MonorailFrames Tick(const RailRideSample& sample)
+    {
+        const auto previous = previous_;
+        if (!sample.vehicle || previous.vehicle != sample.vehicle) {
+            Reset();
+            previous_ = sample;
+            return {};
+        }
+        const auto elapsed = sample.time - previous.time;
+        if (!elapsed) return {};
+        const float dx = sample.x - previous.x, dy = sample.y - previous.y, dz = sample.z - previous.z;
+        const float speed = std::sqrt(dx * dx + dy * dy + dz * dz) * 1000.f / elapsed;
+        if (elapsed > 250 || !std::isfinite(speed) || speed > 45.f) {
+            Reset();
+            previous_ = sample;
+            return {};
+        }
+        previous_ = sample;
+        const float change = (speed - speed_) * elapsed / (elapsed + 160.f);
+        speed_ += change;
+        if (speed < .08f && speed_ < .18f) {
+            atRest_ = true;
+            moving_ = braking_ = false;
+            return {};
+        }
+        if (!moving_ && speed_ < .22f) return {};
+
+        MonorailFrames result;
+        if (!moving_ && atRest_)
+            result.transition = MonorailDeparture();
+        const float acceleration = change * 1000.f / elapsed;
+        if (moving_ && !braking_ && acceleration < -.6f && speed_ > .5f) {
+            braking_ = true;
+            result.transition = RailBrake();
+        }
+        if (!moving_ || sample.time - lastPulse_ >= 125) {
+            const auto intensity = static_cast<unsigned>(11.f + 1.6f * std::fmin(speed_, 9.f));
+            result.roll = {Lower, Chest | Lower, intensity, 160, Channel::RailRoll};
+            lastPulse_ = sample.time;
+        }
+        moving_ = true;
+        return result;
+    }
+};
+
+inline Frame RailLanding()
+{
+    return {Lower, Chest | Lower, 54, 180, Channel::RailLanding};
+}
+
+inline Frame CraneImpact()
+{
+    return {Chest | Lower, Lower, 60, 220, Channel::CraneImpact};
+}
+
+enum class RailContact { None, Bump, Heavy, Crash };
+
+class RailContactCue {
+    const void *vehicle_ = nullptr;
+    std::uint32_t time_ = 0;
+    RailContact contact_ = RailContact::None;
+
+public:
+    Frame Tick(const RailRideSample &ride, RailContact contact)
+    {
+        if (!ride.vehicle || contact == RailContact::None)
+            return {};
+        // One collision can start several sound layers. Allow a stronger
+        // layer to replace a weaker one in the same playback slot.
+        if (ride.vehicle == vehicle_ && ride.time - time_ < 180 && contact <= contact_)
+            return {};
+        vehicle_ = ride.vehicle;
+        time_ = ride.time;
+        contact_ = contact;
+        if (contact == RailContact::Crash)
+            return {Chest | Lower, Chest | Lower, 86, 255, Channel::RailImpact};
+        if (contact == RailContact::Heavy)
+            return {Chest | Lower, Lower, 70, 175, Channel::RailImpact};
+        return {Lower, Lower, 42, 100, Channel::RailImpact};
+    }
+};
+
+class RailAnomaly {
+    std::uint64_t next_ = 0;
+public:
+    Frame Tick(float distance, std::uint64_t now)
+    {
+        if (!std::isfinite(distance) || distance < 0.f || distance >= 32.f) {
+            next_ = 0;
+            return {};
+        }
+        if (now < next_) return {};
+        const auto closeness = 1.f - distance / 32.f;
+        next_ = now + static_cast<unsigned>(230.f - 105.f * closeness);
+        return {0, Chest | Lower, static_cast<unsigned>(11.f + 38.f * closeness), 95, Channel::RailAnomaly};
+    }
+};
+
+inline Frame RailSpark()
+{
+    return {0, Chest | Lower, 62, 110, Channel::RailSpark};
+}
+
+inline Frame ChaseFall(bool impact)
+{
+    return impact ? Frame{Lower, Chest | Lower, 65, 235, Channel::ChaseFall}
+        : Frame{Chest, Lower, 39, 215, Channel::ChaseFall};
+}
+
+inline Frame ChasePass()
+{
+    return {Lower, Chest | Lower, 40, 440, Channel::ChasePass};
+}
+
+inline Frame ChasePull()
+{
+    constexpr auto shoulders = (1u << 1) | (1u << 2) | (1u << 5) | (1u << 6);
+    return {shoulders, 0, 54, 290, Channel::ChasePull};
+}
+
+inline Frame ChaseFlame(bool ignition)
+{
+    constexpr auto side = (1u << 4) | (1u << 8) | (1u << 12);
+    return {side, side, ignition ? 46u : 30u, 155, Channel::ChaseFlame};
+}
 
 class Heartbeat {
     std::uint64_t cycle_ = 0, last_ = 0;
@@ -141,6 +343,25 @@ inline Frame Directional(Direction direction, std::uint32_t center,
     case Direction::Right:      return {right, right, intensity, duration};
     default: return {};
     }
+}
+
+constexpr Frame Resurface()
+{
+    return {Chest, 0, 21, 135, Channel::WaterCrossing};
+}
+
+inline Frame NearbyCarInWater(bool splash, float distance, Direction direction)
+{
+    constexpr float reach = 18.f;
+    if (!(distance >= 0.f && distance < reach)) return {};
+    const float proximity = std::fmin(1.f, (reach - distance) / 12.f);
+    const unsigned intensity = static_cast<unsigned>((splash ? 44.f : 24.f) * proximity);
+    if (!intensity) return {};
+    constexpr std::uint32_t left = (1u << 12) | (1u << 16);
+    constexpr std::uint32_t right = left << 3;
+    auto frame = Directional(direction, left | right, left, right, intensity, splash ? 185u : 280u);
+    frame.channel = Channel::WaterCrossing;
+    return frame;
 }
 
 inline Hit WeaponHit(unsigned nativeType)
@@ -260,7 +481,7 @@ constexpr Damage NonGunfireKind(NativeHit type)
     }
 }
 
-inline Frame NonGunfire(Damage damage, Panel panel, float loss)
+inline Frame NonGunfire(Damage damage, Panel panel, float loss, std::uint32_t sequence = 0)
 {
     if (!std::isfinite(loss) || loss <= 0.f) return {};
     const auto directed = [panel](std::uint32_t mask, unsigned strength, unsigned duration) -> Frame {
@@ -276,14 +497,48 @@ inline Frame NonGunfire(Damage damage, Panel panel, float loss)
             (1u << 8) | (1u << 11), 34, 55};
     case Damage::Suffocation:
         return Suffocation();
-    case Damage::Radiation:
-        // The native radiation script delivers damage at irregular intervals.
-        return {(1u << 13) | (1u << 14), 0, loss >= .15f ? 37u : 27u, 70, Channel::World};
+    case Damage::Radiation: {
+        // Scatter each native radiation tick across the vest independently.
+        std::uint32_t points = (sequence + 1u) * 0x9e3779b9u;
+        points ^= points >> 16;
+        points *= 0x7feb352du;
+        points ^= points >> 15;
+        return {1u << (points % 20), 1u << ((points >> 16) % 20),
+            loss >= .15f ? 37u : 27u, 70, Channel::Radiation};
+    }
     case Damage::Other:
         return directed(Chest, loss >= .15f ? 46 : 28, 75);
     }
     return {};
 }
+
+inline Frame GeigerClick(std::uint32_t sequence)
+{
+    auto cue = NonGunfire(Damage::Radiation, Panel::Unknown, .15f, sequence);
+    const unsigned side = (sequence & 1u) ? 4u : 1u;
+    cue.front |= ((cue.front << side) | (cue.front >> (20u - side))) & AllMotors;
+    cue.back |= ((cue.back >> side) | (cue.back << (20u - side))) & AllMotors;
+    cue.duration = 110;
+    return cue;
+}
+
+class RadiationAmbience {
+    std::uint64_t next = 0;
+    std::uint32_t sequence = 0;
+
+public:
+    Frame Tick(bool active, std::uint64_t now, std::uint64_t nativePulse)
+    {
+        if (!active) {
+            next = 0;
+            return {};
+        }
+        if (now < next || (nativePulse && now - nativePulse < 280))
+            return {};
+        next = now + 350;
+        return NonGunfire(Damage::Radiation, Panel::Unknown, .01f, sequence++);
+    }
+};
 
 inline Frame Recoil(unsigned pulse, unsigned duration)
 {
@@ -328,10 +583,57 @@ inline Frame VehiclePass(Direction direction)
         (1u << 7) | (1u << 11) | (1u << 15), 52, 200);
 }
 
-inline Frame Shove(Panel panel)
+inline Frame LadderBreak()
 {
-    return {panel == Panel::Back ? 0u : Chest | Lower,
-        panel == Panel::Back ? Chest | Lower : 0u, 63, 115};
+    constexpr auto upper = Chest | (1u << 0) | (1u << 3);
+    return {upper, upper, 62, 370, Channel::Ladder};
+}
+
+class LadderMotion {
+    std::uint64_t started_ = 0;
+    unsigned stage_ = 0, lastBeat_ = 4;
+
+public:
+    Frame Tick(const float displacementSquared[4], std::uint64_t now)
+    {
+        // Squared displacement of each tracked pose axis from the clip's
+        // neutral basis. These crossings precede the measured impact peaks.
+        constexpr float onset[] = {.018f, .029f, .05f, .12f};
+        unsigned reached = stage_;
+        for (unsigned i = stage_; i < 4; ++i)
+            if (displacementSquared[i] > onset[i] * onset[i])
+                reached = i + 1;
+        if (reached > stage_) {
+            stage_ = reached;
+            started_ = now;
+            lastBeat_ = 4;
+            if (stage_ == 4)
+                return LadderBreak();
+        }
+        if (stage_ == 0 || stage_ == 4 || now - started_ >= 256)
+            return {};
+
+        const unsigned beat = unsigned((now - started_) / 64);
+        if (beat == lastBeat_)
+            return {};
+        lastBeat_ = beat;
+        constexpr std::uint32_t left = (1u << 1) | (1u << 5) | (1u << 9);
+        constexpr std::uint32_t right = (1u << 2) | (1u << 6) | (1u << 10);
+        constexpr unsigned strength[] = {36, 30, 24, 17};
+        const auto side = beat & 1 ? right : left;
+        return {side, side, strength[beat] + 2 * stage_, 49, Channel::Ladder};
+    }
+};
+
+inline Frame LadderCatch()
+{
+    constexpr auto upper = Chest | (1u << 0) | (1u << 3);
+    return {upper, upper, 62, 370, Channel::World};
+}
+
+inline Frame GateFall()
+{
+    return {Lower, Chest | Lower, 74, 240, Channel::World};
 }
 
 inline Frame Knockdown()
@@ -343,6 +645,57 @@ inline Frame VehicleCrash()
 {
     return {AllMotors, AllMotors, 87, 245, Channel::World};
 }
+
+inline Frame Thunder()
+{
+    return {Chest | Lower, Chest | Lower, 62, 580, Channel::Thunder};
+}
+
+inline Frame TowerVisionPulse()
+{
+    return {Chest, Chest, 28, 165, Channel::World};
+}
+
+inline Frame TowerDemonGrab()
+{
+    constexpr auto shoulders = (1u << 1) | (1u << 2) | (1u << 5) | (1u << 6);
+    return {shoulders, shoulders, 56, 240, Channel::World};
+}
+
+class WindGusts {
+    std::uint64_t next_ = 0;
+    unsigned phase_ = 0;
+
+public:
+    static constexpr std::uint64_t OutdoorLeaseMs = 12000;
+    static constexpr unsigned MaxIntensity = 15;
+    static constexpr unsigned MinGapMs = 940;
+
+    Frame Tick(bool exposed, std::uint64_t now, bool strongWind = false)
+    {
+        if (!exposed) {
+            *this = {};
+            return {};
+        }
+        if (now < next_) return {};
+        constexpr unsigned strength[] = {10, MaxIntensity, 11};
+        constexpr unsigned duration[] = {80, 115, 90};
+        constexpr unsigned gap[] = {MinGapMs, 1420, 1730};
+        const unsigned phase = phase_;
+        phase_ = (phase_ + 1) % 3;
+        if (strongWind) {
+            constexpr unsigned gustStrength[] = {28, 39, 32};
+            constexpr unsigned gustDuration[] = {360, 520, 410};
+            constexpr unsigned gustInterval[] = {560, 720, 890};
+            next_ = now + gustInterval[phase];
+            return {phase == 1 ? Chest : Lower, phase == 0 ? Chest : Lower,
+                gustStrength[phase], gustDuration[phase], Channel::Wind};
+        }
+        next_ = now + gap[phase];
+        constexpr std::uint32_t lowerPair = (1u << 13) | (1u << 14);
+        return {lowerPair, phase == 1 ? lowerPair : 0u, strength[phase], duration[phase], Channel::Wind};
+    }
+};
 
 class HordeRumble {
     std::uint64_t next_ = 0;

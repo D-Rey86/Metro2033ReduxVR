@@ -39,6 +39,9 @@ static int FindRightCalibrationPickup(const EquipmentSnapshot& snapshot,bool siz
 #endif
     int hit=-1;float nearest=1e9f;
     for(unsigned i=0;i<EquipmentLayout::Count;++i)if(ready[i]){
+#if defined(METRO_SHARED_BODY_GRAB)
+        if(!BodyCalibrationItem(i))continue;
+#endif
         const unsigned slots=i==EquipmentLayout::Syringes?5:1;
         for(unsigned slot=0;slot<slots;++slot){
             float item[12],inverse[12],relative[12];
@@ -98,7 +101,7 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
         sEquipmentCalibrationOwnsInput=false;return;
     }
     EquipmentSnapshot snapshot{};
-    const bool valid=IsGameplayModeActive()&&!IsPauseMenuExpected()&&!VRMenu::IsOpen()
+    const bool valid=IsGameplayModeActive()&&!IsPauseMenuActive()&&!VRMenu::IsOpen()
         &&!VRMenu::GetSettings().gamepadMode&&GetEquipmentSnapshot(snapshot);
     if(command){
 #if defined(METRO_SHARED_BODY_GRAB)
@@ -110,7 +113,18 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
         releaseGuard=true;
         grabPreview=grabSaved;InterlockedExchange(&sEquipmentGrabSelected,-1);
         for(auto& r:repeat)r=EquipmentGrab::Repeat{};
-        if(command==2){const auto defaults=DefaultEquipmentLayout();
+        if(command==2){auto defaults=DefaultEquipmentLayout();
+#if defined(METRO_SHARED_BODY_GRAB)
+            AcquireSRWLockShared(&sEquipmentLayoutLock);
+            for(unsigned id=0;id<EquipmentLayout::Count;++id){
+                const auto current=sEquipmentSavedLayout.targets[id];
+                if(current==EquipmentLayout::Backpack||EquipmentLayout::FittedBackpackPoint(id))
+                    defaults.targets[id]=current;
+                memcpy(defaults.backpackMounts[id],sEquipmentSavedLayout.backpackMounts[id],
+                    sizeof(defaults.backpackMounts[id]));
+            }
+            ReleaseSRWLockShared(&sEquipmentLayoutLock);
+#endif
             if(SaveEquipmentLayout(defaults)){saved=defaults;InterlockedExchange(&sEquipmentCalibrationStatus,4);
 #if defined(METRO_SHARED_BODY_GRAB)
                 AcquireSRWLockExclusive(&sEquipmentLayoutLock);sEquipmentSavedLayout=sEquipmentLayout=defaults;ReleaseSRWLockExclusive(&sEquipmentLayoutLock);
@@ -183,6 +197,9 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
         float controller[12];
         if(NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller))
             for(unsigned i=0;i<EquipmentLayout::Count;++i)if(touches[i]){
+#if defined(METRO_SHARED_BODY_GRAB)
+                if(!BodyCalibrationItem(i))continue;
+#endif
                 float item[12],mount[12],relative[12];
                 if(EquipmentMount(i,snapshot.body,EquipmentLayout::Anchor(i),item)
                     &&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
@@ -222,6 +239,18 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
     AcquireSRWLockExclusive(&sEquipmentGrabLock);sEquipmentGrabSettings=grabPreview;ReleaseSRWLockExclusive(&sEquipmentGrabLock);
     int hits[2]={hit,-1};
     if(active&&valid&&!sizing&&!releaseGuard&&wants[1])hits[1]=FindRightCalibrationPickup(snapshot);
+#if defined(METRO_WEAPON_HOLSTER)
+    if(active&&valid&&!sizing&&!releaseGuard&&(wants[0]||wants[1])&&StowedRevolverForPlacement()){
+        for(unsigned hand=0;hand<2;++hand){
+            if(!wants[hand]||hits[hand]>=0||!(hand?snapshot.rightValid:snapshot.leftValid))continue;
+            const auto* pose=hand?snapshot.right:snapshot.left;
+            auto point=snapshot.body.ToLocal({pose[3],pose[7],pose[11]});
+            if(VRMenu::LeftHandedActive())point.x=-point.x;
+            const auto hip=WeaponHolster::Mount::Hip;
+            if(WeaponHolster::AtBodyMount(hip,RelativeToHipGrip(hip,point)))hits[hand]=EquipmentLayout::Revolver;
+        }
+    }
+#endif
 #if defined(METRO_SHARED_BODY_GRAB)
     const bool tracked[2]={snapshot.leftValid,snapshot.rightValid};
     StageEquipmentPlacement(snapshot,grips,tracked,hits,active&&valid&&!sizing&&!releaseGuard);

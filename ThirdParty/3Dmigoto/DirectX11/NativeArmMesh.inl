@@ -84,3 +84,89 @@ static bool MatchesIKHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 	cache[key] = match;
 	return match;
 }
+
+#if defined(METRO_IK_ARMS)
+static void FitNormalOpenCuff(unsigned char* vertices, UINT vertexCount)
+{
+    // The audited normal suit has identical 20-vertex rings on the skin
+    // and sleeve. Move the short dominant cuff toward the hand's wrist
+    // plane on both meshes, with a monotonic blend back to the native fit.
+    constexpr double unit = 12.0 / 32768.0;
+    const auto smooth = [](double value) {
+        const double t = (std::max)(0.0, (std::min)(1.0, value));
+        return t * t * (3.0 - 2.0 * t);
+    };
+    for (UINT i = 0; i < vertexCount; ++i) {
+        auto* packed = vertices + i * 32;
+        int16_t coordinate;
+        memcpy(&coordinate, packed, sizeof(coordinate));
+        const double x = coordinate * unit;
+        if (x <= .655 || x >= .799) continue;
+        const double offset = .032 * smooth((x - .655) / .068)
+            * (1.0 - smooth((x - .723) / .076));
+        coordinate = static_cast<int16_t>(coordinate + std::lround(offset / unit));
+        memcpy(packed, &coordinate, sizeof(coordinate));
+    }
+}
+
+static ID3D11Buffer* FittedNormalHandVertices(ID3D11DeviceContext1* context,
+    UINT start, INT base, INT& compactBase)
+{
+    using Microsoft::WRL::ComPtr;
+    struct Cache {
+        ID3D11DeviceContext1* owner = nullptr;
+        unsigned long long generation = 0;
+        ID3D11Buffer *indices = nullptr, *vertices = nullptr;
+        UINT start = 0, indexOffset = 0, vertexOffset = 0;
+        INT base = 0, compactBase = 0;
+        ComPtr<ID3D11Buffer> fitted;
+    };
+    static Cache cache;
+    constexpr UINT count = 12132, stride = 32;
+    if (!sIAIndexBuffer || !sIAVertexBuffers[0] || sIAStrides[0] != stride
+        || sIAIndexFormat != DXGI_FORMAT_R16_UINT) return nullptr;
+    const auto generation = StereoTwin::gViewGeneration;
+    if (context != cache.owner || generation != cache.generation
+        || sIAIndexBuffer != cache.indices || sIAVertexBuffers[0] != cache.vertices
+        || start != cache.start || base != cache.base
+        || sIAIndexOffset != cache.indexOffset || sIAOffsets[0] != cache.vertexOffset) {
+        cache = {};
+        cache.owner = context;
+        cache.generation = generation;
+        cache.indices = sIAIndexBuffer;
+        cache.vertices = sIAVertexBuffers[0];
+        cache.start = start;
+        cache.base = base;
+        cache.indexOffset = sIAIndexOffset;
+        cache.vertexOffset = sIAOffsets[0];
+        // The fingerprint also validates the index and vertex ranges.
+        if (!MatchesIKHandFamilyGeometry(context, start, base, count,
+            HandArmFamily::Get(HandArmFamily::Kind::Normal).geometry)) return nullptr;
+        const UINT indexOffset = sIAIndexOffset + start * sizeof(uint16_t);
+        std::unique_ptr<unsigned char, decltype(&free)> indices(
+            ReadBufferRange(context, sIAIndexBuffer, indexOffset, count * sizeof(uint16_t)), &free);
+        if (!indices) return nullptr;
+        const auto* values = reinterpret_cast<const uint16_t*>(indices.get());
+        const auto bounds = std::minmax_element(values, values + count);
+        const UINT vertexCount = UINT(*bounds.second - *bounds.first) + 1;
+        const UINT vertexOffset = sIAOffsets[0] + UINT(base + *bounds.first) * stride;
+        const UINT vertexBytes = vertexCount * stride;
+        std::unique_ptr<unsigned char, decltype(&free)> vertices(
+            ReadBufferRange(context, sIAVertexBuffers[0], vertexOffset, vertexBytes), &free);
+        if (!vertices) return nullptr;
+        FitNormalOpenCuff(vertices.get(), vertexCount);
+        ComPtr<ID3D11Device> device;
+        context->GetDevice(device.GetAddressOf());
+        D3D11_BUFFER_DESC desc{};
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        desc.ByteWidth = vertexBytes;
+        D3D11_SUBRESOURCE_DATA data{};
+        data.pSysMem = vertices.get();
+        if (FAILED(device->CreateBuffer(&desc, &data, cache.fitted.GetAddressOf()))) return nullptr;
+        cache.compactBase = -INT(*bounds.first);
+    }
+    if (cache.fitted) compactBase = cache.compactBase;
+    return cache.fitted.Get();
+}
+#endif

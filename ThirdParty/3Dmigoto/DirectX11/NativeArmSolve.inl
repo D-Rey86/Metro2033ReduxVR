@@ -1,5 +1,6 @@
 // Experimental independent arms. Actual submitted hand/gun parents remain authoritative.
 #include "HandArmEligibility.h"
+#include "ArmEquipmentMount.h"
 namespace ArmGeometry06 {
 #if defined(METRO_SHARED_BODY_GRAB)
 static void PublishArmEquipment(unsigned side);
@@ -12,12 +13,10 @@ static unsigned preparedBodyFrame=~0u,preparedBodyGeneration=~0u;
 static unsigned attempts[2]={},solves[2]={},handApplies[2]={};
 #endif
 static float targets[8][12]={};
-#if defined(METRO_SHARED_BODY_GRAB)
 // Same-frame position-driven IK targets, captured before sleeve pronation.
-// Equipment follows the arm and its stretch without rolling around it when
-// the wrist rotates. Skinning and the watch still use the original targets.
+// Loose forearm equipment keeps its position-driven mount. The strapped
+// watch uses the posed cuff alongside the sleeve skinning.
 static float equipmentTargets[2][2][12]={};
-#endif
 #if defined(METRO_IK_DIAGNOSTICS)
 static float wrists[2][12]={},submittedParents[2][12]={},palmSkins[2][12]={};
 #endif
@@ -27,10 +26,10 @@ static float bodyHead[12]={};
 static float bodyView[12]={},shouldersBody[2][3]={},shouldersView[2][3]={},claviclesView[2][3]={};
 static float bodyReflection[12]={};
 static bool reflectedArm[2]={};
-static unsigned long long bodyEpoch=0;static bool bodyReady=false,inferredFit=false;static float inferredCentre[3]={};
+static unsigned long long bodyEpoch=0;static bool bodyReady=false;
 static unsigned previousFrame[2]={~0u,~0u},previousGeneration[2]={~0u,~0u};static unsigned long long previousEpoch[2]={};
-static bool twistValid[2]={};static double twistAngles[2]={};
-static HandArmIK::Vector seatedElbowBends[2]={};
+static bool twistValid[2]={};static HandArmRetarget::SleeveTwist sleeveTwists[2]={};
+static HandArmIK::Vector previousElbowBends[2]={};
 static double twistSeconds=0;
 static LARGE_INTEGER twistFrequency={},twistTick={};
 #if defined(METRO_IK_DIAGNOSTICS)
@@ -38,7 +37,7 @@ static bool twistHeld[2]={},clavicleAdjusted[2]={};
 #endif
 static bool Body(const float identity[12]){
     float head[12],view[12],inverse[12];unsigned long long epoch=0;unsigned hands=0;
-    if(!VRPose::GetArmBodyFrameHeadRelative(head,&epoch,&hands)
+    if(!ArmGeometryCore06::Rig().valid||!VRPose::GetArmBodyFrameHeadRelative(head,&epoch,&hands)
         ||!NativeVisualReplay::ComposeHeadCenteredMount(head,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],identity,view)
         ||!NativeVisualReplay::MountInverse(view,inverse)){bodyReady=false;return false;}
     if(VRMenu::LeftHandedActive()){
@@ -46,14 +45,23 @@ static bool Body(const float identity[12]){
         NativeVisualReplay::ReflectLocalX(reflected);
         NativeVisualReplay::MountMultiply(reflected,inverse,bodyReflection);
     }
-    if(!inferredFit){bodyReady=false;return false;}
     const float half=.1849787357f; // audited normal bind shoulder separation / 2
     float fit[2]={};VRPose::GetArmShoulderFitOffset(fit);
+    // Neutral rest centres from the verified normal, Front Line, Driving to
+    // Sparta, and prologue fits. Native draw samples supply the rig and joint
+    // orientation; an animated viewmodel pose must not set torso depth.
+    static constexpr float restCentres[][2]={
+        {-.0216951035f,-.0850359723f},
+        {-.0216946267f,-.0801366493f},
+        {-.0216951016f,-.0826440230f},
+        {-.0216946267f,-.0823736340f},
+    };
+    const auto& rest=restCentres[static_cast<unsigned>(ArmGeometryCore06::family)];
     // User-requested prologue fit: both anchors sit 3 cm farther back.
     // Preserve the shared saved fit, height, hand targets and other outfits.
     const float outfitDepth=ArmGeometryCore06::family==HandArmFamily::Kind::Opening?-.03f:0.f;
     for(unsigned side=0;side<2;++side){
-        float p[3]={side?half:-half,inferredCentre[1]+VRMenu::GetSettings().ikShoulderHeightCm*.01f+fit[0],inferredCentre[2]+fit[1]+outfitDepth};
+        float p[3]={side?half:-half,rest[0]+VRMenu::GetSettings().ikShoulderHeightCm*.01f+fit[0],rest[1]+fit[1]+outfitDepth};
         memcpy(shouldersBody[side],p,sizeof(p));
         for(unsigned axis=0;axis<3;++axis)shouldersView[side][axis]=view[axis*4]*p[0]+view[axis*4+1]*p[1]+view[axis*4+2]*p[2]+view[axis*4+3];
     }
@@ -65,7 +73,7 @@ static bool Allowed(){
 
         && !VRPose::NativeScriptedHandAssemblyActive()
         && (!VRPose::NativeScriptedViewmodelActive()||ArmGeometryCore06::family==HandArmFamily::Kind::Late)
-        && !VRPose::IsChargerVisualActive() && !VRPose::IsJournalPresented()
+        && !VRPose::IsJournalPresented()
         && !VRMenu::GetSettings().gamepadMode
         && kWeaponScaleSteps[unsigned(VRPose::GetWeaponScaleStep())%steps]==1.f
         && HandArmEligibility::DefaultTrackingScale(VRPose::GetTrackingWorldScale())
@@ -176,26 +184,24 @@ static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[
         const auto palm=ArmGeometryCore06::A(out+(palmRow+1)*4),p=ArmGeometryCore06::A(parent);
         if(!HandFingerPose::Rigid(p)||!HandFingerPose::Rigid(palm)){twistValid[side]=false;return false;}
         NativeVisualReplay::MountMultiply(palm.m,ArmGeometryCore06::Bindings()->palmBind[side].m,posedPalm);
-        NativeVisualReplay::MountMultiply(parent,posedPalm,wrist);bool adjusted=false,held=false;double next;
-        const bool seated=VRMenu::SeatedModeActive();
-        ArmGeometryCore06::SeatedBend seatedBend={twistValid[side]?seatedElbowBends+side:nullptr,twistSeconds,{}};
+        NativeVisualReplay::MountMultiply(parent,posedPalm,wrist);bool adjusted=false,held=false;HandArmRetarget::SleeveTwist next;
+        ArmGeometryCore06::ElbowBendContinuity bend={
+            twistValid[side]?previousElbowBends+side:nullptr,twistSeconds,{}};
         bool* fixedLength=nullptr;
 #if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
         bool refusedStretch=false;
         if(VRPose::IsCorpseGripActive(left))fixedLength=&refusedStretch;
 #endif
         if(!ArmGeometryCore06::SolveSide(side,wrist,shouldersView[side],bodyView,claviclesView[side],staged,&adjusted,
-            seated?&seatedBend:nullptr,fixedLength)){
+            &bend,fixedLength)){
             twistValid[side]=false;return false;
         }
-#if defined(METRO_SHARED_BODY_GRAB)
         memcpy(equipmentTargets[side][ArmEquipment::Upper],staged[3],48);memcpy(equipmentTargets[side][ArmEquipment::Forearm],staged[1],48);
-#endif
-        if(!ArmForearmTwist06::ApplySide(side,staged,wrist,twistValid[side]?twistAngles+side:nullptr,twistSeconds,&next,&held)){twistValid[side]=false;return false;}
-        if(seated)seatedElbowBends[side]=seatedBend.next;
+        if(!ArmForearmTwist06::ApplySide(side,staged,wrist,twistValid[side]?sleeveTwists+side:nullptr,twistSeconds,&next,&held)){twistValid[side]=false;return false;}
+        previousElbowBends[side]=bend.next;
         memcpy(targets+side*4,staged,sizeof(staged));ARM_DIAGNOSTIC(memcpy(wrists[side],wrist,48);memcpy(submittedParents[side],parent,48);memcpy(palmSkins[side],palm.m,48));
         reflectedArm[side]=reflected;
-        twistAngles[side]=next;ARM_DIAGNOSTIC(twistHeld[side]=held;clavicleAdjusted[side]=adjusted);twistValid[side]=true;
+        sleeveTwists[side]=next;ARM_DIAGNOSTIC(twistHeld[side]=held;clavicleAdjusted[side]=adjusted);twistValid[side]=true;
         previousFrame[side]=G->frame_no;previousGeneration[side]=generation;previousEpoch[side]=bodyEpoch;readyMask|=bit;ARM_DIAGNOSTIC(++solves[side]);
     }
     if(ArmGeometryCore06::family==HandArmFamily::Kind::Normal){

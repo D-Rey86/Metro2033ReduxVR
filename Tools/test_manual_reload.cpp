@@ -129,13 +129,18 @@ int main(){
         normal.selectable=true;normal.alternate={8,9};
         Session s;assert(s.Observe(owner,normal)&&s.RestoreEmptyMagazine());
         assert(s.PickUpFresh(3)&&s.Carried().stock==8&&s.Carried().amount==9);
+        unsigned seatedType=0;
+        assert(!s.SeatedRounds(seatedType));
         assert(s.Stow()&&s.NativeAmmo().alternate.reserve==9);
         assert(s.PickUpFresh(3)&&s.BeginInsertion()&&s.FinishInsertion());
         assert(s.State()==Phase::NeedsCycle&&s.BlocksFire()&&!s.Pending().Valid());
+        assert(s.SeatedRounds(seatedType)&&seatedType==3&&s.NativeAmmo().type==0);
         assert(s.FinishCycle()&&s.Pending().unit.type==3&&s.Pending().amount==9);
+        assert(s.SeatedRounds(seatedType)&&seatedType==3);
         auto military=Rounds(8,1,0);
         military.stock=8;military.type=3;military.selectable=true;military.alternate={7,18};
         assert(s.Acknowledge(NativeAck(s,normal,military)));
+        assert(!s.SeatedRounds(seatedType));
         assert(s.NativeAmmo().type==3&&s.NativeAmmo().alternate.reserve==18);
     }
     { // The no-bolt rifle commits a typed swap on seating. Empty selected
@@ -148,6 +153,8 @@ int main(){
         military.alternate.reserve=5;
         assert(s.Observe(owner,military)&&s.PickUpFresh(0));
         assert(s.BeginInsertion()&&s.FinishInsertion()&&s.State()==Phase::AwaitLoad);
+        unsigned seatedType=3;
+        assert(s.SeatedRounds(seatedType)&&seatedType==0&&s.NativeAmmo().type==3);
         auto bad=Rounds(5,0,0);bad.cycleWhenEmpty=false;bad.selectable=true;bad.alternate={8,19};
         assert(!s.Acknowledge(NativeAck(s,military,bad))&&s.NativeAmmo().type==3);
     }

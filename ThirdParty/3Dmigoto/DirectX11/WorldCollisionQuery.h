@@ -89,15 +89,22 @@ struct Filter {
     bool (*manipulation)(const void*,unsigned)=nullptr;
     unsigned manipulationRole=~0u;
     bool blade=false,knifeRig=false,gunRig=false,faulted=false;
+    const void* ignoredActor=nullptr;
     const void* ignoredBody=nullptr;
     const void* secondIgnoredBody=nullptr;
     bool (*deadHuman)(const void* reference,const void* bodyType)=nullptr;
+    void* containerExclusions=nullptr;
+    bool (*ignoreRigContainer)(void*,const void* reference)=nullptr;
+    const void* ignoredGunLevelGeometry=nullptr;
+    void* propContacts=nullptr;
+    bool (*refineProp)(void*,const void* body,const void* shape,const void* actor)=nullptr;
     Filter() : vtable(Table()) {}
     bool IgnoresCharacter(const void* reference) const {
         return reference&&(blade||knifeRig||
             (gunRig&&characterHostility&&characterHostility(playerReference,reference)));
     }
-    static int Pre(Filter* self,const void*,const void* shape,const void*,std::uint16_t*) {
+    static int Pre(Filter* self,const void*,const void* shape,const void* actor,std::uint16_t*) {
+        if(actor&&actor==self->ignoredActor)return 0;
         if(!shape||!self->shapeFlags||!self->shapeFilter){self->faulted=true;return 0;}
         const auto table=*static_cast<const void* const* const*>(shape);
         if(!table||table[33]!=reinterpret_cast<const void*>(self->shapeFlags)
@@ -111,6 +118,8 @@ struct Filter {
         if(!(flags&1)||(flags&4))return 0;
         const void* owner=*reinterpret_cast<const void* const*>(static_cast<const std::uint8_t*>(shape)+16);
         if(shape==self->playerShape||(self->controller&&owner==self->controller))return 0;
+        if(self->gunRig&&self->ignoredGunLevelGeometry&&owner
+            &&*static_cast<const void*const*>(owner)==self->ignoredGunLevelGeometry)return 0;
         // Metro marks solid cform_restrictor shapes as category 10 with bit
         // 7 set. They limit character movement through otherwise open space.
         // Exclude them only from the tracked rig's scene queries.
@@ -126,6 +135,8 @@ struct Filter {
         if(body&&(body==self->playerReference||body==self->ignoredBody||body==self->secondIgnoredBody))return 0;
         if(body&&self->deadHuman&&self->deadHuman(body,self->bodyVtable))return 0;
         if(body&&self->manipulation&&self->manipulation(body,self->manipulationRole))return 0;
+        if(body&&self->ignoreRigContainer&&self->ignoreRigContainer(self->containerExclusions,body))return 0;
+        if(body&&self->refineProp&&self->refineProp(self->propContacts,body,shape,actor))return 0;
         // Both the controller capsule and the animated body parts can block
         // the shared grip. Resolve their managed actor before applying a rig policy.
         if(self->blade||self->knifeRig||self->gunRig){

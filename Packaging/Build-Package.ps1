@@ -83,6 +83,13 @@ $requiredFiles = @(
 
 if ($IncludeVRLauncher) {
     $requiredFiles += @('Metro 2033 Redux VR.exe', 'metrovr_steamvr.dll', 'metrovr_openxr.dll')
+    $launcher = Join-Path $runtimeRoot 'Metro 2033 Redux VR.exe'
+    if (Test-Path -LiteralPath $launcher -PathType Leaf) {
+        $binary = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($launcher))
+        if ($binary.Contains('Metro 2033 Redux VR Dev - Save Picker')) {
+            throw 'Release package rejected: use the release launcher executable, not the dev save picker.'
+        }
+    }
     $bridgeSource = Join-Path $runtimeRoot 'OpenComposite-source.zip'
     if (-not (Test-Path -LiteralPath $bridgeSource -PathType Leaf)) {
         throw 'The VR launcher package requires OpenComposite-source.zip for its bundled bridge.'

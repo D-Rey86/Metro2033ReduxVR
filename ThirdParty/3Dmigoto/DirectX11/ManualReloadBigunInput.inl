@@ -74,7 +74,7 @@ static bool UpdateBigunInput(bool grip,bool trigger,bool blocked,
                             fraction+=std::atan2(movement[4]-movement[1],movement[0]+movement[5])/ManualReloadBigun::OpeningAngle;
                         }
                     }
-                    mechanism.MoveOpening(fraction);
+                    mechanism.MoveOpening(mechanism.emptyOpening?fraction:ManualReloadHandling::AssistTurn(held.startAngle,fraction));
                     if(mechanism.opening>=.98f&&!state.Open()){state.SetOpen(true);cue=1400;}
                     if(mechanism.opening<=.001f&&state.Open()){state.SetOpen(false);cue=1400;}
                 }

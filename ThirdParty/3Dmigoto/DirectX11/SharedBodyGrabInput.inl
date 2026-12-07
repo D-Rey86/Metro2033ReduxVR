@@ -20,12 +20,20 @@ static bool UpdateSharedBodyRightRoute(bool grip,bool leftGrip,bool blocked){
         if(!blocked&&retained!=SharedBodyGrab::Pickup::None){
             if((retained==SharedBodyGrab::Pickup::Lighter&&RightLighterContact(snapshot))
                 ||(retained==SharedBodyGrab::Pickup::Charger&&RightChargerContact(snapshot)))pickup=retained;
-        }else if(!blocked){
+        }else if(!blocked&&!WeaponShoulderDrawAreaOwned(snapshot,true)&&!BackpackWeaponOwnsDirectGrip(snapshot)){
+            // A press at the visible holster handle must reach the weapon.
+            // The larger reach zone still gives measured body items priority.
 #if defined(METRO_PHYSICAL_THROWABLES)
-            const bool throwableContact=AvailableBodyThrowablePickup(snapshot,1,nullptr)>=0;
+            float throwableDistance=0.f;
+            const bool throwableContact=AvailableBodyThrowablePickup(snapshot,1,&throwableDistance)>=0;
 #endif
+            float filterDistance=0.f;
             if(!sGasMaskVisualWorn&&TouchesVisibleGasMask(snapshot,true))pickup=SharedBodyGrab::Pickup::Mask;
-            else if(TouchesVisibleFilter(snapshot,true))pickup=SharedBodyGrab::Pickup::Filter;
+            else if(TouchesVisibleFilter(snapshot,true,false,&filterDistance)
+#if defined(METRO_PHYSICAL_THROWABLES)
+                &&(!throwableContact||filterDistance<=throwableDistance)
+#endif
+                )pickup=SharedBodyGrab::Pickup::Filter;
             else if(RightLighterContact(snapshot))pickup=SharedBodyGrab::Pickup::Lighter;
             else if(RightChargerContact(snapshot))pickup=SharedBodyGrab::Pickup::Charger;
             if(pickup==SharedBodyGrab::Pickup::None&&InterlockedCompareExchange(&sHealingVisualReady,0,0)){

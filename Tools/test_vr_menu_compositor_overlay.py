@@ -15,7 +15,8 @@ menu_start = CONTEXT.index("void HackerContext::DrawVRMenu()")
 menu_end = CONTEXT.index("void HackerContext::DrawWatchDisplay()", menu_start)
 menu = CONTEXT[menu_start:menu_end]
 
-require(menu, "menuDesc.Width = 2048; menuDesc.Height = 2048;", "menu needs a dedicated square render target")
+require(menu, "desc.Width = textureSize;\n\t\tdesc.Height = textureSize;",
+        "menu needs a dedicated square render target")
 require(menu, "IDR_ARIAL", "menu must use the embedded scalable font resource")
 require(menu, "DirectX::SpriteFont", "menu must use SpriteFont rather than bitmap-pixel geometry")
 require(menu, "VRPose::PresentMenuOverlay(mVRMenuTexture)", "menu texture must be submitted through the compositor overlay")

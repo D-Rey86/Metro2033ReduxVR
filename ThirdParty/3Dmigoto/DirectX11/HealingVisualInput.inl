@@ -197,6 +197,41 @@ static bool HealingFixedGrip(const EquipmentSnapshot& snapshot,float out[12]){
     return NativeVisualReplay::MountFinite(out,12);
 }
 
+// Controller grip and rendered palm can be on opposite sides of the narrow
+// syringe when the wrist turns. Give the actual grip a fingertip-width contact
+// against the same equipment box used for the animated hand.
+static bool GripCentreInsideItem(unsigned id,const float relative[12],float scale){
+    const auto bounds=EquipmentGrab::Base(id,scale);
+    for(unsigned axis=0;axis<3;++axis){
+        const float p=relative[4*axis+3];
+        if(!(p>=bounds.low[axis]&&p<=bounds.high[axis]))return false;
+    }
+    return true;
+}
+static float HealingGripDistance(const float grip[12],const float inverse[12],float scale,bool* onBarrel=nullptr){
+    float relative[12];
+    NativeVisualReplay::MountMultiply(inverse,grip,relative);
+    for(float& value:relative)value*=scale;
+    constexpr float fingertip=.020f;
+    if(onBarrel)*onBarrel=GripCentreInsideItem(EquipmentLayout::Syringes,relative,scale);
+    if(!EquipmentGrabHit(EquipmentLayout::Syringes,relative,{fingertip,fingertip,fingertip}))return 1e9f;
+    return relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
+}
+static bool GripTouchesWornSyringe(const EquipmentSnapshot& snapshot,bool right,float scale){
+    if(!(right?snapshot.rightValid:snapshot.leftValid)||!InterlockedCompareExchange(&sHealingVisualReady,0,0))
+        return false;
+    AcquireSRWLockShared(&sHealingVisualLock);
+    const unsigned count=sHealingKnown&&sHealingHeld<0?sHealingCount:0;
+    ReleaseSRWLockShared(&sHealingVisualLock);
+    for(unsigned slot=0;slot<count&&slot<5;++slot){
+        float item[12],inverse[12];
+        if(EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(slot),item)
+            &&NativeVisualReplay::MountInverse(item,inverse)
+            &&HealingGripDistance(right?snapshot.right:snapshot.left,inverse,scale)<1e9f)
+            return true;
+    }
+    return false;
+}
 static int FindHealingPickup(const EquipmentSnapshot& snapshot,unsigned count)
 {
     HandContactDescriptor contact;
@@ -205,21 +240,24 @@ static int FindHealingPickup(const EquipmentSnapshot& snapshot,unsigned count)
         ||contact.recenter!=snapshot.recenter||contact.device!=sChargerInputLeftIndex)return -1;
     float controller[12];
     if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller))return -1;
-    int best=-1;float distance=1e9f;
+    const float scale=TrackingWorldScale();
+    int best=-1,gripSlot=-1;float distance=1e9f,gripDistance=1e9f;
     for(unsigned i=0;i<count;++i){
-        float item[12],mount[12],relative[12];
+        float item[12],inverse[12],mount[12],relative[12];
         if(!EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(i),item)
-            ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount)
+            ||!NativeVisualReplay::MountInverse(item,inverse)
+            ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
             ||!ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue))continue;
+        bool onBarrel=false;
+        const float gripHit=HealingGripDistance(snapshot.left,inverse,scale,&onBarrel);
+        if(onBarrel&&gripHit<1e9f)return int(i);
+        if(gripHit<gripDistance){gripDistance=gripHit;gripSlot=int(i);}
         if(!EquipmentGrabHit(EquipmentLayout::Syringes,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue)))continue;
         const float d=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
         if(d<distance){distance=d;best=int(i);}
     }
-    return best;
+    return best>=0?best:gripSlot;
 }
-
-static bool sHealingSuppressEquipment=false;
-static bool HealingSuppressEquipmentMenu(){return sHealingSuppressEquipment;}
 
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "HealingLeftHandBounds.h"
@@ -273,7 +311,7 @@ static int FindSharedHealingPickup(const EquipmentSnapshot& snapshot,unsigned co
     if(!SharedRightHandBox(snapshot,box,half))return -1;
     const float scale=TrackingWorldScale();
     if(!std::isfinite(scale)||scale<=0)return -1;
-    int best=-1;float distance=1e9f;
+    int best=-1,gripSlot=-1;float distance=1e9f,gripDistance=1e9f;
     for(unsigned i=0;i<count&&i<5;++i){
         float item[12],inverse[12],relative[12];
         if(!EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(i),item)
@@ -282,11 +320,15 @@ static int FindSharedHealingPickup(const EquipmentSnapshot& snapshot,unsigned co
         // Submitted hand geometry scales with the hand's existing instance.
         // Item bounds stay in native visual metres, as in the left SAT path.
         for(float& v:relative)v*=scale;
+        bool onBarrel=false;
+        const float gripHit=HealingGripDistance(snapshot.right,inverse,scale,&onBarrel);
+        if(onBarrel&&gripHit<1e9f)return int(i);
+        if(gripHit<gripDistance){gripDistance=gripHit;gripSlot=int(i);}
         if(!EquipmentGrabHit(EquipmentLayout::Syringes,relative,half))continue;
         const float d=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
         if(d<distance){distance=d;best=int(i);}
     }
-    return best;
+    return best>=0?best:gripSlot;
 }
 static bool HealingLeftContact(const EquipmentSnapshot& snapshot,EquipmentBody::Point tip){
     if(!snapshot.leftValid)return false;
@@ -363,6 +405,7 @@ static bool UpdateHealingVisualInput(bool grip,bool blocked,bool trigger,int pic
     unsigned bits=0;
     const bool known=stateAllowed&&sGasMaskVisualFrame==G->frame_no&&sGasMaskVisualKnown&&ReadHealingInventory(player,&bits);
     const unsigned count=known?HealingVisual::Count(bits):0;
+    if(count&&allowed)QueueTutorial(VRTutorials::Tip::Syringe);
     AcquireSRWLockExclusive(&sHealingVisualLock);
     if(!allowed||!known||!grip||blocked||snapshot.body.epoch!=epoch||player!=oldPlayer||handChanged
         ||(rightHand&&(device!=oldDevice||snapshot.recenter!=oldRecenter))){
@@ -422,7 +465,22 @@ static bool UpdateHealingVisualInput(bool grip,bool blocked,bool trigger,int pic
 #if defined(METRO_SHARED_BODY_GRAB)
                 if(rightHand)oppositeContact=HealingLeftContact(snapshot,tip);
 #endif
-                const bool contact=HealingVisual::InTorso(local)||oppositeContact;
+                const bool torso=HealingVisual::InTorso(local);
+#if defined(METRO_SHARED_BODY_GRAB)
+                if(!torso&&!oppositeContact&&(triggerReady&&trigger)){
+                    // Other outfits may never submit the audited palm mesh.
+                    // Use the tracked hand and the same completed arm segments
+                    // that position worn equipment on the rendered sleeves.
+                    const float* other=rightHand?snapshot.left:snapshot.right;
+                    const bool otherValid=rightHand?snapshot.leftValid:snapshot.rightValid;
+                    if(otherValid){
+                        const EquipmentBody::Point gripPoint{other[3],other[7],other[11]};
+                        oppositeContact=HealingVisual::DistanceSquared(tip,gripPoint)<=.105f*.105f
+                            || HealingArmContact(snapshot,rightHand?0u:1u,tip);
+                    }
+                }
+#endif
+                const bool contact=torso||oppositeContact;
                 const EquipmentBody::Point handPoint={hand[3],hand[7],hand[11]};
                 if(!armed&&!contact&&HealingVisual::DistanceSquared(handPoint,grabHand)>=.12f*.12f){
                     armed=true;strokeHand=handPoint;strokeTip=tip;
@@ -453,12 +511,6 @@ static bool UpdateHealingVisualInput(bool grip,bool blocked,bool trigger,int pic
             }
         }
     }
-    // Suppress the wheel while held, and retain trigger ownership through release
-    // until LT is released so dropping the syringe cannot open the wheel mid-press.
-    if(!rightHand){
-        if(!trigger)sHealingSuppressEquipment=false;
-        if(known&&grip&&state!=Idle)sHealingSuppressEquipment=true;
-    }else if(handChanged)sHealingSuppressEquipment=false;
     sHealingKnown=known;sHealingCount=count;sHealingFrame=G->frame_no;
     const bool consumed=state!=Idle;ReleaseSRWLockExclusive(&sHealingVisualLock);return consumed;
 }

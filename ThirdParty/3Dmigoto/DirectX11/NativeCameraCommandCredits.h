@@ -17,11 +17,59 @@ struct Credit {
     float yaw;
     float pitch;
     bool valid;
+    bool authored;
+    bool addTrackedPitch;
+    bool trackPitchOnly;
 };
 
 struct Command {
     unsigned payloadOffset;
     Credit credit;
+};
+
+struct AuthoredHeading {
+    unsigned lastFrame = ~0u;
+    unsigned trackingOrigin = ~0u;
+    float origin = 0.0f;
+    float relative = 0.0f;
+    unsigned basisFrame = ~0u;
+    bool nativeBasis = false;
+
+    bool KeepNativeBasis(unsigned frame, bool sceneVisible, bool nearPole,
+        bool trackedPitchOnly = false)
+    {
+        if (!sceneVisible || trackedPitchOnly) {
+            basisFrame = ~0u;
+            return nearPole && !trackedPitchOnly;
+        }
+        if (basisFrame == ~0u || frame - basisFrame > 2)
+            nativeBasis = false;
+        basisFrame = frame;
+        nativeBasis = nativeBasis || nearPole;
+        return nativeBasis;
+    }
+
+    float RelativeYaw(float headYaw, unsigned frame, unsigned recenter,
+        bool referenceReady, bool sceneVisible, bool directionReady = true)
+    {
+        if (!referenceReady || !sceneVisible) {
+            lastFrame = ~0u;
+            return 0.0f;
+        }
+        const bool newOrigin = lastFrame == ~0u || frame - lastFrame > 2
+            || trackingOrigin != recenter;
+        if (!directionReady) {
+            lastFrame = newOrigin ? ~0u : frame;
+            return newOrigin ? 0.0f : relative;
+        }
+        if (newOrigin) {
+            origin = headYaw;
+            trackingOrigin = recenter;
+        }
+        lastFrame = frame;
+        relative = headYaw - origin;
+        return relative;
+    }
 };
 
 // Metro's observed command storage limit is 0x2000 DWORDs. Even without
