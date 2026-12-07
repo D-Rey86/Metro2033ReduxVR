@@ -2489,18 +2489,30 @@ namespace VRPose {
     }
     using NativeMenuButtonInput = bool (__fastcall *)(const BYTE*,unsigned,unsigned);
     static NativeMenuButtonInput sMenuButtonInput = nullptr;
+    static std::atomic<bool> sNativeVROptionsActive{false};
 
     static bool __fastcall NativeVRSettingsInput(const BYTE* button,unsigned action,unsigned input)
     {
-        if ((action==66 && input==0x101) || (action==44 && input==0x102)) {
-            const auto* label=*reinterpret_cast<const BYTE* const*>(button+0x98);
-            if (label && VRMenu::ScrollNativeOption(reinterpret_cast<const char*>(label+0x14),
+        const bool vertical = (action==66 && input==0x101) || (action==44 && input==0x102);
+        const bool horizontal = action==91 && (input==0x103 || input==0x104);
+        if (vertical || horizontal || action==11) {
+            const auto* key=*reinterpret_cast<const BYTE* const*>(button+0x98);
+            const auto* label=key ? reinterpret_cast<const char*>(key+0x14) : nullptr;
+            constexpr char scroll[]="$metro_vr_scroll_";
+            constexpr char option[]="$metro_vr_label_";
+            constexpr char category[]="$metro_vr_category_";
+            const bool valueRow = label && (!strncmp(label,scroll,sizeof(scroll)-1)
+                || !strncmp(label,option,sizeof(option)-1));
+            if (action==11) {
+                // Confirming a VR category opens its settings page.
+                sNativeVROptionsActive.store(valueRow || (label && !strncmp(label,category,sizeof(category)-1)),
+                    std::memory_order_relaxed);
+            } else if (valueRow) {
+                sNativeVROptionsActive.store(true,std::memory_order_relaxed);
+            }
+            if (vertical && valueRow && VRMenu::ScrollNativeOption(label,
                 input==0x101?-1:1)) return true;
-        }
-        // The two horizontal navigation events reach the selected native row.
-        if (action==91 && (input==0x103 || input==0x104)) {
-            const auto* label=*reinterpret_cast<const BYTE* const*>(button+0x98);
-            if (label && VRMenu::AdjustNativeOption(reinterpret_cast<const char*>(label+0x14),
+            if (horizontal && valueRow && VRMenu::AdjustNativeOption(label,
                 input==0x103?-1:1)) return true;
         }
         return sMenuButtonInput(button,action,input);
@@ -4104,6 +4116,12 @@ namespace VRPose {
 	// firing, so "what is drawn now that was not drawn a moment ago" isolates
 	// it without needing to recognise it.
 	static volatile LONG sFiringNow = 0;
+	static std::atomic<DWORD> sMotionFireAt{0};
+	static void PublishMotionFire(bool firing)
+	{
+		sMotionFireAt.store(firing ? GetTickCount() : 0, std::memory_order_relaxed);
+		InterlockedExchange(&sFiringNow, firing ? 1 : 0);
+	}
 
 	// A shot produces a short-lived vertical change in Metro's camera.  That
 	// change is expected recoil, not a scripted camera handover.  The culling
@@ -7477,7 +7495,7 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 			sActiveTutorial = Tip::None;
 			sTutorialVisibleSince = 0;
 		}
-		if (sTutorialVisibleSince && now - sTutorialVisibleSince >= 7500) {
+		if (sTutorialVisibleSince && now - sTutorialVisibleSince >= VRTutorials::VisibleMs) {
 			const unsigned bit = VRTutorials::Bit(sActiveTutorial);
 			if (sActiveTutorial == Tip::PrologueMask) {
 				sShownPrologueMaskTutorialChapter = chapter;
@@ -12801,10 +12819,11 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			&& CraneGameplayCameraActive() && !VRMenu::IsOpen() ? 255 : 0;
 		const DWORD pumpTick = sChargerPumpPressedAt.load(std::memory_order_relaxed);
 		const bool pumpPressed = pumpTick && GetTickCount() - pumpTick <= 100;
-		// The charger and isolated range use Metro's own controller input.
-		const BYTE rightTrigger = !VRMenu::IsOpen() &&
-			(pumpPressed || (sPracticePhase.load(std::memory_order_relaxed) == PracticePhase::AtRange
-				&& InterlockedCompareExchange(&sFiringNow, 0, 0))) ? 255 : 0;
+		const DWORD fireTick = sMotionFireAt.load(std::memory_order_relaxed);
+		const bool firePressed = fireTick && GetTickCount() - fireTick <= 100;
+		// Both gunfire and the charger use Metro's controller input. Age out a
+		// held trigger when polling stops, just as we do for the movement axis.
+		const BYTE rightTrigger = !VRMenu::IsOpen() && (pumpPressed || firePressed) ? 255 : 0;
 
 		memset(pState, 0, sizeof(*pState));
 		pState->Gamepad.wButtons = buttons;
@@ -13032,17 +13051,28 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	// what freed it up. While it is held the right controller changes
 	// meaning wholesale: the stick becomes the d-pad, and the face buttons
 	// become Journal/Menu.
-	static void PublishPadButtons(const vr::VRControllerState_t &left, bool haveLeft,
+	static bool PublishPadButtons(const vr::VRControllerState_t &left, bool haveLeft,
 		const vr::VRControllerState_t &right, bool haveRight, float stickDead,
 		GripInteract::Hand supportHand, GripInteract::Hand weaponHand,
-		bool dialogueActive, WORD dialogueButtons, bool leftDominant)
+		bool dialogueActive, WORD dialogueButtons, bool leftDominant, float nativeOptionX = 0.0f)
 	{
 		const bool havePhysicalRight = leftDominant ? haveLeft : haveRight;
 		const auto &physicalRight = leftDominant ? left : right;
 		const bool rightMenuIsFace = havePhysicalRight && RightApplicationMenuIsFaceButton(sMenuRightDevice);
+		const bool rightGameplayFaces = leftDominant && rightMenuIsFace;
+		const bool gameMenuNavigation = IsNativeMenuInputActive();
+		const bool mod = haveLeft && left.rAxis[1].x > 0.5f
+#if defined(METRO_PHYSICAL_THROWABLES)
+			&&!ThrowableOwnsHand(0)
+#endif
+			;
+		// In ordinary gameplay keep A/B on the physical right hand, so
+		// left-stick movement and jumping can be used at the same time.
+		const bool separateFaces = rightGameplayFaces && !gameMenuNavigation && !mod;
 		const bool sharedMenuInput = leftDominant && havePhysicalRight && !rightMenuIsFace;
-		const auto &inventoryController = sharedMenuInput ? right : left;
-		const bool cycleDown = (sharedMenuInput ? haveRight : haveLeft)
+		const bool cycleOnWeaponHand = sharedMenuInput || separateFaces;
+		const auto &inventoryController = cycleOnWeaponHand ? right : left;
+		const bool cycleDown = (cycleOnWeaponHand ? haveRight : haveLeft)
 			&& (inventoryController.ulButtonPressed
 				& vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) != 0;
 		// A held controller button must still look like one short Y tap to Metro.
@@ -13059,25 +13089,52 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		static int sRightDpadUpHeld = 0;
 		static int sRightDpadDownHeld = 0;
 		static const int kRightDpadHoldFrames = 72; // ~1 second at 72 Hz
+		static int stickJumpDirection = 0;
+		static bool stickJumpReady = false;
 		WORD out = 0;
 		if (VRMenu::IsOpen()) {
 			sRightDpadUpHeld = 0;
 			sRightDpadDownHeld = 0;
+			stickJumpDirection = 0;
+			stickJumpReady = false;
 			sGripInteract.Cancel();
 			InterlockedExchange(&sPadButtons, 0);
-			return;
+			return false;
 		}
-        const bool mod = haveLeft && left.rAxis[1].x > 0.5f
-#if defined(METRO_PHYSICAL_THROWABLES)
-            &&!ThrowableOwnsHand(0)
-#endif
-            ;
 		const bool rightStickClick = haveRight &&
 			(right.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad)) != 0;
-		const bool gameMenuNavigation = IsNativeMenuInputActive();
 		const float rightX = haveRight ? right.rAxis[0].x : 0.0f;
 		const float rightY = haveRight ? right.rAxis[0].y : 0.0f;
-		const bool rightVertical = fabsf(rightY) > stickDead
+		const auto& settings = VRMenu::GetSettings();
+		const bool turnWithWeapon = leftDominant == settings.swapAnalogSticks;
+		const bool haveTurnStick = turnWithWeapon ? haveRight : haveLeft;
+		const auto& turnStick = turnWithWeapon ? right : left;
+		const bool stickActions = settings.stickJumpCrouch && haveTurnStick && !gameMenuNavigation
+			&& !mod && !dialogueActive && !IsCinemaFrame() && !IsJournalPresented()
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+			&& !MountedTurretTrolleyControlsActive()
+#endif
+			;
+		const float stickJumpX = haveTurnStick ? turnStick.rAxis[0].x : 0.0f;
+		const float stickJumpY = haveTurnStick ? turnStick.rAxis[0].y : 0.0f;
+		const bool stickVertical = stickActions && fabsf(stickJumpY) >= .6f
+			&& fabsf(stickJumpY) > fabsf(stickJumpX);
+		// Require a centered stick after leaving a menu or changing direction.
+		if (!stickActions) {
+			stickJumpDirection = 0;
+			stickJumpReady = false;
+		} else if (fabsf(stickJumpY) <= stickDead && fabsf(stickJumpX) <= stickDead) {
+			stickJumpDirection = 0;
+			stickJumpReady = true;
+		} else if (stickVertical && stickJumpReady) {
+			stickJumpDirection = stickJumpY > 0.0f ? 1 : -1;
+			stickJumpReady = false;
+		} else if (stickJumpDirection * stickJumpY <= stickDead) {
+			stickJumpDirection = 0;
+		}
+		if (stickJumpDirection > 0) out |= XINPUT_GAMEPAD_A;
+		const bool rightVertical = !(stickActions && turnWithWeapon)
+			&& fabsf(rightY) > stickDead
 			&& fabsf(rightY) >= fabsf(rightX);
 		const bool rightDpadUp = rightVertical && rightY > 0.0f;
 		const bool rightDpadDown = rightVertical && rightY < 0.0f;
@@ -13119,6 +13176,16 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 							: XINPUT_GAMEPAD_DPAD_LEFT;
 				}
 			}
+		}
+
+		// Metro routes D-pad left/right to the selected native options row.
+		// Keep row navigation on the existing stick and give the right stick
+		// priority if both sticks send horizontal input.
+		constexpr WORD verticalMenu = XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN;
+		constexpr WORD horizontalMenu = XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT;
+		if (gameMenuNavigation && !mod && !(out & verticalMenu) && fabsf(nativeOptionX) >= .55f) {
+			out &= ~horizontalMenu;
+			out |= nativeOptionX > 0 ? XINPUT_GAMEPAD_DPAD_RIGHT : XINPUT_GAMEPAD_DPAD_LEFT;
 		}
 
 		const bool bareRightMenu = haveRight && !mod
@@ -13166,16 +13233,23 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #endif
 		}
 		static bool facePressedInMenu = false;
-		if (!bareRightMenu || !rightMenuIsFace)
+		const bool crouchFaceDown = rightGameplayFaces ? !mod &&
+			(physicalRight.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) != 0
+			: bareRightMenu;
+		if (!crouchFaceDown || !rightMenuIsFace)
 			facePressedInMenu = false;
 		else if (gameMenuNavigation)
 			facePressedInMenu = true;
 		const bool menuBackDown = !hunterOpening && bareRightMenu && gameMenuNavigation;
+		if ((!gameMenuNavigation || menuBackDown) && sNativeVROptionsActive.load(std::memory_order_relaxed))
+			sNativeVROptionsActive.store(false, std::memory_order_relaxed);
 		const bool manualCrouchDown = !hunterOpening && !authoredHands && (rightMenuIsFace
-			? bareRightMenu && canRecenter && !facePressedInMenu
-			: gesture == RightMenuGesture::Action::Crouch);
+			? !stickActions && crouchFaceDown && canRecenter && !facePressedInMenu
+			: !stickActions && gesture == RightMenuGesture::Action::Crouch);
+		const bool stickCrouchDown = !hunterOpening && !authoredHands && stickJumpDirection < 0;
 		const bool physicalCrouchPulse = UpdatePhysicalCrouchPulse(
-			manualCrouchDown, !mod);
+			manualCrouchDown || stickCrouchDown, !mod);
+		if (stickCrouchDown) out |= XINPUT_GAMEPAD_B;
 		if (haveRight) {
 			const uint64_t b = right.ulButtonPressed;
 			const bool aDown = !VRMenu::OwnsConfirm() && (b & vr::ButtonMaskFromId(vr::k_EButton_A)) != 0;
@@ -13210,7 +13284,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 						               : XINPUT_GAMEPAD_DPAD_LEFT; // Lighter
 				}
 			} else {
-				if (aDown) out |= XINPUT_GAMEPAD_A;       // Jump
+				const bool jumpDown = separateFaces ? !VRMenu::OwnsConfirm() &&
+					(physicalRight.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_A)) != 0 : aDown;
+				if (jumpDown && !stickActions) out |= XINPUT_GAMEPAD_A; // Jump or native Confirm
 				if (menuBackDown || manualCrouchDown || physicalCrouchPulse)
 					out |= XINPUT_GAMEPAD_B;              // Crouch Toggle
 #if !defined(METRO_MANUAL_RELOAD)
@@ -13288,11 +13364,13 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 
 		LONG published = out;
 #if defined(METRO_MANUAL_RELOAD)
-		if (allowInteract && haveLeft
-			&& (left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_A)))
+		const auto& reloadController = separateFaces ? right : left;
+		if (allowInteract && (separateFaces ? haveRight : haveLeft)
+			&& (reloadController.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_A)))
 			published |= kReloadFacePressed;
 #endif
 		InterlockedExchange(&sPadButtons, published);
+		return stickVertical || stickJumpDirection != 0;
 	}
 
 	static void ProcessOpenVRRecenterEvents()
@@ -13478,6 +13556,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		static const bool kControllerInputEnabled = true;
 		if (!kControllerInputEnabled || !sVRSystem){
 			ReleaseVisualScopeADS();
+			PublishMotionFire(false);
 			sCraneRaisePressedAt.store(0, std::memory_order_relaxed);
 			sGripInteract.Cancel();
 #if defined(METRO_SHARED_BODY_GRAB)
@@ -13519,8 +13598,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		vr::TrackedDeviceIndex_t leftDevice, rightDevice;
 		bool haveLeft = GetControllerState(vr::TrackedControllerRole_LeftHand, &left, leftDevice);
 		bool haveRight = GetControllerState(vr::TrackedControllerRole_RightHand, &right, rightDevice);
-		if (!haveRight)
+		if (!haveRight) {
 			ReleaseVisualScopeADS();
+			PublishMotionFire(false);
+		}
 		const bool leftDominant = VRMenu::LeftHandedActive();
 		const auto &physicalLeft = leftDominant ? right : left;
 		const auto &physicalRight = leftDominant ? left : right;
@@ -13807,7 +13888,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
         UpdateNativeSupportGrip(supportGrip, leftGripPressedForWeapon,
             !haveLeft || !haveRight || gamepadMode || calibrationOwnsInput || pumpGripConsumed
-            || sharedLeftBlocked || WeaponHolsterSuppressFire() || rightGrip || rightStickClick
+            || sharedLeftBlocked || SharedBodyRightOwns() || WeaponHolsterSuppressFire() || rightStickClick
             || !IsGameplayModeActive() || VRMenu::IsOpen() || IsPauseMenuExpected()
             || IsInventoryMenuHeld() || IsJournalPresented()
             || (left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu))
@@ -14093,7 +14174,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		// neutral, so trigger pressure cannot become menu navigation.
 		const float menuLeftY = havePhysicalLeft ? physicalLeft.rAxis[0].y : 0.0f;
 		float menuRightX = havePhysicalRight ? physicalRight.rAxis[0].x : 0.0f;
-        if(VRMenu::IsOpen() && havePhysicalRight
+        const bool nativeVROptions = sNativeVROptionsActive.load(std::memory_order_relaxed);
+        if((VRMenu::IsOpen() || nativeVROptions) && havePhysicalRight
             && (!std::isfinite(menuRightX) || fabsf(menuRightX)<.55f)){
             const auto now=(sMenuRightAxes.dirty || sMenuRightAxes.device!=sMenuRightDevice)
                 ?GetTickCount64():0;
@@ -14155,9 +14237,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			InterlockedExchange(&sPadFollowRY, 0);
 			SetKeyState(&kW, false); SetKeyState(&kS, false);
 			SetKeyState(&kD, false); SetKeyState(&kA, false);
-			SendMouseButton(false, false);
 			ReleaseVisualScopeADS();
-			InterlockedExchange(&sFiringNow, 0);
+			PublishMotionFire(false);
 			InterlockedExchange(&sAimingNow, 0);
 			return;
 		}
@@ -14281,8 +14362,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			InterlockedExchange(&sPadButtons, 0);
 			SetKeyState(&kW, false); SetKeyState(&kS, false);
 			SetKeyState(&kD, false); SetKeyState(&kA, false);
-			SendMouseButton(false, false);
-			InterlockedExchange(&sFiringNow, 0);
+			PublishMotionFire(false);
 			InterlockedExchange(&sAimingNow, 0);
 			return;
 		}
@@ -14330,8 +14410,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			supportInteractGrip&&((trolleyHands&1)||!(worldPickupPriority&1)),(supportEmpty&&!stationaryTurretFocus)||(trolleyHands&1)};
 		const GripInteract::Hand weaponInteraction={weaponDevice,
 			weaponInteractGrip&&((trolleyHands&2)||!(worldPickupPriority&2)),(weaponEmpty&&!stationaryTurretFocus)||(trolleyHands&2)};
-		PublishPadButtons(left, haveLeft, right, haveRight, kStickDead,supportInteraction,weaponInteraction,
-            dialogueActive,dialogueButtons,leftDominant);
+		const bool stickJumpOwnsTurn = PublishPadButtons(left, haveLeft, right, haveRight, kStickDead,
+            supportInteraction,weaponInteraction,
+            dialogueActive,dialogueButtons,leftDominant,nativeVROptions ? menuRightX : 0.0f);
 		if (!haveMoveStick)
 			PublishPadLeftStick(0.0f, 0.0f);
 
@@ -15300,9 +15381,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			}
 
 			// The dominant trigger fires or pumps, depending on what Metro has equipped.
-			static bool sFiring = false;
 			const bool triggerDown = right.rAxis[1].x > .5f;
-			bool wantFire = triggerDown;
+			bool wantFire = triggerDown && !IsNativeMenuInputActive();
 #if defined(METRO_SHARED_BODY_GRAB)
 			wantFire=wantFire&&BackpackJournalHand()!=1;
 #endif
@@ -15321,13 +15401,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             if (chargerOwnsDominantTrigger) wantFire = false;
             wantFire=wantFire&&!IsPneumaticPumpActive();
 #endif
-			const bool wantMouseFire = wantFire &&
-				sPracticePhase.load(std::memory_order_relaxed) != PracticePhase::AtRange;
-			if (wantMouseFire != sFiring) {
-				SendMouseButton(false, wantMouseFire);
-				sFiring = wantMouseFire;
-			}
-			InterlockedExchange(&sFiringNow, wantFire ? 1 : 0);
+			PublishMotionFire(wantFire);
 
 			// Right stick X turns the body. The weapon wheel receives its directions
 			// as virtual Xbox D-pad buttons above, so suppress body turning for the
@@ -15347,7 +15421,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 				|| InterlockedCompareExchange(&sWatchAdjustMode, 0, 0) != 0
 				|| InterlockedCompareExchange(&sWatchTimeAdjustMode, 0, 0) != 0
 				|| InterlockedCompareExchange(&sWeaponAdjustMode, 0, 0) != 0;
-			float tx = (modHeld || weaponMenuHeld || calibrationOwnsRightStick
+			float tx = (modHeld || weaponMenuHeld || calibrationOwnsRightStick || stickJumpOwnsTurn
                 ||MountedTurretTrolleyControlsActive()) ? 0.0f
 				: (haveTurnStick ? turnController.rAxis[0].x : 0.0f);
 			static bool sSnapTurnLatched = false;
@@ -15388,6 +15462,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 				}
 			}
 			if (NativeStateFollowSelected()) {
+				if (smoothTurn) dx *= menu.smoothTurnPercent / 100.0f;
 				nativeBodyTurnInput.Publish(dx, fabsf(tx) > kStickDead, !smoothTurn);
 			}
 		}
@@ -26174,7 +26249,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		sample.frame = G->frame_no;
 		sample.left = left;
 		sample.right = right;
-		sample.paused = IsNativeMainMenuCached() || NativeSimulationPaused() || VRMenu::IsOpen();
+		sample.paused = IsNativeMenuInputActive() || VRMenu::IsOpen();
 		sample.headValid = G->vrHeadRotationValid;
 		if (sample.headValid) {
 			sample.headX = sLastPolledPose.m[0][3];

@@ -68,6 +68,8 @@ struct Settings {
 	bool swapAnalogSticks;
 	TurningMode turning;
 	int snapAngle;
+	int smoothTurnPercent;
+	bool stickJumpCrouch;
 	float equipmentTurnDegrees;
 	bool ikArms;
 	float ikShoulderHeightCm;

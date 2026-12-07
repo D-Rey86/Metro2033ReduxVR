@@ -1,4 +1,10 @@
-## Current Legacy baseline — November 10, 2026
+## Current Legacy baseline — December 7, 2026
+
+Start with [the Beta 2 handoff](HANDOFF_BETA_2_2026-12-07.md) and the
+[December 6 integration](HANDOFF_PRE_RELEASE_BUGS_2026-12-06.md) for the
+release state, embedded assets, packaging, verification, and rollback.
+
+## Historical Legacy baseline — November 10, 2026
 
 Start with [the consolidated miscellaneous-fixes closeout](HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md)
 and [the final charger/filter correction](LEFT_HANDED_CHARGER_FILTER_2026-11-10.md).

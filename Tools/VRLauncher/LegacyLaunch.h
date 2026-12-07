@@ -6,7 +6,6 @@
 #include <shellapi.h>
 
 #include <array>
-#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -150,38 +149,6 @@ inline bool IsVerifiedLegacyExecutable(const std::wstring& path, LegacyStore sto
     };
     const bool isGog = store == LegacyStore::Gog;
     return MatchesLegacyFile(path, isGog ? 19956224 : 20425560, isGog ? gog : steam);
-}
-
-inline bool PrepareNativeMenuIndexes(const std::filesystem::path& directory)
-{
-    constexpr std::array<UCHAR, 32> stockDigest{
-        0x5e,0x8e,0x80,0x28,0xeb,0x2e,0x50,0x26,0xf6,0x65,0x93,0x20,0xe3,0x50,0x93,0xbd,
-        0x99,0x7a,0x7d,0xe3,0x7c,0x29,0xaf,0xac,0xa7,0xdb,0x20,0x0a,0x86,0xc9,0xa9,0x91
-    };
-    const auto stock = directory / L"content.vfx";
-    std::error_code error;
-    bool verifiedStock = false;
-    for (const auto* name : {L"optsvr.vfx", L"range.vfx"}) {
-        const auto index = directory / name;
-        const bool exists = std::filesystem::exists(index, error);
-        if (error) return false;
-        if (!exists) continue;
-        const auto stockTime = std::filesystem::last_write_time(stock, error);
-        if (error) return false;
-        const auto indexTime = std::filesystem::last_write_time(index, error);
-        if (error) return false;
-        if (stockTime == indexTime) continue;
-        // Explorer cannot set the exact timestamp from the player's stock index.
-        // Only repair the mod indexes while the supported stock contents match.
-        if (!verifiedStock && !MatchesLegacyFile(stock.wstring(), 3612952, stockDigest))
-            return false;
-        verifiedStock = true;
-        std::filesystem::last_write_time(index, stockTime, error);
-        if (error) return false;
-        const auto updatedTime = std::filesystem::last_write_time(index, error);
-        if (error || updatedTime != stockTime) return false;
-    }
-    return true;
 }
 
 inline LegacyLaunchStatus CheckLegacySteamInstall(const std::wstring& gameDirectory)

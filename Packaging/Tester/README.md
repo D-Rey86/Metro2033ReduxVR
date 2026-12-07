@@ -113,6 +113,10 @@ is your other hand. To switch sides, choose the dominant hand in the launcher,
 or change **Controls → Left Dominant** and restart. **Swap Sticks** changes
 which stick moves and which turns. Use **Seated Mode** for a seated setup.
 
+Set **Smooth Turn Sensitivity** under **Controls**. It ranges from 10% to
+200% and defaults to 50%.
+**Snap Angle** sets the size of each snap turn.
+
 For an Xbox-compatible gamepad, select **Gamepad head aim** in the launcher,
 or enable **Controls → Gamepad Mode** and restart Metro. Look to aim, use the
 right stick to turn, and use Metro's gamepad controls for movement, aiming down
@@ -124,8 +128,16 @@ headset reference.
 - Tap **Grip** with an empty hand to use an interaction prompt. Physical
   grabs and equipment gestures get first use of the input.
 - Hold the support-hand **Trigger** and click the weapon-hand thumbstick to
-  pause. In menus, **B** goes back. In gameplay, tap **B** or the equivalent
-  application-menu input to toggle crouch. You can also crouch physically.
+  pause. Use the weapon hand's secondary face button to go back in menus.
+- With Touch controllers, use the physical right **A** to jump and **B** to
+  toggle crouch with either dominant hand. In left-dominant gameplay, **X**
+  handles face-button reload actions and **Y** cycles weapons. You can also
+  crouch physically.
+- Under **Controls → Jump / Crouch**, select **Right Stick Up / Down** to
+  use up to jump and down to toggle crouch with the standard stick layout.
+  With **Swap Sticks** enabled, jump and crouch follow the turning stick to
+  the left controller.
+  Hold the support-hand Trigger for the existing equipment commands.
 - Hold the physical right controller's dedicated **Menu** input to recenter
   when the runtime exposes it. The headset runtime's recenter function and
   **Controls → Recenter** are also available.
@@ -252,8 +264,11 @@ For a more detailed report, choose **Diagnostics** before starting each run.
 | Chugging or dropped frames | **Frame pacing** | `frame-pacing.csv` |
 | Controls or tracking | **Input and tracking** | `input-tracking.csv` |
 
-For frame pacing or input, reproduce the issue, pause, choose
-**Options → VR Menu → Controls → Capture Now**, then resume for five seconds.
+For frame pacing, pause and choose **Options → VR Menu → Controls →
+Capture Now**, then resume for five seconds. For input and tracking, choose
+**Controls → Start Capture**, resume and reproduce the issue, then return to
+**Controls → Stop Capture**. Wait for **Saved** before sending the CSV.
+An attempt marked **No gameplay captured** produces no new CSV.
 Use **Open Diagnostics Folder** in the launcher to find the report. Save a
 copy of the report and compatibility log before the next run if you are
 comparing settings or runtimes. A short headset clip helps with visual issues.

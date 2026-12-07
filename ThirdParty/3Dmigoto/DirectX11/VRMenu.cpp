@@ -45,9 +45,13 @@ namespace {
     std::atomic<bool> sOpenedFromOptions{false};
     SRWLOCK sNativeOptionTextLock=SRWLOCK_INIT;
     std::atomic<bool> sNativeOptionTextDirty{true};
-    wchar_t sNativeOptionText[6][18][48]{};
+    constexpr int captureRow = 16, smoothTurnRow = 17, stickJumpRow = 18;
+    constexpr int minSmoothTurnPercent = 10, maxSmoothTurnPercent = 200;
+    constexpr int controlOrder[] = {0, smoothTurnRow, 1, 2, stickJumpRow, 3, 4, 5, 6, 7, 8,
+        9, 10, 11, 12, 13, 14, 15};
+    wchar_t sNativeOptionText[6][19][48]{};
     enum class RestartNotice { None, Required, Pending };
-    RestartNotice sNativeRestartNotice[6][18]{};
+    RestartNotice sNativeRestartNotice[6][19]{};
     enum class Calibration { None, UI, Weapon, Match, Body, GrabAreas };
     std::atomic<Calibration> sCalibration{Calibration::None};
     std::atomic<bool> sCalibrationReady{false};
@@ -191,6 +195,9 @@ namespace {
 			else if (row == 13) ResetCategory(tab);
 			else if (row == 14) s.gamepadModeNextLaunch = !s.gamepadModeNextLaunch;
 			else if (row == 15 && nativeOptions) VRPose::RecenterAiming();
+			else if (row == smoothTurnRow) s.smoothTurnPercent = max(minSmoothTurnPercent, min(maxSmoothTurnPercent,
+				s.smoothTurnPercent + (direction > 0 ? 10 : -10)));
+			else if (row == stickJumpRow) s.stickJumpCrouch = !s.stickJumpCrouch;
 
 			break;
 		case 2:
@@ -325,6 +332,8 @@ namespace {
 		s.scopeSensitivityMeters = 0.05f;
 		s.turning = TurningMode::Smooth;
 		s.snapAngle = 30;
+	s.smoothTurnPercent = 50;
+		s.stickJumpCrouch = false;
 		s.equipmentTurnDegrees = 55.f;
 #if defined(METRO_IK_ARMS)
         s.ikArms = true;
@@ -430,6 +439,7 @@ void Save()
 	fprintf(f, "turning=%d\nsnap_angle=%d\nreticle_enabled=%d\nammo_counter_enabled=%d\nhud_size=%.4f\n",
 		(int)s.turning, s.snapAngle, s.reticleEnabled ? 1 : 0,
 		s.ammoCounterEnabled ? 1 : 0, s.hudSize);
+	fprintf(f, "smooth_turn_percent=%d\nstick_jump_crouch=%d\n", s.smoothTurnPercent, s.stickJumpCrouch ? 1 : 0);
 	fprintf(f, "reticle_style=%d\n", static_cast<int>(s.reticleStyle));
 	fprintf(f, "custom_aa=%d\n", static_cast<int>(s.customAA));
 	fprintf(f, "equipment_turn_degrees=%.4f\n", s.equipmentTurnDegrees);
@@ -560,6 +570,8 @@ void Initialize()
 		sSettings.vestStrength = max(0, min(100, sSettings.vestStrength));
 		ReadInt(f, "turning", (int *)&sSettings.turning);
 		ReadInt(f, "snap_angle", &sSettings.snapAngle);
+		ReadInt(f, "smooth_turn_percent", &sSettings.smoothTurnPercent);
+		ReadBool(f, "stick_jump_crouch", &sSettings.stickJumpCrouch);
 		ReadFloat(f, "equipment_turn_degrees", &sSettings.equipmentTurnDegrees);
 		ReadBool(f, "ik_arms", &sSettings.ikArms);
 		ReadFloat(f, "ik_shoulder_height_cm", &sSettings.ikShoulderHeightCm);
@@ -598,6 +610,7 @@ void Initialize()
 	sSettings.resolutionPreset = max(0, min(4, sSettings.resolutionPreset));
 	sSettings.scopeSensitivityMeters = max(0.01f,
 		min(0.30f, sSettings.scopeSensitivityMeters));
+	sSettings.smoothTurnPercent = max(minSmoothTurnPercent, min(maxSmoothTurnPercent, sSettings.smoothTurnPercent));
 	sSettings.equipmentTurnDegrees = std::isfinite(sSettings.equipmentTurnDegrees)
 		? max(25.f, min(80.f, sSettings.equipmentTurnDegrees)) : 55.f;
 	sAppliedResolutionScale = sSettings.resolutionScale;
@@ -872,6 +885,8 @@ static void ResetCategory(int tab)
 		sSettings.vestStrength = defaults.vestStrength;
 		sSettings.turning = defaults.turning;
 		sSettings.snapAngle = defaults.snapAngle;
+		sSettings.smoothTurnPercent = defaults.smoothTurnPercent;
+		sSettings.stickJumpCrouch = defaults.stickJumpCrouch;
 		break;
 	case 2:
 		sSettings.reticleEnabled = defaults.reticleEnabled;
@@ -1069,12 +1084,13 @@ void SetOpen(bool open) {
 void OpenFromNativeOptions() { sNativeOptionsRequested.store(true, std::memory_order_release); }
 
 static constexpr int kNativeVisibleRows = 5;
-static constexpr const char* kNativeTitles[6][18] = {
+static constexpr const char* kNativeTitles[6][19] = {
     {"RENDER MODE", "STEREO SEPARATION", "RESOLUTION SCALE", "RESOLUTION PRESET", "WORLD SCALE",
      "BRIGHTNESS", "ENHANCED BLACKS", "EXPANDED VISIBILITY", "ANTI-ALIASING", "RESTORE PICTURE DEFAULTS"},
     {"TURNING", "SNAP ANGLE", "SWAP STICKS", "FORCE SCOPE ADS", "SCOPE SENSITIVITY", "SEATED MODE",
      "WORLD COLLISION", "LEFT DOMINANT", "IMMERSIVE PICKUPS", "DROPPED WEAPON AMMO", "WORLD ITEMS",
-     "BHAPTICS VEST", "VEST STRENGTH", "RESTORE CONTROL DEFAULTS", "GAMEPAD MODE", "RECENTER", "CAPTURE NOW"},
+     "BHAPTICS VEST", "VEST STRENGTH", "RESTORE CONTROL DEFAULTS", "GAMEPAD MODE", "RECENTER", "CAPTURE NOW",
+     "SMOOTH TURN SENSITIVITY", "JUMP / CROUCH"},
     {"RETICLE", "RETICLE YAW", "RETICLE PITCH", "RETICLE SIZE", "AMMO COUNTER", "RETICLE STYLE", "RESTORE UI DEFAULTS",
      "PREVIEW UI IN GAME"},
     {"WEAPON POSITION X", "WEAPON POSITION Y", "WEAPON POSITION Z", "WEAPON PITCH", "WEAPON YAW", "WEAPON ROLL",
@@ -1086,12 +1102,12 @@ static constexpr const char* kNativeTitles[6][18] = {
     {"MANUAL RELOAD", "RELOAD HELP", "RESTORE RELOAD DEFAULTS", "RANGE WEAPON", "RANGE ATTACHMENT", "REFILL RESERVE",
      "EMPTY WEAPON", "FIRING RANGE"}
 };
-static constexpr int kNativeOptionCounts[] = {10, 17, 8, 18, 9, 8};
+static constexpr int kNativeOptionCounts[] = {10, 19, 8, 18, 9, 8};
 static std::atomic<int> sNativeScrollStart[ARRAYSIZE(kNativeOptionCounts)]{};
 
 static int NativeOptionCount(int tab) {
     if(tab==1)
-        return VRPose::IsNativeMainMenuActive() ? 15 : VRDiagnostics::CaptureAvailable() ? 17 : 16;
+        return VRPose::IsNativeMainMenuActive() ? 17 : VRDiagnostics::CaptureAvailable() ? 19 : 18;
     if (tab == 5 && !VRPose::PracticeRangeAtBooth())
         return 3;
     if(VRPose::IsNativeMainMenuActive()){
@@ -1104,8 +1120,13 @@ static int NativeOptionCount(int tab) {
 }
 
 static int NativeOptionRowAt(int tab,int index) {
-    if(tab==1&&!VRPose::IsNativeMainMenuActive()&&VRDiagnostics::CaptureAvailable())
-        return index==0?16:index-1;
+    if (tab == 1) {
+        if (!VRPose::IsNativeMainMenuActive() && VRDiagnostics::CaptureAvailable()) {
+            if (!index) return captureRow;
+            --index;
+        }
+        return controlOrder[index];
+    }
     // Present the gameplay previews before the fine adjustments while
     // retaining the established IDs for the existing native controls.
     if(tab==2&&!VRPose::IsNativeMainMenuActive())return index==0?7:index-1;
@@ -1155,7 +1176,9 @@ const char* NativeScrollOptionTitle(const char* label) {
     if (!ParseNativeScrollRow(label,tab,row)) return nullptr;
     const int count = NativeOptionCount(tab);
     const int index = row + NativeScrollStart(tab, count);
-    return index < count ? kNativeTitles[tab][NativeOptionRowAt(tab, index)] : "";
+    if (index >= count) return "";
+    const int option = NativeOptionRowAt(tab, index);
+    return tab == 1 && option == captureRow ? VRDiagnostics::CaptureAction() : kNativeTitles[tab][option];
 }
 
 static bool ParseNativeOptionLabel(const char *label,int &tab,int &row) {
@@ -1175,7 +1198,7 @@ static bool ParseNativeOptionLabel(const char *label,int &tab,int &row) {
 bool AdjustNativeOption(const char *label,int direction) {
     int tab=0,row=0;
     if (!ParseNativeOptionLabel(label,tab,row)) return false;
-    constexpr unsigned adjustable[]={0x1ff,0x5fff,0x3f,0x1fbf,0xf0,0x1b};
+    constexpr unsigned adjustable[]={0x1ff,0x5fff | (1u << smoothTurnRow) | (1u << stickJumpRow),0x3f,0x1fbf,0xf0,0x1b};
     if (!(adjustable[tab]&(1u<<row))) return false;
     Initialize();
     Adjust(tab,row,direction,false,true);
@@ -1223,7 +1246,7 @@ bool ActivateNativeOption(const char *command) {
     } else if (strncmp(command,prefix,sizeof(prefix)-1) ||
         !ParseNativeOption(command+sizeof(prefix)-1,tab,row)) return false;
     Initialize();
-    if (tab==1&&row==16) {
+    if (tab==1&&row==captureRow) {
         VRDiagnostics::RequestCapture();
         return true;
     }
@@ -1288,6 +1311,9 @@ static void RefreshNativeOptionText() {
     format(1,12,L"%d%%",s.vestStrength);
     toggle(1,14,s.gamepadModeNextLaunch);
     restart(1,14,GamepadModeChangePending());
+    format(1,smoothTurnRow,L"%d%%",s.smoothTurnPercent);
+    label(1,stickJumpRow,!s.stickJumpCrouch ? L"FACE BUTTONS"
+        : s.swapAnalogSticks ? L"LEFT STICK UP / DOWN" : L"RIGHT STICK UP / DOWN");
     toggle(2,0,s.reticleEnabled);
     format(2,1,L"%.2f DEG",s.hudPosition[0]);
     format(2,2,L"%.2f DEG",s.hudPosition[1]);
@@ -1332,7 +1358,7 @@ bool CopyNativeOptionValue(const char *label,char (&value)[64],const char **rest
     if (restartNotice) *restartNotice=nullptr;
     int tab=0,row=0;
     if (!ParseNativeOptionLabel(label,tab,row)) return false;
-    if (tab==1&&row==16) {
+    if (tab==1&&row==captureRow) {
         strcpy_s(value,VRDiagnostics::CaptureStatus());
         return true;
     }

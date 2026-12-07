@@ -19,7 +19,8 @@ standard Windows OpenXR loader and its active runtime.
 
 **Play** verifies the installed Legacy executable. For Steam it also
 checks the selected branch in the Steam manifest. A blocked launch displays
-instructions for the detected store.
+instructions for the detected store. If the launcher still has focus when
+Metro's game window appears, it hands focus to the game window once.
 
 ## Diagnostics
 
@@ -30,12 +31,15 @@ The launcher resets to **Off** each time it opens. The lightweight
 - **Headset and GPU compatibility** writes a startup report. OpenXR also
   reports its runtime name and version, controller profiles, and D3D11
   swapchain negotiation.
-- **Frame pacing** and **Input and tracking** arm a short rolling capture.
-  After you see the issue, pause and choose **Options → VR Menu → Controls →
-  Capture Now**, then resume play for five seconds. The CSV includes up to
-  ten seconds before you pressed Capture Now. OpenXR reports the runtime's
-  predicted frame period and render signal when available. SteamVR can
-  also report compositor timing, repeats, and dropped frames.
+- **Frame pacing** uses **Options → VR Menu → Controls → Capture Now**.
+  Resume play and reproduce the issue. The capture finishes after five seconds
+  of recording. OpenXR reports its predicted frame period and render signal
+  when available. SteamVR can also report compositor timing and dropped frames.
+- **Input and tracking** uses **Controls → Start Capture** in the pause menu.
+  Resume play, reproduce the controls issue, then return to the same row and
+  select **Stop Capture**. The capture can also end automatically after up to
+  25 seconds of recording. Wait for **Saved** and look for `input-tracking.csv`.
+  If the menu shows **No gameplay captured**, this attempt produced no file.
 
 Use **Open Diagnostics Folder** to review the latest reports. **Report Issues**
 in the top-right corner of the launcher opens the issue form so you can describe

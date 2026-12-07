@@ -47,6 +47,9 @@ controls, use the [beta guide](Packaging/Tester/README.md#vr-controls).
 
 New maintainers and coding agents should begin with the [maintainer/AI handoff](docs/AI_HANDOFF.md). The sanitized [full development log](docs/DEVELOPMENT_LOG.md) preserves the chronological investigation history and failed approaches, while the [historical engineering notes](docs/history/README.md) retain deeper subsystem handoffs cited by the log.
 
+The [Beta 2 handoff](docs/HANDOFF_BETA_2_2026-12-07.md) records the campaign
+firing, controls, launcher, and packaging changes. See the [Beta 2 update
+notes](docs/RELEASE_NOTES_BETA_2.md) for installation and player-facing changes.
 The [December 6 handoff](docs/HANDOFF_PRE_RELEASE_BUGS_2026-12-06.md)
 records the integrated Legacy build, verification limits, and remaining beta
 release work. The [November 10 handoff](docs/HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md)

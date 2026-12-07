@@ -5,6 +5,8 @@
 
 namespace VRTutorials {
 
+constexpr unsigned VisibleMs = 12000;
+
 enum class Tip : unsigned {
     None, Backpack, Grenades, NightVision, MoveBody, Holsters,
     LoosePickup, DistancePickup, Container, SupportGrip, BackpackJournal, FiringRange,

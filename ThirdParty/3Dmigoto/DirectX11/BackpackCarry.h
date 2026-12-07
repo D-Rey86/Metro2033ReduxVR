@@ -75,7 +75,7 @@ class Carry {
 
     static Point Position(const float* pose) { return {pose[3], pose[7], pose[11]}; }
 
-    static bool PresentationPose(const Frame& frame, Point grip, Affine& pose)
+    static bool PresentationPose(const Frame& frame, Point grip, Point handle, Affine& pose)
     {
         const Point local = frame.ToLocal(grip);
         // Let the pack hang upright from the palm. In front, turn the
@@ -85,15 +85,19 @@ class Carry {
         const float length = std::hypot(local.x, forward);
         const Frame held{grip, (frame.rightX*forward-frame.rightZ*local.x)/length,
             (frame.rightZ*forward+frame.rightX*local.x)/length, frame.epoch, true};
-        return held.ItemTransform({-TopGrip.x, -TopGrip.y, -TopGrip.z}, pose.m);
+        return held.ItemTransform({-handle.x, -handle.y, -handle.z}, pose.m);
     }
 
-    bool UpdateHeldPose(const Frame& frame, const float* palm)
+    bool UpdateHeldPose(const Frame& frame, const Hand& hand, unsigned role)
     {
+        const auto* palm = Palm(hand);
         if (presented_) return wrist_.Pose(palm, epoch_, last_.m);
         if (!NativeVisualReplay::MountFinite(palm, 12)) return false;
         const Point grip = Position(palm);
-        if (!PresentationPose(frame, grip, last_)) return false;
+        // The objective is on the right page. Hold the existing handle farther
+        // to that side so the right support sleeve clears the page.
+        const auto handle = role == 0 && hand.side > 0 ? RadioBackpackGeometry::RightSupportGrip : TopGrip;
+        if (!PresentationPose(frame, grip, handle, last_)) return false;
         if (frame.ToLocal(grip).z >= PresentDepth) presented_ = wrist_.Begin(palm, last_.m, epoch_);
         return true;
     }
@@ -200,7 +204,7 @@ public:
             if (trackingLost && !trackingLostAt_) trackingLostAt_ = now;
             if (!trackingLost) trackingLostAt_ = 0;
             const bool settling = trackingLost && now - trackingLostAt_ <= 120;
-            const bool stillHeld = valid && hand.down && UpdateHeldPose(frame,Palm(hand));
+            const bool stillHeld = valid && hand.down && UpdateHeldPose(frame,hand,unsigned(owner_));
             const Affine singleHandPose = last_;
             if (pair_.Active()) last_ = previous;
             UpdateSecondGrip(other,hands[other],result,now,valid || settling);
@@ -270,7 +274,7 @@ public:
             if (!hand.down) { armed_[h] = true; continue; }
             const bool pressed = armed_[h];
             armed_[h] = false;
-            if (!pressed || !within || !UpdateHeldPose(frame,Palm(hand))) continue;
+            if (!pressed || !within || !UpdateHeldPose(frame,hand,h)) continue;
             owner_ = result.owner = int(h);
             returnSide_ = hand.side;
             devices_[h] = hand.device;

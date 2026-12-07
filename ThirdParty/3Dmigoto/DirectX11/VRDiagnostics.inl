@@ -3,9 +3,10 @@
 namespace VRDiagnostics {
 namespace {
 
-enum class State { Armed, Requested, Recording, Saving, Saved, Failed };
+enum class State { Armed, Requested, Recording, StopRequested, Saving, Saved, NoGameplay, Failed };
 constexpr ULONGLONG historyMs = 10000;
-constexpr ULONGLONG afterResumeMs = 5000;
+constexpr ULONGLONG frameCaptureMs = 5000;
+constexpr ULONGLONG inputCaptureMs = 25000;
 constexpr ULONGLONG giveUpWaitingMs = 25000;
 constexpr unsigned capacity = 4096;
 std::atomic<State> state{State::Armed};
@@ -37,7 +38,7 @@ struct InputSample {
 
 template<class Sample> struct History {
     Sample samples[capacity]{};
-    unsigned next{}, count{};
+    unsigned next{}, count{}, gameplayCount{};
     ULONGLONG last{}, marker{}, resumed{};
 };
 
@@ -141,15 +142,23 @@ void Record(Sample& sample)
     if (current == State::Requested) {
         history.marker = now;
         history.resumed = 0;
+        history.gameplayCount = 0;
+        if (!state.compare_exchange_strong(current, State::Recording, std::memory_order_acq_rel))
+            return;
         current = State::Recording;
-        state.store(current, std::memory_order_release);
     }
-    if (current == State::Recording) {
+    if (current == State::Recording || current == State::StopRequested) {
         if (!sample.paused && !history.resumed)
             history.resumed = now;
-        if (now - history.marker >= giveUpWaitingMs ||
-                (history.resumed && now - history.resumed >= afterResumeMs)) {
-            state.store(State::Saving, std::memory_order_release);
+        constexpr bool frames = std::is_same<Sample, FrameSample>::value;
+        constexpr auto duration = frames ? frameCaptureMs : inputCaptureMs;
+        const bool waitExpired = (frames || !history.resumed) && now - history.marker >= giveUpWaitingMs;
+        const bool expired = waitExpired || (history.resumed && now - history.resumed >= duration)
+            || history.gameplayCount == capacity;
+        if (current == State::StopRequested || expired) {
+            const auto next = history.gameplayCount ? State::Saving : State::NoGameplay;
+            if (!state.compare_exchange_strong(current, next, std::memory_order_acq_rel) || next != State::Saving)
+                return;
             if (!QueueUserWorkItem(SaveHistory<Sample>, &history, WT_EXECUTEDEFAULT))
                 state.store(State::Failed, std::memory_order_release);
             return;
@@ -164,6 +173,8 @@ void Record(Sample& sample)
     history.next = (history.next + 1) % capacity;
     if (history.count < capacity)
         ++history.count;
+    if (current == State::Recording)
+        ++history.gameplayCount;
 }
 
 FILE* OpenCompatibilityCapture()
@@ -208,21 +219,42 @@ bool RequestCapture()
     if (!CaptureAvailable())
         return false;
     auto current = state.load(std::memory_order_relaxed);
-    while (current == State::Armed || current == State::Saved || current == State::Failed) {
-        if (state.compare_exchange_weak(current, State::Requested, std::memory_order_release,
+    while (true) {
+        State next;
+        switch (current) {
+        case State::Armed:
+        case State::Saved:
+        case State::NoGameplay:
+        case State::Failed: next = State::Requested; break;
+        case State::Requested:
+        case State::Recording:
+            if (SessionMode() != Mode::InputTracking) return false;
+            next = current == State::Requested ? State::NoGameplay : State::StopRequested;
+            break;
+        default: return false;
+        }
+        if (state.compare_exchange_weak(current, next, std::memory_order_release,
                 std::memory_order_relaxed))
             return true;
     }
-    return false;
+}
+
+const char* CaptureAction()
+{
+    if (SessionMode() != Mode::InputTracking) return "CAPTURE NOW";
+    const auto current = state.load(std::memory_order_relaxed);
+    return current == State::Requested || current == State::Recording ? "STOP CAPTURE" : "START CAPTURE";
 }
 
 const char* CaptureStatus()
 {
     switch (state.load(std::memory_order_relaxed)) {
-    case State::Requested:
-    case State::Recording: return "RESUME PLAY";
+    case State::Requested: return "RESUME PLAY";
+    case State::Recording: return SessionMode() == Mode::InputTracking ? "CAPTURING" : "RESUME PLAY";
+    case State::StopRequested:
     case State::Saving: return "SAVING";
     case State::Saved: return "SAVED";
+    case State::NoGameplay: return "NO GAMEPLAY CAPTURED";
     case State::Failed: return "COULD NOT SAVE";
     default: return "ARMED";
     }

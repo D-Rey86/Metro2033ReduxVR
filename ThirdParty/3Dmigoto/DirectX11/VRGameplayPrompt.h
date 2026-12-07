@@ -18,6 +18,8 @@ struct Controls {
     bool swapSticks = false;
     bool trolley = false;
     bool weaponWheel = false;
+    bool rightGameplayFaces = false;
+    bool stickJumpCrouch = false;
 };
 
 inline const wchar_t* Face(Controller controller, bool left, bool secondary) {
@@ -56,13 +58,25 @@ inline const wchar_t* Label(const wchar_t* text, std::size_t size, const Control
 
     if (const auto* grip = GripLabel(text, size))
         return grip;
-    if (is("wpn_reload"))
-        return Face(controls.support, supportLeft, false);
-    if (is("jump") || is("menu_ok") || is("xpad_a"))
+    if (is("wpn_reload") || is("popup_weapons")) {
+        const bool secondary = is("popup_weapons");
+        return controls.rightGameplayFaces ? Face(controls.weapon, weaponLeft, secondary)
+                                          : Face(controls.support, supportLeft, secondary);
+    }
+    if (is("jump") || is("crouch_toggle")) {
+        const bool crouch = is("crouch_toggle");
+        if (controls.stickJumpCrouch && controls.swapSticks)
+            return crouch ? L"[L Stick Down]" : L"[L Stick Up]";
+        if (controls.stickJumpCrouch)
+            return crouch ? L"[R Stick Down]" : L"[R Stick Up]";
+        return controls.rightGameplayFaces ? Face(controls.support, false, crouch)
+                                          : Face(controls.weapon, weaponLeft, crouch);
+    }
+    if (is("menu_ok") || is("xpad_a"))
         return Face(controls.weapon, weaponLeft, false);
-    if (is("crouch_toggle") || is("menu_back") || is("xpad_b"))
+    if (is("menu_back") || is("xpad_b"))
         return Face(controls.weapon, weaponLeft, true);
-    if (is("popup_weapons") || is("xpad_y")) return Face(controls.support, supportLeft, true);
+    if (is("xpad_y")) return Face(controls.support, supportLeft, true);
     if (is("wpn_fire") || is("xpad_right_trigger")) return weaponLeft ? L"[L Trigger]" : L"[R Trigger]";
     if (is("popup_devices") || is("xpad_left_trigger")) return supportLeft ? L"[L Trigger]" : L"[R Trigger]";
     if (is("sprint")) return supportLeft ? L"[L Stick Click]" : L"[R Stick Click]";

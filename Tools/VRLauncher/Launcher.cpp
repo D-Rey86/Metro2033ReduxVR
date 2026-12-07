@@ -18,6 +18,38 @@
 
 namespace {
 
+bool PrepareNativeMenuIndexes(const std::filesystem::path& directory)
+{
+    constexpr std::array<UCHAR, 32> stockDigest{
+        0x5e,0x8e,0x80,0x28,0xeb,0x2e,0x50,0x26,0xf6,0x65,0x93,0x20,0xe3,0x50,0x93,0xbd,
+        0x99,0x7a,0x7d,0xe3,0x7c,0x29,0xaf,0xac,0xa7,0xdb,0x20,0x0a,0x86,0xc9,0xa9,0x91
+    };
+    const auto stock = directory / L"content.vfx";
+    std::error_code error;
+    bool verifiedStock = false;
+    for (const auto* name : {L"optsvr.vfx", L"range.vfx"}) {
+        const auto index = directory / name;
+        const bool exists = std::filesystem::exists(index, error);
+        if (error) return false;
+        if (!exists) continue;
+        const auto stockTime = std::filesystem::last_write_time(stock, error);
+        if (error) return false;
+        const auto indexTime = std::filesystem::last_write_time(index, error);
+        if (error) return false;
+        if (stockTime == indexTime) continue;
+        // Explorer cannot set the exact timestamp from the player's stock index.
+        // Only repair the mod indexes while the supported stock contents match.
+        if (!verifiedStock && !MetroVR::MatchesLegacyFile(stock.wstring(), 3612952, stockDigest))
+            return false;
+        verifiedStock = true;
+        std::filesystem::last_write_time(index, stockTime, error);
+        if (error) return false;
+        const auto updatedTime = std::filesystem::last_write_time(index, error);
+        if (error || updatedTime != stockTime) return false;
+    }
+    return true;
+}
+
 constexpr UINT_PTR startupTimer = 1;
 constexpr int designWidth = 692;
 #ifdef METRO_VR_DEV_SAVE_PICKER
@@ -66,6 +98,7 @@ struct Launcher {
     UINT layoutDpi = 96;
     bool resolutionSelected = false;
     bool highContrast = false;
+    bool handoffFocus = false;
     ULONGLONG launchStarted = 0;
 
     HWND Button(int id) const { return buttons[id - steamButton]; }
@@ -332,6 +365,39 @@ void UpdateChoice(Launcher& ui, int id)
     RefreshControls(ui);
 }
 
+HWND FindMetroWindow(const std::filesystem::path& executable)
+{
+    struct Search {
+        const std::wstring& path;
+        HWND result = nullptr;
+    };
+    const auto expected = executable.wstring();
+    Search search{expected};
+    EnumWindows([](HWND candidate, LPARAM data) -> BOOL {
+        auto& search = *reinterpret_cast<Search*>(data);
+        if (!IsWindowVisible(candidate) || IsIconic(candidate) || GetWindow(candidate, GW_OWNER)
+            || !GetWindowTextLengthW(candidate)) return TRUE;
+        wchar_t windowClass[32]{};
+        GetClassNameW(candidate, windowClass, static_cast<int>(std::size(windowClass)));
+        if (wcscmp(windowClass, L"#32770") == 0) return TRUE;
+
+        DWORD pid = 0;
+        GetWindowThreadProcessId(candidate, &pid);
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!process) return TRUE;
+        std::wstring path(32768, L'\0');
+        DWORD length = static_cast<DWORD>(path.size());
+        const bool read = QueryFullProcessImageNameW(process, 0, path.data(), &length) != FALSE;
+        CloseHandle(process);
+        if (read && _wcsicmp(path.c_str(), search.path.c_str()) == 0) {
+            search.result = candidate;
+            return FALSE;
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&search));
+    return search.result;
+}
+
 void Launch(HWND window, Launcher& ui)
 {
     if (ui.launchStarted)
@@ -369,7 +435,7 @@ void Launch(HWND window, Launcher& ui)
         SetWindowTextW(ui.status, L"Install the launcher and its VR libraries in the game folder.");
         return;
     }
-    if (!MetroVR::PrepareNativeMenuIndexes(ui.directory)) {
+    if (!PrepareNativeMenuIndexes(ui.directory)) {
         SetWindowTextW(ui.status, L"Could not prepare the VR menu. Check Legacy game files and write access.");
         return;
     }
@@ -420,6 +486,7 @@ void Launch(HWND window, Launcher& ui)
     const wchar_t* failed = gog ? L"Couldn't start Metro. Verify the game files in GOG GALAXY."
         : L"Couldn't start Metro through Steam. Open Steam and try again.";
     bool started;
+    ui.handoffFocus = false;
 #ifdef METRO_VR_DEV_SAVE_PICKER
     if (checkpoint > 0) {
         started = ui.devSaves.Start(ui.devSaves.entries[checkpoint - 1], ui.directory, gog);
@@ -428,6 +495,7 @@ void Launch(HWND window, Launcher& ui)
     } else
 #endif
     {
+        ui.handoffFocus = GetForegroundWindow() == window;
         const auto result = gog
             ? ShellExecuteW(window, L"open", game.c_str(), nullptr, ui.directory.c_str(), SW_SHOWNORMAL)
             : ShellExecuteW(window, L"open", L"steam://run/286690", nullptr, nullptr, SW_SHOWNORMAL);
@@ -714,9 +782,22 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         return TRUE;
     case WM_TIMER:
         if (wparam == startupTimer) {
-            if (MetroVR::ProcessRunning(L"metro.exe")) {
+            if (ui->handoffFocus && GetForegroundWindow() == window) {
+                if (const HWND metro = FindMetroWindow(ui->directory / L"metro.exe")) {
+                    if (GetForegroundWindow() == window)
+                        SetForegroundWindow(metro);
+                    DestroyWindow(window);
+                    return 0;
+                }
+            } else if (MetroVR::ProcessRunning(L"metro.exe")) {
                 DestroyWindow(window);
-            } else if (GetTickCount64() - ui->launchStarted >= 45000) {
+                return 0;
+            }
+            if (GetTickCount64() - ui->launchStarted >= 45000) {
+                if (MetroVR::ProcessRunning(L"metro.exe")) {
+                    DestroyWindow(window);
+                    return 0;
+                }
                 KillTimer(window, startupTimer);
                 ui->launchStarted = 0;
                 SetWindowTextW(ui->status, L"Metro hasn't started yet. Check your game installation and try again.");
