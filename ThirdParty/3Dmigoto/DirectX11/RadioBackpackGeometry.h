@@ -6,6 +6,8 @@ using EquipmentBody::Point;
 
 // The Blender source and game both use metres, with the outer panel at -Z.
 constexpr Point TopGrip{0.f,.109296391f,-.072f};
+// Centre of the right descending section of the native handle mesh.
+constexpr Point RightSupportGrip{.093f,.071f,-.072f};
 constexpr Point Journal{0.f,-.071f,-.223258870f};
 constexpr Point Filter{0.f,-.224f,-.350144127f};
 constexpr float FilterRadius=.08695f;

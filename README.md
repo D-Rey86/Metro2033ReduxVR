@@ -10,7 +10,7 @@ The mod is playable, but it is still an unfinished community project rather than
 
 Working areas include:
 
-- OpenVR/SteamVR headset tracking and true stereoscopic rendering
+- SteamVR and OpenXR headset tracking with True Stereo and AER rendering
 - room-scale head translation and controller-driven weapon aiming
 - locomotion, snap/smooth turning, recentering, and configurable world scale
 - VR presentation for the main menu, HUD, journal, watch, lighter, charger, weapons, hands, and scopes
@@ -25,36 +25,42 @@ Working areas include:
 - tap the weapon-hand trigger while holding the regular melee knife to switch between normal and reverse grips, with fitted finger poses around its wooden handle
 - compatibility-oriented render resolution and frame-pacing controls
 - automatic Steam and GOG install discovery with Legacy version checks
+- motion-controller practice in **Chapters → Firing Range** and optional
+  gamepad head aim for the campaign
 
 Important limitations:
 
 - The master Quality preset is protected at Medium. Support for Low, High and Very High is deferred, not established to be impossible; accidental selections are converted back to Medium. Native SSAA (0.5×, Off, 2×, 3×, 4×) and Texture Filtering (4×, 16×) remain selectable; higher SSAA still increases GPU cost. See [video settings verification](docs/VIDEO_SETTINGS_COMPATIBILITY_2026-11-08.md) for coverage and remaining limits.
-- Empty-hand interaction prompts use Grip. The broader controller-specific prompt replacement remains a separate development build option.
+- In motion-controller mode, empty-hand interactions use Grip and in-game
+  tutorials cover the main VR gestures.
 - Rendering both eyes is expensive. A true single-pass stereo path is not finished.
 - NVIDIA GPUs are the most-tested path; AMD compatibility still needs real hardware testing.
 - The mod targets verified Steam and GOG executables for Metro 2033 Redux Legacy 1.0.0.3. Use the [Steam or GOG Legacy installation steps](Packaging/Tester/README.md#requirements) to select `metro_2033_redux_legacy`. The mod blocks Next-Gen and unsupported store builds.
 - The launcher offers SteamVR and OpenXR. Hardware acceptance varies by headset, runtime, and graphics adapter.
 - Some hardware combinations have reported distant-scene flicker, menu double vision, or unusually low performance that has not yet been reproduced consistently.
-- Known localized issues include gun-range-only aiming behavior and lower-view clipping on some water effects.
 
 See [project status](docs/STATUS.md), [performance work](docs/PERFORMANCE.md), and [initial source provenance](docs/PROVENANCE.md) before starting a fix.
 
-Hold both thumbsticks for one second to open the VR menu. Enable **Left-Handed Mode** under **Controls** and restart Metro to make the left hand aim, fire, and draw from the left shoulder. **Seated Mode** also requires a restart. **Swap Analog Sticks** independently changes which stick moves and which stick turns; **Hand and Weapon Collision** applies live.
-
-For optional vest feedback, pair your TactSuit in bHaptics Player and leave Player running. Enable **bHaptics TactSuit** under **Controls** and adjust **Vest Strength** there. Vest direction follows your VR view. The option defaults off and applies live.
+Open **Options → VR Menu** from the title screen or pause menu. For the
+current gestures, pickup modes, calibration, bHaptics setup, and reload
+controls, use the [beta guide](Packaging/Tester/README.md#vr-controls).
 
 New maintainers and coding agents should begin with the [maintainer/AI handoff](docs/AI_HANDOFF.md). The sanitized [full development log](docs/DEVELOPMENT_LOG.md) preserves the chronological investigation history and failed approaches, while the [historical engineering notes](docs/history/README.md) retain deeper subsystem handoffs cited by the log.
 
-The [November 10 consolidated handoff](docs/HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md)
-records the current installed build, full Legacy miscellaneous-fixes work,
-diagnostic cleanup, embedded defaults, verification limits and recovery.
+The [Beta 2 handoff](docs/HANDOFF_BETA_2_2026-12-07.md) records the campaign
+firing, controls, launcher, and packaging changes. See the [Beta 2 update
+notes](docs/RELEASE_NOTES_BETA_2.md) for installation and player-facing changes.
+The [December 6 handoff](docs/HANDOFF_PRE_RELEASE_BUGS_2026-12-06.md)
+records the integrated Legacy build, verification limits, and remaining beta
+release work. The [November 10 handoff](docs/HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md)
+covers the earlier Legacy fixes and recovery.
 
 The historical [October 24 collision release handoff](docs/HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md)
 records accepted collision/knife behavior, diagnostic cleanup, required assets,
 verification limits and recovery for that local integration.
 
 The [October 21 integrated handoff](docs/HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md)
-records current controls, embedded defaults, local installation/recovery and
+records the controls and embedded defaults as of that build, local installation and recovery, and
 the validation limits of the hands, IK, equipment, throwing and melee work.
 
 ## Building
@@ -67,16 +73,8 @@ The output is written under `ThirdParty/3Dmigoto/builds/x64/Release/`. Detailed 
 
 Do not install a development build over the only copy of a working game setup. Use a clean Metro installation or keep separate clean/test game directories. The installer template verifies the known executable hash, rejects diagnostic-enabled runtime configurations, backs up replaced files, records hashes, applies the tested Metro graphics combination to the active `%LOCALAPPDATA%` profile, and supports safe uninstall.
 
-When reporting a problem, include:
-
-- headset, controllers, GPU, VR runtime, connection method, and refresh rate
-- SteamVR per-application render resolution and the mod's resolution scale
-- Metro executable SHA-256 and storefront
-- `d3d11_log.txt` and `vr_compatibility_log.txt` from the affected run
-- level/checkpoint and exact reproduction steps
-- a short through-the-lens video for stereo, placement, flicker, or motion issues
-
-Logs can contain system and path information. Review them before posting publicly. Crash dumps should be shared privately unless you have checked their contents.
+Use the [beta reporting steps](Packaging/Tester/README.md#reporting) to
+collect diagnostics for the affected run.
 
 ## Contributing
 

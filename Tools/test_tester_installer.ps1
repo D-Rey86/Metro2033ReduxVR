@@ -26,6 +26,22 @@ $PackageRoot = [IO.Path]::GetFullPath($PackageRoot)
 $MetroExe = [IO.Path]::GetFullPath($MetroExe)
 Assert-True (Test-Path -LiteralPath (Join-Path $PackageRoot 'payload-manifest.json') -PathType Leaf) 'Package manifest is missing.'
 Assert-True (Test-Path -LiteralPath $MetroExe -PathType Leaf) 'Metro executable is missing.'
+$payloadManifest = Get-Content -LiteralPath (Join-Path $PackageRoot 'payload-manifest.json') -Raw | ConvertFrom-Json
+$withMenuAssets = $payloadManifest.files.path -contains 'optsvr.vfx'
+$stockIndex = Join-Path (Split-Path -Parent $MetroExe) 'content.vfx'
+
+function Add-StockIndex([string]$game) {
+    if ($withMenuAssets) { Copy-Item -LiteralPath $stockIndex -Destination $game }
+}
+
+function Assert-MenuIndexes([string]$game) {
+    if (-not $withMenuAssets) { return }
+    $expected = [IO.File]::GetLastWriteTimeUtc((Join-Path $game 'content.vfx'))
+    foreach ($name in 'optsvr.vfx','range.vfx') {
+        $index = Join-Path $game $name
+        Assert-True ([IO.File]::Exists($index) -and [IO.File]::GetLastWriteTimeUtc($index) -eq $expected) "$name must match the stock index timestamp."
+    }
+}
 
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) ("Metro2033ReduxVR-installer-test-" + [guid]::NewGuid().ToString('N'))
 $resolvedTemp = [IO.Path]::GetFullPath($testRoot)
@@ -34,6 +50,13 @@ Assert-True ($resolvedTemp.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempP
 try {
     New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
 
+    $missingDrive = [char[]]'ZYXWVUTSRQPONMLKJIHGFED' | Where-Object {
+        -not (Get-PSDrive -Name ([string]$_) -ErrorAction SilentlyContinue)
+    } | Select-Object -First 1
+    Assert-True ([bool]$missingDrive) 'The test requires an unused drive letter.'
+    $removedSteamLibrary = "${missingDrive}:\Removed Steam Library"
+    $removedGogGame = "${missingDrive}:\Removed GOG Library\Metro 2033 Redux"
+
     # Existing config: installation must set exactly the validated renderer
     # combination. Uninstall restores each unchanged value independently while
     # preserving a later user change and unrelated content.
@@ -41,6 +64,7 @@ try {
     $config1 = Join-Path $testRoot 'profiles\existing\user.cfg'
     New-Item -ItemType Directory -Path $game1,(Split-Path -Parent $config1) -Force | Out-Null
     Copy-Item -LiteralPath $MetroExe -Destination (Join-Path $game1 'metro.exe')
+    Add-StockIndex $game1
     $before1 = @(
         # Reproduce the formerly shipped Very High value; installation must
         # repair it to the native Medium enum rather than relabeling it.
@@ -54,6 +78,7 @@ try {
     ) -join "`r`n"
     [IO.File]::WriteAllText($config1, $before1, (New-Object Text.UTF8Encoding($false)))
     & (Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1') -GamePath $game1 -UserConfigPath $config1 -NonInteractive
+    Assert-MenuIndexes $game1
     $installed1 = Read-All $config1
     Assert-Setting $installed1 'r_quality_level' '1' 'Installer did not force Medium quality.'
     Assert-Setting $installed1 'r_dx11_tess' '1' 'Installer did not force Very High tessellation.'
@@ -82,6 +107,7 @@ try {
     $config2 = Join-Path $testRoot 'profiles\missing\user.cfg'
     New-Item -ItemType Directory -Path $game2 -Force | Out-Null
     Copy-Item -LiteralPath $MetroExe -Destination (Join-Path $game2 'metro.exe')
+    Add-StockIndex $game2
     & (Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1') -GamePath $game2 -UserConfigPath $config2 -NonInteractive
     [IO.File]::AppendAllText($config2, "custom_test_value 7`n", (New-Object Text.UTF8Encoding($false)))
     & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -GamePath $game2 -NonInteractive
@@ -131,23 +157,34 @@ try {
         Assert-True (-not (Test-Path -LiteralPath $gogCfg)) 'Rejected GOG install created a config.'
         $global:LASTEXITCODE = 0
         Copy-Item -LiteralPath $GogMetroExe -Destination (Join-Path $gog 'metro.exe') -Force
-        & $install -SteamRoot $disabledSteam -EpicManifestRoot $epicManifests -GogGamePath $gog -LocalAppDataRoot $localAppDataGog -NonInteractive
+        Add-StockIndex $gog
+        & $install -SteamRoot $removedSteamLibrary -EpicManifestRoot $epicManifests -GogGamePath $gog -LocalAppDataRoot $localAppDataGog -NonInteractive
+        Assert-MenuIndexes $gog
         Assert-Setting (Read-All $gogCfg) 'r_quality_level' '1' 'GOG install did not prepare its root config.'
         Assert-Setting (Read-All $steamCfg) 'r_quality_level' '3' 'GOG install modified the Steam profile.'
-        & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -GamePath $gog -NonInteractive
+        & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -SteamRoot $removedSteamLibrary -EpicManifestRoot $epicManifests -GogGamePath $gog -NonInteractive
         Assert-True (-not (Test-Path -LiteralPath $gogCfg)) 'GOG uninstall retained an installer-created config.'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $gog 'Metro2033ReduxVR.install.json'))) 'GOG uninstall retained the install record.'
     }
 
     # A clean Steam profile can be located before user.cfg exists by converting
     # Steam's most-recent 64-bit account ID to Metro's hexadecimal profile ID.
     $steamRoot4 = Join-Path $testRoot 'steam-root'
-    $game4 = Join-Path $steamRoot4 'steamapps\common\Metro 2033 Redux'
+    $steamLibrary4 = Join-Path $testRoot 'moved-steam-library'
+    $game4 = Join-Path $steamLibrary4 'steamapps\common\Metro 2033 Redux'
     $localAppData4 = Join-Path $testRoot 'steam-local-app-data'
     $steamId4 = '76561197991565051'
     $profileId4 = ([Convert]::ToUInt64($steamId4, 10)).ToString('x')
     $config4 = Join-Path $localAppData4 "4A Games\Metro 2033\$profileId4\user.cfg"
-    New-Item -ItemType Directory -Path $game4,(Join-Path $steamRoot4 'config') -Force | Out-Null
+    New-Item -ItemType Directory -Path $game4,(Join-Path $steamRoot4 'config'),(Join-Path $steamRoot4 'steamapps') -Force | Out-Null
     Copy-Item -LiteralPath $MetroExe -Destination (Join-Path $game4 'metro.exe')
+    Add-StockIndex $game4
+    $libraryFile = Join-Path $steamRoot4 'steamapps\libraryfolders.vdf'
+    $libraryContents = @($removedSteamLibrary, $steamLibrary4) | ForEach-Object {
+        '    "path" "{0}"' -f $_.Replace('\', '\\')
+    }
+    [IO.File]::WriteAllLines($libraryFile, [string[]]$libraryContents)
+    $originalLibraryHash = (Get-FileHash -LiteralPath $libraryFile).Hash
     $loginUsers = @"
 "users"
 {
@@ -159,13 +196,17 @@ try {
 }
 "@
     [IO.File]::WriteAllText((Join-Path $steamRoot4 'config\loginusers.vdf'), $loginUsers, (New-Object Text.UTF8Encoding($false)))
-    & (Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1') -SteamRoot $steamRoot4 -EpicManifestRoot $null -GogGamePath $disabledSteam -LocalAppDataRoot $localAppData4 -NonInteractive
+    & (Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1') -SteamRoot $steamRoot4 -EpicManifestRoot $null -GogGamePath $removedGogGame -LocalAppDataRoot $localAppData4 -NonInteractive
+    Assert-MenuIndexes $game4
     Assert-True (Test-Path -LiteralPath $config4 -PathType Leaf) 'Installer did not derive the clean Steam Metro profile path.'
     Assert-Setting (Read-All $config4) 'r_quality_level' '1' 'Installer did not configure the derived Steam profile.'
-    & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -SteamRoot $steamRoot4 -EpicManifestRoot $null -GogGamePath $disabledSteam -NonInteractive
+    Assert-True (Test-Path -LiteralPath (Join-Path $game4 'Metro2033ReduxVR.install.json')) 'Installer did not use the moved Steam library.'
+    & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -SteamRoot $steamRoot4 -EpicManifestRoot $null -GogGamePath $removedGogGame -NonInteractive
     Assert-True (-not (Test-Path -LiteralPath $config4)) 'Uninstaller did not remove the installer-created Steam profile config.'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $game4 'Metro2033ReduxVR.install.json'))) 'Steam uninstall retained the install record.'
+    Assert-True ((Get-FileHash -LiteralPath $libraryFile).Hash -eq $originalLibraryHash) 'Install or uninstall changed Steam library metadata.'
 
-    Write-Output 'Tester installer graphics enforcement, profile discovery, restoration, and Epic rejection tests passed.'
+    Write-Output 'Tester installer graphics enforcement, stale-library discovery, profile restoration, and Epic rejection tests passed.'
 }
 finally {
     if (Test-Path -LiteralPath $resolvedTemp) {

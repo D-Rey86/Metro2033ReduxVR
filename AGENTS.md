@@ -84,7 +84,9 @@ image and the menus inside the game window, preserving proportions with black
 bars where needed. Check gameplay and menus in windowed and fullscreen modes
 at different aspect ratios, and verify that the headset view is unaffected.
 
-Start with [the December 6 pre-release handoff](docs/HANDOFF_PRE_RELEASE_BUGS_2026-12-06.md)
+Start with [the Beta 2 handoff](docs/HANDOFF_BETA_2_2026-12-07.md) for the
+current release, input changes, embedded resources, package verification, and
+rollback. Continue with [the December 6 pre-release handoff](docs/HANDOFF_PRE_RELEASE_BUGS_2026-12-06.md)
 for the local integration, embedded and external assets, installed rollback
 receipt, Firing Range and dev saves, verification, and remaining release work.
 Then read [the November 18 advanced interactions handoff](docs/HANDOFF_ADVANCED_INTERACTIONS_2026-11-18.md)

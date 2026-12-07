@@ -5,6 +5,8 @@
 
 namespace VRTutorials {
 
+constexpr unsigned VisibleMs = 12000;
+
 enum class Tip : unsigned {
     None, Backpack, Grenades, NightVision, MoveBody, Holsters,
     LoosePickup, DistancePickup, Container, SupportGrip, BackpackJournal, FiringRange,
@@ -72,7 +74,7 @@ inline Card Describe(Tip tip, bool leftDominant, bool immersiveWeaponAmmo = true
                 "Bring the mask to your face to put it on."};
     case Tip::PrologueMask:
         return {"Gas mask and filters", "Grip the mask on your backpack and bring it to your face.",
-                "To replace a filter, grip a spare on your backpack and bring it up to the mask.",
+                "Grip a spare filter on your backpack, bring it up to the mask, and twist.",
                 "Check your watch for the new filter time."};
     case Tip::Syringe:
         return {"Use a syringe", "Grip a syringe from your chest.",
@@ -88,11 +90,11 @@ inline Card Describe(Tip tip, bool leftDominant, bool immersiveWeaponAmmo = true
         return {"Flashlight", leftDominant ? "Tap Right Trigger with an empty hand beside your head." :
                                              "Tap Left Trigger with an empty hand beside your head.", nullptr};
     case Tip::Filter:
-        return {"Replace a gas mask filter", "Grip a spare filter on your backpack and bring it up to your mask.",
-                "Check your watch for the new filter time."};
+        return {"Replace a gas mask filter", "Hold Grip on a spare filter on your backpack.",
+                "Bring it to your worn mask and twist. Check the time on your watch."};
     case Tip::Charger:
-        return {"Charge your gear", "Pull out the charger. Grab its pump lever to use one hand.",
-                "Squeeze your dominant Trigger to pump. Tap Grip with the holding hand to stow."};
+        return {"Charge your gear", "Grip the charger on your backpack with your dominant hand.",
+                "Squeeze that hand's Trigger to pump. Release your grips to stow."};
     case Tip::Pump:
         return {"Pump your weapon", "Hold the free-hand Trigger on the pump handle and move it.",
                 "On the Hellbreath, hold the bars and squeeze Grip."};
@@ -189,16 +191,16 @@ inline const char* NativeText(const char* key, std::size_t size, const Controls&
     if (is("$gasmask_hint") || is("$gasmask_fast_hint") || is("hint_ingame_gasmask") || is("hint_ingame_mask"))
         return "Grip the gas mask on your backpack and bring it to your face.";
     if (is("hint_ingame_gasmask_filter") || is("$gas_hint_2"))
-        return "Check remaining filter time on your watch. Bring a fresh filter to the gas mask to replace it.";
+        return "Hold Grip on a fresh filter, bring it to your worn mask, and twist to replace it.";
     if (is("$npc_hint_6") || is("$medkit_hint") || is("$medkit_easy_hint"))
         return "Grip a syringe from your chest. Hold it against your body or other arm and press Trigger to heal.";
     if (is("hint_ingame_equipment"))
         return controls.leftDominant ? "Reach over your right shoulder and hold Grip to bring out your backpack." :
                                        "Reach over your left shoulder and hold Grip to bring out your backpack.";
     if (is("$charger_hint") || is("$charger_hint_2") || is("$charger_hint_2_popup"))
-        return "Pull out the charger. Grip its pump lever with your dominant hand to use it one-handed.";
+        return "Grip the charger on your backpack with your dominant hand.";
     if (is("hint_ingame_charger_popup"))
-        return "Squeeze your dominant Trigger to pump. Tap Grip with the holding hand to stow.";
+        return "Squeeze your dominant Trigger to pump. Release your grips to stow.";
     if (is("$weapon_use_hint") && controls.immersiveItems)
         return Describe(Tip::WeaponAmmo, controls.leftDominant).first;
     if ((is("pheumatics") || is("$pheumatics") || is("$npc_hint_4")) && controls.manualReload)

@@ -1,12 +1,13 @@
-# Metro 2033 Redux VR test package
+# Metro 2033 Redux VR beta guide
 
-This directory is the installer template used in generated test packages. A packaged release also contains a generated `Payload/` directory, `payload-manifest.json`, and license files. Those generated files are deliberately absent from source control.
+Use the beta ZIP for installation. It contains `Install.cmd`, `Uninstall.cmd`,
+the `Payload` folder, `payload-manifest.json`, and license notices.
 
 ## Requirements
 
 - Metro 2033 Redux x64 Legacy 1.0.0.3 from Steam or GOG on Windows 10 or 11
 - SteamVR or a compatible OpenXR runtime configured for your headset
-- a tracked headset and two motion controllers
+- a tracked headset with two motion controllers or an Xbox-compatible gamepad
 
 The installer and launcher require the verified Legacy executable for your store. Next-Gen and the Epic Games Store version are unsupported.
 
@@ -26,16 +27,30 @@ Open **Metro 2033 Redux** in your GOG GALAXY library. In the menu beside
 **metro_2033_redux_legacy** from **Beta channels**. Confirm and wait for the
 download. The launcher's **Open GOG rollback guide** button opens [GOG's channel selection guide](https://docs.gog.com/gc-beta-channels/).
 
-## Install a generated package
+## Install the beta
 
-1. Extract the complete ZIP to a normal folder; do not run it inside the ZIP.
-2. Close Metro 2033 Redux.
-3. Double-click `Install.cmd`.
-4. If the package includes the VR launcher, open **Metro 2033 Redux VR.exe** in the game folder. Choose **SteamVR** or **OpenXR**, set your VR options, and click **Play**. Both runtimes use the same saves for that installation. For packages without the launcher, start SteamVR and launch Metro through your store.
+1. Close Metro. If you already have an installer-managed copy of the mod, remove
+   it with the previous package's `Uninstall.cmd` before upgrading. If you
+   installed by hand, use your previous package's manual removal instructions.
+   For a fresh game installation, launch Legacy once to create its profile,
+   then close it.
+2. Extract the complete beta ZIP with **Extract All** in File Explorer.
+   Open the extracted folder and double-click `Install.cmd`.
+3. Open **Metro 2033 Redux VR.exe** in the game folder. Choose **SteamVR** or
+   **OpenXR**, set your VR options, and click **Play**. For OpenXR, set the
+   active runtime in your headset software before launching. Both choices use
+   the same saves for that store installation. Later launches use the last
+   saved runtime choice. The initial choice is SteamVR.
 
-The installer verifies the payload, backs up every replaced file, records the installation, and applies the renderer combination used to validate the VR mod: Medium quality, Very High tessellation, VSync Off, SSAA Off, and 16x texture filtering. It updates the active profile under `%LOCALAPPDATA%\4A Games\Metro 2033`, not a stale game-folder copy. Steam's most-recent profile can be derived before `user.cfg` exists. The installer does not replace saves or personal VR settings, and it refuses unrecognized or Epic executables.
+If the installer asks for a folder, open **Manage → Browse local files** in
+Steam or **Manage installation → Show folder** in GOG GALAXY. Copy the path of
+the folder containing `metro.exe` from File Explorer and paste it into the
+installer. The installer skips unavailable drives listed by either store.
 
-For OpenXR, set your headset software as the active OpenXR runtime and connect your headset before starting Metro. The launcher displays the active runtime. Launching the game directly uses the last selected mode. The initial mode is SteamVR.
+The installer verifies the payload, backs up the files it replaces, and
+records the installation. It sets Medium quality, Very High tessellation,
+VSync Off, SSAA Off, and 16× texture filtering in the active Metro profile.
+The profile is under `%LOCALAPPDATA%\4A Games\Metro 2033`.
 
 ### Optional Metro OFXR frame generation
 
@@ -55,174 +70,206 @@ release 34 and preserves the 16-bit eye output at higher render scales.
 
 ## Manual installation
 
-1. Install Metro 2033 Redux x64 **Legacy 1.0.0.3** from Steam or GOG as described above and the runtime for your headset. Use the matching mod ZIP for that game version. The ZIP contains the mod's runtime libraries.
-2. Close the game. Open its folder in File Explorer through **Manage → Browse local files** in Steam or **Manage installation → Show folder** in GOG GALAXY. Back up any files that share names and relative paths with files in the ZIP's `Payload` folder. Back up your active `user.cfg` from `%LOCALAPPDATA%\4A Games\Metro 2033` if you intend to change the game's graphics settings.
-3. Extract the ZIP. Copy the **contents** of `Payload` beside `metro.exe` and merge the included folders with their matching folders. Keep any backups outside the game folder.
-4. Use the launcher as described above. For the factory-tested video setup, set **Quality** to Medium, **Tessellation** to Very High, **VSync** to Off, **SSAA** to Off and **Texture Filtering** to 16× in the game's video options.
-5. To reverse the manual install, close Metro, remove the files added from `Payload`, and copy the backed-up originals to their previous paths. If created, `metro2033vr-runtime.ini` can be removed to clear the last runtime choice. Restore your backed-up `user.cfg` if you changed graphics settings and want to revert them.
+1. Download this beta ZIP and prepare Steam or GOG **Legacy 1.0.0.3** and
+   your headset runtime as described above. Close Metro and remove any
+   previous mod installation. For a fresh game installation, run Legacy once
+   to create its profile and close it again.
+2. In File Explorer, open the folder containing `metro.exe` through
+   **Manage → Browse local files** in Steam or **Manage installation → Show
+   folder** in GOG GALAXY. Extract the beta ZIP. Back up any game-folder files
+   that match the names and relative paths in `Payload` to a separate folder.
+3. Back up your active `user.cfg` before changing video settings. Enter
+   `%LOCALAPPDATA%\4A Games\Metro 2033` in File Explorer. GOG uses `user.cfg`
+   in that folder. Steam uses `user.cfg` in the subfolder for your Steam account.
+4. Copy the **contents** of `Payload` into the folder beside `metro.exe`,
+   keeping every included subfolder and its files together. Open
+   **Metro 2033 Redux VR.exe** there and click **Play** for the first launch.
+   The launcher prepares the VR Menu and Firing Range for your copy of Legacy.
+   In Metro's
+   video options, use **Medium** quality, **Very High** tessellation,
+   **VSync Off**, **SSAA Off**, and **16×** texture filtering for the tested baseline.
+5. To undo a manual install, close Metro. Use the extracted `Payload` as
+   the file list. Remove the files the mod added and restore your backed-up
+   originals to their previous paths. Restore your backed-up `user.cfg` if
+   you want to revert your video settings. To clear the mod's saved options,
+   remove `metro2033vr-runtime.ini` and `vr_menu_settings.txt` beside `metro.exe`
+   if the mod created them for this installation.
 
 For manual OFXR setup, copy the included `MetroOFXR` folder from `Payload`
 beside `metro.exe` with the rest of the package. To set the choice with a text
 editor, add `EnableMetroOFXR=1` under `[Metro2033ReduxVR]` in
 `metro2033vr-runtime.ini` and set `Runtime=OpenXR` in the same section.
 Use `EnableMetroOFXR=0` to disable the bundled layer. The matching layer and
-source are included in the same mod ZIP.
+source are included in the same mod ZIP when OFXR is offered.
 
-## VR Controls
+## VR controls
 
-For an Xbox-compatible gamepad, select **Gamepad head aim** in the launcher.
-You can also set it under **VR Menu > Controls** and restart Metro. Look to
-aim, use the right stick to turn horizontally, and use Metro's gamepad layout
-for movement, aiming down sights, reloading, and interactions. Hold both stick
-clicks to open the VR menu. Use LB and RB to change tabs, A to apply, and B to
-close it. **Controls > Recenter View** sets a new headset reference.
+Open **Options → VR Menu** from the title screen or pause menu. Open it from
+pause to use the in-game placement and preview controls. Restart Metro to
+apply settings marked **Requires Restart**.
+
+With motion controllers, the dominant hand aims and fires. The support hand
+is your other hand. To switch sides, choose the dominant hand in the launcher,
+or change **Controls → Left Dominant** and restart. **Swap Sticks** changes
+which stick moves and which turns. Use **Seated Mode** for a seated setup.
+
+Set **Smooth Turn Sensitivity** under **Controls**. It ranges from 10% to
+200% and defaults to 50%.
+**Snap Angle** sets the size of each snap turn.
+
+For an Xbox-compatible gamepad, select **Gamepad head aim** in the launcher,
+or enable **Controls → Gamepad Mode** and restart Metro. Look to aim, use the
+right stick to turn, and use Metro's gamepad controls for movement, aiming down
+sights, reloads, and interactions. Use **Controls → Recenter** to set a new
+headset reference.
 
 ### Motion controllers
 
-- Open the VR menu by holding both L3 and R3.
-- Squeeze either grip with an empty hand to use a door, pick up an item, or
-  perform another action shown by Metro's interaction prompt. Physical grabs
-  and equipment gestures take priority for that hand.
-- **VR Menu > Controls > World Items** defaults to **Immersive**. Grip
-  a medkit, filter, gas mask, loose ammo, bolt, grenade, throwing knife,
-  diary page, or safe key and release it in front of your torso to collect it.
-  Release away from your body to set the item down. A collected safe key
-  lets you open its matching safe with Grip. Metro checks whether a gas mask
-  is an upgrade before swapping it. If the physical grab does not take,
-  aim at the supply and briefly squeeze and release Grip with an empty hand.
-- Choose **Click Grip** to collect supplies with an empty-hand squeeze.
-  **Both** lets you reach and grip to carry an item or look at it and squeeze
-  Grip with your empty hand away from the item to collect it.
-- In **Immersive** or **Both**, reach toward a dead human's belt to reveal
-  a loot pouch. Grip it and release it in front of your torso to collect what
-  Metro can transfer. Release away from your torso to leave the loot on the
-  body. Dropped guns can be picked up separately.
-- With **Immersive Pickups** enabled, grip a limb or the torso of a human
-  ragdoll to drag the body. Use both empty hands on separate parts of the
-  body to steady it while lifting, and release the grips to let it fall.
-  Reachable world pickups and ragdolls take priority over worn equipment.
-- Use B or tap a controller's dedicated application-menu button to crouch
-  lower for floor pickups.
-- With **Immersive Pickups** enabled, bring a held world firearm back beside
-  either shoulder and release Grip to swap it with the gun you have drawn.
-  With your weapons holstered, this replaces the last gun you drew. The
-  previous gun drops nearby and can be picked up again. With a gun drawn,
-  you can also hold the new gun in your free hand and click the dominant Grip
-  to swap it in.
-- In **VR Menu > Controls > Weapon Ammo**, **Immersive** is the default.
-  Grip a dropped gun to pick it up and collect its loaded ammo, including
-  chambered rounds, up to your reserve capacity. You can set the gun down
-  or deliberately swap it into your loadout.
-- **Click Grip** lets you aim at a dropped gun and squeeze Grip with an empty hand
-  to take the ammo. Reaching out and gripping the gun carries it. **Both**
-  enables ammo collection by aiming or physically grabbing the gun. All three
-  modes use the shoulder gesture to swap guns. Ammo that exceeds your
-  reserve capacity stays in the gun.
-- Each **Immersive** setting hides its own contextual pickup prompts.
-- Hold the right controller's dedicated menu button to recenter the VR view,
-  controller reference, and IK shoulders when the runtime exposes that input.
-  Metro also follows recenter events from the VR runtime. B goes back in menus.
-- Hold the support-hand trigger and press L3 to open the journal or R3 to open the pause menu.
-- Holding up on the right thumbstick brings out the lighter.
-- Holding down on the right thumbstick uses a med kit.
+- Tap **Grip** with an empty hand to use an interaction prompt. Physical
+  grabs and equipment gestures get first use of the input.
+- Hold the support-hand **Trigger** and click the weapon-hand thumbstick to
+  pause. Use the weapon hand's secondary face button to go back in menus.
+- With Touch controllers, use the physical right **A** to jump and **B** to
+  toggle crouch with either dominant hand. In left-dominant gameplay, **X**
+  handles face-button reload actions and **Y** cycles weapons. You can also
+  crouch physically.
+- Under **Controls → Jump / Crouch**, select **Right Stick Up / Down** to
+  use up to jump and down to toggle crouch with the standard stick layout.
+  With **Swap Sticks** enabled, jump and crouch follow the turning stick to
+  the left controller.
+  Hold the support-hand Trigger for the existing equipment commands.
+- Hold the physical right controller's dedicated **Menu** input to recenter
+  when the runtime exposes it. The headset runtime's recenter function and
+  **Controls → Recenter** are also available.
 
-## Physical equipment and arms
+### Pickups and world interactions
 
-- VR hand and weapon collision passes through dead human bodies.
-- Right grip beside the right side of your head/shoulder holsters or draws the gun;
-  a short vibration indicates the eligible region.
-- With three long guns, the third weapon slot starts on the backpack. Hold the
-  pack in your support hand, bring your weapon hand to the stored gun's grip,
-  and click grip to trade the two guns. The gun you draw takes the other gun's
-  shoulder mount. An empty weapon hand draws without changing mounts. Left-handed
-  mode mirrors these controls.
-- Grip a stored grenade or knife with an available hand and keep grip held to carry.
-  Prepare a grenade with that hand's trigger or touch its wick to the lighter flame.
-  Look at the target, make a throwing motion and release grip. Metro supplies the
-  head-directed arc and strength; these throws do not use custom arm-speed ballistics.
-- The regular melee knife is separate from throwing knives. Grip it with a free
-  hand, swing/stab physically, and release to stow. Holster before using the right hand.
-- Body > Equipment Placement supports either controller and the PLACE ON choices
-  Keep Current Mount, Body, Left Arm and Right Arm. Close the menu, grip to pick up,
-  move/rotate, then press the same grip again to save. Arm mounts require IK arms.
-- Body > IK Arms is enabled by default. The shoulder-height trim remains available;
-  the temporary shoulder-drag calibration has been retired. Advanced hand and common
-  gun calibration remain available, and gun adjustments apply across the arsenal.
-- Charger/lighter operations retain their native hand roles. Placement with either
-  controller does not change an item's native operating hand.
+Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
+**Immersive** (default) and **Quick Grip**.
 
-## Controller haptics
+- **World items.** With Immersive selected, hold **Grip** on a loose supply,
+  bring it to your chest, and release to collect it. Release it away from your
+  body to set it down. To pick up at a distance, look or point at a supply
+  until the prompt appears, then tap **Grip** with an empty hand. **Quick
+  Grip** uses the aimed tap for supplies.
+- **Dropped weapons.** Look at a dropped gun and tap **Grip** with an empty
+  hand to collect ammo up to your reserve capacity. With Immersive ammo
+  pickup, you can also collect ammo by physically grabbing the gun. With
+  **Immersive Pickups** enabled, hold the dropped gun beside either shoulder
+  and release **Grip** to swap it for the equipped gun or the last-drawn gun
+  if you are holstered.
+- **Bodies.** Look at a body and tap **Grip** with an empty hand to take
+  available ammo. With **Immersive Pickups** enabled, hold **Grip** on the
+  torso or a limb to drag a body. Grip with both hands to steady a lift.
+- **Containers.** Hold **Grip** on the edge of a supported lid or door and
+  move your hand to open or close it. For a locked safe, collect its key
+  and use the safe's **Grip** prompt.
 
-- Recoil follows the weapon hand and varies by gun. A hand bracing the gun
-  also feels a smaller pulse.
-- Nearby grenade blasts send a pulse to both controllers that fades with
-  distance. The game’s built-in rumble still carries its scripted effects.
-- Taking damage gives both controllers a short jolt that gets stronger with
-  the severity of the hit. The included OpenXR bridge sends variable intensity
-  to the controllers.
-- Physical grabs, successful inventory transfers, and shoulder swaps give
-  distinct ticks in the hand that performed the action. A dry trigger gives a
-  small click. A firm collision gives one tap, and sliding contact stays quiet.
-- Hard landings and sharp increases in Metro's authored two-motor vibration
-  give a brief jolt in both hands.
-- A successful gas-mask filter twist or syringe injection gives a brief cue
-  in the hand that performed it. The pumping hand gets a light tick whenever
-  a charger or weapon pump stroke adds charge or pressure.
+### VR gestures and equipment
+
+| Action | Gesture |
+| --- | --- |
+| Backpack and journal | Reach over your support-side shoulder with an empty hand, hold **Grip**, and pull the backpack forward. Read the objective on the pack or take the journal with a free hand. |
+| Gas mask | Hold **Grip** on the mask on your backpack and bring it to your face. To remove a worn mask, grip it at your face and pull it away. Wipe across the worn mask with an empty hand to clear it. |
+| New filter | Hold **Grip** on a spare filter on the backpack. Bring it up to the worn mask and twist your wrist while holding Grip. Check the watch for the new filter time. |
+| Charger | Grip the charger on the backpack with your dominant hand to take the pump grip. Squeeze that hand's **Trigger** to pump. To transfer it, grip the fixed carrying loop with the support hand before releasing the pump grip. To pump again, grip the levers with the dominant hand. Release both grips to stow it. |
+| Syringe | Grip a syringe from your chest. Touch it to your body or other arm and press that hand's **Trigger**. |
+| Flashlight | Tap **Trigger** with an empty hand beside your temple. |
+| Night vision | Once you have the goggles, hold the support-hand **Trigger** in front of your face. Pull down to put them on or up to remove them. |
+| Lighter | Grip the equipped lighter with a free hand to take it out. |
+| Draw or holster | Tap **Grip** with the weapon hand over either shoulder. Reach to your dominant-side hip for a revolver holstered there. |
+| Aim and scope zoom | Raise the gun and line up the sights. For a supported 2× or 4× optic, align the scope with your aiming eye to zoom. **Controls → Force Scope ADS** controls whether zoom also uses Metro's aim-down-sights pose. |
+| Brace a long gun | Place your free hand under the front of the gun and hold **Grip** to steady it. |
+
+- With three long guns and the backpack weapon present, hold the pack in your
+  support hand and click **Grip** at the stored weapon's grip with your weapon
+  hand. With a gun drawn, this swaps the two guns. An empty weapon hand can
+  draw the stored gun.
+- To move a grenade between the pack and a body slot, hold the pack out, grip
+  the grenade with your free hand, and release it at the destination slot.
+  To throw a stored grenade or knife, hold **Grip** to carry it, look toward
+  the target, and release Grip during the throw. Ignite a grenade with the
+  holding hand's **Trigger** or by touching its wick to the lighter flame.
+- Grip the regular melee knife with a free hand, swing or stab, and release
+  Grip to stow it. Tap the weapon-hand **Trigger** to flip its grip when held
+  in that hand.
+- To move worn gear, choose a destination with **Body → Item Placement** and
+  enable **Move Body Items**. Return to gameplay, grip the item with either
+  hand, move or rotate it into place, then click the same grip again to save.
+  Arm mounts use **IK Arms**, enabled by default. Use **Resize Body Grab
+  Areas** to adjust reach and **Advanced** to preview and save weapon or
+  support-hand fit.
+
+### Controller and vest haptics
+
+Controller vibrations provide feedback for recoil, nearby blasts, damage,
+landings, contact, grabs, and successful reload or equipment actions. Recoil
+is strongest in the weapon hand.
+
+For an optional bHaptics TactSuit, pair your vest and keep bHaptics Player
+running. In **Controls**, enable **bHaptics Vest** and adjust **Vest Strength**.
+The vest is off by default.
 
 ## Manual reloading
 
-Manual reloading defaults on. The VR menu's **Reload** tab also offers
-**Reload Help**. Press R3 to start help and follow the highlighted steps.
-Press X for a button reload even while **Manual Reloading** is enabled.
-In left-handed mode, use the primary face button on the right controller.
-To enable automatic reloads when the gun is empty, turn off **Manual Reloading**
-and restart Metro.
+**Manual Reload** is on by default. Enable **Reload Help** under **Reload** to
+see the next physical step when a reload action is available. You can still
+press **X** for a button reload, or use the primary face button on the right
+controller in left-dominant mode. For automatic reload on empty, switch off
+**Manual Reload** and restart Metro.
 
-- Pull the magazine free or use R3 where the gun permits. With your free
-  hand, reach over the shoulder on that side and squeeze Grip for a fresh
-  magazine or round. Use the left shoulder in right-handed mode and the
-  right shoulder in left-handed mode.
-- For Bastard, Kalash, Kalash 2012 and VSV, hold the free hand's trigger
-  as you grip over that shoulder to select military-grade ammo. A short
-  haptic tick and brass cartridges identify it. Grip alone selects regular ammo.
-- R3 toggles the Revolver cylinder and Duplet barrels. The Revolver also
-  closes with a quick arm flick toward the weapon-hand side and stop.
-- Hold the support-hand trigger over the pump on the Tikhar, Helsing, or
-  Flamethrower and move the handle through a stroke. Grip still holds the
-  foregrip. On the Hellbreath, rest your support hand on the charging bars
-  and hold its trigger to grab them. Press and release Grip on that same
-  hand for each charge. Release the trigger to let go.
+- Pull the magazine free or click the weapon-hand thumbstick where the gun
+  supports it. For a fresh magazine or round, hold **Grip** over your free
+  hand's shoulder.
+- On the Bastard, Kalash, Kalash 2012, and VSV, hold the free hand's **Trigger**
+  as you grip over that shoulder to select military-grade ammo.
+- Click the weapon-hand thumbstick to open or close the Revolver cylinder or
+  Duplet barrels. The Revolver and Duplet also support flick closing. Insert
+  each shell separately in the quad-barrel Duplet.
+- On the Tikhar, Helsing, or Flamethrower, hold the support-hand **Trigger**
+  at the pump handle and move it through a stroke. On the Hellbreath, hold
+  the support-hand **Trigger** at the charging bars and press and release that
+  hand's **Grip** for each charge.
 
-See the source repository's November 6 manual reload handoff for the weapon
-mechanisms, verified game version, coverage, and recovery.
+## Firing Range
 
-## VR Gestures
-
-> [!WARNING]
-> These gestures may not work reliably because they were not fully polished.
-
-- Tap Trigger with an empty support hand beside your temple to toggle the
-  flashlight. To toggle night vision, hold Trigger in front of your face and
-  pull that hand down as if lowering the goggles.
-- For a distant world pickup, look at the item or point an empty hand at it until the pickup prompt appears, then tap Grip with an empty hand.
-- Bring out the gas mask by moving the left controller to the left side of your waist and holding the left grip, then bring the controller to your face while continuing to hold the grip.
-- Replace the filter by moving the left controller to your chest and pressing the left grip, then bring the controller to your mouth while holding the grip and make a twisting motion. This should reset the filter time.
-- Bring out the charger by moving the left controller to your waist and pressing the left grip. While holding the grip, pull the controller away from you.
-- Reduce recoil by bringing the gun up to your eye.
-- Use the 2x and 4x scopes by bringing the gun up to your eye.
-
-If controller actions do not match, select Controller Preset 3 in Metro's controller options and restart the game.
+With motion controllers active, choose **Chapters → Firing Range** from the
+title screen. Tap **Grip** with an empty hand at **Loadout** on the bench.
+Choose a weapon, compatible attachments, and ammo actions. **Refill Reserve**
+and **Empty Weapon** are useful for practicing reloads. To return to the title
+screen, open **Options → VR Menu → Reload** and select the **Firing Range**
+row marked **Exit**. Practice leaves your campaign progress in place.
 
 ## Uninstall
 
-Close Metro and double-click `Uninstall.cmd` from the same extracted package. The uninstaller removes files that still match the installed release and restores each prior Metro graphics setting. If a setting or installed file was changed afterward, the uninstaller leaves that newer value in place and reports it.
+Close Metro and double-click `Uninstall.cmd` from the same extracted package.
+The uninstaller removes unchanged mod files, restores backed-up originals and
+reverts graphics settings it applied. It reports files or settings it kept
+because they changed after installation. It shows where the backup was
+retained. For a manual install, follow the rollback steps above.
 
 ## Reporting
 
-Include `vr_compatibility_log.txt` from the game folder and the steps that reproduced the issue. The log records the VR provider, headset model reported by that provider, controller assignments, GPU and driver details, render sizes and formats, and graphics errors. Metro keeps one previous log in `vr_compatibility_previous.txt`. Include both when a problem involves restarting Metro, such as entering Firing Range from Chapters.
+Use **Report Issues** in the launcher. Include the beta version, storefront,
+headset, controllers, connection method, GPU and driver, runtime, refresh
+rate, render mode and resolution scale, and the checkpoint and steps to
+reproduce the issue. Attach `vr_compatibility_log.txt` from the game folder.
+If the issue spans two launches, include `vr_compatibility_previous.txt` too.
 
-For more detail, choose a mode under **Diagnostics** in the VR launcher before starting Metro. **Headset and GPU compatibility** captures startup. For **Frame pacing** or **Input and tracking**, reproduce the issue, choose **Options → VR Menu → Controls → Capture Now**, and resume for five seconds. Use **Open Diagnostics Folder** to review the reports. **Report Issues** in the top-right corner of the launcher opens the reporting form.
+For a more detailed report, choose **Diagnostics** before starting each run.
 
-For frame pacing issues, put empty `vr_perf.txt` and `vr_perf_lite.txt` files beside `d3d11.dll` before launching. Reproduce the issue briefly, then remove both files. The reports are under `vr_perf`. For visual issues, include a short headset capture if available. Review `d3d11_log.txt`, OpenComposite logs, and crash dumps for private information before sharing them.
+| Issue | Diagnostic mode | File |
+| --- | --- | --- |
+| Launch, headset, or GPU | **Headset and GPU compatibility** | `compatibility-detail.txt` |
+| Chugging or dropped frames | **Frame pacing** | `frame-pacing.csv` |
+| Controls or tracking | **Input and tracking** | `input-tracking.csv` |
 
-See `TESTING-NOTES.md` for the regression checklist.
+For frame pacing, pause and choose **Options → VR Menu → Controls →
+Capture Now**, then resume for five seconds. For input and tracking, choose
+**Controls → Start Capture**, resume and reproduce the issue, then return to
+**Controls → Stop Capture**. Wait for **Saved** before sending the CSV.
+An attempt marked **No gameplay captured** produces no new CSV.
+Use **Open Diagnostics Folder** in the launcher to find the report. Save a
+copy of the report and compatibility log before the next run if you are
+comparing settings or runtimes. A short headset clip helps with visual issues.
+Review logs and captures for private information before sharing them.

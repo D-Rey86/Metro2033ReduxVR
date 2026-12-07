@@ -82,7 +82,20 @@ $requiredFiles = @(
 )
 
 if ($IncludeVRLauncher) {
-    $requiredFiles += @('Metro 2033 Redux VR.exe', 'metrovr_steamvr.dll', 'metrovr_openxr.dll')
+    $requiredFiles += @(
+        'Metro 2033 Redux VR.exe',
+        'metrovr_steamvr.dll',
+        'metrovr_openxr.dll',
+        'vulkan-1.dll',
+        'MetroVRPracticeProfile.dll',
+        'optsvr.vfx',
+        'content_vr_options.vfs0',
+        'range.vfx',
+        'content_vr_range.vfs0',
+        'content_vr_market_arsenal.vfx',
+        'content_vr_market_arsenal.vfs0',
+        'metrovr-firing-range.dds'
+    )
     $launcher = Join-Path $runtimeRoot 'Metro 2033 Redux VR.exe'
     if (Test-Path -LiteralPath $launcher -PathType Leaf) {
         $binary = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($launcher))
@@ -93,6 +106,10 @@ if ($IncludeVRLauncher) {
     $bridgeSource = Join-Path $runtimeRoot 'OpenComposite-source.zip'
     if (-not (Test-Path -LiteralPath $bridgeSource -PathType Leaf)) {
         throw 'The VR launcher package requires OpenComposite-source.zip for its bundled bridge.'
+    }
+    $vulkanLicense = Join-Path $runtimeRoot 'Vulkan-Loader-LICENSE.txt'
+    if (-not (Test-Path -LiteralPath $vulkanLicense -PathType Leaf)) {
+        throw 'The VR launcher package requires the Vulkan loader license.'
     }
 }
 
@@ -186,9 +203,14 @@ Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LICENSE') -Destination (Join-
 Copy-Item -LiteralPath (Join-Path $repositoryRoot 'ThirdParty\openvr\LICENSE') -Destination (Join-Path $licenseRoot 'OpenVR-LICENSE.txt')
 if ($IncludeVRLauncher) {
     Copy-Item -LiteralPath $bridgeSource -Destination (Join-Path $outputRoot 'OpenComposite-source.zip')
+    Copy-Item -LiteralPath $vulkanLicense -Destination $licenseRoot
 }
 if ($IncludeMetroOFXR) {
     Copy-Item -LiteralPath $ofxrSource -Destination (Join-Path $outputRoot 'OFXR-Bridge-source.zip')
+}
+$modSource = Join-Path $runtimeRoot 'Metro2033ReduxVR-source.zip'
+if (Test-Path -LiteralPath $modSource -PathType Leaf) {
+    Copy-Item -LiteralPath $modSource -Destination $outputRoot
 }
 
 Write-Host "Created verified package directory: $outputRoot"

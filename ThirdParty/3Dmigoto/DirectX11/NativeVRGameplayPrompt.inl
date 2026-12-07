@@ -338,6 +338,8 @@ static int __fastcall ResolveVRGameplayPrompt(const wchar_t** text, const wchar_
     VRGameplayPrompt::Controls controls;
     controls.leftDominant = VRMenu::LeftHandedActive();
     controls.swapSticks = settings.swapAnalogSticks;
+    controls.rightGameplayFaces = controls.leftDominant && RightApplicationMenuIsFaceButton(sMenuRightDevice);
+    controls.stickJumpCrouch = settings.stickJumpCrouch;
     controls.support = sPromptControllerStyles[0].load(std::memory_order_relaxed);
     controls.weapon = sPromptControllerStyles[1].load(std::memory_order_relaxed);
     if (VRGameplayPrompt::Token(token, size, "xpad_left_thumb")) {
