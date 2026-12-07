@@ -20,9 +20,19 @@ try {
     $epicRoot = Join-Path $testRoot 'EpicManifests'
     $epicGame = Join-Path $testRoot 'EpicGames\Metro2033Redux'
     $gogGame = Join-Path $testRoot 'GOG\Metro 2033 Redux'
+    $missingDrive = [char[]]'ZYXWVUTSRQPONMLKJIHGFED' | Where-Object {
+        -not (Get-PSDrive -Name ([string]$_) -ErrorAction SilentlyContinue)
+    } | Select-Object -First 1
+    Assert-True ([bool]$missingDrive) 'The test requires an unused drive letter.'
+    $missingLibrary = "${missingDrive}:\Removed Steam Library"
+    $missingGogGame = "${missingDrive}:\Removed GOG Library\Metro 2033 Redux"
     New-Item -ItemType Directory -Path (Join-Path $steamRoot 'steamapps'),$steamGame,$epicRoot,$epicGame,$gogGame -Force | Out-Null
     [IO.File]::WriteAllBytes((Join-Path $steamGame 'metro.exe'), [byte[]](1,2,3))
-    [IO.File]::WriteAllText((Join-Path $steamRoot 'steamapps\libraryfolders.vdf'), "`"path`" `"$($steamLibrary -replace '\\','\\')`"`r`n")
+    $libraryFile = Join-Path $steamRoot 'steamapps\libraryfolders.vdf'
+    $libraryContents = @($missingLibrary, $steamLibrary) | ForEach-Object {
+        '    "path" "{0}"' -f $_.Replace('\', '\\')
+    }
+    [IO.File]::WriteAllLines($libraryFile, [string[]]$libraryContents)
     [IO.File]::WriteAllBytes((Join-Path $epicGame 'metro.exe'), [byte[]](4,5,6))
     [IO.File]::WriteAllBytes((Join-Path $gogGame 'metro.exe'), [byte[]](7,8,9))
     [IO.File]::WriteAllText((Join-Path $gogGame 'goggame-1436434037.info'), '{"gameId":"1436434037"}')
@@ -33,11 +43,18 @@ try {
         LaunchExecutable = 'metro.exe'
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $epicRoot 'metro.item') -Encoding UTF8
 
-    $found = @(Get-MetroGameCandidates -SteamRoot $steamRoot -EpicManifestRoot $epicRoot -GogPaths @($gogGame,$gogGame))
+    $found = @(Get-MetroGameCandidates -SteamRoot $steamRoot -EpicManifestRoot $epicRoot -GogPaths @($missingGogGame,$gogGame,$gogGame))
     Assert-True ($found.Count -eq 3) 'Expected one candidate from each store.'
     Assert-True (($found | Where-Object Store -eq 'Steam').Path -eq [IO.Path]::GetFullPath($steamGame)) 'Steam library discovery failed.'
     Assert-True (($found | Where-Object Store -eq 'Epic Games Store').Path -eq [IO.Path]::GetFullPath($epicGame)) 'Epic manifest discovery failed.'
     Assert-True (($found | Where-Object Store -eq 'GOG').Path -eq [IO.Path]::GetFullPath($gogGame)) 'GOG title discovery failed.'
+    Assert-True ((Get-Content -LiteralPath $libraryFile -Raw).Contains($missingLibrary.Replace('\', '\\'))) 'Discovery modified Steam library metadata.'
+
+    $gogOnly = @(Get-MetroGameCandidates -SteamRoot $missingLibrary -EpicManifestRoot $null -GogPaths @($missingGogGame,$gogGame))
+    Assert-True ($gogOnly.Count -eq 1 -and $gogOnly[0].Store -eq 'GOG') 'A missing Steam root prevented GOG discovery.'
+
+    $none = @(Get-MetroGameCandidates -SteamRoot $missingLibrary -EpicManifestRoot $null -GogPaths @($missingGogGame))
+    Assert-True ($none.Count -eq 0) 'Unavailable drives must leave discovery empty so the installer can ask for a folder.'
 
     [ordered]@{
         DisplayName = 'Not Metro'

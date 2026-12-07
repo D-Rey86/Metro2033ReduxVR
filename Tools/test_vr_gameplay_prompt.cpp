@@ -102,7 +102,11 @@ int main() {
     assert(std::strstr(prologueMask.first, "backpack"));
     assert(std::strstr(prologueMask.first, "face"));
     assert(std::strstr(prologueMask.second, "spare"));
+    assert(std::strstr(prologueMask.second, "twist"));
     assert(std::strstr(prologueMask.third, "watch"));
+    assert(std::strstr(VRTutorials::Describe(Tip::Filter, false).second, "twist"));
+    assert(std::strstr(VRTutorials::Describe(Tip::Charger, false).first, "backpack"));
+    assert(std::strstr(VRTutorials::Describe(Tip::Charger, false).second, "Release your grips"));
     assert(card("hint_ingame_stealth") == Tip::Stealth);
     assert(card("$turret_control_hint") == Tip::None);
     assert(card("$dialog_hint_1") == Tip::None);

@@ -35,8 +35,13 @@ if ($PSBoundParameters.ContainsKey('GogGamePath')) {
 
 function Find-MetroInstallation {
     $candidates = @(Get-MetroGameCandidates @discovery)
+    $available = New-Object System.Collections.Generic.List[object]
     $supported = @(foreach ($candidate in $candidates) {
-        $hash = (Get-FileHash -LiteralPath (Join-Path $candidate.Path 'metro.exe') -Algorithm SHA256).Hash.ToUpperInvariant()
+        try {
+            $hash = (Get-FileHash -LiteralPath ([IO.Path]::Combine($candidate.Path, 'metro.exe')) -Algorithm SHA256).Hash
+        }
+        catch { continue }
+        $available.Add($candidate)
         if (($candidate.Store -eq 'Steam' -and $hash -eq $expectedExeSha256) -or
             ($candidate.Store -eq 'GOG' -and $hash -eq $gogExeSha256)) { $candidate }
     })
@@ -52,16 +57,13 @@ function Find-MetroInstallation {
             $index -lt 1 -or $index -gt $supported.Count) { throw 'A valid installation was not selected.' }
         return $supported[$index - 1]
     }
-    if ($candidates.Count -gt 0) { return $candidates[0] }
+    if ($available.Count -gt 0) { return $available[0] }
     return $null
 }
 
 function Get-MostRecentSteamProfileId {
-    if (-not $SteamRoot) { return $null }
-    $loginUsersPath = Join-Path $SteamRoot 'config\loginusers.vdf'
-    if (-not (Test-Path -LiteralPath $loginUsersPath -PathType Leaf)) { return $null }
-
-    $text = Get-Content -LiteralPath $loginUsersPath -Raw
+    $text = Read-SteamVdf $SteamRoot 'config\loginusers.vdf'
+    if (-not $text) { return $null }
     $accounts = @([regex]::Matches(
         $text,
         '(?ms)^\s*"(?<id>[0-9]{17})"\s*\{(?<body>.*?)^\s*\}'))
@@ -195,7 +197,7 @@ function Set-MetroGraphicsSettings([string]$path, [object[]]$settings) {
 }
 
 try {
-    if (Get-Process -Name metro -ErrorAction SilentlyContinue) {
+    if (Test-MetroProcessRunning) {
         Stop-WithMessage 'Metro 2033 Redux is running. Close the game, then run the installer again.'
     }
 
@@ -208,6 +210,7 @@ try {
         }
     }
     if (-not $GamePath -and -not $NonInteractive) {
+        Write-Host 'In Steam, use Manage > Browse local files. In GOG GALAXY, use Manage installation > Show folder.'
         $GamePath = Read-Host 'Metro was not found automatically. Enter the folder containing metro.exe'
     }
     if (-not $GamePath) {
@@ -227,8 +230,8 @@ try {
     if ($detectedStore -eq 'Epic Games Store') {
         Stop-WithMessage 'The Epic Games Store version is unsupported. Install Legacy Metro 2033 Redux from Steam or GOG.'
     }
-    $metroExe = Join-Path $GamePath 'metro.exe'
-    if (-not (Test-Path -LiteralPath $metroExe -PathType Leaf)) {
+    $metroExe = [IO.Path]::Combine($GamePath, 'metro.exe')
+    if (-not [IO.File]::Exists($metroExe)) {
         Stop-WithMessage "metro.exe was not found in: $GamePath"
     }
     $existingRecord = Join-Path $GamePath 'Metro2033ReduxVR.install.json'
@@ -250,6 +253,16 @@ try {
         Stop-WithMessage 'payload-manifest.json is missing. Re-extract the complete tester package.'
     }
     $payloadManifest = Get-Content -LiteralPath $payloadManifestPath -Raw | ConvertFrom-Json
+    $menuIndexes = @('optsvr.vfx', 'range.vfx')
+    $stockIndexTime = $null
+    if (@($payloadManifest.files | Where-Object { $_.path -in $menuIndexes }).Count) {
+        $stockIndex = Join-Path $GamePath 'content.vfx'
+        $stockIndexHash = '5E8E8028EB2E5026F6659320E35093BD997A7DE37C29AFACA7DB200A86C9A991'
+        if (-not [IO.File]::Exists($stockIndex) -or (Get-FileHash -LiteralPath $stockIndex).Hash -ne $stockIndexHash) {
+            Stop-WithMessage 'Legacy content.vfx is missing or different. Verify the Legacy game files in Steam or GOG GALAXY and try again.'
+        }
+        $stockIndexTime = [IO.File]::GetLastWriteTimeUtc($stockIndex)
+    }
 
     foreach ($file in $payloadManifest.files) {
         $source = Join-Path $payloadRoot $file.path
@@ -300,6 +313,12 @@ try {
             existedBefore = $existed
         })
         Copy-Item -LiteralPath $source -Destination $target -Force
+        if ($relative -in $menuIndexes) {
+            [IO.File]::SetLastWriteTimeUtc($target, $stockIndexTime)
+            if ([IO.File]::GetLastWriteTimeUtc($target) -ne $stockIndexTime) {
+                throw "Could not match the Legacy index timestamp for $relative. Install Metro and the mod on an NTFS drive."
+            }
+        }
         $installedHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToUpperInvariant()
         if ($installedHash -ne $file.sha256.ToUpperInvariant()) {
             throw "Installed-file verification failed for $relative"
@@ -353,7 +372,11 @@ try {
     } else {
         Write-Host 'Start SteamVR first, then launch Metro 2033 Redux normally through your game launcher.'
     }
-    Write-Host 'Hold both stick clicks for about one second to open the VR menu.'
+    if ($payloadManifest.files.path -contains 'optsvr.vfx') {
+        Write-Host 'Open Options > VR Menu from the title screen or pause menu.'
+    } else {
+        Write-Host 'This package uses the legacy VR overlay. Hold both stick clicks for one second to open it.'
+    }
     if (-not $NonInteractive) {
         Write-Host ''
         Read-Host 'Press Enter to close' | Out-Null

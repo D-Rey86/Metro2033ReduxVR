@@ -7,7 +7,7 @@
 - a Windows 10 or 11 SDK
 - PowerShell 5.1 or newer for the installer tooling
 - Python 3 for release audits, packaging and source tests
-- SteamVR for runtime testing
+- SteamVR and a compatible OpenXR runtime for release testing
 - a legally owned Windows x64 copy of Metro 2033 Redux
 
 The required OpenVR import library/runtime and OpenXR headers are vendored under `ThirdParty/` with their licenses. No game files are included.
@@ -52,13 +52,12 @@ Run the self-contained native and static tests with:
 
 ## Local build storage
 
-The [November 10 closeout](docs/HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md) identifies
-the current installed DLL/PDB, its source/evidence receipts and recovery pair.
-All 48 reload resources, including the measured mounted-turret pose, are embedded
-and audited. Accepted fitting defaults need no temporary calibration sidecars.
-The release includes the Grip label for the interaction prompt. The broader
-VR gameplay prompt prototype requires `/p:MetroVRGameplayPrompts=true`
-and still needs its own gameplay verification.
+The [December 6 handoff](docs/HANDOFF_PRE_RELEASE_BUGS_2026-12-06.md) identifies
+the pre-release build, source and verification receipts, and recovery pair.
+The build embeds and audits 52 resources from
+`Packaging/manual-reload-assets.sha256`. The approved body fitting defaults,
+in-game VR tutorials, and Grip interaction prompts are included in the current
+Legacy build.
 
 `Builds` is ignored by Git but is not wholly disposable. In particular,
 `Builds/manual-reload-assets` supplies required embedded build inputs; the local
@@ -78,7 +77,7 @@ preservation rules and the exact cleanup performed on November 8.
 
 Do not commit generated shader bytecode, captured frames, FrameAnalysis folders, RenderDoc captures, game files, logs, or symbols.
 
-## Create a test package
+## Stage a beta package
 
 Use `Packaging/Build-Package.ps1` with an explicit runtime directory. That directory must contain the complete, already-tested runtime payload intended for the game directory. The script never reads from a hard-coded Metro installation and refuses to overwrite an existing package directory.
 
@@ -93,10 +92,18 @@ must be handled independently; do not copy an entire personal game catalogue int
 a public installer. The local closeout package is a staging artifact, not a
 published or clean-machine-tested release.
 
+For the beta, the payload must also include the native VR Menu and Firing Range
+archives and helper, plus the backpack, journal, holster, and backpack throwable
+assets. Use the [launcher asset recipes](Tools/VRLauncher/README.md#market-firing-range)
+and the [December 6 inventory](docs/HANDOFF_PRE_RELEASE_BUGS_2026-12-06.md#build-and-embedded-data).
+Verify those entries against the final payload manifest before testing the ZIP.
+
 ```powershell
 .\Packaging\Build-Package.ps1 `
   -RuntimeDirectory .\ThirdParty\3Dmigoto\builds\x64\Release `
-  -OutputDirectory .\dist\Metro2033ReduxVR-Test
+  -OutputDirectory .\dist\Metro2033ReduxVR-Beta `
+  -ReleaseName Metro2033ReduxVR-Beta `
+  -IncludeVRLauncher -IncludeMetroOFXR
 ```
 
 Inspect the generated payload and manifest before zipping or distributing it. The public repository intentionally contains no prebuilt release.

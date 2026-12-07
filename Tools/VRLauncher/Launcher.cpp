@@ -369,6 +369,10 @@ void Launch(HWND window, Launcher& ui)
         SetWindowTextW(ui.status, L"Install the launcher and its VR libraries in the game folder.");
         return;
     }
+    if (!MetroVR::PrepareNativeMenuIndexes(ui.directory)) {
+        SetWindowTextW(ui.status, L"Could not prepare the VR menu. Check Legacy game files and write access.");
+        return;
+    }
     MetroVR::StagedLaunchFile runtime(ui.directory / MetroVR::settingsName);
     MetroVR::StagedLaunchFile menu(ui.directory / MetroVR::menuSettingsName);
     const auto name = backend == MetroVR::Backend::OpenXR ? L"OpenXR" : L"SteamVR";

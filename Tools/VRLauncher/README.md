@@ -52,7 +52,7 @@ folder from your Legacy installation. Stage the archive and loading artwork with
 `MetroVRPracticeProfile.dll` beside `metro.exe`. The generator verifies the
 local stock archive and reads it without editing it.
 
-For builds with the native **VR Settings** entry, run the
+For builds with the native **Options → VR Menu** entry, run the
 `prepare_native_options.py` asset generator against the same Legacy
 installation. Its optional `--practice-index` input is the index generated
 for the firing range. Stage `content_vr_options.vfs0`, `optsvr.vfx` and the
@@ -75,7 +75,8 @@ and A to choose weapons, attachments, and ammo actions. A second attachment
 for the same slot replaces the first. Sights fit their required optic rails
 automatically. Press A on a fitted upgrade to remove it. Remove the sight
 first if you want to take off its rail. **Refill Reserve** and **Empty Weapon**
-prepare a reload test. **VR Menu → Reload → Exit** returns to the title.
+prepare a reload test. In **Options → VR Menu → Reload**, select the
+**Firing Range** row marked **Exit** to return to the title.
 
 ## Build and package
 

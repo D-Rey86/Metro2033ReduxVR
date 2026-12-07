@@ -17,7 +17,7 @@ if ($PSBoundParameters.ContainsKey('GogGamePath')) {
 
 function Find-InstalledMetroPath {
     $installed = @(Get-MetroGameCandidates @discovery |
-        Where-Object { Test-Path -LiteralPath (Join-Path $_.Path 'Metro2033ReduxVR.install.json') -PathType Leaf })
+        Where-Object { [IO.File]::Exists([IO.Path]::Combine($_.Path, 'Metro2033ReduxVR.install.json')) })
     if ($installed.Count -eq 1) { return $installed[0].Path }
     if ($installed.Count -gt 1) {
         if ($NonInteractive) { throw 'Multiple mod installations were found. Specify GamePath.' }
@@ -141,7 +141,7 @@ function Restore-MetroGraphicsSettings([string]$path, $graphics, $warnings) {
 }
 
 try {
-    if (Get-Process -Name metro -ErrorAction SilentlyContinue) {
+    if (Test-MetroProcessRunning) {
         Finish 'Metro 2033 Redux is running. Close the game, then run the uninstaller again.' Red 1
     }
     if (-not $GamePath) {
@@ -155,8 +155,8 @@ try {
     }
 
     $GamePath = [IO.Path]::GetFullPath($GamePath.Trim('"'))
-    $recordPath = Join-Path $GamePath 'Metro2033ReduxVR.install.json'
-    if (-not (Test-Path -LiteralPath $recordPath -PathType Leaf)) {
+    $recordPath = [IO.Path]::Combine($GamePath, 'Metro2033ReduxVR.install.json')
+    if (-not [IO.File]::Exists($recordPath)) {
         Finish "The install record was not found in: $GamePath" Red 1
     }
     $record = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
