@@ -6,7 +6,7 @@
 #include "MeleeKnifeGeometry.h"
 #include "ReloadPouchGeometry.h"
 namespace EquipmentGrab {
-constexpr unsigned Count=EquipmentLayout::Count;
+constexpr unsigned Count=EquipmentLayout::Revolver;
 constexpr unsigned HandBoxItem=Count;
 constexpr unsigned MaxBoxes=Count+4+2; // Five syringe slots and both hand contacts.
 struct Settings {
@@ -30,7 +30,10 @@ inline Box Base(unsigned id,float worldScale){
         {ReloadPouchGeometry::HalfWidth,ReloadPouchGeometry::Mouth,ReloadPouchGeometry::HalfDepth}};
     if(id==Charger){const auto l=ChargerHandleGrab::Minimum(),h=ChargerHandleGrab::Maximum();return {{l.x,l.y,l.z},{h.x,h.y,h.z}};}
     if(id==Mask)return {{-(.1012573242f+.025f),-(.1777954102f+.025f),-(.1948242188f+.025f)},{.1012573242f+.025f,.1777954102f+.025f,.1948242188f+.025f}};
-    if(id==Filter)return {{-.11160888671875f,-.11160888671875f,-.07681884765625f},{.11160888671875f,.11160888671875f,.07681884765625f+.05f*worldScale}};
+    if(id==Filter){
+        constexpr float r=.11160888671875f,d=RadioBackpackGeometry::FilterHalfDepth+.025f;
+        return {{-r,-r,-d},{r,r,d+.05f*worldScale}};
+    }
     if(id==Syringes)return {{-.0062255859375f*HealingVisual::Scale,-.0399169921875f*HealingVisual::Scale,-.00531005859375f*HealingVisual::Scale},
         {.0062255859375f*HealingVisual::Scale,.0399169921875f*HealingVisual::Scale,.00531005859375f*HealingVisual::Scale}};
     if(id==Lighter)return {{-(44.5f*3/8192+.025f),-(233.f*3/8192+.025f),-(60.f*3/8192+.025f)},
@@ -43,6 +46,14 @@ inline Box Bounds(unsigned id,float worldScale,const Settings& settings){
     Box b=Base(id,worldScale);if(id>=EquipmentGrab::Count)return b;
     for(unsigned a=0;a<3;++a){if(settings.scale[id][a]==1.f)continue;const float c=(b.low[a]+b.high[a])*.5f,h=(b.high[a]-b.low[a])*.5f*settings.scale[id][a];b.low[a]=c-h;b.high[a]=c+h;}
     return b;
+}
+inline bool BackpackFilterHit(const float relative[12],EquipmentBody::Point handHalf){
+    // Use the whole physical canister and the rendered hand volume. The
+    // smaller chest contact is calibrated for selecting worn equipment.
+    const auto canister=Base(EquipmentLayout::Filter,0.f);
+    const float bounds[]={canister.low[0],canister.low[1],canister.low[2],
+        canister.high[0],canister.high[1],canister.high[2]};
+    return BodyThrowableGrab::HitBounds(bounds,relative,handHalf);
 }
 inline bool Hit(unsigned id,const float relative[12],EquipmentBody::Point handHalf,float worldScale,const Settings& settings){
     if(id>=EquipmentGrab::Count||!NativeVisualReplay::MountFinite(relative,12))return false;

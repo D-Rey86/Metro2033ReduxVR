@@ -5,8 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <atomic>
+#include <cmath>
 #include "../ThirdParty/3Dmigoto/DirectX11/AlternateEyeActorCommands.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeCameraCommandCredits.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/VestHaptics.h"
 static unsigned checks;
 static void Check(bool v) { ++checks; if (!v) { fprintf(stderr, "FAIL %u\n", checks); exit(1); } }
 static void *mockCaller;
@@ -14,10 +16,16 @@ static void *TestReturnAddress() { return mockCaller; }
 #define _ReturnAddress TestReturnAddress
 static bool selected = true;
 static LONG sUpstreamCameraYieldingToScript = 0;
+static bool authoredRenderCamera;
+static bool trolleyDismountTracksPitch;
 static float mockYaw = .1f, mockPitch = .02f;
 static bool NativeStateFollowSelected() { return selected; }
 static float GetCullingCancellation() { return mockYaw; }
 static float GetCullingCancellationPitch() { return mockPitch; }
+static bool HasNativeAuthoredRenderCamera() { return authoredRenderCamera; }
+static bool TrolleyDismountUsesTrackedPitch() { return trolleyDismountTracksPitch; }
+static bool craneCameraActive;
+static bool CraneGameplayCameraActive() { return craneCameraActive; }
 static void LogInfo(const char *, ...) {}
 static bool scriptedHandAssembly;
 static bool NativeScriptedHandAssemblyActive() { return scriptedHandAssembly; }
@@ -25,6 +33,28 @@ static bool scriptedHandPerformance;
 static bool ScriptedHandPerformanceActive() { return scriptedHandPerformance; }
 static bool scriptedCamera;
 static bool NativeScriptedReplacementCameraActive() { return scriptedCamera; }
+static LONG sDryOpeningHandsFrame = -1, sDeadCityHandsFrame = -1;
+static LONG sBlackStationSurrenderHandsFrame = -1, sTrolleyOpeningHandsFrame = -1;
+static const char *connectedLevel = "";
+template<size_t N> static bool IsConnectedCampaignWorld(const char (&level)[N]) {
+    return strcmp(level, connectedLevel) == 0;
+}
+static bool IsDeadCityWorld() { return IsConnectedCampaignWorld("2033\\l09_dead_city_1"); }
+static bool separatePerformanceHands;
+static bool NativeCameraUsesSeparateHands() { return separatePerformanceHands; }
+static const void *mountedHandParent;
+static bool MountedTurretOwnsDetachedHandRig(const void *parent) {
+    return parent && parent == mountedHandParent;
+}
+static struct { unsigned frame_no; } mockGlobals;
+static auto *const G = &mockGlobals;
+static std::atomic<bool> sVestLadderTrack{false};
+static std::atomic<unsigned> sVestLadderEpoch{0};
+static bool ScriptedHapticsAllowed() { return false; }
+namespace WorldCollisionNative {
+template<size_t N> bool ModelPrefix(const BYTE *, const char (&)[N]) { return false; }
+}
+void VestHaptics::Submit(VestHaptics::Frame) {}
 template<size_t N>
 static bool NativeEntityNameEquals(const BYTE *name, const char (&expected)[N])
 {
@@ -44,6 +74,8 @@ static float produced[16];
 static unsigned consumed;
 static bool flushInsideRecord;
 static bool validResults[8];
+static bool trackedPitchResults[8];
+static bool trackedPitchOnlyResults[8];
 static float yawResults[8];
 struct Recorder { BYTE pad[16]; BYTE *buffer; unsigned cursor; };
 static void *FakeBuild(float *out, const float *, const float *, const float *) {
@@ -72,8 +104,10 @@ static uintptr_t FakeSet(void *, const float *matrix) {
     for (unsigned r = 0; r < 3; ++r)
         for (unsigned c = 0; c < 4; ++c) view[r*4+c] = matrix[c*4+r];
     float y = -999, p = -999;
+    bool authored = false;
     Check(consumed < 8);
-    validResults[consumed] = GetNativeCameraRenderCredit(view, &y, &p);
+    validResults[consumed] = GetNativeCameraRenderCredit(view, &y, &p, &authored,
+        &trackedPitchResults[consumed], &trackedPitchOnlyResults[consumed]);
     yawResults[consumed++] = y;
     return 456;
 }
@@ -99,6 +133,9 @@ static void Init() {
     memset(produced, 0, sizeof(produced));
     produced[0] = produced[5] = produced[10] = produced[15] = 1;
     consumed = 0; selected = true; sUpstreamCameraYieldingToScript = 0;
+    authoredRenderCamera = false;
+    craneCameraActive = false;
+    trolleyDismountTracksPitch = false;
     flushInsideRecord = false;
     mockYaw = .1f;
 }
@@ -112,6 +149,15 @@ static void BufferCamera() {
     using namespace CameraCreditAdapter;
     Copy(image + 0xD23230, image + 0xD076F0);
     Copy(image + 0xD22EE0, image + 0xD23230);
+}
+
+static AlternateEyeActors::HandReplacement CheckPlayerHandDraw(const void *caller, const void *returnSlot,
+    const AlternateEyeActors::Draw& draw)
+{
+    bool nativeHands = false;
+    const auto result = ScriptedHandReplacementForDraw(caller, returnSlot, draw, true, &nativeHands);
+    Check(!nativeHands);
+    return result;
 }
 
 static void TestActorReplayScope()
@@ -134,8 +180,15 @@ static void TestActorReplayScope()
         ReplayScope scope(stream);
         Check(FindAlternateEyeActorOwner(image + 0x7e294f, drawStack, draw, &actual) && actual == expected);
         scriptedHandAssembly = true;
-        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::None);
+        Check(!ScriptedHandReplacementActiveThisFrame());
         Check(!FindAlternateEyeActorOwner(image + 0x7e294e, drawStack, draw, &actual));
+        separatePerformanceHands = true;
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::Both);
+        separatePerformanceHands = false;
+        ++mockGlobals.frame_no;
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::None);
+        Check(!ScriptedHandReplacementActiveThisFrame());
         ++drawStack[8];
         Check(!FindAlternateEyeActorOwner(image + 0x7e294f, drawStack, draw, &actual));
         --drawStack[8];
@@ -155,12 +208,25 @@ static void TestActorReplayScope()
     ActorCommandAdapter::commands.Record(address, Packet::kBytes, packet, animated);
     {
         ReplayScope scope(stream);
-        Check(IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::Both);
+        Check(ScriptedHandReplacementActiveThisFrame());
+        bool nativeHands = false;
+        drawStack[9] += Packet::kBytes;
+        Check(ScriptedHandReplacementForDraw(image + 0x7e294f, drawStack, draw, false,
+            &nativeHands) == HandReplacement::None && nativeHands);
         scriptedHandAssembly = false;
-        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        nativeHands = false;
+        Check(ScriptedHandReplacementForDraw(image + 0x7e294f, drawStack, draw, false,
+            &nativeHands) == HandReplacement::None && !nativeHands);
+        scriptedHandAssembly = true;
+        drawStack[9] -= Packet::kBytes;
+        ++mockGlobals.frame_no;
+        Check(!ScriptedHandReplacementActiveThisFrame());
+        scriptedHandAssembly = false;
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::None);
         scriptedHandAssembly = true;
         stream[Packet::kBytes] ^= 1;
-        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::None);
     }
     memcpy(stream + Packet::kBytes, &packet, sizeof(packet));
     animated.requiresScriptedCamera = true;
@@ -168,9 +234,9 @@ static void TestActorReplayScope()
     ActorCommandAdapter::commands.Record(address, Packet::kBytes, packet, animated);
     {
         ReplayScope scope(stream);
-        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::None);
         scriptedCamera = true;
-        Check(IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::Both);
     }
     scriptedCamera = false;
     scriptedHandAssembly = false;
@@ -181,9 +247,47 @@ static void TestActorReplayScope()
         ReplayScope scope(stream);
         scriptedCamera = true;
         scriptedHandPerformance = true;
-        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::None);
         scriptedHandAssembly = true;
-        Check(!IsRedundantScriptedHandDraw(image + 0x7e294f, drawStack, draw));
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::None);
+    }
+    ++mockGlobals.frame_no;
+    Owner ranger = expected;
+    ranger.playerHands = HandSuit::Ranger;
+    Owner railcar = animated;
+    railcar.replacesPlayerHands = HandSuit::Ranger;
+    railcar.replacementPart = HandSectionOne;
+    railcar.handReplacement = HandReplacement::Right;
+    railcar.requiresScriptedCamera = true;
+    Owner railcarSecond = railcar;
+    railcarSecond.replacementPart = HandSectionTwo;
+    memcpy(stream + 2 * Packet::kBytes, &packet, sizeof(packet));
+    ActorCommandAdapter::commands.Record(address, 0, packet, ranger);
+    ActorCommandAdapter::commands.Record(address, Packet::kBytes, packet, railcar);
+    ActorCommandAdapter::commands.Record(address, 2 * Packet::kBytes, packet, railcarSecond);
+    {
+        ReplayScope scope(stream);
+        scriptedCamera = false;
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::None);
+        scriptedCamera = true;
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::Right);
+        Check(!ScriptedHandReplacementActiveThisFrame());
+        stream[2 * Packet::kBytes] ^= 1;
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::None);
+    }
+    memcpy(stream + 2 * Packet::kBytes, &packet, sizeof(packet));
+    railcar.replacesLeftHand = true;
+    ActorCommandAdapter::commands.Record(address, 0, packet, ranger);
+    ActorCommandAdapter::commands.Record(address, Packet::kBytes, packet, railcar);
+    ActorCommandAdapter::commands.Record(address, 2 * Packet::kBytes, packet, railcarSecond);
+    {
+        ReplayScope scope(stream);
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::Both);
+        Check(ScriptedHandReplacementActiveThisFrame());
+        ++mockGlobals.frame_no;
+        stream[2 * Packet::kBytes] ^= 1;
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::None);
+        Check(!ScriptedHandReplacementActiveThisFrame());
     }
     scriptedCamera = false;
     scriptedHandPerformance = false;
@@ -261,19 +365,83 @@ static void TestNearbyCrossSuitReplacement()
     memcpy(name + 0x14, effectName, sizeof(effectName));
     memcpy(asset + 0x14, assetName, sizeof(assetName));
 
-    const float pose[] = {.40f, 1.70f, -.1f};
+    const float pose[] = {.987f, 1.71f, .305f};
     memcpy(actor + 0xf0, pose, sizeof(pose));
     Owner local = {1, 2, 3, 46};
     ActorCommandAdapter::ClassifyScriptedHands(actor, visual, 17784, local);
     Check(local.replacesPlayerHands == HandSuit::Heavy && local.replacementPart == BothHands);
-    *reinterpret_cast<float *>(actor + 0xf0) = 31.f;
+    const float parkedPose[] = {-34.85f, .24f, 10.26f};
+    memcpy(actor + 0xf0, parkedPose, sizeof(parkedPose));
     Owner distant = {1, 2, 3, 46};
     ActorCommandAdapter::ClassifyScriptedHands(actor, visual, 17784, distant);
     Check(distant.replacesPlayerHands == HandSuit::None);
     *reinterpret_cast<BYTE **>(image + 0xd01ea8) = nullptr;
 }
 
+static void TestRailcarLeftHandPose()
+{
+    using namespace AlternateEyeActors;
+    alignas(8) BYTE actor[0x1b8] = {}, visual[0xa0] = {};
+    alignas(8) BYTE instance[0x108] = {}, skin[0x90] = {};
+    alignas(8) BYTE name[0x28] = {}, asset[0x48] = {};
+    float pose[26 * 36] = {};
+    *reinterpret_cast<BYTE **>(actor) = image + 0xa175b0;
+    *reinterpret_cast<BYTE **>(actor + 0x100) = instance;
+    *reinterpret_cast<BYTE **>(actor + 0x1b0) = name;
+    *reinterpret_cast<BYTE **>(visual + 0x70) = asset;
+    *reinterpret_cast<BYTE **>(instance + 0x100) = skin;
+    *reinterpret_cast<float **>(skin + 0x50) = pose;
+    skin[0x89] = 96;
+    const char actorName[] = "players_hands_0012", assetName[] = "dynamic\\hud\\hand\\ranger_suit_cs:1";
+    *reinterpret_cast<DWORD *>(name + 0xc) = sizeof(actorName) - 1;
+    *reinterpret_cast<DWORD *>(asset + 0xc) = sizeof(assetName) - 1;
+    memcpy(name + 0x14, actorName, sizeof(actorName));
+    memcpy(asset + 0x14, assetName, sizeof(assetName));
+    const uintptr_t model = reinterpret_cast<uintptr_t>(instance);
+
+    pose[25 * 36 + 11] = -4.7946f;
+    Owner parked = {model, 2, 3, 31};
+    ActorCommandAdapter::ClassifyScriptedHands(actor, visual, 6630, parked);
+    Check(parked.handReplacement == HandReplacement::Right && !parked.replacesLeftHand);
+
+    pose[25 * 36 + 11] = -3.9637f;
+    Owner bracing = {model, 2, 3, 31};
+    ActorCommandAdapter::ClassifyScriptedHands(actor, visual, 6630, bracing);
+    Check(bracing.handReplacement == HandReplacement::Right && bracing.replacesLeftHand);
+
+    Owner wrongModel = {1, 2, 3, 31};
+    ActorCommandAdapter::ClassifyScriptedHands(actor, visual, 6630, wrongModel);
+    Check(!wrongModel.replacesLeftHand);
+    skin[0x89] = 48;
+    Owner wrongSkeleton = {model, 2, 3, 31};
+    ActorCommandAdapter::ClassifyScriptedHands(actor, visual, 6630, wrongSkeleton);
+    Check(!wrongSkeleton.replacesLeftHand);
+}
+
 int main() {
+    NativeCameraCredits::AuthoredHeading heading;
+    Check(heading.RelativeYaw(1.5f, 3, 2, true, true) == 0.0f);
+    Check(heading.RelativeYaw(1.0f, 4, 2, true, true) == -.5f);
+    // The generation may advance one draw before the new pose is ready.
+    Check(heading.RelativeYaw(1.0f, 5, 3, false, true) == 0.0f);
+    Check(heading.RelativeYaw(0.0f, 5, 3, true, true) == 0.0f);
+    Check(heading.RelativeYaw(.5f, 6, 3, true, true) == .5f);
+    Check(heading.RelativeYaw(1.5f, 7, 3, true, false) == 0.0f);
+    Check(heading.RelativeYaw(.5f, 8, 3, true, true) == 0.0f);
+    Check(heading.RelativeYaw(0.0f, 9, 3, true, true) == -.5f);
+    Check(heading.RelativeYaw(0.0f, 10, 3, true, true, false) == -.5f);
+    Check(heading.RelativeYaw(0.0f, 11, 4, true, true, false) == 0.0f);
+    Check(heading.RelativeYaw(1.0f, 12, 4, true, true) == 0.0f);
+    Check(!heading.KeepNativeBasis(13, true, false));
+    Check(heading.KeepNativeBasis(14, true, true));
+    Check(heading.KeepNativeBasis(15, true, false));
+    Check(!heading.KeepNativeBasis(18, true, false));
+    Check(heading.KeepNativeBasis(19, true, true));
+    Check(heading.KeepNativeBasis(20, false, true));
+    Check(!heading.KeepNativeBasis(21, true, false));
+    Check(heading.KeepNativeBasis(22, true, true));
+    Check(!heading.KeepNativeBasis(23, true, true, true));
+    Check(!heading.KeepNativeBasis(24, true, false));
     Init(); Publish(); BufferCamera();
     Recorder rec = {}; rec.buffer = stream;
     Check(CameraCreditAdapter::Record(&rec, Previous()) == 123);
@@ -323,20 +491,61 @@ int main() {
     // Verify the acceptance rule and repeated rejection after diagnostic removal.
     float view[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
     float testYaw = -999, testPitch = -999;
+    bool authored = false;
+    bool trackedPitch = false;
+    bool trackedPitchOnly = false;
+    const auto readCredit = [&]{ return GetNativeCameraRenderCredit(view, &testYaw, &testPitch, &authored,
+        &trackedPitch, &trackedPitchOnly); };
     view[3] = .00011f;
-    Check(!GetNativeCameraRenderCredit(view, &testYaw, &testPitch));
+    Check(!readCredit());
     Check(testYaw == -999 && testPitch == -999);
     view[0] = 1.01f;
-    Check(!GetNativeCameraRenderCredit(view, &testYaw, &testPitch));
+    Check(!readCredit());
     view[0] = 1; view[3] = .00009f;
-    Check(GetNativeCameraRenderCredit(view, &testYaw, &testPitch));
+    Check(readCredit());
     view[3] = .00011f;
     for (unsigned i = 0; i < 80; ++i) {
-        Check(!GetNativeCameraRenderCredit(view, &testYaw, &testPitch));
+        Check(!readCredit());
     }
+    authoredRenderCamera = true;
+    Check(!readCredit());
+    sUpstreamCameraYieldingToScript = 1;
+    Check(readCredit());
+    Check(authored && testYaw == 0.0f && testPitch == 0.0f);
+    view[3] = 0;
+    Check(readCredit());
+    Check(!authored && testYaw == .4f && testPitch == .02f);
+    authoredRenderCamera = false;
+    view[3] = .00011f;
+    Check(!readCredit());
+
+    Init();
+    authoredRenderCamera = true;
+    trolleyDismountTracksPitch = true;
+    Publish();
+    BufferCamera();
+    rec.cursor = 0;
+    CameraCreditAdapter::Record(&rec, Previous());
+    authoredRenderCamera = false;
+    trolleyDismountTracksPitch = false;
+    CameraCreditAdapter::Execute(stream);
+    view[3] = 0;
+    Check(consumed == 1 && readCredit());
+    Check(authored && testYaw == 0.0f && testPitch == 0.0f);
+    Check(trackedPitch && trackedPitchResults[0] && trackedPitchOnly && trackedPitchOnlyResults[0]);
+    view[3] = .00011f;
+    Check(!readCredit());
+    Check(!trackedPitch && !trackedPitchOnly);
+    authoredRenderCamera = true;
+    sUpstreamCameraYieldingToScript = 1;
+    craneCameraActive = true;
+    Check(readCredit() && authored && trackedPitch && !trackedPitchOnly);
+    craneCameraActive = false;
+    Check(readCredit() && authored && !trackedPitch);
     TestActorReplayScope();
     TestAuthoredHandsInTrueStereo();
     TestNearbyCrossSuitReplacement();
+    TestRailcarLeftHandPose();
     printf("PASS: %u native adapter checks (mocked engine, actual C++ adapters)\n", checks);
     return 0;
 }

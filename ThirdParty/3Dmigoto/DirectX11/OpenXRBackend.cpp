@@ -178,7 +178,7 @@ namespace VRBackend {
 	}
 
 	bool OpenXRRuntime::SubmitD3D11Frame(ID3D11DeviceContext *context,
-		ID3D11Texture2D *leftTexture, ID3D11Texture2D *rightTexture)
+		ID3D11Texture2D *leftTexture, ID3D11Texture2D *rightTexture, bool showScene)
 	{
 		if (!context || !leftTexture || !rightTexture || !m_session ||
 			!m_pollEvent || !m_waitFrame || !m_beginFrame || !m_endFrame ||
@@ -289,6 +289,12 @@ namespace VRBackend {
 			&viewState, 2, &locatedCount, views)) && locatedCount >= 2) {
 			m_headPose = views[0].pose;
 			m_headPoseValid = (viewState.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) != 0;
+		}
+		if (!showScene) {
+			XrFrameEndInfo end{ XR_TYPE_FRAME_END_INFO };
+			end.displayTime = frameState.predictedDisplayTime;
+			end.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+			return XR_SUCCEEDED(m_endFrame(m_session, &end));
 		}
 
 		ID3D11Texture2D *source[2] = { leftTexture, rightTexture };

@@ -56,8 +56,23 @@ static bool MountWatchOnForearm(float instance[16],bool analog){
         ||watchReferenceSerial!=ArmReference21::serial
         ||watchGeneration!=StereoTwin::gViewGeneration||watchGeneration!=ArmReference21::generation
         ||watchOwner!=ArmReference21::owner||!ArmReference21::ready)return false;
+    // The casing is rigidly attached to the same distal forearm deformer
+    // as the cuff. The solved sleeve rotates this joint around its own
+    // origin, keeping the casing at the measured distance from the wrist.
+    const auto forearm=ArmGeometryCore06::A(targets[1]);
     HandFingerPose::Affine mounted;
-    if(!HandArmAttachment::Mount(ArmGeometryCore06::A(targets[1]),watchFromForearm,0,mounted))return false;
+    if(!HandArmAttachment::Mount(forearm,watchFromForearm,0,mounted))return false;
+    const unsigned outfit=static_cast<unsigned>(ArmGeometryCore06::family);
+    struct AnalogSeat {float along,normal,across;};
+    // Seat the analog backing at the crown of each sleeve. These offsets use
+    // the casing, dial and filter-indicator meshes so the backing can meet
+    // the sleeve with the visible faces clear. Rows follow HandArmFamily::Kind.
+    constexpr AnalogSeat analogSeats[]={
+        {0.f,    .005553187f,-.010f},
+        {0.f,   -.001527917f, .001f},
+        {0.f,    .006598301f, .009f},
+        {.003f,  .006730891f, .004f},
+    };
     // The Ranger cuff ends behind the authored wrist mount. Keep the entire
     // casing on that cuff, including its forward edge, instead of supporting
     // only the rear half above a much thinner wrist. Both case meshes share
@@ -73,15 +88,18 @@ static bool MountWatchOnForearm(float instance[16],bool analog){
             if(!analog)mounted.m[row*4+3]+=mounted.m[row*4+2]*.014250000f;
         }
     }
-    mounted=ArmGeometryCore06::FitAttachment(0,1,ArmGeometryCore06::A(targets[1]),mounted);
+    if(analog){
+        const auto& seat=analogSeats[outfit];
+        for(unsigned row=0;row<3;++row)
+            mounted.m[row*4+3]+=mounted.m[row*4]*seat.along+mounted.m[row*4+2]*seat.across;
+    }
+    mounted=ArmGeometryCore06::FitAttachment(0,1,forearm,mounted);
     // Maximum sleeve/casing overlap in the native watch's face-normal
-    // direction, plus one packed vertex unit. Rows follow HandArmFamily::Kind.
-    constexpr float analogLift[]={.009748449f,.002046022f,.008285018f,.019994044f};
+    // direction for the digital casing, plus one packed vertex unit.
     constexpr float digitalLift[]={0.f,0.f,.003956353f,.018705608f};
-    const unsigned outfit=static_cast<unsigned>(ArmGeometryCore06::family);
-    const float overlap=analog?analogLift[outfit]:digitalLift[outfit];
-    if(overlap>0.f){
-        const float clearance=overlap+12.f/32768.f;
+    const float digitalOverlap=digitalLift[outfit];
+    if(analog||digitalOverlap>0.f){
+        const float clearance=analog?analogSeats[outfit].normal:digitalOverlap+12.f/32768.f;
         for(unsigned row=0;row<3;++row)
             mounted.m[row*4+3]+=mounted.m[row*4+1]*clearance;
     }

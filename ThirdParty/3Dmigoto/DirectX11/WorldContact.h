@@ -139,6 +139,7 @@ struct Result {
     unsigned queries=0;
     bool valid=false,contact=false,budgetLimited=false;
     Vec impactNormal{};
+    const void* impactActor=nullptr;
 };
 // Oracle(pose, proxy, unit direction, distance, inflation, hit, blocked) returns
 // false on invalid native state. One caller-held scene read lock covers it all.
@@ -268,8 +269,10 @@ template<class Oracle> class Solver {
             // Only a real inward translation supplies a haptic normal.
             // Inflated rotation bounds and overlap recovery are conservative.
             if(angle<=1.e-5f&&distance>1.e-6f&&hit.distance>=0
-                &&Dot(direction,hit.normal)<-.25f&&Dot(result_.impactNormal,result_.impactNormal)==0)
+                &&Dot(direction,hit.normal)<-.25f&&Dot(result_.impactNormal,result_.impactNormal)==0){
                 result_.impactNormal=hit.normal;
+                result_.impactActor=hit.actor;
+            }
         }
         if(!obstructed){result_.pose=target;return true;}
         result_.contact=true;

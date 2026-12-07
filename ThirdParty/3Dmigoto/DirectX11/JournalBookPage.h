@@ -39,6 +39,7 @@ class JournalBookPage {
 		Ptr<ID3D11Buffer> instance, bones, camera;
 		Ptr<ID3D11ShaderResourceView> instanceView;
 		unsigned frame = ~0u;
+		bool reflected = false;
 	};
 	Eye eyes[2];
 	Ptr<ID3D11Device> device;
@@ -83,7 +84,8 @@ public:
 		return sourceContext.Get() == ctx && shader && local
 			&& eyes[0].frame == frame && (!pairedDraw || eyes[1].frame == frame);
 	}
-	bool Capture(ID3D11DeviceContext *ctx, unsigned frame, unsigned eye) {
+	bool Reflected() const { return eyes[0].reflected; }
+	bool Capture(ID3D11DeviceContext *ctx, unsigned frame, unsigned eye, bool reflected) {
 		eye &= 1;
 		if (!Ensure(ctx)) return false;
 		if (sourceContext.Get() != ctx) {
@@ -115,7 +117,7 @@ public:
 		const D3D11_BOX box = { offset, 0, 0, offset + 64, 1, 1 };
 		ctx->CopySubresourceRegion(e.instance.Get(), 0, 0, 0, 0, instance.Get(), 0, &box);
 		ctx->CopyResource(e.bones.Get(), bones.Get()); ctx->CopyResource(e.camera.Get(), camera.Get());
-		e.frame = frame; return true;
+		e.frame = frame; e.reflected = reflected; return true;
 	}
 	bool Bind(ID3D11DeviceContext *ctx, unsigned frame, unsigned route,
 		const float page[16], bool pairedDraw) {

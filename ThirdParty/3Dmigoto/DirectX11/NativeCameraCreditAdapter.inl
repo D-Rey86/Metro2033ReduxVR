@@ -47,10 +47,14 @@ static void *__fastcall Build(float *out, const float *position,
     const int slot = Slot(out, 0x40);
     Credit value = {};
     value.epoch = Epoch();
-    value.valid = slot == 0 && (caller == module + 0x69BB54 || caller == module + 0x69CF4A)
-        && NativeStateFollowSelected() &&
-        !InterlockedCompareExchange(&sUpstreamCameraYieldingToScript, 0, 0);
-    if (value.valid) {
+    const bool localView = slot == 0 && (caller == module + 0x69BB54 || caller == module + 0x69CF4A)
+        && NativeStateFollowSelected();
+    value.authored = localView && HasNativeAuthoredRenderCamera();
+    value.trackPitchOnly = value.authored && TrolleyDismountUsesTrackedPitch();
+    value.addTrackedPitch = value.authored && (value.trackPitchOnly || CraneGameplayCameraActive());
+    value.valid = localView && (value.authored
+        || !InterlockedCompareExchange(&sUpstreamCameraYieldingToScript, 0, 0));
+    if (value.valid && !value.authored) {
         value.yaw = GetCullingCancellation();
         value.pitch = GetCullingCancellationPitch();
     }
@@ -167,20 +171,36 @@ static void ResetNativeCameraCreditEpoch()
     ReleaseSRWLockExclusive(&lock);
 }
 
-bool GetNativeCameraRenderCredit(const float *view, float *yaw, float *pitch)
+bool GetNativeCameraRenderCredit(const float *view, float *yaw, float *pitch, bool *authored,
+    bool *addTrackedPitch, bool *trackPitchOnly)
 {
     using namespace CameraCreditAdapter;
-    if (!InterlockedCompareExchange(&ready, 0, 0) || !NativeStateFollowSelected() ||
-        InterlockedCompareExchange(&sUpstreamCameraYieldingToScript, 0, 0)) return false;
+    *authored = false;
+    *addTrackedPitch = false;
+    *trackPitchOnly = false;
+    if (!InterlockedCompareExchange(&ready, 0, 0) || !NativeStateFollowSelected()) return false;
     bool valid = current.valid && current.epoch == (uint64_t)Epoch();
     for (unsigned row = 0; row < 3 && valid; ++row)
         for (unsigned col = 0; col < 4; ++col)
             if (!isfinite(view[row * 4 + col]) ||
                 fabsf(view[row * 4 + col] - current.nativeView[col * 4 + row]) > 0.0001f)
                 valid = false;
-    if (!valid) return false;
-    *yaw = current.yaw;
-    *pitch = current.pitch;
+    if (valid) {
+        *yaw = current.yaw;
+        *pitch = current.pitch;
+        *authored = current.authored;
+        *addTrackedPitch = current.addTrackedPitch;
+        *trackPitchOnly = current.trackPitchOnly;
+        return true;
+    }
+    if (!InterlockedCompareExchange(&sUpstreamCameraYieldingToScript, 0, 0)
+        || !HasNativeAuthoredRenderCamera()) return false;
+    // Some transitions begin before the first record/replay pair is available.
+    // The positive native owner can still supply the authored view on entry.
+    *yaw = *pitch = 0.0f;
+    *authored = true;
+    *trackPitchOnly = TrolleyDismountUsesTrackedPitch();
+    *addTrackedPitch = *trackPitchOnly || CraneGameplayCameraActive();
     return true;
 }
 

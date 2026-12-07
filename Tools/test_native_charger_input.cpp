@@ -23,6 +23,34 @@ int main()
     }
     if (NativeChargerInput::IsUnintendedPumpReleaseHolster(29, 2, 4, 255, 1)) return 5;
     if (NativeChargerInput::IsUnintendedPumpReleaseHolster(29, 2, 4, 0, 255)) return 6;
+    using namespace NativeChargerInput;
+    if (!ShouldDispatch(Draw, true, false) || ShouldDispatch(Draw, true, true)
+        || !ShouldDispatch(Stow, true, true) || ShouldDispatch(Stow, true, false)
+        || ShouldDispatch(Draw, false, false) || ShouldDispatch(Stow, false, true)) return 7;
+    if (!Released(1, 3, 0) || !Released(2, 3, 0) || !Released(3, 3, 0)) return 8;
+    if (Released(3, 3, 1) || Released(3, 3, 2) || Released(3, 3, 3)) return 9;
+    if (Released(2, 1, 0) || Released(1, 2, 0) || Released(3, 0, 0)) return 10;
+    if (!Released(2, 3, 1) || !Released(1, 3, 2)) return 11;
+    // Right draws first. Left takes over. Merely returning the right hand,
+    // or entering the lever area with Grip already down, must not reattach.
+    PumpGripPress press;
+    unsigned held=0;
+    const unsigned session=7;
+    auto step=[&](bool leftOwner,bool down,bool near){
+        const bool edge=press.Update(down);
+        held=PumpGripSession(held,session,leftOwner,true,down,edge&&near);
+        return held!=0;
+    };
+    if(step(false,true,true)||step(true,false,true)||step(true,false,true))return 12;
+    if(step(true,true,false)||step(true,true,true)||step(true,false,true))return 13;
+    if(!step(true,true,true)||!step(true,true,false))return 14;
+    // Both hold, then left releases. Continue counting the right hand even
+    // if ownership transfer needs another poll for a current tracking pose.
+    if(Released(3,3,3)||Released(3,3,2)||Released(2,3,2))return 15;
+    if(step(false,true,true)||!Released(2,3,0))return 16;
+    if(PumpGripSession(session,session+1,true,true,true,false)
+        ||PumpGripSession(session,session,true,false,true,false)
+        ||PumpGripSession(session,session,true,true,false,false))return 17;
     std::printf("PASS: %u native charger input policy checks plus repeat/unknown cases (offline).\n", checks);
     return 0;
 }

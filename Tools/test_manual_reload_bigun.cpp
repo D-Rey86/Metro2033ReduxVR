@@ -2,6 +2,7 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/ReloadMagazineDrop.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/ReloadMagazineAppearance.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/ManualReloadBreakAction.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/ReloadPouchGeometry.h"
 #include <cassert>
 #include <cstdio>
 using namespace ManualReloadBigun;
@@ -102,6 +103,24 @@ int main(){
     for(float scale:{.25f,1.f,4.f}){float supply[12];Supply(scale,supply);assert(MountFinite(supply,12));
         // The measured projectile-facing end points upward in the pouch.
         float up=0;for(unsigned i=0;i<3;++i)up+=supply[4+i]*LoadAxis()[i];assert(up>.999f*scale);}
+    float round[12], bounds[12], low[3], high[3], fittedLow[3], fittedHigh[3];
+    ReloadPouchGeometry::CarrierRound(1.f,false,false,true,round);
+    ReloadPouchGeometry::RoundBounds(false,false,true,bounds);
+    ReloadPouchGeometry::TransformedBounds(round,bounds,low,high);
+    ReloadPouchGeometry::CarrierRoundBounds(round,1.f,false,false,true,fittedLow,fittedHigh);
+    for(unsigned axis=0;axis<3;++axis){
+        const float nativeCenter=(low[axis]+high[axis])*.5f;
+        const float fittedCenter=(fittedLow[axis]+fittedHigh[axis])*.5f;
+        assert(std::abs(fittedCenter-nativeCenter)<.004f);
+    }
+    assert(fittedHigh[2]-fittedLow[2]<.035f && high[2]-low[2]>.12f);
+    const auto compact=ReloadPouchGeometry::CarrierFor(fittedLow,fittedHigh,1.f,true,true);
+    const auto regular=ReloadPouchGeometry::CarrierFor(fittedLow,fittedHigh,1.f,true);
+    assert(compact.rows==1 && compact.columns==4 && compact.Slots()==4);
+    assert(compact.spacing==regular.spacing && compact.drop==0 && compact.step==0);
+    ReloadPouchReserve::GrabVolume pouch;
+    ReloadPouchGeometry::GrabVolume(identity,compact,1.f,fittedLow,fittedHigh,true,pouch);
+    assert(pouch.valid && pouch.high[0]>0 && pouch.low[0]<0);
     for(unsigned phase=0;phase<6;++phase){assert(NativeIndexStop(phase)&&MountInverse(NativeIndexStop(phase),inverse));}
     assert(!NativeIndexStop(6));
     Mechanism cock;cock.needsCock=true;cock.emptyOpening=true;

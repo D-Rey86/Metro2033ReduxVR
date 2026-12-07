@@ -348,7 +348,9 @@ static bool BeginFrame(const Profile& p,
             const auto* root=skin?skin+12:nullptr;if(!root||!MountInverse(root,inverseRoot))return false;
             result.coverMove=state.CoverAngle()>.000001f;result.latchMove=state.LatchAngle()>.000001f;
             if(result.coverMove){ManualReloadTikhar::Hinge(false,state.CoverAngle(),hinge);MountMultiply(root,hinge,moved);MountMultiply(moved,inverseRoot,result.coverDelta);
-                float articulated[12];MountMultiply(result.coverDelta,result.gunFromMagazine,articulated);MountMultiply(submittedParent,articulated,result.seatedMagazine);}
+                // While open, the articulated channel owns the seat. The
+                // detachable tube's native pose may change independently.
+                float articulated[12];MountMultiply(result.coverDelta,skin+27*36+12,articulated);MountMultiply(submittedParent,articulated,result.seatedMagazine);}
             if(result.latchMove){ManualReloadTikhar::Hinge(true,state.LatchAngle(),hinge);MountMultiply(root,hinge,moved);MountMultiply(moved,inverseRoot,result.latchDelta);}
         }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
     }
@@ -550,7 +552,7 @@ void NoteManualReloadHand(const float eyeFromHand[12],bool opening){
     if(p.tikhar){ManualReloadHandling::Handling state;AcquireSRWLockShared(&lock);state=handling;ReleaseSRWLockShared(&lock);
         __try {const auto* skin=*reinterpret_cast<const float* const*>(p.resource+0x50);float inverseRoot[12],hinge[12],moved[12],delta[12],articulated[12];
             if(state.CoverAngle()>0&&skin&&MountInverse(skin+12,inverseRoot)&&ManualReloadTikhar::Hinge(false,state.CoverAngle(),hinge)){
-                MountMultiply(skin+12,hinge,moved);MountMultiply(moved,inverseRoot,delta);float model[12];MountMultiply(delta,skin+4*36+12,model);
+                MountMultiply(skin+12,hinge,moved);MountMultiply(moved,inverseRoot,delta);float model[12];MountMultiply(delta,skin+27*36+12,model);
                 MountMultiply(current.nativeGun,model,articulated);MountMultiply(current.affine,articulated,current.portEye);}
         }__except(EXCEPTION_EXECUTE_HANDLER){return;}}
 
@@ -594,7 +596,11 @@ static bool ReadFlamePumpBinding(const BYTE* weapon,float root[12],float nativeP
             if(!bones||count<4+bones*12)return false;for(unsigned i=0;i<bones;++i)
                 if(!ManualReloadVisual::Near(palette+4+i*12,skin+(indices==40740?body[i]:i)*36+12))return false;}
         memcpy(root,skin+29*36+12,48);memcpy(nativeParent,e.nativeGun,48);
-        if(tolerance){float world[12];if(!World(p.hud,world)||!ManualReloadVisual::RigidJoinTolerance(world,world,nativeParent,tolerance))return false;}
+        if(tolerance){
+            float world[12];
+            if(!G->vrCachedViewValid||!World(p.hud,world)
+                ||!ManualReloadVisual::ViewParentTolerance(world,G->vrCachedView3x4,e.inverseCorrection,nativeParent,tolerance))return false;
+        }
         return MountFinite(nativeParent,12);
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
@@ -613,10 +619,60 @@ static bool ReadHellbreathChargeBinding(const BYTE* weapon,float root[12],float 
         return MountFinite(nativeParent,12);
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
-bool ConstrainManualReloadHand(float eyeFromHand[12],float eyeFromWatch[12],bool opening){
+static bool MatchHellbreathChargeAttachment(const BYTE* weapon,unsigned indices,const float component[12]){
+    using namespace ManualReloadRenderRuntime;
+    if(!HellbreathCharge::AttachmentDraw(indices))return false;
+    struct Binding {std::uint32_t config;float parent[12],tolerance[3];};
+    // All rigid parts of a HUD attachment share its submitted parent. Read
+    // the active weapon's attachment table once for both eyes and all draws.
+    static Binding bindings[32];
+    static unsigned count=0,frameNumber=~0u;
+    static const BYTE* owner=nullptr;
+    if(frameNumber!=G->frame_no||owner!=weapon){
+        frameNumber=G->frame_no;owner=weapon;count=0;
+        Profile p;Early e;
+        AcquireSRWLockShared(&lock);p=profile;e=early;ReleaseSRWLockShared(&lock);
+        if(!p.valid||!p.hellbreath||p.owner.weapon!=reinterpret_cast<std::uintptr_t>(weapon)||e.owner!=p.owner||!e.valid)return false;
+        __try {
+            const unsigned partCount=*reinterpret_cast<const WORD*>(weapon+0xb82);
+            const auto* parts=*reinterpret_cast<const BYTE* const* const*>(weapon+0xb78);
+            float world[12],inverse[12],nativeFromWorld[12];
+            if(!parts||partCount>32||!World(p.hud,world)||!MountInverse(world,inverse))return false;
+            MountMultiply(e.nativeGun,inverse,nativeFromWorld);
+            for(unsigned i=0;i<partCount;++i){
+                const auto* part=parts[i];
+                if(!part)continue;
+                const auto* config=*reinterpret_cast<const BYTE* const*>(part+0x1b8);
+                const auto* hud=*reinterpret_cast<const BYTE* const*>(part+0x4f8);
+                if(!config||!hud||*reinterpret_cast<const BYTE* const*>(hud+0x110)!=part+8)continue;
+                const auto* ref=*reinterpret_cast<const BYTE* const*>(hud+8);
+                const auto* model=ref?*reinterpret_cast<const BYTE* const*>(ref):nullptr;
+                const auto* resource=model?*reinterpret_cast<const BYTE* const*>(model+8):nullptr;
+                if(!resource||resource[0x89]!=1)continue;
+                const auto* skin=*reinterpret_cast<const float* const*>(resource+0x50);
+                float partWorld[12];
+                if(!skin||!MountFinite(skin+12,12)||!World(hud,partWorld))continue;
+                auto& binding=bindings[count];
+                binding.config=*reinterpret_cast<const std::uint32_t*>(config+4);
+                if(!binding.config||!ManualReloadVisual::RigidJoinTolerance(world,partWorld,e.nativeGun,binding.tolerance,inverse))continue;
+                MountMultiply(nativeFromWorld,partWorld,binding.parent);
+                MountMultiply(binding.parent,skin+12,binding.parent);
+                ++count;
+            }
+        }__except(EXCEPTION_EXECUTE_HANDLER){count=0;return false;}
+    }
+    for(unsigned i=0;i<count;++i){
+        const auto& binding=bindings[i];
+        if(HellbreathCharge::AttachmentDraw(indices,binding.config)
+            &&ManualReloadVisual::RigidParentNear(binding.parent,component,binding.tolerance))return true;
+    }
+    return false;
+}
+bool ConstrainManualReloadHand(float eyeFromHand[12],float eyeFromWatch[12],bool opening,bool& pumpHandleLocked){
     const float* modelFromGrip=LeftEquipmentGrip(opening);
-    if(!opening&&ConstrainHellbreathChargeHand(eyeFromHand,eyeFromWatch))return true;
-    if(!opening&&ConstrainFlamePumpHand(eyeFromHand,eyeFromWatch))return true;
+    pumpHandleLocked=ConstrainHellbreathChargeHand(eyeFromHand,eyeFromWatch,opening)
+        ||ConstrainPneumaticPumpHandleHand(eyeFromHand,eyeFromWatch,opening);
+    if(pumpHandleLocked)return true;
     if(ManualReloadLooseRuntime::Constrain(eyeFromHand,eyeFromWatch,modelFromGrip))return true;
     using namespace ManualReloadRenderRuntime;
     Early current;ManualReloadHandling::Handling handler;
@@ -661,7 +717,7 @@ bool GetManualReloadHandCollision(float attachment[12],float bounds[12],std::uin
 }
 
 bool PrepareManualReloadPalette(const ManualReloadVisual::PackedWeaponDraw& range,unsigned eye,unsigned long long vertexShader,unsigned long long pixelShader,
-    float* palette,unsigned count,const float nativeParent[12],const float submittedParent[12]){
+    float* palette,unsigned count,const float nativeParent[12],const float submittedParent[12],bool* militaryCartridges){
     const unsigned indices=range.indexCount;
     if(ManualReloadLoose::Bones(indices))return ManualReloadLoose::Part(indices,vertexShader,pixelShader)
         &&ManualReloadLooseRuntime::Palette(range,eye,palette,count,nativeParent,submittedParent);
@@ -670,11 +726,16 @@ bool PrepareManualReloadPalette(const ManualReloadVisual::PackedWeaponDraw& rang
     // family list here rejected VSV/Tikhar before reaching that exact check.
     if(!VRMenu::ManualReloadActive()||eye>1)return false;
     ManualReloadRuntime::NativeState native;Phase phase;bool busy=false,handHeld=false,detached=false,valid=false;
+    unsigned visibleAmmoType=0;bool showRounds=false;
     AcquireSRWLockShared(&ManualReloadRuntime::lock);
     native=ManualReloadRuntime::shared.native;valid=ManualReloadRuntime::shared.nativeValid;
     phase=ManualReloadRuntime::shared.session.State();busy=ManualReloadRuntime::shared.session.Busy();
     handHeld=ManualReloadRuntime::shared.session.HandHeld();
     detached=ManualReloadRuntime::MagazineDetachedLocked(native);
+    visibleAmmoType=native.ammo.type;
+    showRounds=native.ammo.magazine!=0;
+    const auto& session=ManualReloadRuntime::shared.session;
+    if(session.Identity()==native.owner&&session.SeatedRounds(visibleAmmoType))showRounds=true;
     ReleaseSRWLockShared(&ManualReloadRuntime::lock);
     if(!valid||!ManualReloadRuntime::FastOwner(reinterpret_cast<void*>(native.owner.weapon)))return false;
     const auto p=CurrentProfile(native.owner,native.hud);
@@ -682,9 +743,15 @@ bool PrepareManualReloadPalette(const ManualReloadVisual::PackedWeaponDraw& rang
     if(!ManualReloadVisual::Part(indices,vertexShader,pixelShader,family))return false;
     if(!p.valid||!MatchPalette(p,indices,palette,count,nativeParent))return false;
     Frame next;if(!BeginFrame(p,phase,busy,handHeld,detached,nativeParent,submittedParent,next))return false;
+    const auto slot=ReloadMagazineAppearance::Slot(indices,p.strip,p.bullpup,p.beltBox,p.vsv,p.tikhar,p.helsing,p.hellbreath,p.flame,p.aksu);
+    // Once seated, the physical magazine owns its appearance while the bolt
+    // and native inventory still report the outgoing ammo grade.
+    if(militaryCartridges&&slot>0&&slot<3&&native.ammo.selectable
+        &&visibleAmmoType==3&&showRounds&&!next.hide)
+        *militaryCartridges=true;
     if(p.tikhar&&!eye){NoteLate(next);PublishHandlingSample(next);}
     if(!eye){
-        const auto slot=ReloadMagazineAppearance::Slot(indices,p.strip,p.bullpup,p.beltBox,p.vsv,p.tikhar,p.helsing,p.hellbreath,p.flame,p.aksu);float inverse[12];
+        float inverse[12];
         if(slot<3&&MountInverse(next.gunFromMagazine,inverse)){
             AcquireSRWLockExclusive(&lock);
             if(appearanceOwner!=p.owner||currentAppearance.extended!=p.extended||currentAppearance.asset!=reinterpret_cast<std::uintptr_t>(p.extended&&!p.aksu?p.magazineResource:p.resource)){currentAppearance={};appearanceOwner=p.owner;
@@ -739,7 +806,7 @@ bool IsReloadHelsingBodyHidden(){
     return VRMenu::ManualReloadActive()&&shown.valid&&shown.helsing&&shown.hide&&shown.frame==G->frame_no&&ManualReloadRuntime::FastOwner(reinterpret_cast<void*>(shown.owner.weapon));
 }
 bool GetReloadContentsSnapshot(bool held,ReloadMagazineAppearance::Snapshot* out,unsigned pouchAmount){
-    if(GetLooseReloadAppearance(held,out,pouchAmount))return true;
+    if(GetLooseReloadAppearance(held,out))return true;
     using namespace ManualReloadRenderRuntime;if(!out)return false;
     unsigned freshAmount=0;bool fresh=!held,military=false;ManualReload::Owner freshOwner;
     if(!held){AcquireSRWLockShared(&ManualReloadRuntime::lock);
@@ -748,7 +815,8 @@ bool GetReloadContentsSnapshot(bool held,ReloadMagazineAppearance::Snapshot* out
         military=state.pouchOwner==freshOwner&&state.pouchMilitary;
         const auto stock=ManualReloadRuntime::PouchStock(state.native.ammo,military);
         const unsigned available=ReloadPouchReserve::Available(state.native.ammo,stock,state.session,freshOwner);
-        freshAmount=pouchAmount ? (std::min)(pouchAmount,available) : (std::min)(state.native.ammo.capacity,available);
+        const unsigned capacity=state.native.ammo.capacity;
+        freshAmount=(std::min)(available,pouchAmount ? (std::min)(pouchAmount,capacity) : capacity);
         const bool valid=state.nativeValid&&state.native.ammo.capacity==(state.native.flame?200u:state.native.hellbreath?15u:state.native.helsing?8u:state.native.tikhar?15u:state.native.vsv?20u:state.native.beltBox?20u:state.native.bullpup?40u:state.native.extended?45u:30u);
         ReleaseSRWLockShared(&ManualReloadRuntime::lock);if(!valid||!freshAmount)return false;}
     AcquireSRWLockShared(&lock);const auto& source=held?heldAppearance:currentAppearance;
@@ -910,6 +978,7 @@ bool GetReloadMechanismCollisionSkin(const void* hud,float* out,unsigned capacit
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 bool IsDupletBarrelRigidShader(unsigned indices,unsigned long long vertex,unsigned long long pixel){
+    if(indices==36)return vertex==0x65C62A5148831C58ull&&pixel==0xE9F91510B3E6DA0Cull;
     return indices==96?vertex==0x9420C1D720E7C3B8ull&&pixel==0xE805657ED2D4FC5Eull
         :vertex==0x65C62A5148831C58ull&&pixel==0x6597099FD3B895DBull;
 }

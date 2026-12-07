@@ -41,12 +41,32 @@ int main(){
     Near(outwardArm.wrist,inwardArm.wrist);
     Check(outwardArm.elbow.x>inwardArm.elbow.x);
     Check(Dot(outwardArm.bendDirection,restBend)>std::cos(.35));
+    for(double side:{-1.,1.}){
+        const auto body=HandFingerPose::Identity();
+        const Vector shoulder={side*.185,0,0},outwardAxis={side,0,0},forward={0,0,.35};
+        Check(CrossBodyReachWeight(Add(shoulder,forward),shoulder,body,outwardAxis)==0);
+        Check(CrossBodyReachWeight({0,-.35,0},shoulder,body,outwardAxis)==0);
+        const double weight=CrossBodyReachWeight(forward,shoulder,body,outwardAxis);
+        Check(weight==1);
+        const auto midway=Add(Scale(shoulder,.5),forward);
+        Check(std::fabs(CrossBodyReachWeight(midway,shoulder,body,outwardAxis)-.5)<1e-12);
+        HandArmIK::Chain across={shoulder,.3,.3,reach,restBend};
+        HandArmIK::Result plain,stable;
+        Check(HandArmIK::Solve(across,forward,restBend,plain));
+        Check(HandArmIK::Solve(across,forward,Add(restBend,Scale(outwardAxis,weight)),stable));
+        Check(Dot(Subtract(stable.elbow,plain.elbow),outwardAxis)>.10);
+        Near(stable.wrist,forward);
+        Affine turned;
+        Check(TwistAtPivot({0,1,0},{},.7,turned));
+        Check(std::fabs(CrossBodyReachWeight(Point(turned,midway),Point(turned,shoulder),
+            turned,Point(turned,outwardAxis))-.5)<1e-6);
+    }
     // The old pole changes sign across a nearly vertical reach. A 2 mm
-    // wrist displacement must preserve the established seated elbow side.
+    // wrist displacement must preserve the established elbow side.
     for(unsigned side=0;side<2;++side){
         const auto body=HandFingerPose::Identity();
         const Vector pole={0,-1,0};
-        const HandArmIK::Chain seatedChain={{},.3,.28,pole,{1,0,0}};
+        const HandArmIK::Chain lowReach={{},.3,.28,pole,{1,0,0}};
         Vector previous;
         HandArmIK::Result start;
         for(int i=0;i<=120;++i){
@@ -54,9 +74,9 @@ int main(){
             Vector direction,preferred,bend,local;
             Check(Normalize(wrist,direction));
             Check(StablePole(pole,direction,body,preferred));
-            Check(SeatedElbowBend(pole,preferred,direction,body,side,i?&previous:nullptr,1./90,bend,local));
+            Check(ContinuousElbowBend(pole,preferred,direction,body,side,i?&previous:nullptr,1./90,bend,local));
             HandArmIK::Result result;
-            Check(HandArmIK::Solve(seatedChain,wrist,bend,result));
+            Check(HandArmIK::Solve(lowReach,wrist,bend,result));
             Near(result.wrist,wrist);
             if(i==0){
                 start=result;
@@ -64,28 +84,46 @@ int main(){
             }else Near(result.elbow,start.elbow,.003);
             previous=local;
         }
-        // A chair turn carries that bend with the torso in tracking space.
+        // A torso turn carries that bend with the player in tracking space.
         {
             Affine turned;
             Check(TwistAtPivot({0,1,0},{},1.1,turned));
             Vector direction,carried,bend,local;
             Check(Normalize(Point(turned,{0,-.33,.001}),direction));
-            Check(SeatedElbowBend(Point(turned,pole),Point(turned,{0,0,1}),direction,turned,
+            Check(ContinuousElbowBend(Point(turned,pole),Point(turned,{0,0,1}),direction,turned,
                 side,&previous,1./90,bend,local));
             Check(HandArmIK::ProjectBend(Point(turned,previous),direction,carried));
             Near(bend,carried);
         }
         // A forward reach has a well-conditioned downwards bend. It
-        // converges from either seated side at the existing angular limit.
+        // converges from either side at the existing angular limit.
         const Vector forward={0,0,1};
         for(unsigned i=0;i<60;++i){
             Vector bend,local,carried;
             Check(HandArmIK::ProjectBend(previous,forward,carried));
-            Check(SeatedElbowBend(pole,pole,forward,body,side,&previous,1./90,bend,local));
+            Check(ContinuousElbowBend(pole,pole,forward,body,side,&previous,1./90,bend,local));
             Check(Dot(carried,bend)>=std::cos(SleeveAngularStep(1./90))-1e-12);
             previous=local;
         }
         Near(previous,pole);
+
+        // A 4 cm circle that passes through the pole alignment must remain
+        // continuous through the alignment and the join between revolutions.
+        Vector lastElbow;
+        for(unsigned i=0;i<=360;++i){
+            const double circleAngle=i*std::acos(-1.0)/90;
+            const Vector wrist={.04*std::sin(circleAngle),-.33,.04*(1+std::cos(circleAngle))};
+            Vector direction,preferred,bend,local;
+            Check(Normalize(wrist,direction));
+            Check(StablePole(pole,direction,body,preferred));
+            Check(ContinuousElbowBend(pole,preferred,direction,body,side,i?&previous:nullptr,1./90,bend,local));
+            HandArmIK::Result result;
+            Check(HandArmIK::Solve(lowReach,wrist,bend,result));
+            Near(result.wrist,wrist);
+            if(i)Near(result.elbow,lastElbow,.003);
+            previous=local;
+            lastElbow=result.elbow;
+        }
     }
     std::mt19937 random(91);std::uniform_real_distribution<double> unit(-1,1),positive(.1,.8);
     for(unsigned n=0;n<2000;++n){

@@ -10,6 +10,8 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/FilterTime.h"
 static const BYTE* const sGasMaskDamageModule=nullptr;
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentGrabGeometry.h"
+static EquipmentLayout::Layout sEquipmentLayout;
+static SRWLOCK sEquipmentLayoutLock=SRWLOCK_INIT;
 static bool IsEquipmentCalibrationActive(){return false;}
 static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point anchor,float out[12]){
     (void)id;return body.ItemTransform(anchor,out); // neutral pose fixture; calibrated layouts have separate tests
@@ -40,6 +42,9 @@ static bool EquipmentGrabHit(unsigned id,const float relative[12],EquipmentBody:
 // Input-state fixture supplies a contact result. Submitted-palm conversion and
 // provenance are tested independently in test_shared_body_grab.cpp.
 static bool SharedRightBodyContactHit(const EquipmentSnapshot&,unsigned,EquipmentBody::Point){return contactHit;}
+static bool SharedRightHandBox(const EquipmentSnapshot& s,float box[12],EquipmentBody::Point& half){
+    std::memcpy(box,s.right,sizeof(s.right));half=ChargerHandleGrab::ContactHalfSize(false);return s.rightValid;
+}
 #define ChargerHandleGrab FilterContactFixture
 bool GetFilterVisualTransform(float out[12],bool* grabbed,bool* selectedRight=nullptr);
 #include "../ThirdParty/3Dmigoto/DirectX11/FilterVisualInput.inl"
@@ -50,6 +55,7 @@ static void check_impl(bool b,int line){++checks;if(!b){std::printf("FAIL %u lin
 static void chest(){const float m[12]={1,0,0,-.15f,0,1,0,1.45f,0,0,1,-.1f};memcpy(sample.left,m,sizeof(m));}
 static bool tick(bool grip,bool blocked=false){++G->frame_no;sample.frame=sRenderedContact.frame=sGasMaskVisualFrame=G->frame_no;return UpdateFilterVisualInput(grip,blocked);}
 int main(int argc,char** argv){
+ check(!BackpackFilterTakesGrip(sample,true));
  sample.body.valid=true;sample.body.epoch=1;sample.body.origin={0,1.7f,0};
  const float h[12]={1,0,0,0,0,1,0,1.7f,0,0,1,0};memcpy(sample.head,h,sizeof(h));chest();SetFilterVisualReady(true);
  check(!tick(false));check(tick(true));bool held=false;float pose[12];check(GetFilterVisualTransform(pose,&held)&&held);

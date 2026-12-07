@@ -24,7 +24,7 @@ namespace VRBackend {
 		bool CreateD3D11Session(struct ID3D11Device *device);
 		bool SubmitD3D11Frame(struct ID3D11DeviceContext *context,
 			struct ID3D11Texture2D *leftTexture,
-			struct ID3D11Texture2D *rightTexture);
+			struct ID3D11Texture2D *rightTexture, bool showScene = true);
 		bool GetHeadPose(XrPosef *pose) const;
 		void Shutdown();
 

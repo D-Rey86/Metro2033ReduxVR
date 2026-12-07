@@ -7,7 +7,7 @@
     static unsigned maskFrame=~0u,maskMountRevision=~0u;
     static bool maskPoseValid=false,maskForeground=false;
     static bool maskGrabbed=false;
-    static bool maskCracked=false;
+    static bool maskCracked=false,maskStowed=false;
 #if defined(METRO_SHARED_BODY_GRAB)
     static bool maskRightHand=false;
 #endif
@@ -25,6 +25,10 @@
             result=CachedGasMask::Load(device.Get(),context,geometry,shaders,recipes,materials,mask);
         VRPose::SetGasMaskVisualReady(SUCCEEDED(result));
         LogInfo("Gas mask visual: asset initialization %08X\n",unsigned(result));
+        if(mask&&BuildVisualChargerPath(L"native-backpack",geometry)){
+            const auto stowedResult=mask->LoadStowed(device.Get(),geometry);
+            LogInfo("Backpack mask visual: initialization %08X\n",unsigned(stowedResult));
+        }
     }
     const unsigned maskRevision=VRPose::EquipmentMountRevision();
     if(maskFrame!=frame||maskMountRevision!=maskRevision){
@@ -41,7 +45,9 @@
         maskPoseValid=mask&&ready&&sceneUpdate.replay&&known&&G->vrCachedViewValid&&G->vrStereoParamsValid
             &&VRPose::GetGasMaskVisualTransform(mount,&maskGrabbed,&maskCracked
 #if defined(METRO_SHARED_BODY_GRAB)
-                ,&rightHand
+                ,&rightHand,&maskStowed
+#else
+                ,nullptr,&maskStowed
 #endif
                 )
             &&ComposeHeadCenteredMount(mount,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],centre,maskParent);
@@ -94,7 +100,8 @@
                         if(screenSeen&&!screenConflict)eye.psConstants[2].gpu=&screen;}
                 }
                 passed=cameraOK&&handOK&&mask->ForReplay(part)->ReplayEyes(context,eyes,EquipmentEyeCount(),0,0,nullptr,
-                    VRMenu::LeftHandedActive()&&ReversesWinding(instance));
+                    VRMenu::LeftHandedActive()&&ReversesWinding(instance),
+                    maskStowed?mask->StowedVertices(part):nullptr);
             }
             maskGate.Complete(permission,passed);
         }

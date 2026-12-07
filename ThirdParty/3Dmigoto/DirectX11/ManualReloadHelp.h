@@ -14,39 +14,52 @@ struct Snapshot {
     ManualReload::Phase phase=ManualReload::Phase::Ready;
     unsigned rounds=0,capacity=0,reserve=0;
     std::uint64_t loadReceipt=0;
-    bool valid=false,visible=false,loose=false,shambler=false,bigun=false;
+    bool valid=false,visible=false,loose=false,shambler=false,bigun=false,flame=false;
     bool held=false,fresh=false,pending=false,open=false,closed=true;
     bool latch=false,cover=false,latchOpen=false,coverOpen=false;
-    bool latchClosed=true,coverClosed=true,pump=false,hammer=false;
+    bool latchClosed=true,coverClosed=true,pump=false,pumpKnown=true,hammer=false;
 };
 class Sequence {
     ManualReload::Owner owner_;
-    bool active_=false,pressed_=true,opened_=false;
+    bool active_=false;
     std::uint64_t receipt_=0;
     Step step_=Step::None;
 public:
     bool Active()const{return active_;}
     Step Current()const{return step_;}
     const ManualReload::Owner& Identity()const{return owner_;}
-    void Update(bool enabled,bool pressed,bool blocked,const Snapshot& s){
-        const bool edge=pressed&&!pressed_;pressed_=pressed;
-        if(!enabled){active_=opened_=false;step_=Step::None;owner_={};return;}
-        if(!s.valid)return; // A missing sample is not completion or a new press.
-        if(s.owner!=owner_){active_=opened_=false;step_=Step::None;owner_=s.owner;}
-        if(edge&&!active_&&!blocked&&s.visible){active_=true;opened_=s.open;receipt_=s.loadReceipt;}
-        if(!active_||!s.visible)return;
-        opened_=opened_||s.open;
+    void Update(bool enabled,const Snapshot& s){
+        if(!enabled){*this={};return;}
+        if(!s.valid)return;
+        if(s.owner!=owner_){*this={};owner_=s.owner;receipt_=s.loadReceipt;}
+        if(!s.visible)return;
+        const bool needsAmmo=!s.rounds&&s.reserve;
+        const bool openMechanism=s.loose?!s.closed:!s.latchClosed||!s.coverClosed;
+        const bool reloading=s.held||s.pending||openMechanism
+            ||(s.phase!=ManualReload::Phase::Ready&&s.phase!=ManualReload::Phase::Empty);
+        if(!needsAmmo&&!reloading&&!s.pump&&!s.hammer){
+            // A closed, usable gun has nothing for the helper to show.
+            // While a loaded flamethrower waits for a fresh pressure sample,
+            // keep its current step through that transition.
+            if(!s.flame||s.pumpKnown){step_=Step::None;active_=false;}
+            receipt_=s.loadReceipt;
+            return;
+        }
+        active_=true;
         if(s.pending){if(step_==Step::None)step_=Step::Wait;return;}
+        if(s.flame&&s.phase==ManualReload::Phase::Ready&&s.rounds&&!s.pumpKnown)return;
         if(s.loose){
             if(s.held)step_=Step::Insert;
             else if(s.hammer)step_=s.closed?Step::Hammer:Step::Close;
             else if(s.pump)step_=Step::Pump;
-            else if(s.shambler)step_=s.rounds<s.capacity&&s.reserve?Step::Pouch:Step::None;
+            else if(s.shambler)step_=needsAmmo?Step::Pouch:Step::None;
             else if(s.bigun&&s.closed&&s.rounds<s.capacity&&s.reserve)step_=Step::Open;
-            else if(opened_&&s.closed&&s.rounds)step_=Step::None;
+            else if(s.closed&&(s.rounds>=s.capacity||(!s.reserve&&s.rounds)))step_=Step::None;
             else if(!s.open)step_=Step::Open;
             else if(s.rounds>=s.capacity||!s.reserve)step_=Step::Close;
             else step_=Step::Pouch;
+        }else if(s.flame&&s.phase==ManualReload::Phase::Ready&&s.rounds&&(s.pump||step_==Step::Pump)){
+            step_=s.pump?Step::Pump:Step::None;
         }else{
             using ManualReload::Phase;
             const bool loaded=s.loadReceipt&&s.loadReceipt!=receipt_;
@@ -55,7 +68,8 @@ public:
             else if(s.phase==Phase::NeedsCycle||loaded){
                 if(s.cover&&!s.coverClosed)step_=Step::CloseCover;
                 else if(s.latch&&!s.latchClosed)step_=Step::CloseLatch;
-                else step_=s.phase==Phase::NeedsCycle?Step::Bolt:Step::None;
+                else if(s.phase==Phase::NeedsCycle)step_=Step::Bolt;
+                else {receipt_=s.loadReceipt;step_=needsAmmo?Step::Remove:Step::None;}
             }else if(s.phase==Phase::Ready){
                 if(s.latch&&!s.latchOpen)step_=Step::OpenLatch;
                 else if(s.cover&&!s.coverOpen)step_=Step::OpenCover;
@@ -63,7 +77,7 @@ public:
             }
             // Extracting/inserting/awaiting a receipt retain the previous cue.
         }
-        if(step_==Step::None){active_=false;opened_=false;}
+        if(step_==Step::None)active_=false;
     }
 };
 

@@ -26,6 +26,11 @@ int main(){
     check(!HealingInjection::Apply(&player,&medkit,bits,selected,0,10,true,calls));
     check(!HealingInjection::Apply(&player,&medkit,bits,selected,3,std::numeric_limits<float>::quiet_NaN(),true,calls));
     check(heals==0&&events==0&&selected==255&&bits==31);
+    selected=5;
+    check(!HealingInjection::Apply(&player,&medkit,bits,selected,3,10,true,calls,true));
+    bits=6;selected=0;
+    const unsigned replaced=HealingInjection::Apply(&player,&medkit,bits,selected,3,10,true,calls,true);
+    check(HealingInjection::Consumed(6,bits,replaced)&&heals==1&&events==1&&selected==255);
     check(!HealingInjection::Consumed(31,28,3));
     std::printf("PASS %u native injection sequencing/stock/refusal checks\n",checks);
 }

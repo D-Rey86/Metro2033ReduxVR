@@ -4,8 +4,77 @@
 #include "D3D11Wrapper.h"
 #include "util_min.h"
 #include "globals.h"
+#include "VRMenu.h"
+#include "VRPose.h"
 
 HINSTANCE migoto_handle;
+
+// Metro mounts its archive before creating the graphics device. Select the
+// generated Options index at process startup. The executable and the stock
+// index on disk are also used by the flat game and must stay intact.
+static void SelectMetroOptionsIndex()
+{
+	wchar_t path[MAX_PATH]{};
+	const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+	if (!length || length >= MAX_PATH)
+		return;
+	auto *file = wcsrchr(path, L'\\');
+	if (!file || _wcsicmp(++file, L"metro.exe"))
+		return;
+	const auto attributes = [&](const wchar_t *name, WIN32_FILE_ATTRIBUTE_DATA &info) {
+		return wcscpy_s(file, MAX_PATH - (file-path), name) == 0
+			&& GetFileAttributesExW(path, GetFileExInfoStandard, &info)
+			&& !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+	};
+	WIN32_FILE_ATTRIBUTE_DATA archive{};
+	if (!attributes(L"content_vr_options.vfs0", archive) || archive.nFileSizeHigh
+		|| (archive.nFileSizeLow != 12101439 && archive.nFileSizeLow != 12085584
+			&& archive.nFileSizeLow != 12092939 && archive.nFileSizeLow != 12093834
+			&& archive.nFileSizeLow != 12094497))
+		return;
+	auto *image = reinterpret_cast<BYTE *>(GetModuleHandleW(nullptr));
+	const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(image
+		+ reinterpret_cast<const IMAGE_DOS_HEADER *>(image)->e_lfanew);
+	if (nt->FileHeader.TimeDateStamp != 0x5411a479
+		|| (nt->OptionalHeader.SizeOfImage != 0x1358000 && nt->OptionalHeader.SizeOfImage != 0x13ca000))
+		return;
+	if (GetEnvironmentVariableW(L"METRO_VR_PRACTICE_PROFILE", nullptr, 0)) {
+		// PracticeProfile redirects even attribute queries for content.vfx.
+		// Its launcher verified the stock index before installing that redirect.
+		WIN32_FILE_ATTRIBUTE_DATA practice{};
+		if (attributes(L"content_vr_market_arsenal.vfx", practice)
+			&& !practice.nFileSizeHigh && practice.nFileSizeLow == 3613023)
+			VRMenu::EnableNativeOptionsEntry();
+		return;
+	}
+	WIN32_FILE_ATTRIBUTE_DATA stock{}, options{};
+	if (!attributes(L"optsvr.vfx", options) || options.nFileSizeHigh || options.nFileSizeLow != 3612984
+		|| !attributes(L"content.vfx", stock) || stock.nFileSizeHigh || stock.nFileSizeLow != 3612952
+		|| CompareFileTime(&stock.ftLastWriteTime, &options.ftLastWriteTime))
+		return;
+	static constexpr char expected[] = "content.vfx\0\0\0\0\0%spatch.vfx%d";
+	static constexpr char replacement[] = "optsvr.vfx";
+	static constexpr char practiceReplacement[sizeof(replacement)] = "range.vfx";
+	WIN32_FILE_ATTRIBUTE_DATA range{}, rangeArchive{}, arsenal{};
+	const bool practiceChapter = attributes(L"range.vfx", range) && !range.nFileSizeHigh
+		&& range.nFileSizeLow == 3614254 && !CompareFileTime(&stock.ftLastWriteTime, &range.ftLastWriteTime)
+		&& attributes(L"content_vr_range.vfs0", rangeArchive) && !rangeArchive.nFileSizeHigh
+		&& rangeArchive.nFileSizeLow > 24
+		&& attributes(L"content_vr_market_arsenal.vfs0", arsenal) && !arsenal.nFileSizeHigh
+		&& arsenal.nFileSizeLow == 614906;
+	char *index = reinterpret_cast<char *>(image + 0xbdb490);
+	if (memcmp(index, expected, sizeof(expected)) != 0)
+		return;
+	DWORD old = 0;
+	if (VirtualProtect(index, sizeof(replacement), PAGE_READWRITE, &old)) {
+		memcpy(index, practiceChapter ? practiceReplacement : replacement, sizeof(replacement));
+		DWORD ignored;
+		VirtualProtect(index, sizeof(replacement), old, &ignored);
+		VRMenu::EnableNativeOptionsEntry();
+		if (practiceChapter)
+			VRPose::EnableNativePracticeChapter();
+	}
+}
 
 // ----------------------------------------------------------------------------
 // Add in Deviare in-proc for hooking system traps using a Detours approach.  We need access to the
@@ -327,6 +396,7 @@ BOOL WINAPI DllMain(
 			// so bail early if this is not the intended target
 			if (!verify_intended_target(hinstDLL))
 				return false;
+			SelectMetroOptionsIndex();
 
 			// Hook d3d11.dll if we are loaded via injection either
 			// under a different name, or just not as the primary

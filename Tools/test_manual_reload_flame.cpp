@@ -5,6 +5,7 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/ReloadMagazineAppearance.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/ReloadMagazineDrop.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/ReloadPouchGeometry.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/FlamePumpGeometry.h"
 #include <cassert>
 #include <cstdio>
 using namespace ManualReload;
@@ -19,6 +20,13 @@ static void cycle(unsigned loaded,unsigned reserve){
  else assert(!s.PickUpFresh());
 }
 int main(){
+ assert(FlamePump::NeedsPressure(0.f,9.f)&&!FlamePump::NeedsPressure(.1f,9.f));
+ PneumaticPump::Stroke stroke;
+ const auto pump=[&](float angle){return stroke.Update(true,true,true,angle,FlamePump::MaximumAngle,
+     FlamePump::StrokeOpenFraction,FlamePump::StrokeReturnFraction);};
+ assert(!pump(0.f)&&!pump(1.08f)&&pump(.18f)&&!pump(.18f));
+ assert(!pump(.76f)&&!pump(0.f));
+ assert(!pump(1.08f)&&pump(.18f));
  for(unsigned kind=0;kind<3;++kind){const auto p=ManualReloadNativeProfile::Find(0xa6f4b0,kind);assert(p.Valid()&&p.capacity==200&&!p.cycleWhenEmpty&&p.ordinaryAmmo&&p.input==0x2e3a70&&p.transfer==0x2e01d0&&p.follower==0x1ea620&&p.visibility==0x1d5104);}
  assert(!ManualReloadNativeProfile::Find(0xa6f4b0,3).Valid());
  auto a=fuel(200,400);assert(a.Valid());a.fuel=false;assert(!a.Valid());a=fuel(200,0);a.chamber=1;assert(!a.Valid());a=fuel(200,0);a.cycleWhenEmpty=true;assert(!a.Valid());a=fuel(200,0);a.type=3;assert(!a.Valid());a=fuel(201,0);assert(!a.Valid());

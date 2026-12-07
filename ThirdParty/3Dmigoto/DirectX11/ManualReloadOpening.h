@@ -144,6 +144,8 @@ class Button {
     float from_=0;
 public:
     bool Running()const{return running_;}
+    bool Closing()const{return running_&&closing_;}
+    void Cancel(){running_=false;}
     float Update(bool down,bool allowed,bool isRevolver,std::uint64_t now,float angle,float limit,float usable){
         const bool pressed=down&&!previous_;previous_=down;
         if(!allowed||!std::isfinite(angle)||!std::isfinite(limit)||angle<0||limit<=0||!std::isfinite(usable)||usable<=0||usable>limit){running_=false;return angle;}

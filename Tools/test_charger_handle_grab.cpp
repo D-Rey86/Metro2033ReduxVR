@@ -90,5 +90,99 @@ int main() {
         MountMultiply(handle,actual,restored);
         for(unsigned i=0;i<12;++i)check(std::abs(restored[i]-expected[i])<1e-6f);
     }
+    // The moving lever selects separately from the carry loop. The same
+    // palette point stays under the palm after an animated pump stroke.
+    using namespace ChargerHandleGrab;
+    const float leverContact[12] = {
+        1,0,0,(PumpMountLow.x+PumpMountHigh.x)*.5f,
+        0,1,0,(PumpMountLow.y+PumpMountHigh.y)*.5f,
+        0,0,1,(PumpMountLow.z+PumpMountHigh.z)*.5f};
+    check(Intersects(leverContact,half,PumpMountLow,PumpMountHigh));
+    check(!Intersects(leverContact,half));
+    float palette[160]{};
+    const float palm[12]={1,0,0,.24f,0,1,0,-.18f,0,0,1,.41f};
+    float parent[12]={0,0,-1,0,-1,0,0,0,0,1,0,0};
+    for(float angle : {0.f,.2f,.45f}) {
+        const float bone[12]={
+            std::cos(angle),0,std::sin(angle),.01f,
+            0,1,0,0,-std::sin(angle),0,std::cos(angle),0};
+        std::memcpy(palette+PumpBone,bone,sizeof(bone));
+        const Point pump=PumpPoint(palette);
+        PlacePumpAtPalm(parent,pump,palm);
+        check(std::abs(parent[3]-pump.z-palm[3])<1.e-6f);
+        check(std::abs(parent[7]-pump.x-palm[7])<1.e-6f);
+        check(std::abs(parent[11]+pump.y-palm[11])<1.e-6f);
+    }
+    const float captureFromRoot[12] = {0,0,-1,.07f,0,1,0,-.02f,1,0,0,.14f};
+
+    for (float winding : {-1.f,1.f}) {
+        const float submittedGrip[12] = {0,1,0,.24f,1,0,0,-.18f,0,0,-winding,.41f};
+        float submittedFromCapture[12], submittedFromRoot[12], fittedGrip[12];
+        check(FitPumpGrip(captureFromRoot,submittedGrip,submittedFromCapture));
+        MountMultiply(submittedFromCapture,captureFromRoot,submittedFromRoot);
+        check(!ReversesWinding(submittedFromRoot));
+        const float fixedGrip[12] = {.05303767f,.38527716f,.92127548f,.11458399f,
+            winding*.95327839f,winding*.25522665f,-winding*.16161579f,-.00348123f,
+            -.29740093f,.88680374f,-.35373976f,-.03670578f};
+        MountMultiply(submittedFromRoot,fixedGrip,fittedGrip);
+        // On the mesh, +Z runs from the lever ends toward the housing.
+        // In either hand its direction must agree with the thumb side of the palm.
+        float housingTowardThumb = 0.f;
+        for (unsigned r=0;r<3;++r)
+            housingTowardThumb += submittedFromRoot[r*4+2]*submittedGrip[r*4+1];
+        check(housingTowardThumb > .88f);
+        for (unsigned r=0;r<3;++r) {
+            const unsigned i=r*4;
+            check(std::abs(fittedGrip[i]-submittedGrip[i])<1.e-6f);
+            check(std::abs(fittedGrip[i+1]-submittedGrip[i+1])<1.e-6f);
+            check(std::abs(fittedGrip[i+2]-submittedGrip[i+2])<1.e-6f);
+            check(std::abs(fittedGrip[i+3]-submittedGrip[i+3])<1.e-6f);
+        }
+    }
+    float restCurls[5],clenchedCurls[5];
+    PumpFingerCurls(0,restCurls);PumpFingerCurls(1,clenchedCurls);
+    check(restCurls[0]==clenchedCurls[0]);
+    for(unsigned i=1;i<5;++i)check(clenchedCurls[i]>restCurls[i]+.5f);
+    for(float fraction:{0.f,.5f,1.f}){
+        const float sine=fraction*.45702223f,cosine=std::sqrt(1.f-sine*sine);
+        const float lever[12]={cosine,0,-sine,0,0,1,0,0,sine,0,cosine,0};
+        const float world[12]={0,-2,0,4,0,0,2,-3,-2,0,0,1};
+        std::memcpy(palette+148,world,sizeof(world));
+        MountMultiply(world,lever,palette+PumpBone);
+        float observed=-1;check(LeverStroke(palette,observed)&&std::abs(observed-fraction)<1.e-6f);
+    }
+    // Replay the ownership transition: the same lever and palm must meet
+    // before and after release, even after the carrying hand turns.
+    for(float sign:{-1.f,1.f})for(float scale:{.9f,1.f,1.2f})for(unsigned degree=0;degree<360;degree+=15){
+        const float a=degree*Pi/180.f;
+        const float hand[12]={scale*std::cos(a),0,-sign*scale*std::sin(a),.2f,
+            0,scale,0,-.16f,scale*std::sin(a),0,sign*scale*std::cos(a),.31f};
+        float fittedParent[12],root[12],fitted[12];
+        check(FitPumpGrip(captureFromRoot,hand,fittedParent));
+        MountMultiply(fittedParent,captureFromRoot,root);
+        check(AtPumpGrip(root,hand,false,fitted));
+        for(unsigned k=0;k<12;++k)check(std::abs(fitted[k]-hand[k])<2.e-6f);
+        float away[12];std::memcpy(away,hand,sizeof(away));
+        for(unsigned r=0;r<3;++r)away[4*r+3]+=.08f*root[4*r];
+        check(!AtPumpGrip(root,away,false,fitted));
+        check(AtPumpGrip(root,away,true,fitted));
+        for(unsigned r=0;r<3;++r)away[4*r+3]+=.04f*root[4*r];
+        check(!AtPumpGrip(root,away,true,fitted));
+        check(AtPumpGrip(root,hand,false,fitted));
+    }
+    float rootFromAnchor[12],captureFromAnchor[12];
+    check(MountInverse(AnchorFromRoot(),rootFromAnchor));
+    MountMultiply(captureFromRoot,rootFromAnchor,captureFromAnchor);
+    const float initialParent[12]={0,1,0,.19f,0,0,1,.06f,1,0,0,-.15f};
+    std::memcpy(parent,initialParent,sizeof(parent));
+    PlaceCarryGripAtPalm(parent,captureFromAnchor,palm);
+    float submittedFromAnchor[12];
+    MountMultiply(parent,captureFromAnchor,submittedFromAnchor);
+    for(unsigned r=0;r<3;++r){
+        const unsigned i=r*4;
+        for(unsigned c=0;c<3;++c)check(parent[i+c]==initialParent[i+c]);
+        check(std::abs(submittedFromAnchor[i+3]+submittedFromAnchor[i+1]*CarryGripCenter.y
+            -palm[i+3])<1.e-6f);
+    }
     std::printf("%u measured charger handle checks passed\n",checks);
 }

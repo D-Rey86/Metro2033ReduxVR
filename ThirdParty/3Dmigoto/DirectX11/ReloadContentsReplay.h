@@ -16,6 +16,7 @@ struct Asset {
     std::uintptr_t identity=0;std::uint64_t lifetime=0;
     Pass parts[3];unsigned attempted=0,ready=0;bool tessellated[3]={};
     bool strip=false,shell=false,bullet=false,bullpup=false,beltBox=false,vsv=false,shambler=false,tikhar=false,helsing=false,hellbreath=false,bigun=false,flame=false,aksu=false;
+    ID3D11ShaderResourceView* flameMaterial[3]={};
 };
 static std::vector<std::unique_ptr<Asset>> assets;
 static Asset* last=nullptr;
@@ -57,6 +58,51 @@ static constexpr UINT SpringIndexCount=2418;
 static constexpr UINT StripIndexCount=1068;
 static ComPtr<ID3D11Buffer> shamblerIndices[2];
 static ID3D11Device1* preparedShamblerDevice=nullptr;
+
+enum class LooseRound { Duplet, Shambler, Bigun, Revolver };
+struct LooseGeometry {
+    ComPtr<ID3D11Buffer> vertices, indices;
+    UINT count = 0;
+    bool attempted = false;
+};
+
+static const LooseGeometry& LooseRoundGeometry(ID3D11Device1* device, LooseRound round)
+{
+    static ID3D11Device1* owner = nullptr;
+    static std::array<LooseGeometry,4> meshes;
+    if (owner != device) { meshes = {}; owner = device; }
+    const auto type = unsigned(round);
+    auto& mesh = meshes[type];
+    if (mesh.attempted) return mesh;
+    mesh.attempted = true;
+    static const wchar_t* names[] = {L"duplet", L"shambler", L"bigun", L"revolver"};
+    wchar_t relative[64], path[MAX_PATH];
+    if (swprintf_s(relative,L"manual-reload\\loose\\%s.bin",names[type]) < 0
+        || !BuildVisualChargerPath(relative,path)) return mesh;
+    ManualReloadAssets::Reader file;
+    struct Header { char magic[4]; UINT vertices, indices; } header{};
+    std::array<unsigned char, 640*32> data;
+    std::array<unsigned short, 1680> indices;
+    if (!file.Open(path) || !file.Read(&header,sizeof(header)) || memcmp(header.magic,"MRG1",4)
+        || !header.vertices || header.vertices > data.size()/32 || !header.indices
+        || header.indices > indices.size() || header.indices%3) return mesh;
+    const UINT vertexBytes = header.vertices*32;
+    const UINT indexBytes = header.indices*sizeof(indices[0]);
+    if (!file.Read(data.data(),vertexBytes) || !file.Read(indices.data(),indexBytes) || !file.End()) return mesh;
+    for (UINT i = 0; i < header.indices; ++i) if (indices[i] >= header.vertices) return mesh;
+    const D3D11_BUFFER_DESC vertexDesc{vertexBytes,D3D11_USAGE_IMMUTABLE,D3D11_BIND_VERTEX_BUFFER,0,0,0};
+    const D3D11_BUFFER_DESC indexDesc{indexBytes,D3D11_USAGE_IMMUTABLE,D3D11_BIND_INDEX_BUFFER,0,0,0};
+    const D3D11_SUBRESOURCE_DATA vertexData{data.data(),0,0}, indexData{indices.data(),0,0};
+    ComPtr<ID3D11Buffer> vb, ib;
+    if (SUCCEEDED(device->CreateBuffer(&vertexDesc,&vertexData,vb.GetAddressOf()))
+        && SUCCEEDED(device->CreateBuffer(&indexDesc,&indexData,ib.GetAddressOf()))) {
+        mesh.vertices = std::move(vb);
+        mesh.indices = std::move(ib);
+        mesh.count = header.indices;
+    }
+    return mesh;
+}
+
 static HRESULT InitializeShambler(ID3D11Device1* device,const wchar_t* shellPath,const wchar_t* tipPath){
     if(preparedShamblerDevice==device&&shamblerIndices[0]&&shamblerIndices[1])return S_OK;
     if(!device||!shellPath||!tipPath)return E_INVALIDARG;
@@ -468,10 +514,19 @@ static void CaptureShell(ID3D11DeviceContext1* context,const ViewmodelRasterPari
         auto hr=device->CreateBuffer(&desc,nullptr,out.GetAddressOf());if(FAILED(hr))return hr;
         const D3D11_BOX box{begin,0,0,begin+bytes,1,1};context->CopySubresourceRegion(out.Get(),0,0,0,0,source,0,&box);return S_OK;
     };
-    auto result=copy(vertices.Get(),UINT(vertexBegin),vertexBytes,D3D11_BIND_VERTEX_BUFFER,copiedVertices);
-    if(SUCCEEDED(result)){
-        if(shambler){if(preparedShamblerDevice!=device.Get()||!shamblerIndices[part])return;copiedIndices=shamblerIndices[part];}
-        else result=copy(indices.Get(),UINT(indexBegin),indexCount*2,D3D11_BIND_INDEX_BUFFER,copiedIndices);
+    HRESULT result = S_OK;
+    const auto* repaired = part ? nullptr : &LooseRoundGeometry(device.Get(),bullet ? LooseRound::Revolver
+        : shambler ? LooseRound::Shambler : LooseRound::Duplet);
+    if (repaired && repaired->count) {
+        copiedVertices = repaired->vertices;
+        copiedIndices = repaired->indices;
+        spec.indexCount = repaired->count;
+    } else {
+        result=copy(vertices.Get(),UINT(vertexBegin),vertexBytes,D3D11_BIND_VERTEX_BUFFER,copiedVertices);
+        if(SUCCEEDED(result)){
+            if(shambler){if(preparedShamblerDevice!=device.Get()||!shamblerIndices[part])return;copiedIndices=shamblerIndices[part];}
+            else result=copy(indices.Get(),UINT(indexBegin),indexCount*2,D3D11_BIND_INDEX_BUFFER,copiedIndices);
+        }
     }
     if(FAILED(result))return;
     CaptureOverrides overrides;overrides.vertices=copiedVertices.Get();overrides.indices=copiedIndices.Get();overrides.stride=32;overrides.indexFormat=DXGI_FORMAT_R16_UINT;
@@ -510,11 +565,20 @@ static void CaptureBigun(ID3D11DeviceContext1* context,const ViewmodelRasterPari
         auto result=device->CreateBuffer(&desc,nullptr,out.GetAddressOf());if(FAILED(result))return result;
         const D3D11_BOX box{begin,0,0,begin+bytes,1,1};context->CopySubresourceRegion(out.Get(),0,0,0,0,source,0,&box);return S_OK;
     };
-    ComPtr<ID3D11Buffer> vertices,indices;auto result=copy(vb.Get(),UINT(vertexBegin),vertexBytes,D3D11_BIND_VERTEX_BUFFER,vertices);
-    if(SUCCEEDED(result))result=copy(ib.Get(),UINT(indexBegin),indexBytes,D3D11_BIND_INDEX_BUFFER,indices);
+    ComPtr<ID3D11Buffer> vertices, indices;
+    HRESULT result = S_OK;
+    auto spec=AcquisitionProbe::Spec(0);spec.indexCount=indexCount;spec.vsConstants&=~(1u<<8);
+    const auto* repaired = part ? nullptr : &LooseRoundGeometry(device.Get(),LooseRound::Bigun);
+    if (repaired && repaired->count) {
+        vertices = repaired->vertices;
+        indices = repaired->indices;
+        spec.indexCount = repaired->count;
+    } else {
+        result=copy(vb.Get(),UINT(vertexBegin),vertexBytes,D3D11_BIND_VERTEX_BUFFER,vertices);
+        if(SUCCEEDED(result))result=copy(ib.Get(),UINT(indexBegin),indexBytes,D3D11_BIND_INDEX_BUFFER,indices);
+    }
     if(FAILED(result))return;
     CaptureOverrides compact;compact.vertices=vertices.Get();compact.indices=indices.Get();compact.stride=32;compact.indexFormat=DXGI_FORMAT_R16_UINT;
-    auto spec=AcquisitionProbe::Spec(0);spec.indexCount=indexCount;spec.vsConstants&=~(1u<<8);
     spec.instanceCapacity=ReloadPouchReserve::MaxCarrierSlots;
     asset->attempted|=1u<<part;result=asset->parts[part].Capture(device.Get(),context,spec,&compact);
     if(SUCCEEDED(result))asset->ready|=1u<<part;
@@ -566,7 +630,27 @@ static void Capture(ID3D11DeviceContext1* context,const ViewmodelRasterParity& p
         next->identity=identity;next->lifetime=lifetime;next->strip=strip;next->bullpup=bullpup;next->beltBox=beltBox;next->vsv=vsv;next->tikhar=tikhar;next->helsing=helsing;next->hellbreath=hellbreath;next->flame=flame;next->aksu=aksu;asset=next.get();
         try{assets.push_back(std::move(next));}catch(const std::bad_alloc&){return;}last=asset;
     }
-    if(asset->attempted&(1u<<slot)){VRPose::SetReloadContentsVisualReady(lifetime,identity,asset->ready);return;}
+    if(asset->attempted&(1u<<slot)){
+        // Market streams several placeholder material sets after equipping the
+        // flamethrower. Follow the qualified receiver draw as its textures resolve.
+        if(flame&&(asset->ready&1)&&sBoundPSSRVs[0]&&sBoundPSSRVs[1]&&sBoundPSSRVs[2]
+            &&(asset->flameMaterial[0]!=sBoundPSSRVs[0]||asset->flameMaterial[1]!=sBoundPSSRVs[1]
+                ||asset->flameMaterial[2]!=sBoundPSSRVs[2])){
+            MaterialInput materials[16]{};
+            for(unsigned i=0;i<3;++i)materials[i].view=sBoundPSSRVs[i];
+            auto& pass=asset->parts[0];
+            if(SUCCEEDED(pass.RefreshMaterials(preparedFlameDevice,context,materials))){
+                for(unsigned i=0;i<3;++i)asset->flameMaterial[i]=materials[i].view;
+                if(asset->tessellated[0]){
+                    ComPtr<ID3D11ShaderResourceView> bump;
+                    context->DSGetShaderResources(0,1,bump.GetAddressOf());
+                    if(bump)pass.RefreshDomainMaterial(context,0,bump.Get());
+                }
+            }
+        }
+        VRPose::SetReloadContentsVisualReady(lifetime,identity,asset->ready);
+        return;
+    }
     asset->attempted|=1u<<slot;
     ViewmodelRasterParity::NativeCapture native(context,parity);
     ComPtr<ID3D11Device> base;ComPtr<ID3D11Device1> device;context->GetDevice(base.GetAddressOf());
@@ -592,7 +676,10 @@ static void Capture(ID3D11DeviceContext1* context,const ViewmodelRasterParity& p
             result=asset->parts[slot].Capture(device.Get(),context,spec,&compact);
         }
     }
-    if(SUCCEEDED(result))asset->ready|=1u<<slot;
+    if(SUCCEEDED(result)){
+        asset->ready|=1u<<slot;
+        if(flame)for(unsigned i=0;i<3;++i)asset->flameMaterial[i]=sBoundPSSRVs[i];
+    }
     VRPose::SetReloadContentsVisualReady(lifetime,identity,asset->ready);
 }
 static bool Replay(ID3D11DeviceContext1* context,const ReloadMagazineAppearance::Snapshot& appearance,

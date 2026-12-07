@@ -17,12 +17,13 @@ int main(){
     assert(pump.Move(0,true,true)&&!pump.needed&&pump.distance==0&&pump.cycles==1);
     using namespace ManualReloadBreakAction;
     const Owner owner{1,2,3,4,5,6,7,8,9};
-    for(unsigned count=0;count<6;++count){
-        Ammo before{11,count,12,6,(1u<<count)-1u,0};Session session;
+    for(bool unlimited:{false,true})for(unsigned count=0;count<6;++count){
+        Ammo before{11,count,unlimited?6u:12u,6,(1u<<count)-1u,0,unlimited};Session session;
         assert(session.Observe(owner,before)&&session.SetOpen(true)&&session.PickUp()&&session.Seat(count));
-        auto after=before;++after.rounds;--after.reserve;after.present=(1u<<after.rounds)-1u;
+        auto after=before;++after.rounds;if(!unlimited)--after.reserve;after.present=(1u<<after.rounds)-1u;
         assert(session.Acknowledge({owner,before,after,session.Pending().sequence,true}));
-        assert(!session.Held()&&session.SetOpen(false)&&after.Total()==before.Total());
+        assert(!session.Held()&&session.SetOpen(false));
+        assert(unlimited?after.reserve==before.reserve:after.Total()==before.Total());
         Mechanism cycle;cycle.Loaded(count);assert(cycle.needed==(count==0));
     }
     const float identity[]={1,0,0,0,0,1,0,0,0,0,1,0};Pose pose;

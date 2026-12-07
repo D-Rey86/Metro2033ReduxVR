@@ -4,9 +4,9 @@
 // No palm/upper-arm target changes. Caller owns continuity and reset epochs.
 namespace ArmForearmTwist06 {
 using namespace ArmGeometryCore06;
-inline bool ApplySide(unsigned side,float targets[4][12],const float wrist[12],const double* previous,double seconds,double* angle,bool* held){
-    if(side>1||!targets||!wrist||!angle||!held)return false;
-    const auto* bindings=Bindings();if(!bindings)return false;float staged[4][12];memcpy(staged,targets,sizeof(staged));double next;bool nextHeld=false;
+inline bool ApplySide(unsigned side,float targets[4][12],const float wrist[12],const SleeveTwist* previous,double seconds,SleeveTwist* twist,bool* held){
+    if(side>1||!targets||!wrist||!twist||!held)return false;
+    const auto* bindings=Bindings();if(!bindings)return false;float staged[4][12];memcpy(staged,targets,sizeof(staged));SleeveTwist next;bool nextHeld=false;
     {
         const unsigned first=0;
         const Affine lower=TargetHinge(side,1,A(targets[first]));
@@ -20,16 +20,27 @@ inline bool ApplySide(unsigned side,float targets[4][12],const float wrist[12],c
         const Affine residual=HandFingerPose::Multiply(desired,A(inverse));
         if(!HandArmRetarget::BoundedSleeveTwist(residual,axis,previous,seconds,next,nextHeld))return false;
         for(unsigned i=0;i<2;++i){
+            if(i==1&&OpenDominantCuff(side)){
+                // Both native meshes share this cuff ring. Skin it with the
+                // actual open palm so it cannot fold across the tracked wrist.
+                Affine inversePalm;
+                if(!NativeVisualReplay::MountInverse(bindings->palmBind[side].m,inversePalm.m))return false;
+                const auto palmSkin=HandFingerPose::Multiply(desired,inversePalm);
+                const auto cuff=HandFingerPose::Multiply(palmSkin,bindings->jointBind[side*4+i]);
+                if(!HandFingerPose::Rigid(cuff))return false;
+                memcpy(staged[i],cuff.m,sizeof(cuff.m));
+                continue;
+            }
             const auto joint=A(targets[first+i]);if(!HandFingerPose::Rigid(joint))return false;
             double amount=Dot(Subtract(P(joint),P(lower)),axis)/length;
             if(!std::isfinite(amount)||amount < -1e-5 || amount > 1+1e-5)return false;
             if(amount<0)amount=0;if(amount>1)amount=1;
-            Affine turn;if(!TwistAtPivot(axis,P(joint),next*amount,turn))return false;
+            Affine turn;if(!TwistAtPivot(axis,P(joint),next.angle*amount,turn))return false;
             const Affine posed=HandFingerPose::Multiply(turn,joint);
             if(!HandFingerPose::Rigid(posed))return false;
             memcpy(staged[first+i],posed.m,sizeof(posed.m));
         }
     }
-    memcpy(targets,staged,sizeof(staged));*angle=next;*held=nextHeld;return true;
+    memcpy(targets,staged,sizeof(staged));*twist=next;*held=nextHeld;return true;
 }
 }

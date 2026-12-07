@@ -206,7 +206,7 @@ private:
 	// is visual-only: the game's ADS input and therefore its recoil/spread
 	// suppression remain enabled.
 	bool BeginADSFrozenHandPalette(UINT indexCount, UINT startIndex, INT baseVertex);
-	bool BeginPneumaticPumpPalette(UINT indexCount,unsigned eye,UINT startIndex=0,INT baseVertex=0,UINT startInstance=0);
+	bool BeginPneumaticPumpPalette(UINT indexCount,unsigned eye,UINT startIndex,INT baseVertex,UINT startInstance,bool& militaryCartridges);
     bool BeginPneumaticPumpHandPalette(UINT indexCount);
 	void EndADSFrozenHandPalette();
 	ID3D11Buffer *mADSFrozenHandsCB;
@@ -395,6 +395,7 @@ private:
 	ID3D11Buffer *mVRMenuVB;
 	ID3D11Texture2D *mVRMenuTexture;
 	ID3D11RenderTargetView *mVRMenuRTV;
+	UINT mVRMenuTextureSize = 0;
 	ID3D11DepthStencilState *mVRMenuDepthState;
 	ID3D11BlendState *mVRMenuBlendState;
 	ID3D11RasterizerState *mVRMenuRasterizerState;
@@ -402,6 +403,12 @@ private:
 	DirectX::SpriteFont *mVRMenuFont;
 	bool mVRMenuInitDone;
 	bool mVRMenuInitOk;
+	bool mPracticeLoadingPanelDrawn = false;
+	unsigned long long mPracticePanelDrawn = 0;
+	const char *mPracticePanelStatus = nullptr;
+	unsigned mDrawnTutorial = 0;
+	unsigned mCalibrationPreviewDrawn = 0;
+	const char* mCalibrationBodyStatus = nullptr;
 	unsigned mVRMenuLastFrame;
 	// Profiler HUD (VRPerf text on its own compositor overlay).
 	void DrawPerfHud();

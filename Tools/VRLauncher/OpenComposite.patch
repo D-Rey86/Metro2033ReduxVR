@@ -16,10 +16,38 @@ index bdae5b7..dcc22e3 100644
  if (WIN32)
  else ()
 diff --git a/DrvOpenXR/XrBackend.cpp b/DrvOpenXR/XrBackend.cpp
-index 3e246d9..47c6c7e 100644
 --- a/DrvOpenXR/XrBackend.cpp
 +++ b/DrvOpenXR/XrBackend.cpp
-@@ -391,6 +391,12 @@ void XrBackend::CheckOrInitCompositors(const vr::Texture_t* tex)
+@@ -24,6 +24,7 @@
+ 
+ // FIXME find a better way to send the OnPostFrame call?
+ #include "../OpenOVR/Reimpl/BaseInput.h"
++#include "../OpenOVR/Misc/MetroDiagnostics.h"
+ #include "../OpenOVR/Reimpl/BaseOverlay.h"
+ #include "../OpenOVR/Reimpl/BaseSystem.h"
+ #include "../OpenOVR/convert.h"
+@@ -44,7 +45,20 @@
+ #include <algorithm>
+ #include <chrono>
+ #include <cinttypes>
++#include <cmath>
+ #include <mutex>
++
++#ifdef _WIN32
++extern "C" __declspec(dllexport) bool MetroOpenXRFrameDetails(float* period, int* shouldRender)
++{
++    if (MetroDiagnostics::lastWait.shouldRender < 0)
++        return false;
++    *period = MetroDiagnostics::lastWait.milliseconds;
++    *shouldRender = MetroDiagnostics::lastWait.shouldRender;
++    MetroDiagnostics::lastWait.shouldRender = -1;
++    return true;
++}
++#endif
+ 
+ using namespace vr;
+ 
+@@ -391,6 +405,12 @@
  
  void XrBackend::WaitForTrackingData()
  {
@@ -32,27 +60,46 @@ index 3e246d9..47c6c7e 100644
  	// Make sure the OpenXR session is active before doing anything else, and if not then skip
  	if (!sessionActive) {
  		renderingFrame = false;
-@@ -405,17 +411,14 @@ void XrBackend::WaitForTrackingData()
+@@ -403,10 +423,10 @@
+ 	{
+ 		auto lock = xr_session.lock_shared();
  		OOVR_FAILED_XR_ABORT(xrWaitFrame(xr_session.get(), &waitInfo, &state));
++#ifdef _WIN32
++		MetroDiagnostics::RememberPeriod(state);
++#endif
  		xr_gbl->nextPredictedFrameTime = state.predictedDisplayTime;
- 
+-
 -		// FIXME loop until this returns true?
 -		// OOVR_FALSE_ABORT(state.shouldRender);
--
+ 
  		XrFrameBeginInfo beginInfo{ XR_TYPE_FRAME_BEGIN_INFO };
  		OOVR_FAILED_XR_ABORT(xrBeginFrame(xr_session.get(), &beginInfo));
- 	}
+@@ -414,8 +434,22 @@
  
  	xr_gbl->ClearCachedViews();
  
 -	XrSpace projectionSpace = xr_space_from_ref_space_type(GetUnsafeBaseSystem()->currentSpace);
 -	const XruCachedViews& cachedViews = xr_gbl->GetCachedViews(projectionSpace);
-+	projectionFrameSpace = xr_space_from_ref_space_type(GetUnsafeBaseSystem()->currentSpace);
++	auto* system = GetUnsafeBaseSystem();
++	const auto referenceSpace = system->currentSpace;
++	if (referenceSpace == XR_REFERENCE_SPACE_TYPE_LOCAL || referenceSpace == XR_REFERENCE_SPACE_TYPE_STAGE) {
++		auto& pending = referenceSpace == XR_REFERENCE_SPACE_TYPE_LOCAL
++		    ? pendingLocalOriginChange : pendingStageOriginChange;
++		XrTime change = pending.load();
++		// The runtime applies its change to poses at changeTime. Notify the
++		// game once, alongside the first frame actually using that origin.
++		if (change > 0 && state.predictedDisplayTime >= change && pending.compare_exchange_strong(change, 0)) {
++			const VREvent_t recenter = { referenceSpace == XR_REFERENCE_SPACE_TYPE_LOCAL
++			        ? VREvent_SeatedZeroPoseReset : VREvent_StandingZeroPoseReset };
++			system->_EnqueueEvent(recenter);
++		}
++	}
++	projectionFrameSpace = xr_space_from_ref_space_type(referenceSpace);
 +	const XruCachedViews& cachedViews = xr_gbl->GetCachedViews(projectionFrameSpace);
  	const XrViewState& viewState = cachedViews.viewState;
  	const std::array<XrView, XruEyeCount>& views = cachedViews.views;
  
-@@ -442,7 +445,9 @@ void XrBackend::WaitForTrackingData()
+@@ -442,7 +476,9 @@
  	if (!usingApplicationGraphicsAPI) {
  		deferredRenderingStart = true;
  	} else {
@@ -62,7 +109,7 @@ index 3e246d9..47c6c7e 100644
  	}
  }
  
-@@ -455,6 +460,14 @@ void XrBackend::StoreEyeTexture(
+@@ -455,6 +491,14 @@
  {
  	CheckOrInitCompositors(texture);
  
@@ -77,7 +124,7 @@ index 3e246d9..47c6c7e 100644
  	XrCompositionLayerProjectionView& layer = projectionViews[eye];
  	layer.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
  
-@@ -462,24 +475,10 @@ void XrBackend::StoreEyeTexture(
+@@ -462,23 +506,35 @@
  	OOVR_FALSE_ABORT(compPtr.get() != nullptr);
  	Compositor& comp = *compPtr;
  
@@ -98,15 +145,39 @@ index 3e246d9..47c6c7e 100644
 -	if (deferredRenderingStart && usingApplicationGraphicsAPI) {
 -		deferredRenderingStart = false;
 -		WaitForTrackingData();
--	}
 +	layer.subImage = {};
 +	comp.Invoke(texture, bounds, layer.subImage, (XruEye)eye, submitFlags);
-+	if (layer.subImage.swapchain != XR_NULL_HANDLE)
-+		submittedEyeMask |= 1u << eye;
++	if (layer.subImage.swapchain == XR_NULL_HANDLE)
++		return;
++	submittedEyeMask |= 1u << eye;
++
++	// An alternate-eye pair may be reused on a later display frame. The
++	// texture still belongs to its submitted head pose. Keep the current
++	// runtime's per-eye offset and cant relative to that head pose.
++	if (submitFlags & vr::Submit_TextureWithPose) {
++		const auto& eyeViews = xr_gbl->GetCachedViews(xr_gbl->viewSpace);
++		constexpr XrViewStateFlags validPose =
++		    XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
++		if (eyeViews.viewCount != XruEyeCount ||
++		    (eyeViews.viewState.viewStateFlags & validPose) != validPose)
++			return;
++
++		const auto& submitted = static_cast<const vr::VRTextureWithPose_t*>(texture)->mDeviceToAbsoluteTracking;
++		for (const auto& row : submitted.m)
++			for (const float entry : row)
++				if (!std::isfinite(entry))
++					return;
++		const auto head = S2G_m34(submitted);
++		if (std::abs(glm::determinant(glm::mat3(head)) - 1.f) > .002f)
++			return;
++
++		const auto view = head * X2G_om34_pose(eyeViews.views[eye].pose);
++		layer.pose = { G2X_quat(glm::normalize(glm::quat_cast(glm::mat3(view)))),
++		               G2X_v3f(glm::vec3(view[3])) };
+ 	}
  }
  
- void XrBackend::SubmitFrames(bool showSkybox, bool postPresent)
-@@ -517,25 +516,17 @@ void XrBackend::SubmitFrames(bool showSkybox, bool postPresent)
+@@ -517,25 +573,17 @@
  	// Apps can use layers to provide GUIs and loading screens where a 3D environment is not being rendered.
  	// Only create the projection layer if we have a 3D environment to submit.
  	XrCompositionLayerProjection mainLayer{ XR_TYPE_COMPOSITION_LAYER_PROJECTION };
@@ -136,7 +207,7 @@ index 3e246d9..47c6c7e 100644
  		layer_count = overlay->_BuildLayers(app_layer, headers);
  	} else if (app_layer) {
  		layer_count = 1;
-@@ -706,7 +697,7 @@ bool XrBackend::GetPlayAreaPoints(vr::HmdVector3_t* points, int* count)
+@@ -706,7 +754,7 @@
  	XrExtent2Df bounds;
  	XrResult res = xrGetReferenceSpaceBoundsRect(xr_session.get(), XR_REFERENCE_SPACE_TYPE_STAGE, &bounds);
  
@@ -145,7 +216,7 @@ index 3e246d9..47c6c7e 100644
  		return false;
  
  	OOVR_FAILED_XR_ABORT(res);
-@@ -778,6 +769,11 @@ void XrBackend::PumpEvents()
+@@ -778,6 +826,11 @@
  				sessionActive = true;
  				break;
  			}
@@ -157,7 +228,22 @@ index 3e246d9..47c6c7e 100644
  			case XR_SESSION_STATE_STOPPING: {
  				// End the session. The session is still valid and we can still query some information
  				// from it, but we're not allowed to submit frames anymore. This is done when the engagement
-@@ -840,6 +836,10 @@ void XrBackend::OnSessionCreated()
+@@ -805,6 +858,14 @@
+ 				// suppress clion warning about missing branches
+ 				break;
+ 			}
++		} else if (ev.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
++			const auto* change = reinterpret_cast<const XrEventDataReferenceSpaceChangePending*>(&ev);
++			if (change->session == xr_session.get() && change->changeTime > 0) {
++				if (change->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL)
++					pendingLocalOriginChange.store(change->changeTime);
++				else if (change->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_STAGE)
++					pendingStageOriginChange.store(change->changeTime);
++			}
+ 		} else if (ev.type == XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED) {
+ 			UpdateInteractionProfile();
+ 		}
+@@ -840,6 +901,10 @@
  	sessionState = XR_SESSION_STATE_UNKNOWN;
  	sessionActive = false;
  	renderingFrame = false;
@@ -168,15 +254,17 @@ index 3e246d9..47c6c7e 100644
  
  	PumpEvents();
  
-@@ -863,6 +863,7 @@ void XrBackend::OnSessionCreated()
+@@ -863,6 +928,9 @@
  
  void XrBackend::PrepareForSessionShutdown()
  {
++	pendingLocalOriginChange.store(0);
++	pendingStageOriginChange.store(0);
 +	deferredRenderingStart = deferredRenderingStart || renderingFrame;
  	for (std::unique_ptr<Compositor>& c : compositors) {
  		c.reset();
  	}
-@@ -875,6 +876,16 @@ void XrBackend::PrepareForSessionShutdown()
+@@ -875,6 +943,16 @@
  	}
  }
  
@@ -193,11 +281,28 @@ index 3e246d9..47c6c7e 100644
  // On Android, add an event poll function for use while sleeping
  #ifdef ANDROID
  void OpenComposite_Android_EventPoll()
+@@ -930,6 +1008,9 @@
+ 			uint32_t tmp;
+ 			char path_name[XR_MAX_PATH_LENGTH];
+ 			OOVR_FAILED_XR_ABORT(xrPathToString(xr_instance, state.interactionProfile, XR_MAX_PATH_LENGTH, &tmp, path_name));
++#ifdef _WIN32
++			MetroDiagnostics::Line("interaction_profile hand=%s path=%s", info.pathstr, path_name);
++#endif
+ 
+ 			for (const std::unique_ptr<InteractionProfile>& profile : InteractionProfile::GetProfileList()) {
+ 				if (profile->GetPath() == path_name) {
 diff --git a/DrvOpenXR/XrBackend.h b/DrvOpenXR/XrBackend.h
-index 775c088..f737021 100644
 --- a/DrvOpenXR/XrBackend.h
 +++ b/DrvOpenXR/XrBackend.h
-@@ -43,6 +43,7 @@ public:
+@@ -9,6 +9,7 @@
+ #include "XrController.h"
+ #include "XrHMD.h"
+ 
++#include <atomic>
+ #include <memory>
+ #include <vector>
+ #include <mutex>
+@@ -43,6 +44,7 @@
  	void OnSessionCreated();
  
  	void PrepareForSessionShutdown();
@@ -205,12 +310,14 @@ index 775c088..f737021 100644
  
  	const void* GetCurrentGraphicsBinding();
  
-@@ -104,16 +105,19 @@ private:
+@@ -104,16 +106,21 @@
  
  	// The views for the two main eye layers
  	XrCompositionLayerProjectionView projectionViews[XruEyeCount];
 +	XrSpace projectionFrameSpace = XR_NULL_HANDLE;
 +	XrSpace retiredSeatedSpace = XR_NULL_HANDLE;
++	std::atomic<XrTime> pendingLocalOriginChange{0};
++	std::atomic<XrTime> pendingStageOriginChange{0};
  
  	// Have we started rendering a frame yet? If not, calling xrEndFrame would result in an error
  	bool renderingFrame = false;
@@ -248,21 +355,32 @@ index d2fe55c..b044976 100644
  
  float XrHMD::GetIPD()
 diff --git a/OpenOVR/Compositor/dx11compositor.cpp b/OpenOVR/Compositor/dx11compositor.cpp
-index 7ed4506..7ea42d4 100644
 --- a/OpenOVR/Compositor/dx11compositor.cpp
 +++ b/OpenOVR/Compositor/dx11compositor.cpp
-@@ -271,7 +271,9 @@ void DX11Compositor::CheckCreateSwapChain(const vr::Texture_t* texture, const vr
+@@ -5,6 +5,7 @@
+ #include "dx11compositor.h"
+ 
+ #include "../Misc/Config.h"
++#include "../Misc/MetroDiagnostics.h"
+ #include "../Misc/xr_ext.h"
+ 
+ #include <d3dcompiler.h> // For compiling shaders! D3DCompile
+@@ -270,8 +271,13 @@
+ 		desc.arraySize = 1;
  		desc.usageFlags = XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
  
++		MetroDiagnostics::Formats(xr_session.get());
  		XrResult result = xrCreateSwapchain(xr_session.get(), &desc, &chain);
 -		if (result == XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED && type == DXGI_FORMAT_R10G10B10A2_UNORM && !cube) {
++		MetroDiagnostics::Line("swapchain_create result=%d size=%ux%u source_dxgi=%u requested_dxgi=%lld",
++		    result, desc.width, desc.height, srcDesc.Format, static_cast<long long>(desc.format));
 +		const bool floatOutput = type == DXGI_FORMAT_R16G16B16A16_FLOAT;
 +		if (result == XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED
 +			&& (floatOutput || type == DXGI_FORMAT_R10G10B10A2_UNORM) && !cube) {
  			uint32_t formatCount = 0;
  			OOVR_FAILED_XR_ABORT(xrEnumerateSwapchainFormats(xr_session.get(), 0, &formatCount, nullptr));
  			std::vector<int64_t> supportedFormats(formatCount);
-@@ -282,7 +284,13 @@ void DX11Compositor::CheckCreateSwapChain(const vr::Texture_t* texture, const vr
+@@ -282,15 +288,22 @@
  				DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
  				DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
  			};
@@ -277,7 +395,8 @@ index 7ed4506..7ea42d4 100644
  				if (std::find(supportedFormats.begin(), supportedFormats.end(), static_cast<int64_t>(alternative)) == supportedFormats.end())
  					continue;
  				desc.format = alternative;
-@@ -290,7 +298,7 @@ void DX11Compositor::CheckCreateSwapChain(const vr::Texture_t* texture, const vr
+ 				result = xrCreateSwapchain(xr_session.get(), &desc, &chain);
++				MetroDiagnostics::Line("swapchain_fallback result=%d dxgi=%d", result, alternative);
  				if (XR_SUCCEEDED(result)) {
  					type = alternative;
  					formatConversionNeeded = true;
@@ -286,7 +405,7 @@ index 7ed4506..7ea42d4 100644
  					break;
  				}
  			}
-@@ -572,6 +580,9 @@ bool DX11Compositor::GetFormatInfo(DXGI_FORMAT format, DX11Compositor::DxgiForma
+@@ -572,6 +585,9 @@
  		// Some larger linear-only types
  		DEF_FMT_NOSRGB(DXGI_FORMAT_R16G16B16A16, 64, 16, 4)
  		DEF_FMT_NOSRGB(DXGI_FORMAT_R10G10B10A2, 32, 10, 4)
@@ -785,3 +904,150 @@ index 11b88c5..e7a7460 100644
  		string outputFolder = GetEnv("LOCALAPPDATA");
  		if (!outputFolder.empty())
  			outputFolder = outputFolder + "\\OpenComposite\\logs";
+diff --git a/DrvOpenXR/DrvOpenXR.cpp b/DrvOpenXR/DrvOpenXR.cpp
+--- a/DrvOpenXR/DrvOpenXR.cpp
++++ b/DrvOpenXR/DrvOpenXR.cpp
+@@ -5,6 +5,7 @@
+ #include "DrvOpenXR.h"
+ 
+ #include "../OpenOVR/Misc/Config.h"
++#include "../OpenOVR/Misc/MetroDiagnostics.h"
+ #include "../OpenOVR/Misc/android_api.h"
+ #include "../OpenOVR/Misc/xr_ext.h"
+ #include "../OpenOVR/Reimpl/BaseInput.h"
+@@ -264,12 +265,27 @@
+ #endif
+ 
+ 	if (XrResult res = xrCreateInstance(&createInfo, &xr_instance); res != XR_SUCCESS) {
++#ifdef _WIN32
++		MetroDiagnostics::Line("instance_create result=%d", res);
++#endif
+ 		OOVR_LOGF("WARNING: Instance creation failed: XrResult %d", res);
+ 		if (res == XR_ERROR_RUNTIME_FAILURE) {
+ 			OOVR_LOGF("Is your OpenXR runtime running?");
+ 		}
+ 		return nullptr;
+ 	}
++
++#ifdef _WIN32
++	if (MetroDiagnostics::CompatibilityEnabled()) {
++		XrInstanceProperties properties{XR_TYPE_INSTANCE_PROPERTIES};
++		const auto result = xrGetInstanceProperties(xr_instance, &properties);
++		MetroDiagnostics::Line("runtime_properties result=%d name=\"%.127s\" version=%u.%u.%u",
++		    result, properties.runtimeName, XR_VERSION_MAJOR(properties.runtimeVersion),
++		    XR_VERSION_MINOR(properties.runtimeVersion), XR_VERSION_PATCH(properties.runtimeVersion));
++		for (const char* extension : extensions)
++			MetroDiagnostics::Line("enabled_extension=%s", extension);
++	}
++#endif
+ 
+ #ifdef _DEBUG
+ 	XrDebugUtilsMessengerCreateInfoEXT dbgCreateInfo{};
+@@ -336,10 +352,19 @@
+ 	sessionInfo.type = XR_TYPE_SESSION_CREATE_INFO;
+ 	sessionInfo.systemId = xr_system;
+ 	sessionInfo.next = currentBackend->GetCurrentGraphicsBinding();
+-	OOVR_FAILED_XR_ABORT(xrCreateSession(xr_instance, &sessionInfo, &xr_session.get()));
++	const auto created = xrCreateSession(xr_instance, &sessionInfo, &xr_session.get());
++#ifdef _WIN32
++	MetroDiagnostics::Line("session_create result=%d graphics_binding=%d", created,
++	    sessionInfo.next ? static_cast<const XrBaseInStructure*>(sessionInfo.next)->type : 0);
++#endif
++	OOVR_FAILED_XR_ABORT(created);
+ 
+ 	// Setup the OpenXR globals, which uses the current session so we have to do this last
+ 	xr_gbl = new XrSessionGlobals();
++#ifdef _WIN32
++	MetroDiagnostics::Line("system_name=\"%.127s\" vendor=%u", xr_gbl->systemProperties.systemName,
++	    xr_gbl->systemProperties.vendorId);
++#endif
+ 
+ 	// Print the current version for diagnostic purposes
+ 	OOVR_LOGF("Started OpenXR session on runtime '%s', hand tracking supported: %d",
+diff --git a/OpenOVR/Misc/MetroDiagnostics.h b/OpenOVR/Misc/MetroDiagnostics.h
+new file mode 100644
+--- /dev/null
++++ b/OpenOVR/Misc/MetroDiagnostics.h
+@@ -0,0 +1,82 @@
++#pragma once
++
++#ifdef _WIN32
++#include <windows.h>
++#include <share.h>
++#include <atomic>
++#include <cstdarg>
++#include <cstdio>
++#include <cstring>
++#include <openxr/openxr.h>
++
++namespace MetroDiagnostics {
++
++inline bool CompatibilityEnabled()
++{
++    static const bool enabled = GetEnvironmentVariableW(L"METRO_VR_COMPATIBILITY_CAPTURE", nullptr, 0) == 2;
++    return enabled;
++}
++
++inline void Line(const char* format, ...)
++{
++    if (!CompatibilityEnabled())
++        return;
++    static std::atomic<unsigned> records{0};
++    if (records.fetch_add(1, std::memory_order_relaxed) >= 128)
++        return;
++    static FILE* file = _wfsopen(L"vr_diagnostics\\openxr-detail.txt", L"wb", _SH_DENYWR);
++    if (!file)
++        return;
++    char text[800]{};
++    va_list args;
++    va_start(args, format);
++    _vsnprintf_s(text, sizeof(text) - 1, _TRUNCATE, format, args);
++    va_end(args);
++    const auto length = strlen(text);
++    text[length] = '\n';
++    fwrite(text, 1, length + 1, file);
++    fflush(file);
++}
++
++inline void Formats(XrSession session)
++{
++    if (!CompatibilityEnabled())
++        return;
++    // Executed with the bridge's session lock during D3D11 swapchain setup.
++    static XrSession previous = XR_NULL_HANDLE;
++    if (previous == session)
++        return;
++    previous = session;
++    int64_t formats[128]{};
++    uint32_t count = 0;
++    const auto result = xrEnumerateSwapchainFormats(session, 128, &count, formats);
++    char list[512]{};
++    size_t used = 0;
++    if (XR_SUCCEEDED(result)) {
++        for (uint32_t n = 0; n < count && n < 128 && used < sizeof(list) - 20; ++n) {
++            const int written = sprintf_s(list + used, sizeof(list) - used, "%s%lld", n ? "," : "",
++                static_cast<long long>(formats[n]));
++            if (written < 0)
++                break;
++            used += written;
++        }
++    }
++    Line("swapchain_formats result=%d count=%u dxgi=%s", result, count, list);
++}
++
++struct FramePeriod {
++    float milliseconds{};
++    int shouldRender{-1};
++};
++inline thread_local FramePeriod lastWait;
++
++inline void RememberPeriod(const XrFrameState& state)
++{
++    static const bool enabled = GetEnvironmentVariableW(L"METRO_VR_FRAME_CAPTURE", nullptr, 0) == 2;
++    if (enabled) {
++        lastWait.milliseconds = static_cast<float>(state.predictedDisplayPeriod) / 1000000.0f;
++        lastWait.shouldRender = state.shouldRender ? 1 : 0;
++    }
++}
++} // namespace MetroDiagnostics
++#endif

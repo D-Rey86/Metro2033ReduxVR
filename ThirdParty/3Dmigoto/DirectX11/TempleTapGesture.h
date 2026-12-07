@@ -1,58 +1,50 @@
 #pragma once
 #include <cstdint>
-#include "GripInteract.h"
 namespace TempleTap {
 enum class Action { None, Flashlight, NightVision };
-// Monotonic milliseconds, not rendered frames. First press waits so a double
-// tap never briefly toggles the flashlight. Every tap requires a fresh edge.
-class Gesture {
-    struct Tap {
-        bool active=false;
-        std::uint64_t started=0;
-        std::uint32_t worldPress=0;
-    };
-    bool previous_=true,armed_=false;
-    Tap first_,second_;
 
-    Action Resolve(std::uint64_t now,const GripInteract::WorldPressResults& world){
-        using GripInteract::WorldOutcome;
-        const auto second=world.Get(second_.worldPress);
-        if(second==WorldOutcome::Claimed)second_={};
-        auto first=world.Get(first_.worldPress);
-        if(first==WorldOutcome::Claimed){
-            first_=second_;
-            second_={};
-            first=world.Get(first_.worldPress);
-        }
-        if(!first_.active||first==WorldOutcome::Pending)return Action::None;
-        if(second_.active&&second_.started-first_.started<=WindowMs){
-            if(second==WorldOutcome::Pending)return Action::None;
-            first_=second_={};
-            return Action::NightVision;
-        }
-        if(now>=first_.started&&now-first_.started<=WindowMs)return Action::None;
-        first_=second_;
-        second_={};
-        return Action::Flashlight;
-    }
+inline bool TriggerHeld(float axis,bool wasHeld) { return axis > (wasHeld ? .3f : .5f); }
+
+class Gesture {
+    bool previous_=true,armed_=false,temple_=false,pull_=false,owned_=false;
+    bool pullUp_=false;
+    float startHeight_=0.f;
+    std::uint64_t started_=0;
 public:
-    static constexpr std::uint64_t WindowMs=350;
-    void Cancel(bool grip){previous_=grip;armed_=false;first_=second_={};}
-    bool NeedsTarget(bool grip)const{return grip&&!previous_&&armed_;}
-    bool Pending()const{return first_.active;}
-    Action Update(bool grip,bool allowed,bool atTemple,std::uint64_t now,
-        std::uint32_t worldPress=0,GripInteract::WorldPressResults world=GripInteract::WorldPressResults()){
-        const bool pressed=grip&&!previous_;previous_=grip;
-        if(!allowed){Cancel(grip);return Action::None;}
-        if(!grip)armed_=true;
-        const auto result=Resolve(now,world);
-        if(pressed&&armed_&&atTemple&&!second_.active
-            &&world.Get(worldPress)!=GripInteract::WorldOutcome::Claimed){
-            auto& tap=first_.active?second_:first_;
-            tap={true,now,worldPress};
-            if(result==Action::None)return Resolve(now,world);
+    void Cancel(bool held){previous_=held;armed_=false;temple_=pull_=owned_=false;}
+    bool NeedsTarget(bool held)const{return held&&!previous_&&armed_;}
+    bool TrackingPull()const{return pull_;}
+    bool OwnsPress()const{return owned_;}
+    // Coordinates are metres in tracking space relative to the headset.
+    Action Update(bool held,bool allowed,bool atTemple,const float* face,std::uint64_t now,bool gogglesOn=false){
+        if(!allowed){Cancel(held);return Action::None;}
+        if(NeedsTarget(held)){
+            temple_=atTemple;
+            pullUp_=gogglesOn;
+            pull_=face&&face[0]>=-.24f&&face[0]<=.24f&&face[2]>=-.60f&&face[2]<=-.07f
+                &&(pullUp_ ? face[1]>=-.23f&&face[1]<=.10f : face[1]>=-.08f&&face[1]<=.26f);
+            owned_=temple_||pull_;
+            started_=now;
+            if(pull_)startHeight_=face[1];
         }
-        return result;
+        const bool released=previous_&&!held;
+        previous_=held;
+        if(!held){
+            const bool tap=released&&temple_&&now-started_<=350;
+            armed_=true;temple_=pull_=owned_=false;
+            return tap?Action::Flashlight:Action::None;
+        }
+        if(pull_){
+            if(!face||now-started_>1000||face[0]<-.30f||face[0]>.30f
+                ||face[2]<-.73f||face[2]>-.045f){
+                pull_=false;
+            }else if(pullUp_ ? face[1]-startHeight_>=.125f&&face[1]>=.025f
+                             : startHeight_-face[1]>=.125f&&face[1]<=-.02f){
+                temple_=pull_=false;
+                return Action::NightVision;
+            }
+        }
+        return Action::None;
     }
 };
 }

@@ -1,5 +1,12 @@
 #pragma once
 #include <cstdint>
+#include <cstring>
+
+inline bool ApplicationMenuIsFaceButton(const char* controllerType) {
+    return std::strncmp(controllerType, "oculus_touch", 12) == 0
+        || std::strcmp(controllerType, "knuckles") == 0
+        || std::strcmp(controllerType, "hpmotioncontroller") == 0;
+}
 
 class RightMenuGesture {
 public:

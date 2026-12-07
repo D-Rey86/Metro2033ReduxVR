@@ -18,14 +18,15 @@ inline unsigned QuadShells(unsigned live){return (live&1u)|((live&4u)>>1)|((live
 struct Ammo {
     std::uintptr_t stock=0;
     unsigned rounds=0,reserve=0,capacity=0,present=0,spent=0;
+    bool unlimited=false;
     unsigned Mask()const{return capacity==2?3u:capacity==4?15u:capacity==6?63u:0u;}
     unsigned Live()const{return present&~spent&Mask();}
     bool Valid()const{
         unsigned count=0;for(auto bits=Live();bits;bits&=bits-1)++count;
-        return stock&&Mask()&&reserve<=0x7fffffffu
+        return stock&&Mask()&&(unlimited?capacity==6&&reserve==capacity:reserve<=0x7fffffffu)
             &&!(present&~Mask())&&!(spent&~Mask())&&rounds==count;
     }
-    bool SamePool(const Ammo& b)const{return stock==b.stock&&capacity==b.capacity;}
+    bool SamePool(const Ammo& b)const{return stock==b.stock&&capacity==b.capacity&&unlimited==b.unlimited;}
     bool operator==(const Ammo& b)const{return SamePool(b)&&rounds==b.rounds&&reserve==b.reserve&&present==b.present&&spent==b.spent;}
     std::uint64_t Total()const{return std::uint64_t(rounds)+reserve;}
 };
@@ -91,10 +92,8 @@ public:
         if(!bound_||!open_||held_||pending_.Valid()||!ammo_.reserve||ammo_.rounds==ammo_.capacity)return false;
         if(ammo_.capacity==4&&ammo_.Live()!=QuadLive(ammo_.rounds))return false;
         held_=true;heldAmount_=1;heldShells_=1;bundle_=false;seatArmed_=true;
-        if(ammo_.capacity==4){
-            heldAmount_=(std::min)(ammo_.reserve,4-ammo_.rounds);
-            heldShells_=QuadShells(QuadLive(ammo_.rounds+heldAmount_)&~ammo_.Live());bundle_=heldAmount_>1;
-        }
+        if(ammo_.capacity==4)
+            heldShells_=QuadShells(QuadLive(ammo_.rounds+1)&~ammo_.Live());
         return true;
     }
     bool Drop(){if(!held_||pending_.Valid())return false;held_=false;heldAmount_=heldShells_=0;bundle_=false;return true;}
@@ -113,8 +112,9 @@ public:
         const unsigned bit=1u<<command.side,other=command.expected.Mask()^bit;
         const bool common=ack.issued&&ack.before.Valid()&&ack.after.Valid()
             &&ack.before==command.expected&&ack.before.SamePool(ack.after)
-            &&ack.before.Total()==ack.after.Total()&&ack.after.rounds==ack.before.rounds+command.amount
-            &&ack.before.reserve==ack.after.reserve+command.amount;
+            &&ack.after.rounds==ack.before.rounds+command.amount
+            &&(ack.before.unlimited?ack.after.reserve==ack.before.reserve:
+                ack.before.reserve==ack.after.reserve+command.amount);
         const bool quad=command.expected.capacity==4;
         const bool accepted=common&&(quad?ack.after.Live()==QuadLive(ack.after.rounds)&&!ack.after.spent:
             bool(ack.after.present&bit)&&!(ack.after.spent&bit)&&(ack.before.Live()&other)==(ack.after.Live()&other));

@@ -77,9 +77,37 @@ inline void RoundBounds(bool bullet, bool shambler, bool bigun, float out[12])
     std::memcpy(out,bounds,6*sizeof(float));
     std::memcpy(out+6,bounds,6*sizeof(float));
 }
-inline ReloadPouchReserve::Carrier CarrierFor(const float lo[3], const float hi[3], float scale, bool loose)
+inline void CarrierRoundBounds(const float transform[12], float scale, bool bullet, bool shambler, bool bigun,
+    float lo[3], float hi[3])
 {
-    return ReloadPouchReserve::Arrange(hi[0]-lo[0],hi[2]-lo[2],hi[1]-lo[1],scale,loose);
+    if (bigun) {
+        // Bounds of the 146 native shell vertices in the upright carrier chart.
+        // Rotating the diagonal weapon-space AABB made the pocket four times as deep.
+        constexpr float low[] = {-.01556396f,-.06515625f,-.01553701f};
+        constexpr float high[] = {.01556396f,.02858909f,.01553701f};
+        for (unsigned axis=0;axis<3;++axis) {
+            // The measured bounds include the rolled translation. CarrierRound
+            // rolls only the basis, retaining the original supply translation.
+            const float originCorrection=axis ? 2.f*transform[axis*4+3] : 0.f;
+            lo[axis]=low[axis]*scale+originCorrection;
+            hi[axis]=high[axis]*scale+originCorrection;
+        }
+        return;
+    }
+    float bounds[12];
+    RoundBounds(bullet,shambler,false,bounds);
+    TransformedBounds(transform,bounds,lo,hi);
+}
+inline ReloadPouchReserve::Carrier CarrierFor(const float lo[3], const float hi[3], float scale, bool loose, bool bigun=false)
+{
+    auto carrier=ReloadPouchReserve::Arrange(hi[0]-lo[0],hi[2]-lo[2],hi[1]-lo[1],scale,loose);
+    if(bigun&&carrier.Slots()){
+        // Keep full-size rounds and use a compact row instead of three tiers.
+        carrier.columns=(std::min)(carrier.columns,4u);
+        carrier.rows=1;
+        carrier.drop=carrier.step=0.f;
+    }
+    return carrier;
 }
 
 inline void FirstSlot(const ReloadPouchReserve::Carrier& carrier, float scale, const float lo[3],

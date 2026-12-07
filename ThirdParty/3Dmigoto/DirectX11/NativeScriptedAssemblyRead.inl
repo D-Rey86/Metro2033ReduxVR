@@ -7,11 +7,16 @@ static volatile LONG sTrolleyBoardingDetachFrame = -1;
 namespace ImmersivePickup {static bool BlockStockWeaponPickup(BYTE*,const void*,const void*);}
 #endif
 
+static bool NativeEntityNameEquals(const BYTE *name, const char *expected, size_t length)
+{
+    return name && *reinterpret_cast<const DWORD *>(name + 0xC) == length
+        && memcmp(name + 0x14, expected, length) == 0;
+}
+
 template<size_t N>
 static bool NativeEntityNameEquals(const BYTE *name, const char (&expected)[N])
 {
-    return name && *reinterpret_cast<const DWORD *>(name + 0xC) == N - 1
-        && memcmp(name + 0x14, expected, N - 1) == 0;
+    return NativeEntityNameEquals(name, expected, N - 1);
 }
 
 static void * __fastcall ObserveNativeTrolleyBoardingHands(BYTE *child,
@@ -77,6 +82,8 @@ struct NativeScriptedAssemblySnapshot {
     bool unarmedControllerHands;
     bool trolleyBoardingHands;
     bool scriptedCameraState;
+    bool ladderHands;
+    bool separatePerformanceHands;
 };
 
 static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
@@ -166,8 +173,9 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
         next = NativeScriptedAssemblySnapshot();
         weaponRestrictionWithoutTarget = false;
     }
-    const auto cameraOwner = ReadNativeScriptedCameraOwner(player);
+    const auto cameraOwner = ReadNativeScriptedCameraOwner(player, &next.separatePerformanceHands);
     next.scriptedCameraState = cameraOwner == NativeScriptedAssembly::CameraOwner::Replacement;
+    next.ladderHands = cameraOwner == NativeScriptedAssembly::CameraOwner::Ladder;
     // Match the existing three-frame ownership handoff without carrying it into
     // another player/level. Camera release remains in the existing camera latch.
     if (next.hands)
@@ -182,7 +190,7 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
     // after the authored hand effect has gone. An empty primary and only
     // the measured idle/footstep effects let the controller render the free hands.
     const LONG controllerEffects = InterlockedCompareExchange(&sControllerHandEffectsFrame, 0, 0);
-    if (weaponRestrictionWithoutTarget && !next.forcedLook && !next.scriptedCamera
+    if (weaponRestrictionWithoutTarget && !next.separatePerformanceHands && !next.forcedLook && !next.scriptedCamera
         && controllerEffects != -1 && G->frame_no - unsigned(controllerEffects) <= 2
         && !VRMenu::GetSettings().gamepadMode) {
         WeaponNativeSnapshot weapon = {};
@@ -215,6 +223,11 @@ bool NativeUnarmedControllerHands()
     return ReadNativeScriptedAssembly().unarmedControllerHands;
 }
 
+bool NativeCameraUsesSeparateHands()
+{
+    return ReadNativeScriptedAssembly().separatePerformanceHands;
+}
+
 bool NativeScriptedSeparateHandsActive()
 {
     const LONG trackFrame = sNativeSeparateHandsFrame;
@@ -230,4 +243,9 @@ bool NativeTrolleyBoardingHandsActive()
 bool NativeScriptedReplacementCameraActive()
 {
     return ReadNativeScriptedAssembly().scriptedCameraState;
+}
+
+bool NativeLadderHandsActive()
+{
+    return ReadNativeScriptedAssembly().ladderHands;
 }

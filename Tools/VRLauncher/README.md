@@ -1,14 +1,81 @@
 # Metro 2033 Redux VR launcher
 
-The Windows launcher saves the selected mode in `metro2033vr-runtime.ini` beside
-`metro.exe`. It asks Steam to run app 286690 for a Steam installation and runs
+Choose your VR settings in the Windows launcher and click **Play**. The launcher
+saves the runtime and OFXR choice in `metro2033vr-runtime.ini` beside
+`metro.exe`. It reads and updates the same `vr_menu_settings.txt` used by the
+in-game VR menu for render mode, resolution, dominant hand, stick layout,
+seated mode, manual reload, expanded visibility, and gamepad head aim. Selecting a resolution
+preset replaces the current scale. A custom scale carries over until you
+select a preset.
+
+**Gamepad head aim** uses Metro's native Xbox-compatible controller layout
+and lets headset orientation aim the weapon. The launcher keeps your saved
+motion-controller settings available when you switch back.
+
+The launcher asks Steam to run app 286690 for a Steam installation and runs
 the local executable for GOG. The dispatcher in `openvr_api.dll` loads the
 selected library the first time the VR mod calls OpenVR. OpenComposite uses the
 standard Windows OpenXR loader and its active runtime.
 
-Both Play buttons verify the installed Legacy executable. For Steam they also
-check the selected branch in the Steam manifest. A blocked launch displays
+**Play** verifies the installed Legacy executable. For Steam it also
+checks the selected branch in the Steam manifest. A blocked launch displays
 instructions for the detected store.
+
+## Diagnostics
+
+Open **Diagnostics** to select an optional capture for the next Metro launch.
+The launcher resets to **Off** each time it opens. The lightweight
+`vr_compatibility_log.txt` remains automatic.
+
+- **Headset and GPU compatibility** writes a startup report. OpenXR also
+  reports its runtime name and version, controller profiles, and D3D11
+  swapchain negotiation.
+- **Frame pacing** and **Input and tracking** arm a short rolling capture.
+  After you see the issue, pause and choose **Options → VR Menu → Controls →
+  Capture Now**, then resume play for five seconds. The CSV includes up to
+  ten seconds before you pressed Capture Now. OpenXR reports the runtime's
+  predicted frame period and render signal when available. SteamVR can
+  also report compositor timing, repeats, and dropped frames.
+
+Use **Open Diagnostics Folder** to review the latest reports. **Report Issues**
+in the top-right corner of the launcher opens the issue form so you can describe
+the problem and share relevant files.
+Reports stay on your computer until you choose to share them.
+
+## Market firing range
+
+Build `MetroVRPracticeProfile` with `METRO_VR_BUILD_PRACTICE_PROFILE=ON`.
+Use `prepare_practice_assets.py` with
+Python, lz4, Pillow and texture2ddecoder to generate `content_vr_market_arsenal.vfx`,
+`content_vr_market_arsenal.vfs0`, and `metrovr-firing-range.dds` in a separate
+folder from your Legacy installation. Stage the archive and loading artwork with
+`MetroVRPracticeProfile.dll` beside `metro.exe`. The generator verifies the
+local stock archive and reads it without editing it.
+
+For builds with the native **VR Settings** entry, run the
+`prepare_native_options.py` asset generator against the same Legacy
+installation. Its optional `--practice-index` input is the index generated
+for the firing range. Stage `content_vr_options.vfs0`, `optsvr.vfx` and the
+combined practice index beside the executable. Preserve the installed
+`content.vfx` timestamp on `optsvr.vfx` so Metro can detect a later game update.
+
+To enable the in-process chapter, run `prepare_practice_chapter.py` with the
+native Options output folder, the final practice archive folder, and a new
+output folder. Stage `range.vfx` and `content_vr_range.vfs0` beside the
+executable with the matching practice profile DLL. Give `range.vfx` the
+installed `content.vfx` timestamp as well.
+
+With motion controls active, select **Chapters → Firing Range** from the
+title screen. Firing Range is unavailable in Gamepad Head Aim. The range uses
+a separate map and blocks campaign save requests until you return to the title
+screen. VR settings adjusted in the range last for that session.
+
+Tap Grip at **Loadout** on the bench with an empty hand. Use the left stick
+and A to choose weapons, attachments, and ammo actions. A second attachment
+for the same slot replaces the first. Sights fit their required optic rails
+automatically. Press A on a fitted upgrade to remove it. Remove the sight
+first if you want to take off its rail. **Refill Reserve** and **Empty Weapon**
+prepare a reload test. **VR Menu → Reload → Exit** returns to the title.
 
 ## Build and package
 
@@ -26,6 +93,38 @@ instructions for the detected store.
    `-IncludeVRLauncher`. Follow the install or manual install steps in the
    package README.
 
+## Private checkpoint launcher
+
+Configure CMake with `-DMETRO_VR_BUILD_DEV_LAUNCHER=ON` and build
+`MetroVRDevLauncher` for `Metro 2033 Redux VR Dev.exe`. The dev launcher can
+live outside the game directory. Keep a `metrovr-dev.ini` beside it with a
+`[DevSavePicker]` section and the following absolute paths.
+
+| Setting | Path |
+| --- | --- |
+| `GameDirectory` | Verified Steam or GOG Legacy installation |
+| `BackupDirectory` | Optional library of named backup folders containing `2033_auto_save` |
+| `ProjectBackupDirectory` | Optional second backup library in the project workspace |
+| `TestProfiles` | Separate directory on `D:` for test runs |
+| `Worker` | `DevSaves/launch.py` with its companion scripts in the same directory |
+| `Python` | Windows x64 Python 3.12 `pythonw.exe` |
+| `FridaDirectory` | Directory containing the x64 Python Frida module. Verified with 17.24.3 |
+
+**Current Continue** is selected each time the dev launcher opens and uses
+the store's normal launch path. For a named checkpoint, select it, click
+**Play**, and choose **Continue** in Metro. Steam needs to be open for a named
+Steam run. The dev launcher reads `2033_vr_*` checkpoints in the Metro Documents
+folder and backup folders from the configured library. Each named run writes
+to a fresh test profile. Steam Remote Storage for that process uses the same
+private profile. The normal launcher is the executable to stage for releases.
+
+Select a named checkpoint and click **Rename…** to change its display name.
+Click **Delete…** to remove it from the list after confirming. Both actions
+leave the original checkpoint and its backup folder intact. Current
+Continue is protected. Launchers with the same `TestProfiles` directory
+share the edits. To reset the list, close the launcher and move
+`named-saves.txt` out of that directory.
+
 ## Optional Metro OFXR package
 
 Apply `MetroOFXR/FP16-V439.patch` to ElliottTate's
@@ -38,11 +137,19 @@ at the runtime directory root. Use `-IncludeVRLauncher -IncludeMetroOFXR` when
 building the ZIP. The build instructions are in `BUILD-METRO.md` inside the
 OFXR source archive.
 
-The launcher saves the optional checkbox as `EnableMetroOFXR`. The dispatcher
+The launcher enables the optional checkbox when the bundled files are present
+and OpenXR with True Stereo is selected. It saves the choice as
+`EnableMetroOFXR`. The dispatcher
 selects the private manifest inside the Metro process when the saved runtime is
 OpenXR and the checkbox is enabled. The package includes the layer and uses its
 own configuration beside the game. The normal Steam launch path reads the same
 runtime and checkbox settings.
+
+**OFXR settings…** opens the bundled layer’s settings before starting Metro.
+Choose the optical flow backend, frame generation rate, deep pipeline,
+extrapolation, generated-frame head pose, and FPS counter placement. The NVIDIA
+backend also exposes its flow preset, resolution, and bidirectional setting.
+Changes are saved in `MetroOFXR/ofxr_bridge.ini` for the next launch.
 
 ## OpenXR OBS Mirror compatibility
 

@@ -1,0 +1,13 @@
+#include "DevSavePickerResource.h"
+#include <windows.h>
+
+IDD_RENAME_DEV_SAVE DIALOGEX 0, 0, 237, 68
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Rename named save"
+FONT 9, "MS Shell Dlg"
+BEGIN
+    LTEXT "New name", -1, 8, 8, 220, 10
+    EDITTEXT IDC_DEV_SAVE_NAME, 8, 21, 221, 14, ES_AUTOHSCROLL
+    DEFPUSHBUTTON "Rename", IDOK, 123, 46, 50, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 179, 46, 50, 14
+END

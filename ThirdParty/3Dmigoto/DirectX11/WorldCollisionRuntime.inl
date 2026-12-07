@@ -69,8 +69,52 @@ static bool Key(unsigned role,std::uintptr_t geometry,const EquipmentSnapshot& s
     key.epoch=snapshot.body.epoch;key.recenter=snapshot.recenter;key.device=device;key.scale=GetTrackingWorldScale();
     return key.generation&&key.epoch&&std::isfinite(key.scale)&&key.scale>0;
 }
+#if defined(METRO_PHYSICAL_THROWABLES)
+struct LooseHandContacts {
+    struct Entry {
+        const void* shape=nullptr;
+        const void* actor=nullptr;
+        WorldCollisionQuery::Box bounds;
+        WorldCollisionQuery::Transform pose;
+        bool loose=false;
+    };
+    Entry entries[8];
+    unsigned count=0, touched=0, casts=0;
+    static bool Collect(void* context,const void* reference,const void* shape,const void* actor){
+        auto& cache=*static_cast<LooseHandContacts*>(context);
+        unsigned i=0;
+        for(;i<cache.count;++i)if(cache.entries[i].shape==shape)break;
+        if(i==cache.count){
+            if(i==ARRAYSIZE(cache.entries))return false;
+            auto& entry=cache.entries[cache.count++];
+            entry.shape=shape;entry.actor=actor;
+            entry.loose=ImmersivePickup::LooseProp::ContactBox(reference,actor,entry.bounds,entry.pose);
+        }
+        if(cache.entries[i].loose&&!(cache.touched&(1u<<i))){cache.touched|=1u<<i;++cache.casts;}
+        return cache.entries[i].loose;
+    }
+    bool Query(const WorldCollisionQuery::Transform& outer,const Affine& coreFromOuter,const Proxy& core,
+        Vec direction,float distance,float inflation,WorldCollisionQuery::Hit& hit,bool& blocked){
+        const float t[]={outer.p.x,outer.p.y,outer.p.z};
+        const auto& q=outer.q;
+        const auto pose=NativePose(Product(HandFingerPose::Transform({q[0],q[1],q[2],q[3]},t),coreFromOuter));
+        const unsigned short flags=0x287;
+        for(unsigned i=0;i<count;++i)if(touched&(1u<<i)){
+            const auto& entry=entries[i];WorldCollisionQuery::Hit candidate;
+            if(!staticGeometry.sweep(&direction,distance,&core.geometry,&pose,&entry.bounds,&entry.pose,
+                &candidate,&flags,inflation))continue;
+            // Return the original actor so grabbing, contact haptics and
+            // pushing use the same physical object as before.
+            candidate.actor=const_cast<void*>(entry.actor);
+            candidate.shape=const_cast<void*>(entry.shape);
+            if(candidate.distance>distance+.001f||!WorldStaticContact::Select(candidate,hit,blocked))return false;
+        }
+        return true;
+    }
+};
+#endif
 static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Affine& desired,
-    const Proxy* proxies,unsigned count,const Affine& worldFromHead,bool knifeRig=false){
+    const Proxy* proxies,unsigned count,const Affine& worldFromHead,bool knifeRig=false,const Proxy* core=nullptr){
     auto& history=histories[role];
     if(history.valid&&history.frame==G->frame_no&&history.identity==key)return true;
     const bool continuous=history.valid&&G->frame_no-history.frame==1&&history.identity==key;
@@ -91,9 +135,16 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
     // Spatial/resource locks must never nest inside the PhysX scene read lock.
     // A missing/overflowed supplementary cache must not disable the native
     // collision path that already protects walls, dynamic props and characters.
-    const bool haveStaticGeometry=staticGeometry.GatherGuarded(native,G->frame_no,region,key.scale);
+    // Depository also submits static surfaces through the supplementary scene
+    // cache. Omitting only its baked PhysX mesh leaves the same gun-turn stall
+    // in this second path. Movable props still use the native scene query.
+    const bool skipStaticGeometry=role==2&&native.filter.ignoredGunLevelGeometry;
+    const bool haveStaticGeometry=!skipStaticGeometry&&staticGeometry.GatherGuarded(native,G->frame_no,region,key.scale);
     native.filter.knifeRig=knifeRig;
     native.filter.gunRig=role==2;
+#if defined(METRO_PHYSICAL_THROWABLES)
+    native.filter.ignoredActor=role<2?ImmersivePickup::LooseProp::handActors[role].load(std::memory_order_acquire):nullptr;
+#endif
 #if defined(METRO_WEAPON_HOLSTER) || defined(METRO_PHYSICAL_THROWABLES)
     native.filter.manipulation=role<2?+[](const void* reference,unsigned hand){
 #if defined(METRO_PHYSICAL_THROWABLES)
@@ -107,15 +158,44 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
     }:nullptr;
     native.filter.manipulationRole=role;
 #endif
+#if defined(METRO_PHYSICAL_THROWABLES)
+    ImmersivePickup::ContainerCollisionExclusions containerExclusions;
+    LooseHandContacts looseContacts;
+    Affine coreFromOuter,outerInverse;
+    if(core&&role<2&&count==1&&staticGeometry.sweep&&ImmersivePickup::loosePropsInReach.load(std::memory_order_relaxed)
+        &&!native.filter.ignoredActor&&NativeVisualReplay::MountInverse(proxies[0].local.m,outerInverse.m)){
+        coreFromOuter=Product(outerInverse,core->local);
+        native.filter.propContacts=&looseContacts;
+        native.filter.refineProp=LooseHandContacts::Collect;
+    }
+    if(ImmersivePickup::api.image){
+        containerExclusions.handRig=role<2;
+        native.filter.containerExclusions=&containerExclusions;
+        native.filter.ignoreRigContainer=ImmersivePickup::ContainerCollisionExclusions::Ignores;
+    }
+#endif
     unsigned queries=0;
     auto oracle=[&](const WorldCollisionQuery::Transform& pose,const Proxy& proxy,Vec direction,float distance,float inflation,
         WorldCollisionQuery::Hit& hit,bool& blocked){
         native.filter.blade=proxy.blade;
         if(queries==limits.queries)return WorldCollisionQuery::Answer(false,false,0,true);
         const auto cast=[&](const auto& shape){
-            const auto sceneAnswer=WorldCollisionQuery::Query(native.scene,native.filter,shape,pose,direction,
+#if defined(METRO_PHYSICAL_THROWABLES)
+            looseContacts.touched=looseContacts.casts=0;
+#endif
+            auto sceneAnswer=WorldCollisionQuery::Query(native.scene,native.filter,shape,pose,direction,
                 distance,inflation,hit,blocked,limits.queries-queries);
             queries+=sceneAnswer.cost;
+#if defined(METRO_PHYSICAL_THROWABLES)
+            if(sceneAnswer&&looseContacts.touched){
+                const unsigned effort=looseContacts.casts;
+                if(effort>limits.queries-queries)return WorldCollisionQuery::Answer(false,false,sceneAnswer.cost,true);
+                queries+=effort;
+                sceneAnswer.cost+=effort;
+                if(!looseContacts.Query(pose,coreFromOuter,*core,direction,distance,inflation,hit,blocked))
+                    return WorldCollisionQuery::Answer(false,false,sceneAnswer.cost);
+            }
+#endif
             if(!sceneAnswer||!haveStaticGeometry)return sceneAnswer;
             auto answer=staticGeometry.Query(pose,shape,direction,distance,inflation,hit,blocked,queries,limits.queries);
             answer.cost+=sceneAnswer.cost;return answer;
@@ -124,7 +204,13 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
     };
     auto run=[&](){return history.Solve(G->frame_no,key,desired,proxies,count,oracle,limits);};
     WorldCollisionMesh::Scope meshScope;
-    if(!WorldCollisionNative::Locked(native,run)){history.Reset();return false;}
+    const bool solved=WorldCollisionNative::Locked(native,run);
+    native.filter.ignoredActor=nullptr;
+    native.filter.containerExclusions=nullptr;
+    native.filter.ignoreRigContainer=nullptr;
+    native.filter.refineProp=nullptr;
+    native.filter.propContacts=nullptr;
+    if(!solved){history.Reset();return false;}
     if(history.changed&&!WorldCollisionRig::HeadCorrection(worldFromHead,history.correction,headCorrections[role])){
         history.Reset();return false;
     }
@@ -136,6 +222,14 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
         ?-Dot(Sub(requested,history.requestedPosition),history.impactNormal)*1000.f/(elapsed*key.scale):0.f;
     const unsigned hand=role==0?0u:1u;
     QueueHandHaptic(hand,history.contactCue.Observe(hand,now,history.contact,speed));
+#if defined(METRO_PHYSICAL_THROWABLES)
+    if(role<2&&history.impactActor&&speed>.12f&&speed<10.f){
+        const auto inward=Mul(history.impactNormal,-speed*key.scale);
+        const auto handVelocity=Mul(Sub(requested,history.requestedPosition),1000.f/elapsed);
+        const auto tangent=Sub(handVelocity,inward);
+        ImmersivePickup::LooseProp::ObservePush(role,G->frame_no,history.impactActor,Add(inward,Mul(tangent,.65f)));
+    }
+#endif
     history.requestedPosition=requested;
     history.requestedAt=now;
     return true;
@@ -159,12 +253,12 @@ static void Weapon(float affine[12],const float palm[12],unsigned long long gene
                 const float units=GetTrackingWorldScale();
                 const void* excludedAttachment=nullptr;const std::uint32_t* excludedBones=nullptr;
                 const float* overrideSkin=nullptr;unsigned overrideBones=0;
-                WorldCollisionNative::AttachmentSkin attachmentSkins[2];unsigned attachmentCount=0;
+                WorldCollisionNative::AttachmentSkin attachmentSkins[ManualReloadDuplet::BarrelAttachmentSlots];unsigned attachmentCount=0;
 #if defined(METRO_MANUAL_RELOAD)
                 std::uint32_t manualExcludedBones[4]={};
                 float dupletSkin[37*12];if(GetLooseCollisionSkin(hud,dupletSkin,&overrideBones)||GetReloadMechanismCollisionSkin(hud,dupletSkin,37,&overrideBones))overrideSkin=dupletSkin;
                 if(GetManualReloadGunCollision(hud,&excludedAttachment,manualExcludedBones))excludedBones=manualExcludedBones;
-                attachmentCount=GetDupletBarrelCollisionSkins(hud,attachmentSkins);
+                attachmentCount=GetDupletBarrelCollisionSkins(hud,attachmentSkins,ARRAYSIZE(attachmentSkins));
 #endif
                 bool geometry=WorldCollisionNative::GunBounds(native,catalogue,hud,nativeView,gun,minimum,maximum,excludedAttachment,excludedBones,overrideSkin,overrideBones,attachmentSkins,attachmentCount);
                 if(geometry&&handBounds){
@@ -247,14 +341,31 @@ bool GetWorldHandBounds(unsigned family,bool left,const float* palette,unsigned 
     memcpy(out,bounds,sizeof(bounds));
     return true;
 }
-bool GetWorldHandCollider(unsigned family,bool left,const float* palette,unsigned floats,WorldContact::Proxy& out){
+bool GetWorldHandCollider(unsigned family,bool left,const float* palette,unsigned floats,WorldContact::Proxy& out,
+    WorldContact::Proxy& gripCore){
     WorldContact::Vec lo,hi;
     WeaponCollisionGeometry::Corners corners;
-    return ReadWorldHandGeometry(family,left,palette,floats,lo,hi,HandFingerPose::Identity(),&corners)
-        &&WorldContact::FitCapsule(corners.points,corners.count,lo,hi,out);
+    if(!ReadWorldHandGeometry(family,left,palette,floats,lo,hi,HandFingerPose::Identity(),&corners)
+        ||!WorldContact::FitCapsule(corners.points,corners.count,lo,hi,out))return false;
+    // A portable object can nestle between fingers. Use the same posed palm
+    // and finger segments to measure the inner grip, instead of the capsule
+    // that surrounds every corner and prevents the glove going through walls.
+#if defined(METRO_PHYSICAL_THROWABLES)
+    if(!ImmersivePickup::loosePropsInReach.load(std::memory_order_relaxed))return true;
+    if(!(ImmersivePickup::looseContactHands.load(std::memory_order_relaxed)&(left?1u:2u)))return true;
+    WorldStaticContact::Bounds centers;
+    const unsigned joints=corners.count/8;
+    for(unsigned i=0;i<joints;++i){
+        const auto center=WorldContact::Mul(WorldContact::Add(corners.points[8*i],corners.points[8*i+7]),.5f);
+        centers.Include(center);
+        corners.points[i]=center;
+    }
+    if(centers.valid)WorldContact::FitCapsule(corners.points,joints,centers.low,centers.high,gripCore);
+#endif
+    return true;
 }
 bool ConstrainWorldHandInEyeChart(bool left,float parent[12],const WorldContact::Proxy& hand,
-    const float reference[12],unsigned family,float outDelta[12]){
+    const float reference[12],unsigned family,float outDelta[12],const WorldContact::Proxy& gripCore){
     using namespace WorldCollisionRuntime;
     if(!parent||!reference||!outDelta||family>=4||!Allowed()
         ||!hand.Valid()||!NativeVisualReplay::MountFinite(reference,12))return false;
@@ -272,11 +383,15 @@ bool ConstrainWorldHandInEyeChart(bool left,float parent[12],const WorldContact:
         const Vec anchor={reference[3],reference[7],reference[11]};
         Affine worldFromEye,root;WorldCollisionRig::Identity key;Proxy proxies[3]={hand};unsigned count=1;
         auto& proxy=proxies[0];
-        const auto center=Mul(Sub(Position(proxy.local),anchor),scale);
-        proxy.local.m[3]=center.x;proxy.local.m[7]=center.y;proxy.local.m[11]=center.z;
-        proxy.geometry.radius*=scale;
-        proxy.geometry.halfHeight*=scale;
-        if(reflected)WorldCollisionRig::ReflectProxy(proxy);
+        auto registerProxy=[&](Proxy& part){
+            const auto center=Mul(Sub(Position(part.local),anchor),scale);
+            part.local.m[3]=center.x;part.local.m[7]=center.y;part.local.m[11]=center.z;
+            part.geometry.radius*=scale;part.geometry.halfHeight*=scale;
+            if(reflected)WorldCollisionRig::ReflectProxy(part);
+        };
+        registerProxy(proxy);
+        Proxy core=gripCore;
+        registerProxy(core);
         bool reverse=false;const bool knife=GetMeleeHoldingProfile(left,&reverse);
         if(NativeVisualReplay::MountInverse(G->vrCachedView3x4,worldFromEye.m)
             &&WorldCollisionRig::Root(eyeFromModel,anchor,scale,root,reflected)
@@ -308,7 +423,8 @@ bool ConstrainWorldHandInEyeChart(bool left,float parent[12],const WorldContact:
                 }count=3;
             }
             if(!geometry){history.Reset();}
-            else valid=Solve(role,key,Product(worldFromEye,root),proxies,count,worldFromEye,knife);
+            else valid=Solve(role,key,Product(worldFromEye,root),proxies,count,worldFromEye,knife,
+                count==1&&core.Valid()?&core:nullptr);
             if(valid){
                 if(requestedFrames[role]!=G->frame_no){requestedEyeParents[role]=eyeFromModel;requestedFrames[role]=G->frame_no;}
                 const auto delta=history.changed?headCorrections[role]:HandFingerPose::Identity();

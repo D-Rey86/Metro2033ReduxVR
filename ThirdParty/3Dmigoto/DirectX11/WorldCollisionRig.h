@@ -22,6 +22,7 @@ struct History {
     bool valid=false,changed=false,slideNext=false;
     bool contact=false;
     Vec impactNormal{}, requestedPosition{};
+    const void* impactActor=nullptr;
     std::uint64_t requestedAt=0;
     GameplayHaptics::ContactCue contactCue;
     void Reset(){*this=History{};}
@@ -47,6 +48,7 @@ struct History {
         valid=false;queries=result.queries;changed=false;
         contact=result.contact;
         impactNormal=result.budgetLimited?Vec{}:result.impactNormal;
+        impactActor=result.budgetLimited?nullptr:result.impactActor;
         if(!result.valid)return false;
         Affine inverse;
         if(!NativeVisualReplay::MountInverse(desired.m,inverse.m))return false;

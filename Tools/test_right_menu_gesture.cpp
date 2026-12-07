@@ -10,6 +10,12 @@ static void Check(Action actual,Action expected,const char* message){
 }
 
 int main(){
+    if (!ApplicationMenuIsFaceButton("oculus_touch") || !ApplicationMenuIsFaceButton("oculus_touch_plus")
+        || !ApplicationMenuIsFaceButton("knuckles") || !ApplicationMenuIsFaceButton("hpmotioncontroller")
+        || ApplicationMenuIsFaceButton("vive_controller") || ApplicationMenuIsFaceButton("")) {
+        std::puts("FAIL legacy controller button classification");
+        return 1;
+    }
     RightMenuGesture menu;
     Check(menu.Update(true,true,1,8,1000),Action::None,"press does not crouch");
     Check(menu.Update(false,true,2,8,1130),Action::Crouch,"short release crouches");

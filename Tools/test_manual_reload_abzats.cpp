@@ -51,7 +51,8 @@ int main(){
             ManualReloadAbzats::Hinge(false,.009f*i,receiver);receiver[3]+=.004f*i;
             std::memcpy(c.sample.receiver,receiver,48);NativeVisualReplay::MountMultiply(receiver,local,c.sample.rawReference);
             Tick(c,h,s,true);
-            if(i>=5)assert(std::abs(h.LatchAngle()-.02f*i)<.00002f);
+            if(i<=5)assert(h.LatchAngle()==0);
+            if(i>=10)assert(h.LatchAngle()==ManualReloadAbzats::OpenAngle(true));
         }
         const auto rendered=h.Evaluate(c.sample.rawReference,c.sample.seat,c.sample.magazine,c.sample.worldMagazine,c.sample.boltHome,c.sample.receiver,c.now+200);
         float hinge[12],moving[12],expected[12];ManualReloadAbzats::Hinge(true,h.LatchAngle(),hinge);
@@ -96,7 +97,8 @@ int main(){
     AcquireLeaf(c,h,s,true);LeafReference(c,true,0);Tick(c,h,s,true);
     assert(h.LatchAngle()>=ManualReloadAbzats::UsableAngle(true)&&!s.Pending().Valid());Tick(c,h,s,false);
     AcquireLeaf(c,h,s,false);LeafReference(c,false,0);Tick(c,h,s,true);assert(h.CoverAngle()==0&&!s.Pending().Valid());Tick(c,h,s,false);
-    AcquireLeaf(c,h,s,true);LeafReference(c,true,0);assert(Tick(c,h,s,true)==Cue::Cycle&&s.State()==Phase::AwaitLoad&&!h.MechanismOpen());
+    AcquireLeaf(c,h,s,true);LeafReference(c,true,ManualReloadAbzats::OpenAngle(true)-.2f);
+    assert(Tick(c,h,s,true)==Cue::Cycle&&s.State()==Phase::AwaitLoad&&!h.MechanismOpen());
     a.sequence=s.Pending().sequence;a.before=s.NativeAmmo();a.after=a.before;a.after.magazine=20;a.after.reserve=35;
     assert(s.Acknowledge(a)&&s.State()==Phase::Ready&&s.NativeAmmo().Total()==initial.Total());
     // Every native count owns six belt bones plus the measured suffix of up to

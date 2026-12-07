@@ -14,6 +14,27 @@ inline Offset Defaults() {
     value.rotation[0]=-.0942477509f;
     value.Rebuild();return value;
 }
+inline bool MatchPose(const float tracked[12],const float reference[12],Offset& out) {
+    using namespace NativeVisualReplay;
+    float inverse[12],local[12];
+    if(!ControllerGripPose::Rigid(tracked)||!ControllerGripPose::Rigid(reference)
+        ||!MountInverse(tracked,inverse))return false;
+    MountMultiply(inverse,reference,local);
+    if(!ControllerGripPose::Rigid(local))return false;
+    Offset next;
+    for(unsigned i=0;i<3;++i)next.position[i]=local[4*i+3];
+    const float horizontal=std::hypot(local[0],local[4]);
+    next.rotation[1]=std::atan2(-local[8],horizontal);
+    if(horizontal>.0001f){
+        next.rotation[0]=std::atan2(local[9],local[10]);
+        next.rotation[2]=std::atan2(local[4],local[0]);
+    }else{
+        next.rotation[0]=std::atan2(-local[6],local[5]);
+    }
+    if(!next.Rebuild())return false;
+    out=next;
+    return true;
+}
 inline bool Read(FILE* file,Offset& out) {
     if(!file)return false;
     unsigned version=0;Offset next;

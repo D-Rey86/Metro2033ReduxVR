@@ -1,10 +1,38 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/VestHaptics.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/CampaignVestCues.h"
 #include <cassert>
 #include <limits>
 
 int main()
 {
     using namespace VestHaptics;
+    const char* previous = "";
+    for (const auto& entry : CampaignVest::Resources) {
+        assert(std::strcmp(previous, entry.name) < 0);
+        previous = entry.name;
+        assert(CampaignVest::Identify(entry.name, entry.length) == entry.cue);
+        const auto near = CampaignVest::Impact(entry.cue, 1.f, Direction::BackLeft);
+        assert(near.duration && near.back && !near.front && !(near.back & ~AllMotors));
+        assert(!CampaignVest::Impact(entry.cue, 120.f, Direction::Front).duration);
+    }
+    const auto identify = [](const char* name) { return CampaignVest::Identify(name, std::strlen(name)); };
+    assert(identify("2033\\objects\\stone_elements\\huge_fall") == CampaignVest::Cue::Rockfall);
+    assert(identify("objects\\door\\door_metal_heavy\\door_metal_heavy_weak_hit") == CampaignVest::Cue::None);
+    assert(identify("objects\\trolley\\trolley_hit") == CampaignVest::Cue::None);
+    assert(identify("objects\\metal_element\\big_crash_loop") == CampaignVest::Cue::None);
+    CampaignVest::Burst burst;
+    assert(burst.Accept(1000, 25) && !burst.Accept(1020, 25));
+    assert(burst.Accept(1035, 49) && !burst.Accept(1100, 18) && burst.Accept(1400, 18));
+    const Frame slide = NearbyCarInWater(false, 6.f, Direction::BackLeft);
+    const Frame splash = NearbyCarInWater(true, 6.f, Direction::BackLeft);
+    assert(slide.back && !slide.front && slide.channel == Channel::WaterCrossing);
+    assert(splash.intensity > slide.intensity && splash.duration < slide.duration);
+    assert(NearbyCarInWater(true, 11.f, Direction::BackLeft).intensity < splash.intensity);
+    assert(NearbyCarInWater(false, 11.f, Direction::Front).intensity >= 12);
+    assert(!NearbyCarInWater(true, 18.f, Direction::Front).duration);
+    assert(!NearbyCarInWater(true, std::numeric_limits<float>::quiet_NaN(), Direction::Front).duration);
+    assert(!NearbyCarInWater(false, 2.f, Direction::Unknown).duration);
+    assert(Resurface().front == Chest && !Resurface().back && Resurface().duration);
     assert(Locate(0, 1, 7, 3) == Panel::Front);
     assert(Locate(0, -1, 7, 3) == Panel::Back);
     assert(Locate(1, 0, -3, 7) == Panel::Back);
@@ -91,20 +119,50 @@ int main()
     assert(!contact.front && contact.back == (Chest | Lower) && contact.intensity == 72);
     assert(burn.front && burn.back && burn.duration < contact.duration);
     assert(choke.front && !choke.back && choke.duration > contact.duration);
-    assert(radiation.front == ((1u << 13) | (1u << 14)) && !radiation.back);
-    assert(radiation.channel == Channel::World && radiation.duration < choke.duration);
+    std::uint32_t radiationFront = 0, radiationBack = 0;
+    for (unsigned tick = 0; tick < 128; ++tick) {
+        const auto radiationPulse = NonGunfire(Damage::Radiation, Panel::Unknown, .05f, tick);
+        assert(radiationPulse.front && !(radiationPulse.front & (radiationPulse.front - 1)));
+        assert(radiationPulse.back && !(radiationPulse.back & (radiationPulse.back - 1)));
+        radiationFront |= radiationPulse.front;
+        radiationBack |= radiationPulse.back;
+    }
+    assert(radiationFront == AllMotors && radiationBack == AllMotors);
+    assert(radiation.channel == Channel::Radiation && radiation.duration < choke.duration);
     assert(!NonGunfire(Damage::Contact, Panel::Front, 0.f).duration);
 
     const auto jeep = VehiclePass(Direction::Left);
-    const auto shove = Shove(Panel::Back);
+    const auto ladder = LadderBreak();
+    LadderMotion ladderMotion;
+    float ladderPose[] = {0, 0, 0, 0};
+    assert(!ladderMotion.Tick(ladderPose, 4000).duration);
+    ladderPose[0] = .020f * .020f;
+    const auto shake = ladderMotion.Tick(ladderPose, 4455);
+    assert(shake.front && shake.back == shake.front && shake.channel == ladder.channel);
+    assert(!ladderMotion.Tick(ladderPose, 4495).duration);
+    const auto secondBeat = ladderMotion.Tick(ladderPose, 4519);
+    assert(secondBeat.front && !(secondBeat.front & shake.front) && secondBeat.intensity < shake.intensity);
+    assert(!ladderMotion.Tick(ladderPose, 4900).duration);
+    ladderPose[1] = .040f * .040f;
+    assert(ladderMotion.Tick(ladderPose, 14414).intensity);
+    ladderPose[2] = .075f * .075f;
+    assert(ladderMotion.Tick(ladderPose, 18374).intensity);
+    ladderPose[3] = .208f * .208f;
+    assert(ladderMotion.Tick(ladderPose, 19155).intensity == ladder.intensity);
+    assert(!ladderMotion.Tick(ladderPose, 19175).duration);
+    assert(LadderCatch().channel == Channel::World);
+    const auto fall = GateFall();
     const auto knockdown = Knockdown();
     const auto rollover = VehicleCrash();
     assert(jeep.front == jeep.back && jeep.front == ((1u << 4) | (1u << 8) | (1u << 12)));
     assert(VehiclePass(Direction::Unknown).duration == jeep.duration);
-    assert(!shove.front && shove.back == (Chest | Lower));
+    assert(ladder.front == ladder.back && ladder.front & Chest);
+    assert(ladder.duration > jeep.duration && ladder.intensity > jeep.intensity);
+    assert(shake.duration < ladder.duration && shake.intensity < ladder.intensity);
+    assert(fall.front == Lower && fall.back == (Chest | Lower));
     assert(knockdown.front == Lower && knockdown.back == (Chest | Lower));
     assert(rollover.front == AllMotors && rollover.back == AllMotors);
-    assert(shove.intensity > jeep.intensity && knockdown.intensity > shove.intensity);
+    assert(fall.intensity > jeep.intensity && knockdown.intensity > fall.intensity);
     assert(rollover.intensity > knockdown.intensity && rollover.duration > knockdown.duration);
     HordeRumble horde;
     const auto lightStomp = horde.Tick(true, 1000);
@@ -116,27 +174,155 @@ int main()
     assert(!horde.Tick(false, 1695).duration);
     assert(horde.Tick(true, 1696).intensity == lightStomp.intensity);
 
+    WindGusts wind;
+    assert(!wind.Tick(false, 1000).duration);
+    const auto breeze = wind.Tick(true, 1100);
+    assert(breeze.front == ((1u << 13) | (1u << 14)) && breeze.channel == Channel::Wind);
+    assert(!wind.Tick(true, 1100 + WindGusts::MinGapMs - 1).duration);
+    const auto gust = wind.Tick(true, 1100 + WindGusts::MinGapMs);
+    assert(gust.intensity > breeze.intensity && gust.duration > breeze.duration && gust.back);
+    assert(gust.intensity <= WindGusts::MaxIntensity && gust.intensity < lightStomp.intensity);
+    assert(gust.duration < 120 && gust.front == gust.back);
+    assert(!wind.Tick(false, 2200).duration);
+    assert(wind.Tick(true, 2205).intensity == breeze.intensity);
+    const auto thunder = Thunder();
+    assert(thunder.front == thunder.back && thunder.channel == Channel::Thunder);
+    assert(thunder.duration > gust.duration && thunder.intensity > gust.intensity);
+
     int handcar = 0, trolley = 0;
+    RailAnomaly railAnomaly;
+    assert(!railAnomaly.Tick(34.f, 1000).duration);
+    const auto distant = railAnomaly.Tick(28.f, 1300);
+    assert(distant.channel == Channel::RailAnomaly && !distant.front && distant.back);
+    assert(!railAnomaly.Tick(24.f, 1400).duration);
+    const auto approaching = railAnomaly.Tick(8.f, 1600);
+    assert(approaching.intensity > distant.intensity);
+    assert(RailSpark().intensity > approaching.intensity && RailSpark().channel == Channel::RailSpark);
+    assert(!railAnomaly.Tick(-1.f, 1630).duration);
+    assert(RailLanding().channel == Channel::RailLanding);
+    RailContactCue railContact;
+    assert(!railContact.Tick({}, RailContact::Heavy).duration);
+    const auto bump = railContact.Tick({&trolley, 1000}, RailContact::Bump);
+    assert(bump.channel == Channel::RailImpact && bump.intensity > 0);
+    assert(!railContact.Tick({&trolley, 1020}, RailContact::Bump).duration);
+    const auto heavy = railContact.Tick({&trolley, 1025}, RailContact::Heavy);
+    assert(heavy.intensity > bump.intensity && heavy.duration > bump.duration);
+    const auto crash = railContact.Tick({&trolley, 1040}, RailContact::Crash);
+    assert(crash.intensity > heavy.intensity && crash.duration > heavy.duration);
+    assert(!railContact.Tick({&trolley, 1045}, RailContact::Heavy).duration);
+    assert(railContact.Tick({&trolley, 1220}, RailContact::Bump).duration == bump.duration);
+    assert(railContact.Tick({&handcar, 1221}, RailContact::Bump).duration == bump.duration);
+    assert(ChaseFall(true).intensity > ChaseFall(false).intensity);
+    assert(ChasePass().back && !ChasePull().back);
+    assert(ChaseFlame(true).intensity > ChaseFlame(false).intensity);
+    assert(ChaseFlame(false).front == ChaseFlame(false).back);
+    assert((ChaseFlame(false).front & ~((1u << 4) | (1u << 8) | (1u << 12))) == 0);
     RailRide ride;
-    assert(!ride.Tick({&handcar, 1000, 0, 0, 0}).duration);
-    const auto start = ride.Tick({&handcar, 1100, .5f, 0, 0});
+    const auto silent = [](const RailRideFrames& frames) {
+        return !frames.clack.duration && !frames.roll.duration;
+    };
+    assert(silent(ride.Tick({&handcar, 1000, 0, 0, 0})));
+    const auto firstRide = ride.Tick({&handcar, 1100, .5f, 0, 0});
+    const auto start = firstRide.clack;
     assert(start.front == Lower && start.back == Lower && start.channel == Channel::RailRide);
     assert(start.intensity < jeep.intensity && start.duration == 70);
-    assert(!ride.Tick({&handcar, 1100, .5f, 0, 0}).duration);
-    assert(!ride.Tick({&handcar, 1300, 1.5f, 0, 0}).duration);
-    const auto clack = ride.Tick({&handcar, 1500, 2.5f, 0, 0});
+    assert(firstRide.roll.channel == Channel::RailRoll && firstRide.roll.duration == 150);
+    assert(firstRide.roll.intensity < start.intensity && !firstRide.roll.front);
+    assert(firstRide.roll.back && !(firstRide.roll.back & start.back));
+    assert(silent(ride.Tick({&handcar, 1100, .5f, 0, 0})));
+    const auto between = ride.Tick({&handcar, 1300, 1.5f, 0, 0});
+    assert(!between.clack.duration && between.roll.duration == 150);
+    const auto clack = ride.Tick({&handcar, 1500, 2.5f, 0, 0}).clack;
     assert(clack.intensity == start.intensity + 5 && clack.duration == 95);
-    assert(!ride.Tick({&handcar, 1600, 2.5f, 0, 0}).duration);
-    assert(!ride.Tick({&handcar, 1700, 102.5f, 0, 0}).duration);
-    assert(!ride.Tick({&handcar, 2200, 107.5f, 0, 0}).duration);
-    assert(!ride.Tick({&trolley, 2300, 0, 0, 0}).duration);
-    const auto fastClack = ride.Tick({&trolley, 2400, 1.6f, 0, 0});
+    assert(silent(ride.Tick({&handcar, 1600, 2.5f, 0, 0})));
+    assert(silent(ride.Tick({&handcar, 1700, 102.5f, 0, 0})));
+    assert(silent(ride.Tick({&handcar, 2200, 107.5f, 0, 0})));
+    assert(silent(ride.Tick({&trolley, 2300, 0, 0, 0})));
+    const auto fastRide = ride.Tick({&trolley, 2400, 1.6f, 0, 0});
+    const auto fastClack = fastRide.clack;
     assert(fastClack.intensity > start.intensity && fastClack.duration == start.duration);
-    assert(ride.Tick({&trolley, 2640, 5.44f, 0, 0}).duration == 95);
-    assert(!ride.Tick({}).duration);
-    assert(!ride.Tick({&trolley, 2700, 6.4f, 0, 0}).duration);
+    assert(fastRide.roll.intensity > firstRide.roll.intensity && fastRide.roll.intensity < fastClack.intensity);
+    assert(ride.Tick({&trolley, 2640, 5.44f, 0, 0}).clack.duration == 95);
+    assert(silent(ride.Tick({})));
+    assert(silent(ride.Tick({&trolley, 2700, 6.4f, 0, 0})));
     ride.Reset();
-    assert(!ride.Tick({&trolley, 2750, 7.2f, 0, 0}).duration);
+    assert(silent(ride.Tick({&trolley, 2750, 7.2f, 0, 0})));
+    assert(silent(ride.Tick({&trolley, 2800, 7.201f, 0, 0})));
+    const auto slowStart = ride.Tick({&trolley, 2850, 7.206f, 0, 0});
+    assert(slowStart.clack.duration && slowStart.roll.duration && slowStart.clack.intensity < start.intensity);
+    ride.Reset();
+    assert(silent(ride.Tick({&handcar, 1000, 45.f}, true)));
+    assert(silent(ride.Tick({&handcar, 1050, 45.00028f}, true)));
+    assert(ride.Tick({&handcar, 1100, 45.0019f}, true).roll.duration == 150);
+    assert(silent(ride.Tick({&handcar, 1150, 45.0019f}, true)));
+
+    MonorailRide monorail;
+    using CampaignVest::MonorailSound;
+    const char* approachSound = "2033\\scenario\\d6\\objects\\monorail\\d6_mono_run";
+    assert(CampaignVest::IdentifyMonorailSound(approachSound, std::strlen(approachSound)) == MonorailSound::Approach);
+    assert(CampaignVest::IdentifyMonorailSound("d6_mono_run", 11) == MonorailSound::None);
+    const auto approach = CampaignVest::Sequence::CaveMonorailApproach;
+    assert(CampaignVest::SequenceFrame(approach, 24).intensity > CampaignVest::SequenceFrame(approach, 0).intensity);
+    assert(!CampaignVest::SequenceFrame(approach, 25).duration);
+    RailRideSample train{&handcar, 1000};
+    assert(!monorail.Tick(train).roll.duration);
+    auto trainStep = [&](float speed) {
+        train.time += 50;
+        train.z += speed * .05f;
+        return monorail.Tick(train);
+    };
+    assert(!trainStep(0).transition.duration);
+    for (unsigned leg = 0; leg < 2; ++leg) {
+        unsigned starts = 0, brakes = 0, roll = 0;
+        auto count = [&](const MonorailFrames& cues) {
+            if (cues.transition.duration) {
+                starts += cues.transition.channel == Channel::RailRide;
+                brakes += cues.transition.channel == Channel::RailBrake;
+            }
+            roll += cues.roll.duration != 0;
+        };
+        for (unsigned i = 1; i <= 40; ++i) count(trainStep(i * .1f));
+        for (unsigned i = 0; i < 24; ++i) count(trainStep(4));
+        for (unsigned i = 40; i > 0; --i) count(trainStep((i - 1) * .1f));
+        for (unsigned i = 0; i < 20; ++i) count(trainStep(0));
+        assert(starts == 1 && brakes == 1 && roll > 20);
+        assert(!trainStep(0).roll.duration);
+    }
+    train.z += 100;
+    train.time += 50;
+    const auto jump = monorail.Tick(train);
+    assert(!jump.roll.duration && !jump.transition.duration);
+    const auto joinedWhileMoving = trainStep(4);
+    assert(joinedWhileMoving.roll.duration && !joinedWhileMoving.transition.duration);
+    assert(!monorail.Tick({}).roll.duration);
+
+    MachineryRide machinery;
+    assert(!machinery.Tick({&handcar, 1000}, false).duration);
+    assert(!machinery.Tick({&handcar, 1050}, false).duration);
+    const auto lift = machinery.Tick({&handcar, 1100, 0, -.05f, 0}, false);
+    assert(lift.channel == Channel::MachineryRide && lift.front == Lower && lift.back == Lower);
+    assert(!machinery.Tick({&handcar, 1150, 0, -.05f, 0}, false).duration);
+    assert(!machinery.Tick({&trolley, 1200}, true).duration);
+    const auto craneIdle = machinery.Tick({&trolley, 1250}, true);
+    const auto craneMoving = machinery.Tick({&trolley, 1400, .1f}, true);
+    assert(craneMoving.intensity > lift.intensity && lift.intensity > craneIdle.intensity);
+    assert(!machinery.Tick({}, false).duration);
+    const auto geiger = GeigerClick(0);
+    const auto nextGeiger = GeigerClick(1);
+    assert(geiger.channel == Channel::Radiation && geiger.duration == 110);
+    assert((geiger.front & (geiger.front - 1)) && (geiger.back & (geiger.back - 1)));
+    assert(geiger.front != nextGeiger.front && geiger.back != nextGeiger.back);
+
+    RadiationAmbience ambience;
+    assert(!ambience.Tick(false, 1000, 0).duration);
+    const auto light = ambience.Tick(true, 1010, 0);
+    assert(light.channel == Channel::Radiation && light.intensity < geiger.intensity);
+    assert(!ambience.Tick(true, 1359, 0).duration);
+    assert(!ambience.Tick(true, 1360, 1300).duration);
+    const auto nextLight = ambience.Tick(true, 1580, 1300);
+    assert(nextLight.duration && (nextLight.front != light.front || nextLight.back != light.back));
+    assert(!ambience.Tick(false, 1581, 1300).duration);
+    assert(ambience.Tick(true, 1605, 1300).duration);
 
     AuthoredSingleMotor motors;
     assert(!motors.Tick(false, 0, .6f, 1000).duration);

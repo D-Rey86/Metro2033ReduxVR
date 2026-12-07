@@ -71,11 +71,20 @@ inline EquipmentBody::Point Tip(const float pose[12]){
 inline float DistanceSquared(EquipmentBody::Point a,EquipmentBody::Point b){
     const float x=a.x-b.x,y=a.y-b.y,z=a.z-b.z;return x*x+y*y+z*z;
 }
+inline bool InCapsule(EquipmentBody::Point point,EquipmentBody::Point start,
+    EquipmentBody::Point end,float radius){
+    const float x=end.x-start.x,y=end.y-start.y,z=end.z-start.z;
+    const float length=x*x+y*y+z*z;
+    const float along=length>1e-6f
+        ? ((point.x-start.x)*x+(point.y-start.y)*y+(point.z-start.z)*z)/length : 0.f;
+    const float t=along<0.f?0.f:along>1.f?1.f:along;
+    return DistanceSquared(point,{start.x+t*x,start.y+t*y,start.z+t*z})<=radius*radius;
+}
 inline bool InTorso(EquipmentBody::Point tip){
-    // Interaction capsule, not an asserted engine collision shape. Follows the
-    // same shared body frame as the equipment; no additional physics query.
-    const float y=tip.y<-.65f?-.65f:(tip.y>-.25f?-.25f:tip.y);
-    return DistanceSquared(tip,{0,y,-.08f})<=.18f*.18f;
+    // Cover the chest, sides, abdomen and belt using the same torso frame as
+    // body equipment. The torso is wider across the chest than front to back.
+    tip.x *= .75f;
+    return InCapsule(tip,{0,-.76f,-.07f},{0,-.24f,-.07f},.205f);
 }
 inline bool InRightHand(EquipmentBody::Point tip,EquipmentBody::Point right){
     // A five-centimetre injection target around the tracked right-hand grip.

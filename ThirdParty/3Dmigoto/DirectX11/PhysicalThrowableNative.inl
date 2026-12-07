@@ -54,11 +54,16 @@ static volatile LONG sPhysicalNativeReady=0;
 static bool sPhysicalNativeHeadOnly=false;
 typedef void(*tPhysicalNativeAim)(void*,float*,float*,float*);
 static tPhysicalNativeAim sPhysicalNativeAim=nullptr;
+static const BYTE* sPhysicalNativeAimCaller=nullptr;
+static __declspec(thread) void* sReleasingHelsingArrow=nullptr;
+static bool ApplyHelsingReleaseAim(void* arrow, void* player, float* position, float* direction, float* right);
 static void PhysicalNativeAimCall(void* player,float* position,float* direction,float* right,const void* caller){
     sPhysicalNativeAim(player,position,direction,right);
+    if(caller!=sPhysicalNativeAimCaller||!direction||!right)return;
+    if(position&&sReleasingHelsingArrow
+        &&ApplyHelsingReleaseAim(sReleasingHelsingArrow,player,position,direction,right))return;
     const auto* scope=sPhysicalNativeSweepScope;
-    if(!sPhysicalNativeHeadOnly||!scope||scope->player!=player
-        ||caller!=sPhysicalNativeBase+0x263CB7||!direction||!right)return;
+    if(!sPhysicalNativeHeadOnly||!scope||scope->player!=player)return;
     // Exact native caller/output contract: float3 position, forward and right.
     // Preserve the original position and every output's fourth lane.
     for(unsigned axis=0;axis<3;++axis){
@@ -68,6 +73,15 @@ static void PhysicalNativeAimCall(void* player,float* position,float* direction,
 }
 static void HookedPhysicalNativeAim(void* player,float* position,float* direction,float* right){
     PhysicalNativeAimCall(player,position,direction,right,_ReturnAddress());
+}
+static bool InstallPhysicalNativeAim(const BYTE* base){
+    if(sPhysicalNativeAim)return true;
+    static constexpr BYTE signature[]={0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x6C,0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x57};
+    if(!base||memcmp(base+0x2774A0,signature,sizeof(signature)))return false;
+    sPhysicalNativeAimCaller=base+0x263CB7;
+    SIZE_T id=0;
+    return !cHookMgr.Hook(&id,(LPVOID*)&sPhysicalNativeAim,(void*)(base+0x2774A0),HookedPhysicalNativeAim)
+        &&sPhysicalNativeAim;
 }
 
 static bool PhysicalNativeSelectAngular(void* physics,const void* caller){
@@ -261,21 +275,19 @@ static bool InstallPhysicalNative(bool headOnly=false){
     static const BYTE angular[]={0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x20,0x33,0xFF};
     static const BYTE bodyAngular[]={0x48,0x89,0x6C,0x24,0x20,0x56,0x48,0x83,0xEC,0x40,0x48,0x8B,0x01};
     static const BYTE deferred[]={0x40,0x53,0x48,0x83,0xEC,0x20,0x80,0xB9,0xC9,0x00,0x00,0x00,0x00};
-    static const BYTE aim[]={0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x6C,0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x57};
     __try {
         if(memcmp(base+0x263BD0,launch,sizeof(launch))||memcmp(base+0x35FCA0,clone,sizeof(clone))
             ||memcmp(base+0x2910D0,knifeNotify,sizeof(knifeNotify))
             ||memcmp(base+0x2626E0,consume,sizeof(consume))
             ||memcmp(base+0x2639C0,deferred,sizeof(deferred)))return false;
-        if(headOnly){if(memcmp(base+0x2774A0,aim,sizeof(aim)))return false;}
-        else if(memcmp(base+0x360150,grenade,sizeof(grenade))||memcmp(base+0x2FE670,knife,sizeof(knife))
+        if(!headOnly&&(memcmp(base+0x360150,grenade,sizeof(grenade))||memcmp(base+0x2FE670,knife,sizeof(knife))
             ||memcmp(base+0x2FE3B0,callback,sizeof(callback))||memcmp(base+0x7289D0,ray,sizeof(ray))
             ||memcmp(base+0x66960,predicate,sizeof(predicate))||memcmp(base+0x753040,angular,sizeof(angular))
-            ||memcmp(base+0x74BBB0,bodyAngular,sizeof(bodyAngular)))return false;
+            ||memcmp(base+0x74BBB0,bodyAngular,sizeof(bodyAngular))))return false;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+    if(headOnly&&!InstallPhysicalNativeAim(base))return false;
     SIZE_T ids[8]={};DWORD error=0;
     error=cHookMgr.Hook(&ids[0],(LPVOID*)&sPhysicalNativeLaunch,base+0x263BD0,HookedPhysicalNativeLaunch);
-    if(!error&&headOnly)error=cHookMgr.Hook(&ids[1],(LPVOID*)&sPhysicalNativeAim,base+0x2774A0,HookedPhysicalNativeAim);
     if(!error&&!headOnly)error=cHookMgr.Hook(&ids[1],(LPVOID*)&sPhysicalGrenadePose,base+0x360150,HookedPhysicalGrenadePose);
     if(!error&&!headOnly)error=cHookMgr.Hook(&ids[2],(LPVOID*)&sPhysicalKnifePose,base+0x2FE670,HookedPhysicalKnifePose);
     if(!error)error=cHookMgr.Hook(&ids[3],(LPVOID*)&sPhysicalNativeConsume,base+0x2626E0,HookedPhysicalNativeConsume);

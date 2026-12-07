@@ -8,6 +8,19 @@ namespace NativeMovementAxes {
 constexpr float Deadzone = 7849.f / 32767.f;
 constexpr float NativeScale = 100.f / 99.f;
 
+struct TouchGate {
+    unsigned device = ~0u;
+    bool joystick = false;
+    bool sawTouch = false;
+
+    bool Accept(bool touched)
+    {
+        if (joystick) return true;
+        sawTouch |= touched;
+        return !sawTouch || touched;
+    }
+};
+
 inline float EncodeAxis(float axis)
 {
     return axis == 0.f ? 0.f : std::copysign(Deadzone, axis) + axis * (1.f - Deadzone);

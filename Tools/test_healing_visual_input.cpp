@@ -10,6 +10,9 @@
 #endif
 #include "../ThirdParty/3Dmigoto/DirectX11/PrologueHandContact.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentLayout.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/EquipmentGrabGeometry.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/VRTutorials.h"
+static void QueueTutorial(VRTutorials::Tip){}
 #include "../ThirdParty/3Dmigoto/DirectX11/GameplayHaptics.h"
 static void QueueInteractionHaptic(unsigned,GameplayHaptics::Interaction){}
 static bool IsEquipmentCalibrationActive(){return false;}
@@ -25,6 +28,9 @@ static bool IsGameplayModeActive(){return gameplay;}
 static bool GetEquipmentSnapshot(EquipmentSnapshot& s){s=sample;return true;}
 static float testScale=1;static float TrackingWorldScale(){return testScale;}
 static bool IsLeftHandNearWeapon(){return false;}
+// Let the fixture control the rendered palm contact independently of the
+// measured equipment bounds used for direct controller contact.
+#define ChargerHandleGrab FixtureHealingHandContact
 struct HandContactDescriptor{bool prologue=false;bool valid=true;unsigned frame=1,recenter=1,device=1;unsigned long long epoch=1;float controllerFromModel[12]={};float eyeOffset[3]={};};
 static HandContactDescriptor sRenderedContact;
 static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
@@ -40,6 +46,7 @@ bool GetHealingVisualTransforms(float out[5][12],unsigned* visible,int* held,boo
 #if defined(METRO_SHARED_BODY_GRAB)
 namespace ChargerHandleGrab{const float* ModelFromContactBox(bool){static const float m[12]={1,0,0,0,0,1,0,0,0,0,1,0};return m;}}
 static bool sharedBoxFresh=true;
+static bool HealingArmContact(const EquipmentSnapshot&,unsigned,EquipmentBody::Point){return false;}
 static bool SharedRightHandBox(const EquipmentSnapshot& s,float out[12],EquipmentBody::Point& half){
     if(!s.rightValid||!sharedBoxFresh)return false;
     memcpy(out,s.right,48);half={.025f,.02f,.02f};return true;
@@ -54,6 +61,7 @@ static bool ThrowableWinsSyringeContact(const EquipmentSnapshot&,unsigned hand,i
 #endif
 static unsigned PrimaryRenderEye(){return 0;}
 #include "../ThirdParty/3Dmigoto/DirectX11/HealingVisualInput.inl"
+#undef ChargerHandleGrab
 #if defined(METRO_SHARED_BODY_GRAB)
 static bool PublishHealingRightGrip(const float parent[12],const float modelGrip[12]){
     SharedBodyGrab::Contact identity;float controllerModel[12]={},point[3],zero[3]={};
@@ -133,6 +141,12 @@ int main(){
     memcpy(sRenderedContact.controllerFromModel,savedContact,sizeof(savedContact));
     check(!tick(false));float poses[5][12];unsigned mask=0;int held=-1;
     check(GetHealingVisualTransforms(poses,&mask,&held)&&mask==31&&held==-1);
+    {
+        auto direct=sample;
+        check(EquipmentMount(EquipmentLayout::Syringes,direct.body,HealingVisual::Anchor(2),direct.left));
+        check(GripTouchesWornSyringe(direct,false,testScale));
+        check(FindHealingPickup(direct,5)==2);
+    }
     check(tick(true));check(GetHealingVisualTransforms(poses,&mask,&held)&&mask==31&&held==0);
     check(!sHealingRequestedPlayer);check(tick(true));check(!sHealingRequestedPlayer);
 #if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_PHYSICAL_THROWABLES)
@@ -186,14 +200,14 @@ int main(){
     // Contact without trigger does not heal. Trigger held before pickup also
     // cannot inject until released and pulled again.
     sample.right[3]=2;sample.right[7]=2;sample.right[11]=2;chest();
-    check(tick(true,false,true));check(HealingSuppressEquipmentMenu());
+    check(tick(true,false,true));
     auto contactTip=HealingVisual::Tip(sample.left);
     sample.right[3]=contactTip.x;sample.right[7]=contactTip.y;sample.right[11]=contactTip.z;
     check(tick(true,false,true));check(!sHealingRequestedPlayer);
-    check(tick(true));check(!sHealingRequestedPlayer);check(HealingSuppressEquipmentMenu());
+    check(tick(true));check(!sHealingRequestedPlayer);
     check(tick(true,false,true));check(sHealingRequestedPlayer==playerBytes);
-    check(!tick(false,false,true));check(HealingSuppressEquipmentMenu());
-    check(!tick(false));check(!HealingSuppressEquipmentMenu());
+    check(!tick(false,false,true));
+    check(!tick(false));
     // Torso contact alone waits for trigger as well.
     sample.right[3]=2;sample.right[7]=2;sample.right[11]=2;chest();check(tick(true));prepareStroke();
     sample.left[11]=-.07f;check(tick(true));check(!sHealingRequestedPlayer);
@@ -283,7 +297,7 @@ int main(){
         for(unsigned j=0;j<12;++j)check(fabsf(poses[1][j]-headUntouched[j])<1e-5f);
     }
     testScale=1;
-    check(!sHealingRequestedPlayer);check(!HealingSuppressEquipmentMenu());
+    check(!sHealingRequestedPlayer);
     // Put the actual needle tip at an independent point inside the torso capsule.
     float trackingItem[12],target[12];
     check(sHealingAttachment.Pose(sample.right,sample.body.epoch,trackingItem));

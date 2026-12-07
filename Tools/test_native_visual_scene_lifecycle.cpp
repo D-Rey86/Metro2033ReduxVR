@@ -8,7 +8,7 @@ int main(){
     SceneLifecycle s;
     auto u=s.Observe(0,0,false);Check(u.invalidate&&!u.collect&&!u.replay);
     u=s.Observe(1,0,true);Check(!u.invalidate&&!u.collect&&!u.replay);
-    u=s.Observe(2,50,true);Check(u.invalidate&&!u.collect&&!u.replay);
+    u=s.Observe(2,50,true);Check(u.invalidate&&!u.collect&&!u.replay&&u.worldChanged);
     Check(!s.BeginConfigure(2,50));
     u=s.Observe(3,50,true);Check(!u.invalidate&&u.collect&&!u.replay);
     Check(!s.BeginConfigure(3,49));
@@ -21,7 +21,7 @@ int main(){
     for(unsigned f=1003;f<1013;++f){const bool vrMenu=true,worldKnown=true;
         u=s.Observe(f,50,worldKnown);Check(!u.invalidate&&u.replay);Check(!(worldKnown&&!vrMenu));}
     // Native world/gameplay loss DOES invalidate, even if targets stay identical.
-    u=s.Observe(1003,50,false);Check(u.invalidate&&!u.collect&&!u.replay);
+    u=s.Observe(1003,50,false);Check(u.invalidate&&!u.collect&&!u.replay&&u.worldChanged);
     Check(!s.Complete(first,true));
     u=s.Observe(1003,50,true);Check(u.invalidate&&!u.collect&&!u.replay);
     u=s.Observe(1004,50,true);Check(u.collect&&!u.replay);
@@ -30,7 +30,7 @@ int main(){
     Check(!s.Complete(second,true)); // failed epoch cannot later publish success
     for(unsigned f=1004;f<2004;++f){u=s.Observe(f,50,true);Check(!u.invalidate&&!u.collect&&!u.replay);}
     // New registry permits one new attempt. A mid-frame reset cannot replay.
-    u=s.Observe(2004,51,true);Check(u.invalidate&&!u.collect&&!u.replay);
+    u=s.Observe(2004,51,true);Check(u.invalidate&&!u.collect&&!u.replay&&!u.worldChanged);
     u=s.Observe(2005,51,true);Check(u.collect);
     auto third=s.BeginConfigure(2005,51);Check(s.Complete(third,true));
     u=s.Observe(2005,52,true);Check(u.invalidate&&!u.collect&&!u.replay);

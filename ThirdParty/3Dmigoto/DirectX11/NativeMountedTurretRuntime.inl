@@ -315,7 +315,10 @@ static void ObserveMountedTurretAngular(void* controller,float* pending,float re
         boundsFrame[axis]=G->frame_no;
     ReleaseSRWLockExclusive(&lock);
 }
-static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftDown,bool rightDown,float trigger,bool blocked,float turn){
+static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftDown,bool rightDown,float trigger,
+    bool blocked,float turn,unsigned* trolleyHands,bool* stationaryFocus){
+    if(trolleyHands)*trolleyHands=0;
+    if(stationaryFocus)*stationaryFocus=false;
     using namespace MountedTurretRuntime;Initialize();if(!InterlockedCompareExchange(&ready,0,0))return 0;
     Input next;next.frame=G->frame_no;next.tick=GetTickCount();next.trigger=trigger;
     next.down[0]=leftDown;next.down[1]=rightDown;next.units=GetTrackingWorldScale();
@@ -327,6 +330,10 @@ static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftD
         &&G->vrCachedViewValid&&G->vrStereoParamsValid&&std::isfinite(next.units)&&next.units>0
         &&WorldCollisionRig::WorldFromHeadChart(G->vrCachedView3x4,G->vrCachedViewEyeOffset,worldFromHead);
     next.player=static_cast<const BYTE*>(player);next.epoch=context?snapshot.body.epoch:0;
+    MountedTurretNative::Target focused;
+    const bool lookingAtStationary=stationaryFocus&&context&&!VRMenu::GetSettings().gamepadMode
+        &&MountedTurretNative::ReadFocusedStationary(api,next.player,focused);
+    if(stationaryFocus)*stationaryFocus=lookingAtStationary;
     const bool have[]={haveLeft,haveRight};
     if(context)for(unsigned side=0;side<2;++side){float grip[12];
         next.valid[side]=have[side]&&(side==0?snapshot.leftValid:snapshot.rightValid)
@@ -347,6 +354,7 @@ static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftD
     input=next;
     MountedTurretNative::Target mounted;
     if(MountedTurretNative::ReadMounted(api,next.player,mounted))Adopt(mounted);
+    else if(lookingAtStationary&&focused.available)Adopt(focused);
     MountedTurretNative::Target current;const bool currentValid=ReadTarget(current);
     if(currentValid)target=current;
     else preserveHolster=false;
@@ -375,10 +383,26 @@ static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftD
         if(grips.held[side]&&(!next.valid[side]||!Near(next.point[side],contact,.65f*next.units)))Cancel(true);
     }
     const unsigned before=grips.Mask();
+    bool supportReachingSyringes=false;
     if(trolley){
         // Metro owns attachment on this cart. Tracking supplies the two
         // physical hands automatically; grip release never sends native Use.
         for(unsigned side=0;side<2;++side)grips.held[side]=eligible&&next.valid[side];
+#if defined(METRO_GAS_MASK_VISUAL)
+        // The scripted driver stays mounted. Free the support hand while it
+        // reaches a chest syringe so the equipment picker can see its Grip.
+        // Use the raw controller because the rendered hand is turret-pinned.
+        if(eligible&&next.valid[0]&&sHealingKnown&&sHealingCount){
+            const unsigned count=(std::min)(sHealingCount,5u);
+            for(unsigned i=0;i<count&&!supportReachingSyringes;++i){
+                float mount[12];
+                if(!EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(i),mount))continue;
+                const float x=snapshot.left[3]-mount[3],y=snapshot.left[7]-mount[7],z=snapshot.left[11]-mount[11];
+                supportReachingSyringes=x*x+y*y+z*z<=.18f*.18f;
+            }
+        }
+        if(supportReachingSyringes)grips.held[0]=false;
+#endif
     }else grips.Update(next.frame,eligible,next.valid,next.down,contactInside);
     const unsigned held=grips.Mask();
     if(before&&!held)Cancel(true);
@@ -402,7 +426,8 @@ static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftD
     InterlockedExchange(&contextActive,active?1:0);
     InterlockedExchangePointer(&aimEntity,held&&active?const_cast<BYTE*>(current.entity):nullptr);
     InterlockedExchange(&needsDispatch,held||ownsMount||wantsMount||wantsUnmount||fireSent||usePhase||stopNativeFire||platformTurning);
-    const unsigned consumed=held|before;
+    if(trolleyHands&&trolley&&active&&current.mounted)*trolleyHands=held;
+    const unsigned consumed=(held|before)&~(supportReachingSyringes?1u:0u);
     ReleaseSRWLockExclusive(&lock);return consumed;
 }
 static bool MountedTurretTrolleyControlsActive(){
@@ -523,6 +548,17 @@ bool MountedTurretControllerHandsActive(){
     AcquireSRWLockShared(&lock);const bool active=Fresh()
         &&MountedTurretNative::StillHandContext(api,target,ownsMount&&grips.Mask());
     ReleaseSRWLockShared(&lock);return active;
+}
+bool MountedTurretOwnsDetachedHandRig(const void* parent){
+    using namespace MountedTurretRuntime;
+    if(!parent||!InterlockedCompareExchange(&ready,0,0))return false;
+    AcquireSRWLockShared(&lock);
+    // Metro keeps its mounted hand actor alive during both the attach and
+    // release animations. Its native owner survives releasing the last grip.
+    const bool active=target.entity==parent&&Fresh()&&input.allowed
+        &&MountedTurretNative::StillHandContext(api,target,target.attaching||(ownsMount&&grips.Mask()));
+    ReleaseSRWLockShared(&lock);
+    return active;
 }
 bool MountedTurretHandHeld(bool left){
     using namespace MountedTurretRuntime;if(!InterlockedCompareExchange(&ready,0,0))return false;

@@ -46,6 +46,7 @@ static ManualReloadRuntime::Input originalRevolverInput=nullptr,originalSharedWe
 static BYTE* base=nullptr;
 static const BYTE* sharedInputImage=nullptr;
 static ManualReloadRuntime::Input baseWeaponInput=nullptr;
+static bool (*cylinderUnlimited)(const BYTE*)=nullptr;
 static void Abort(){
     AcquireSRWLockExclusive(&lock);session.Abort();automaticAllowed=false;angle=0;if(native.shambler){shamblerMechanism.Reset();RefreshShamblerPoseLocked();}if(native.bigun){bigunMechanism.Reset();++bigunRevision;}ReleaseSRWLockExclusive(&lock);
 }
@@ -115,18 +116,29 @@ static bool Read(void* hud,Native& result){
             AcquireSRWLockExclusive(&lock);capacityOwner=next.owner;cachedCapacity=maximum;cachedAttachmentCount=attachmentCount;cachedCapacityMarker=capacityMarker;ReleaseSRWLockExclusive(&lock);}
         next.quad=!revolver&&!shambler&&maximum==4&&quadInstalled;
         if(maximum!=((revolver||shambler)?6u:next.quad?4u:2u))return false;
-        const auto stockRef=*reinterpret_cast<BYTE**>(weapon+0xa50);if(!stockRef)return false;
-        const auto stockObject=*reinterpret_cast<BYTE**>(stockRef);if(!stockObject)return false;
-        const auto stock=stockObject-0xa0;const auto stockTable=*reinterpret_cast<const BYTE* const**>(stock);
-        if(stockTable[0xe78/8]!=base+0x1ce444||stockTable[0xe70/8]!=base+0x2b2720)return false;
         const auto model=*reinterpret_cast<const BYTE* const* const*>(static_cast<BYTE*>(hud)+8);
         if(!model||!model[0])return false;next.resource=*reinterpret_cast<const BYTE* const*>(model[0]+8);
         if(!next.resource)return false;
         next.bigun=shambler&&next.resource[0x89]==25;next.shambler=shambler&&!next.bigun;
         if(next.resource[0x89]!=ManualReloadLoose::Count(revolver,next.shambler,next.bigun))return false;
         if((next.bigun&&!bigunInstalled)||(shambler&&table[0x10d8/8]!=base+0x2ed720))return false;
-        next.ammo.stock=reinterpret_cast<std::uintptr_t>(stock);next.ammo.capacity=maximum;
-        next.ammo.rounds=*reinterpret_cast<unsigned*>(weapon+0x448);next.ammo.reserve=*reinterpret_cast<unsigned*>(stock+0x4f4);
+        // The stock transfer drops A50 before loading. Its unlimited branch
+        // leaves A50 empty and credits only the native loaded-shell count.
+        next.ammo.unlimited=shambler&&cylinderUnlimited&&table[0x13d8/8]==base+0x1ced94
+            &&!(weapon[0xa88+0x7c]&8)&&cylinderUnlimited(weapon);
+        if(next.ammo.unlimited){
+            next.ammo.stock=next.owner.weapon;
+            next.ammo.reserve=maximum;
+        }else{
+            const auto stockRef=*reinterpret_cast<BYTE**>(weapon+0xa50);if(!stockRef)return false;
+            const auto stockObject=*reinterpret_cast<BYTE**>(stockRef);if(!stockObject)return false;
+            const auto stock=stockObject-0xa0;const auto stockTable=*reinterpret_cast<const BYTE* const**>(stock);
+            if(stockTable[0xe78/8]!=base+0x1ce444||stockTable[0xe70/8]!=base+0x2b2720)return false;
+            next.ammo.stock=reinterpret_cast<std::uintptr_t>(stock);
+            next.ammo.reserve=*reinterpret_cast<const unsigned*>(stock+0x4f4);
+        }
+        next.ammo.capacity=maximum;
+        next.ammo.rounds=*reinterpret_cast<unsigned*>(weapon+0x448);
         // Both exact classes use the ordinary inline ammo descriptor via
         // virtual13D8=1CED94. CA8 belongs to the rifle subclass, not these guns.
         // The fresh native stock identity owns the ammo pool and any changes.
@@ -136,7 +148,9 @@ static bool Read(void* hud,Native& result){
             if(next.ammo.rounds>6||weapon[0xb38])return false;
             next.ammo.present=weapon[0xbf1];next.ammo.spent=next.ammo.present&~((1u<<next.ammo.rounds)-1u);
         }else for(unsigned side=0;side<(next.quad?4u:2u);++side){if(weapon[0xbf0+side])next.ammo.present|=1u<<side;if(weapon[0xbf4+side])next.ammo.spent|=1u<<side;}
-        next.state=weapon[0x708];next.allowed=equipment.quiet&&equipment.pendingKind==equipment.kind&&equipment.state==1&&equipment.pendingState==1;
+        next.state=weapon[0x708];
+        next.allowed=(equipment.quiet||PracticeAllowsHeldWeapon(equipment))&&equipment.pendingKind==equipment.kind
+            &&equipment.state==1&&equipment.pendingState==1;
         next.quiet=next.allowed&&next.state==0&&(weapon[0x70a]&127)==0&&(weapon[0x70b]&127)==0;
         if(!next.owner.Valid()||!next.owner.lifetime||!next.ammo.Valid())return false;
         result=next;return true;
@@ -382,6 +396,9 @@ static void Install(){
         static const BYTE cylinderVisibilityBytes[]={0x40,0x57,0x48,0x83,0xec,0x30,0x48,0x8b,0xf9,0xe8};
         shamblerInstalled=originalSharedWeaponInput&&baseWeaponInput
             &&!memcmp(base+0x2ed720,cylinderVisibilityBytes,sizeof(cylinderVisibilityBytes));
+        static const BYTE unlimitedCall[]={0xe8,0x0c,0x9b,0,0,0x84,0xc0,0x0f,0x95,0xc0};
+        if(shamblerInstalled&&!memcmp(base+0x2bacbf,unlimitedCall,sizeof(unlimitedCall)))
+            cylinderUnlimited=reinterpret_cast<bool(*)(const BYTE*)>(base+0x2c47d0);
         static const BYTE bigunIndexBytes[]={0x48,0x89,0x5c,0x24,0x08,0x57,0x48,0x83,0xec,0x60};
         bigunInstalled=shamblerInstalled&&!memcmp(base+0x2ed5f0,bigunIndexBytes,sizeof(bigunIndexBytes));
         RefreshShamblerPoseLocked();

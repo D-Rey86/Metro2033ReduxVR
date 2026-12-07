@@ -89,6 +89,73 @@ static void FlickTests(){
         for(unsigned i=0;i<4;++i)sample(mode==3?-travel:travel);
         assert((flick.Closing()||angle==0)==(mode==0));
     }
+    // Flick directly out of a manual partial-open release, including an
+    // elbow-led diagonal lift and a snap that starts while the barrels are held.
+    for(unsigned dt:{8u,11u,14u,20u,33u})for(unsigned mode=0;mode<6;++mode){
+        Gesture flick;
+        const float axis[]={1,0,0};
+        const float initial=mode==5?0.f:.50f;
+        unsigned frame=0;std::uint64_t now=1000;float pose[12],angle=initial;
+        auto sample=[&](float t,bool held){
+            Rotation(axis,mode==0?2.8f*t:0,pose);
+            pose[3]=.65f*t;
+            pose[7]=mode==2?-t:mode==0||mode==3?0:t;
+            angle=flick.Update(true,false,now,frame++,pose,axis,angle,1.4f,nullptr,held);
+            now+=dt;
+        };
+        sample(0,true);
+        const float seconds=mode==4?.45f:.10f;
+        for(float t=float(dt)/1000.f;t<seconds;t+=float(dt)/1000.f)
+            sample(.105f*t/seconds,mode==1);
+        sample(.105f,mode==1);
+        for(unsigned i=0;i<4;++i)sample(.105f,mode==1);
+        assert((flick.Closing()||(initial>0&&angle==0))==(mode==0));
+        if(mode==1){
+            // Establish only the last held pose as the starting point.
+            for(unsigned i=1;i<=5;++i)sample(.105f+.027f*i,false);
+            for(unsigned i=0;i<4;++i)sample(.24f,false);
+            assert(flick.Closing()||angle==0);
+        }
+        if(mode<=1){
+            while(flick.Closing())sample(mode==0?.105f:.24f,false);
+            assert(angle==0);
+        }
+    }
+    // A rolled receiver lifts with the wrist even when the rotation has
+    // no component about the hinge axis.
+    {
+        Gesture flick;
+        const float roll[]={0,0,1},pitch[]={1,0,0};
+        float receiver[12],hinge[3],up[3],pose[12],angle=.6f;
+        Rotation(roll,1.5707963f,receiver);
+        assert(ClosingAxis(identity,receiver,false,hinge)&&UpwardPitchAxis(identity,receiver,up));
+        assert(std::abs(hinge[0])<.001f&&up[0]>.99f);
+        for(unsigned i=0;i<12;++i){
+            Rotation(pitch,.04f*(std::min)(i,6u),pose);
+            angle=flick.Update(true,false,1000+11*i,i,pose,hinge,angle,1.4f,nullptr,i==0,up);
+        }
+        assert(flick.Closing());
+    }
+    // A fully open Duplet can reverse abruptly after an upward snap.
+    // The reversal is the stop signal once the forward stroke qualifies.
+    for(bool rotate:{false,true})for(bool enoughTravel:{false,true}){
+        Gesture flick;
+        float pose[12],angle=1.8611f;
+        const float axis[]={1,0,0};
+        unsigned frame=0;
+        auto sample=[&](float travel){
+            Rotation(axis,rotate?travel:0,pose);
+            if(!rotate)pose[7]=travel;
+            angle=flick.Update(true,false,1000+frame*16,frame,pose,axis,angle,1.4f);
+            ++frame;
+        };
+        for(unsigned i=0;i<10;++i)sample(0);
+        const float step=rotate?(enoughTravel?.08f:.04f):(enoughTravel?.026f:.014f);
+        sample(step);
+        sample(step*2);
+        sample(0);
+        assert(flick.Closing()==enoughTravel);
+    }
     // An elbow-led rightward sweep contains translation without barrel roll.
     // Test acceptance and rejection independently of the angular path, at
     // several headset rates and while changing the world-facing direction.

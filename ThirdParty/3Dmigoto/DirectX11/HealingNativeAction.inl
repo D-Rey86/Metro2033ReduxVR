@@ -66,7 +66,23 @@ static unsigned HealingInvokeWithoutAnimation(void* player,unsigned bits)
         if(!ref||*(BYTE**)ref!=p+0xA0||!descriptor||!(*(float*)(p+0x308)>0))return 0;
         descriptor-=0xA8;
         unsigned& selected=*(unsigned*)(medkit+0x484);
-        if(selected!=255)return 0; // Another native medkit use owns this slot.
+        bool replaceIdleSelection=false;
+        if(selected!=255){
+#if defined(METRO_WEAPON_HOLSTER)
+            // A loaded Prologue checkpoint may contain a valid index in this
+            // field with no native medkit action. Normal native use assigns a
+            // new index regardless of the old one. Only do so with a settled
+            // primary (or deliberately empty hands) and no pending action.
+            WeaponNativeSnapshot current{};
+            if(selected>=5||!ReadWeaponNative(player,&current,base)||!current.quiet
+                ||current.kind!=current.pendingKind||current.state!=current.pendingState
+                ||!(WeaponHolster::EmptyPrimary(current.kind,current.state)
+                    ||(WeaponHolster::PrimaryWeapon(current.kind)&&current.state==1)))return 0;
+            replaceIdleSelection=true;
+#else
+            return 0;
+#endif
+        }
         HealingCrashMark(12,(unsigned long long)equipment,(unsigned long long)medkit,(unsigned long long)descriptor);
         const bool allowed=((int(*)(void*,int))(base+0x4FCDB0))(equipment,1)!=0;
         HealingCrashMark(13,allowed,selected,bits);
@@ -74,6 +90,6 @@ static unsigned HealingInvokeWithoutAnimation(void* player,unsigned bits)
             HealingNativeHeal,
             HealingNativeConsume};
         return HealingInjection::Apply(player,medkit,bits,selected,
-            *(float*)(descriptor+0x408),*(float*)(descriptor+0x40C),allowed,calls);
+            *(float*)(descriptor+0x408),*(float*)(descriptor+0x40C),allowed,calls,replaceIdleSelection);
     } __except(EXCEPTION_EXECUTE_HANDLER){HealingCrashMark(99,GetExceptionCode());return 0;}
 }

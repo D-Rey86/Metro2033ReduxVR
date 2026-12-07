@@ -34,12 +34,53 @@ bool GetFilterVisualTransform(float out[12],bool* grabbed,bool* selectedRight)
     else if(!EquipmentMount(EquipmentLayout::Filter,snapshot.body,{kFilterAnchor[0],kFilterAnchor[1],kFilterAnchor[2]},item))return false;
     return NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out);
 }
-static bool TouchesVisibleFilter(const EquipmentSnapshot& snapshot,bool rightHand=false)
+static bool BackpackFilterContact(const float relative[12],EquipmentBody::Point half,float* distance){
+    if(!EquipmentGrab::BackpackFilterHit(relative,half))return false;
+    if(distance)*distance=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
+    return true;
+}
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_PHYSICAL_THROWABLES)
+static bool DirectBackpackFilterContact(const EquipmentSnapshot& snapshot,bool rightHand,float* distance)
 {
+    BackpackCarry::Sample pack;
+    PhysicalThrowables::HandFrame frame;
+    float inverse[12],palm[12];
+    if(!GetBackpackSample(snapshot.body,pack)||pack.owner<0||pack.owner==int(rightHand)
+        ||!GetPhysicalThrowableHand(rightHand,&frame)||!frame.referenceValid||frame.epoch!=snapshot.body.epoch
+        ||!NativeVisualReplay::MountInverse(pack.pose.m,inverse))return false;
+    NativeVisualReplay::MountMultiply(frame.trackingFromModel,frame.modelFromReference,palm);
+    if(!BackpackJournal::DirectFilterContact(inverse,palm))return false;
+    if(distance)*distance=0.f;
+    return true;
+}
+#endif
+static bool TouchesVisibleFilter(const EquipmentSnapshot& snapshot,bool rightHand=false,bool backpackOnly=false,
+    float* distance=nullptr)
+{
+    if(distance)*distance=0.f;
 #if defined(METRO_SHARED_BODY_GRAB)
-    if(rightHand)return SharedRightBodyContactHit(snapshot,EquipmentLayout::Filter,{kFilterAnchor[0],kFilterAnchor[1],kFilterAnchor[2]});
+    AcquireSRWLockShared(&sEquipmentLayoutLock);
+    const bool backpack=sEquipmentLayout.targets[EquipmentLayout::Filter]==EquipmentLayout::Backpack;
+    ReleaseSRWLockShared(&sEquipmentLayoutLock);
+    if(backpackOnly&&!backpack)return false;
+#if defined(METRO_PHYSICAL_THROWABLES)
+    if(backpack&&DirectBackpackFilterContact(snapshot,rightHand,distance))return true;
+#endif
+    if(rightHand){
+        if(!backpack)return SharedRightBodyContactHit(snapshot,EquipmentLayout::Filter,{kFilterAnchor[0],kFilterAnchor[1],kFilterAnchor[2]});
+        float box[12],item[12],inverse[12],relative[12];
+        EquipmentBody::Point half;
+        if(!SharedRightHandBox(snapshot,box,half)
+            ||!EquipmentMount(EquipmentLayout::Filter,snapshot.body,{kFilterAnchor[0],kFilterAnchor[1],kFilterAnchor[2]},item)
+            ||!NativeVisualReplay::MountInverse(item,inverse))return false;
+        NativeVisualReplay::MountMultiply(inverse,box,relative);
+        const float scale=TrackingWorldScale();
+        for(float& value:relative)value*=scale;
+        return BackpackFilterContact(relative,half,distance);
+    }
 #else
-    if(rightHand)return false;
+    constexpr bool backpack=false;
+    if(rightHand||backpackOnly)return false;
 #endif
     HandContactDescriptor contact;
     AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
@@ -50,9 +91,20 @@ static bool TouchesVisibleFilter(const EquipmentSnapshot& snapshot,bool rightHan
         ||!EquipmentMount(EquipmentLayout::Filter,snapshot.body,{kFilterAnchor[0],kFilterAnchor[1],kFilterAnchor[2]},item)
         ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount))return false;
     // Aggregate original submesh bounds * native VS scale 3/8192, plus palm tolerance.
+    const auto half=ChargerHandleGrab::ContactHalfSize(contact.prologue);
     return ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue)
-        &&EquipmentGrabHit(EquipmentLayout::Filter,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
+        &&(backpack?BackpackFilterContact(relative,half,distance):EquipmentGrabHit(EquipmentLayout::Filter,relative,half));
 }
+#if defined(METRO_SHARED_BODY_GRAB)
+static bool BackpackFilterTakesGrip(const EquipmentSnapshot& snapshot,bool rightHand)
+{
+    if(!InterlockedCompareExchange(&sFilterVisualReady,0,0))return false;
+    AcquireSRWLockShared(&sFilterVisualLock);
+    const bool visible=sFilterVisualKnown&&!sFilterVisualHeld&&!sFilterVisualHidden&&snapshot.frame-sFilterVisualFrame<=1;
+    ReleaseSRWLockShared(&sFilterVisualLock);
+    return visible&&TouchesVisibleFilter(snapshot,rightHand,true);
+}
+#endif
 static bool UpdateFilterVisualInput(bool grip,bool blocked,int pickup=-1,bool rightHand=false)
 {
     enum State{Idle,Carrying,Twisting,Completed};

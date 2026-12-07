@@ -46,6 +46,17 @@ struct Context {
 inline WorldContact::Affine Affine(const float m[12]){WorldContact::Affine a;std::memcpy(a.m,m,48);return a;}
 inline float Smooth(float t){t=ManualReloadGuide::Clamp(t,0,1);return t*t*(3-2*t);}
 inline float Scale(const float m[12]){return std::sqrt(m[0]*m[0]+m[4]*m[4]+m[8]*m[8]);}
+inline float AssistTurn(float start,float fraction){
+    if(!std::isfinite(start)||!std::isfinite(fraction))return fraction;
+    start=ManualReloadGuide::Clamp(start,0.f,1.f);
+    fraction=ManualReloadGuide::Clamp(fraction,0.f,1.f);
+    const float goal=fraction>start?1.f:0.f;
+    const float travel=goal-start;
+    if(std::abs(travel)<.001f)return fraction;
+    const float progress=(fraction-start)/travel;
+    // Leave the first half entirely manual and ease into the mechanical stop.
+    return start+travel*(std::min)(1.f,progress+.25f*Smooth((progress-.5f)/.25f));
+}
 // Acquisition allowance around a small reload mechanism in tracking metres.
 // The original grasp offset and the receiver still define the pull stroke.
 constexpr float MechanismGrabMetres=.05f;
@@ -106,7 +117,9 @@ inline bool SocketDistance(const float seat[12],const float magazine[12],float u
     constexpr float stripEnd[]={.01353521617f,.004726844687f,.08664201399f};
     constexpr float bullpupTop[]={-.0003662109375f,.02984619140625f,-.046142578125f};
     const auto* box=ManualReloadAbzats::BoxBounds();const float boxTop[]={(box[0]+box[3])*.5f,box[4],(box[2]+box[5])*.5f};
-    const float* top=extended?ManualReloadExtendedKalash::Top():flame?ManualReloadFlame::Top():hellbreath?ManualReloadHellbreath::Top():helsing?ManualReloadHelsing::Top():tikhar?ManualReloadTikhar::Top():vsv?ManualReloadVSV::Top():beltBox?boxTop:bullpup?bullpupTop:strip?stripEnd:kalashTop;
+    // The Tikhar tube drops sideways into a channel. Use its centre so a
+    // slight wrist angle does not put the remote tip outside the snap radius.
+    const float* top=extended?ManualReloadExtendedKalash::Top():flame?ManualReloadFlame::Top():hellbreath?ManualReloadHellbreath::Top():helsing?ManualReloadHelsing::Top():tikhar?ManualReloadTikhar::Centre():vsv?ManualReloadVSV::Top():beltBox?boxTop:bullpup?bullpupTop:strip?stripEnd:kalashTop;
     squared=0;
     for(unsigned r=0;r<3;++r){float difference=magazine[r*4+3]-seat[r*4+3];
         for(unsigned c=0;c<3;++c)difference+=(magazine[r*4+c]-seat[r*4+c])*top[c];
@@ -118,6 +131,13 @@ inline bool InSocket(const float seat[12],const float magazine[12],float unitsPe
     const float radius=.06f*unitsPerMetre;
     if(squared>std::nextafter(radius*radius,(std::numeric_limits<float>::infinity)()))return false;
     auto a=Affine(seat),b=Affine(magazine);const float sa=Scale(seat),sb=Scale(magazine);
+    if(helsing){
+        // The carrier's arrow tips insert along local Z. The seat aligns the
+        // carrier during docking, so roll about this axis need not match first.
+        const float alignment=(seat[2]*magazine[2]+seat[6]*magazine[6]+seat[10]*magazine[10])/(sa*sb);
+        return NativeVisualReplay::ReversesWinding(seat)==NativeVisualReplay::ReversesWinding(magazine)
+            &&alignment>=std::nextafter(.5f,0.f);
+    }
     for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){a.m[r*4+c]/=sa;b.m[r*4+c]/=sb;}
     return RotationAngle(a,b)<=std::nextafter(1.0471975511965977f,(std::numeric_limits<float>::infinity)());
 }
@@ -135,7 +155,7 @@ class Handling {
     ManualReload::Unit carried_;
     bool previousGrip_=true,previousRelease_=true,buttonDrop_=false,armed_=false,releaseGate_=false;
     bool released_=false,snapArmed_=false,strip_=false,bullpup_=false,beltBox_=false,vsv_=false,tikhar_=false,helsing_=false,hellbreath_=false,flame_=false,extended_=false;
-    float coverAngle_=0,latchAngle_=0,leafStart_=0,leafPolar_=0,leafGrab_[12]={};
+    float coverAngle_=0,latchAngle_=0,leafStart_=0,leafWristAngle_=0,leafPolar_=0,leafGrab_[12]={};
     float leafWrist_[12]={};
     float leafWristAxis_[3]={};
     bool coverOpening_=true;float coverWeight_=1,coverFromWeight_=1;std::uint64_t coverDirectionAt_=0;
@@ -304,11 +324,20 @@ public:
                 std::memcpy(leafWrist_,local,48);
             }
             while(movement>3.14159265f)movement-=6.28318531f;while(movement< -3.14159265f)movement+=6.28318531f;
-            float angle=ManualReloadGuide::Clamp(leafStart_+movement,0,LeafAngle(latch));
-            if(latch&&coverAngle_>.08f)angle=(std::max)(angle,LeafUsable(true));
-            if(wrist)leafStart_=angle; // Keep sub-deadzone motion and stop overtravel.
-            if(angle<.08f)angle=0;
-            if(latch)latchAngle_=angle;else{
+            const float limit=LeafAngle(latch);
+            const float raw=ManualReloadGuide::Clamp((wrist?leafWristAngle_:leafStart_)+movement,0,limit);
+            if(wrist)leafWristAngle_=raw;
+            if(latch){
+                // The lever and breech lock have two usable stops. After a
+                // deliberate twist, keep that stop until the next grip.
+                constexpr float latchIntent=.14f;
+                if(latchAngle_==leafStart_&&coverAngle_<=.08f){
+                    if(raw-leafStart_>latchIntent)latchAngle_=limit;
+                    if(leafStart_-raw>latchIntent)latchAngle_=0;
+                }
+            }else{
+                float angle=limit*AssistTurn(leafStart_/limit,raw/limit);
+                if(angle<.08f)angle=0;
                 if(std::abs(angle-coverAngle_)>.000001f){const bool opening=angle>coverAngle_;
                     if(opening!=coverOpening_){coverFromWeight_=coverWeight_;coverOpening_=opening;coverDirectionAt_=c.now;}}
                 coverAngle_=angle;
@@ -373,7 +402,8 @@ public:
                     const bool latch=touchesLatch&&(!touchesCover||latchDistance<=coverDistance);
                     float hinge[12],inverseHinge[12];const float angle=latch?latchAngle_:coverAngle_;
                     if(LeafHinge(latch,angle,hinge)&&MountInverse(hinge,inverseHinge)){
-                        MountMultiply(inverseHinge,local,leafGrab_);leafStart_=angle;leafPolar_=LeafPolar(latch,local);
+                        MountMultiply(inverseHinge,local,leafGrab_);
+                        leafStart_=leafWristAngle_=angle;leafPolar_=LeafPolar(latch,local);
                         if(beltBox_&&latch){
                             MountMultiply(inverse,c.sample.rawReference,leafWrist_);
                             float scale=0;if(!RigidScale(leafWrist_,scale))return Cue::None;

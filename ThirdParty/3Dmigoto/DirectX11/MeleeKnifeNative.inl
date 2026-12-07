@@ -41,9 +41,8 @@ typedef void(*tMeleeWorld)(void*);
 static tMeleeWorld sMeleeWorld=nullptr;
 static tShotProducer sMeleeImpact=nullptr;
 typedef bool(*tMeleeQuery)(void*,void*,void*,float*,void*,void*,void*);
-typedef void*(*tMeleeSound)(void**,void*,const float*,const float*,unsigned,void*,unsigned);
 static tMeleeQuery sMeleeQuery=nullptr;
-static tMeleeSound sMeleeSound=nullptr;
+static bool NativeMeleeSoundRouteReady();
 static __declspec(thread) bool sMeleePhysicalQuery=false;
 static bool ReadMeleeKey(void* bullet,MeleeNativeKey& key){
     if(!bullet)return false;
@@ -103,16 +102,13 @@ static bool MeleeQuery(void* manager,void* bullet,void* array,float* elapsed,voi
     }
     __finally {sMeleePhysicalQuery=previous;}
 }
-static void* MeleeSound(void** out,void* owner,const float* point,const float* from,unsigned type,void* category,unsigned timeout){
+static bool SuppressPhysicalMeleeFlyby(unsigned type,const void* callSite){
     // +3DA7D7 emits "bullet flyby sound" for every local-player projectile
     // query, including a stationary blade with no impact. Sampling contact is
     // not a shot. Return the factory's native empty-reference result only for
     // that call inside a registered physical probe. Native knife-button attacks,
     // gunshots, footsteps and actual impact/damage events keep their own paths.
-    if(sMeleePhysicalQuery&&type==0x26&&_ReturnAddress()==sMeleeBase+0x3DA7DC){
-        *out=nullptr;return out;
-    }
-    return sMeleeSound(out,owner,point,from,type,category,timeout);
+    return sMeleePhysicalQuery&&type==0x26&&callSite==sMeleeBase+0x3DA7DC;
 }
 static void MeleeWorld(void* bullet){
     MeleeNativeKey before,after;int slot=-1;
@@ -142,6 +138,78 @@ static std::uintptr_t MeleeContactTarget(void* hit){
         return reinterpret_cast<std::uintptr_t>(parent?parent:reference);
     }__except(EXCEPTION_EXECUTE_HANDLER){return 0;}
 }
+
+static SRWLOCK sRearKnifeTutorialLock = SRWLOCK_INIT;
+static MountedTurretNative::Api sRearKnifeReferenceApi;
+static MountedTurretNative::Reference sRearKnifeTarget;
+static std::atomic<bool> sRearKnifePending{false};
+static ULONGLONG sRearKnifeExpires = 0;
+
+static BYTE* ReadRearKnifeTarget(std::uintptr_t target, const void* player)
+{
+    if (target <= 1 || !player) return nullptr;
+    __try {
+        const auto* reference = reinterpret_cast<const BYTE*>(target);
+        auto* payload = *reinterpret_cast<BYTE* const*>(reference);
+        if (!payload || *reinterpret_cast<const BYTE* const*>(payload) != reference) return nullptr;
+        auto* actor = payload - 0xa0;
+        if (*reinterpret_cast<BYTE* const*>(actor) != sMeleeBase + 0xa2a220) return nullptr;
+        const float health = *reinterpret_cast<const float*>(actor + 0x308);
+        if (!std::isfinite(health) || health <= 0) return nullptr;
+        const auto* visual = *reinterpret_cast<const BYTE* const*>(actor + 0x100);
+        if (!visual || *reinterpret_cast<const BYTE* const*>(visual) != sMeleeBase + 0xc0c310 ||
+            !WorldCollisionNative::ModelPrefix(*reinterpret_cast<const BYTE* const*>(visual + 0x70),
+                "dynamic\\human\\")) return nullptr;
+        const auto* pose = reinterpret_cast<const float*>(actor + 0xc0);
+        const auto* position = reinterpret_cast<const float*>(static_cast<const BYTE*>(player) + 0xf0);
+        const float x = position[0] - pose[12], z = position[2] - pose[14];
+        const float distanceSquared = x*x + z*z;
+        const float forwardSquared = pose[8]*pose[8] + pose[10]*pose[10];
+        const float dot = x*pose[8] + z*pose[10];
+        if (distanceSquared > 2.25f || forwardSquared < 0.25f ||
+            !(dot < -0.5f * std::sqrt(distanceSquared * forwardSquared))) return nullptr;
+        return actor;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+}
+
+static void TrackRearKnifeKillForTutorial(std::uintptr_t target)
+{
+    if (TutorialRequested(VRTutorials::Tip::MoveBody) || !VRMenu::ImmersivePickupsActive()
+        || VRMenu::GetSettings().gamepadMode || PracticeRangeSessionActive()) return;
+    void* player = nullptr;
+    if (!ResolveMetroPlayer(&player)) return;
+    auto* actor = ReadRearKnifeTarget(target, player);
+    if (!actor) return;
+    AcquireSRWLockExclusive(&sRearKnifeTutorialLock);
+    // Retaining an NPC only needs Metro's entity-reference assignment. The
+    // mounted-gun API also checks unrelated native input routines.
+    if (!sRearKnifeReferenceApi.assign) {
+        static const BYTE signature[] = {0x40,0x53,0x48,0x83,0xec,0x20,0x48,0x8b,0xd9,0x48,0x85,0xd2};
+        auto* assign = sMeleeBase + 0x238de0;
+        if (!std::memcmp(assign, signature, sizeof(signature)))
+            sRearKnifeReferenceApi.assign = reinterpret_cast<MountedTurretNative::Api::Assign>(assign);
+    }
+    if (sRearKnifeTarget.Set(sRearKnifeReferenceApi, actor)) {
+        sRearKnifeExpires = GetTickCount64() + 1200;
+        sRearKnifePending.store(true, std::memory_order_release);
+    }
+    ReleaseSRWLockExclusive(&sRearKnifeTutorialLock);
+}
+
+static void ObserveRearKnifeKillForTutorial()
+{
+    if (!sRearKnifePending.load(std::memory_order_acquire)) return;
+    AcquireSRWLockExclusive(&sRearKnifeTutorialLock);
+    const auto* reference = sRearKnifeTarget.cell;
+    const bool dead = reference && WorldCollisionNative::DeadHuman(reference, sMeleeBase + 0xbfe8a0);
+    if (dead || GetTickCount64() >= sRearKnifeExpires || !IsGameplayModeActive()) {
+        sRearKnifeTarget.Set(sRearKnifeReferenceApi, nullptr);
+        sRearKnifePending.store(false, std::memory_order_release);
+    }
+    ReleaseSRWLockExclusive(&sRearKnifeTutorialLock);
+    if (dead) QueueTutorial(VRTutorials::Tip::MoveBody);
+}
+
 static void MeleeImpact(void* owner,unsigned kind,unsigned char active,void* bullet,void* hit,unsigned short material,float distance,void* context){
     MeleeNativeKey query;
     if(ReadMeleeKey(bullet,query)){
@@ -151,35 +219,39 @@ static void MeleeImpact(void* owner,unsigned kind,unsigned char active,void* bul
         if(slot<0||!sMeleeNativeKeys[slot].world){ReleaseSRWLockExclusive(&sMeleeNativeLock);
             sMeleeImpact(owner,kind,active,bullet,hit,material,distance,context);return;}
         const auto& key=sMeleeNativeKeys[slot];
+        const auto target = MeleeContactTarget(hit);
         const bool claim=allowed&&sMeleeContactActive&&G->frame_no-key.frame<=3
-            &&key.epoch==sMeleeContactEpoch&&key.stroke&&sMeleeContacts.Touch(MeleeContactTarget(hit),key.stroke);
+            &&key.epoch==sMeleeContactEpoch&&key.stroke&&sMeleeContacts.Touch(target,key.stroke);
         if(claim)sMeleeNativeHit=key.stroke;
         ReleaseSRWLockExclusive(&sMeleeNativeLock);
         if(!claim)return;
         InterlockedExchange(&sMeleeImpactPending,1);
+        TrackRearKnifeKillForTutorial(target);
     }
     sMeleeImpact(owner,kind,active,bullet,hit,material,distance,context);
 }
 static bool InstallMeleeNative(){
-    static int installed=0;if(installed)return installed>0;installed=-1;
+    static int installed=0;if(installed)return installed>0;
     if(!sMeleeBase||!trampoline_ProjectileCreate||kBallisticCollisionRedirect||kShotProducerRedirect)return false;
+    // The shared sound observer is installed during native initialization.
+    // It owns the sound entry point and filters only our synthetic flybys.
+    if(!NativeMeleeSoundRouteReady())return false;
+    installed=-1;
     static const BYTE construct[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x10,0x48,0x89,0x70,0x18};
     static const BYTE world[]={0x40,0x53,0x48,0x83,0xEC,0x60,0x80,0xB9,0xA7,0,0,0,0};
     static const BYTE impact[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x08,0x48,0x89,0x70,0x10};
     static const BYTE modifiers[]={0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x20};
     static const BYTE query[]={0x48,0x8B,0xC4,0x4C,0x89,0x48,0x20,0x4C,0x89,0x40,0x18};
-    static const BYTE sound[]={0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x6C,0x24,0x10,0x48,0x89,0x74,0x24,0x18};
     __try {if(memcmp(sMeleeBase+0x3D6970,construct,sizeof(construct))||memcmp(sMeleeBase+0x3D7890,world,sizeof(world))
         ||memcmp(sMeleeBase+0x3D9360,impact,sizeof(impact))||memcmp(sMeleeBase+0x2B0660,modifiers,sizeof(modifiers))
-        ||memcmp(sMeleeBase+0x3D9A20,query,sizeof(query))||memcmp(sMeleeBase+0x6A4040,sound,sizeof(sound)))return false;
+        ||memcmp(sMeleeBase+0x3D9A20,query,sizeof(query)))return false;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
-    SIZE_T ids[5]={};
+    SIZE_T ids[4]={};
     DWORD error=cHookMgr.Hook(ids,(LPVOID*)&sMeleeConstruct,sMeleeBase+0x3D6970,MeleeConstruct);
     if(!error)error=cHookMgr.Hook(ids+1,(LPVOID*)&sMeleeWorld,sMeleeBase+0x3D7890,MeleeWorld);
     if(!error)error=cHookMgr.Hook(ids+2,(LPVOID*)&sMeleeImpact,sMeleeBase+0x3D9360,MeleeImpact);
     if(!error)error=cHookMgr.Hook(ids+3,(LPVOID*)&sMeleeQuery,sMeleeBase+0x3D9A20,MeleeQuery);
-    if(!error)error=cHookMgr.Hook(ids+4,(LPVOID*)&sMeleeSound,sMeleeBase+0x6A4040,MeleeSound);
-    if(error){for(unsigned i=0;i<5;++i)if(ids[i])cHookMgr.Unhook(ids[i]);return false;}
+    if(error){for(auto id:ids)if(id)cHookMgr.Unhook(id);return false;}
     installed=1;return true;
 }
 static void CancelPhysicalMelee(){

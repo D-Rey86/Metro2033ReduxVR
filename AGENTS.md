@@ -12,14 +12,82 @@ permanent global storage rule also applies.
 For campaign acceptance tests, enter the game through Continue, the chapter
 list, or New Game. Use a named save when a specific setup requires it.
 
+## Named saves
+
+Every request from Dustin for a named save means saving his exact live location
+under the name he gives. Use Metro's native `gamesave` command during live
+gameplay. Verify that Metro writes a fresh named checkpoint and that the dev
+launcher bookmark matches it. Copy an existing autosave only when Dustin
+specifically asks for an autosave copy.
+If live capture is unavailable, explain the blocker and get Dustin's permission
+before using an alternative. For Steam Legacy, the verified live-save helper is
+`Builds/campaign-flicker-20261110/capture-metro-test-save.py`.
+
+## When to stop work on bugs
+
+Track each requested bug separately with an acceptance check, the latest
+evidence, and the next useful action. Keep working on every open bug until its
+fix is verified or you have exhausted the viable paths to a fix. Before ending
+the turn, review every open bug and take any authorized next step that can
+advance it. A failed reproduction, an uncertain diagnosis, and a verified
+partial install all belong in progress updates while the work continues.
+
+If a proposed fix could regress working behavior, tell Dustin which behavior
+is at risk and why. Wait for his decision on that change and continue working on
+the other open bugs. If a bug cannot be fixed, record what you tried, the evidence
+that rules out the remaining approaches, and the specific blocker.
+
+If Dustin tells you to stop or pause, honor that scope and wait for his explicit
+direction before resuming. Answer questions about why work stopped without
+treating them as permission to restart.
+
 ## VR runtime testing
 
-Run Metro VR gameplay and runtime acceptance checks on both OpenXR and OpenVR
-(SteamVR). Use the same build and comparable gameplay setup on each runtime.
-Record the active runtime and result for each check, and identify any coverage
-still pending at handoff.
+For haptics-only changes, use one representative gameplay replay to check the
+event timing, the affected vest or controller output, and nearby cues. Repeat a
+configuration only when the change depends on its runtime, render mode,
+storefront, or dominant hand.
 
-Start with [the November 18 advanced interactions handoff](docs/HANDOFF_ADVANCED_INTERACTIONS_2026-11-18.md)
+For other Metro VR changes, verify the requested behavior and the most likely
+regressions with right-dominant controls in all eight combinations below.
+Repeat those checks with left-dominant controls in one combination.
+
+| Game version | Runtime | Render modes to check |
+| --- | --- | --- |
+| Steam | SteamVR (OpenVR) | True Stereo and AER |
+| Steam | OpenXR | True Stereo and AER |
+| GOG | SteamVR (OpenVR) | True Stereo and AER |
+| GOG | OpenXR | True Stereo and AER |
+
+Use the same mod build and comparable gameplay setup across the matrix. Confirm
+the active game version, runtime, render mode, and dominant-hand setting in each
+run. For interactions that support either physical hand, exercise both hands
+in each control layout. For visual checks, inspect both eyes and check for
+flicker or missing elements during movement. Record the result for each
+combination, distinguish simulator checks from physical headset checks, and
+state why any coverage is still pending at handoff.
+
+When Dustin reports an eye mismatch and provides a video or screenshot showing
+both eyes, compare the same edges of the reported object side by side in both
+eyes at the same moment. Check the angles and positions of those edges before
+assuming a cause or proposing a fix.
+
+Before release, compare the same VR scene at a standard, very low, and
+ultrawide Metro display resolution. Restart Metro after each change and keep
+the headset's render settings, the mod's VR resolution scale, and Metro's SSAA
+tier fixed. Check that gameplay sharpness and pause-menu scale stay consistent
+in both eyes. Record the exact display modes and any internal render size that
+changes with the desktop setting so the fallback can be diagnosed if needed.
+
+Before release, fix the crop in Metro's desktop mirror. Fit one complete eye
+image and the menus inside the game window, preserving proportions with black
+bars where needed. Check gameplay and menus in windowed and fullscreen modes
+at different aspect ratios, and verify that the headset view is unaffected.
+
+Start with [the December 6 pre-release handoff](docs/HANDOFF_PRE_RELEASE_BUGS_2026-12-06.md)
+for the local integration, embedded and external assets, installed rollback
+receipt, Firing Range and dev saves, verification, and remaining release work.
+Then read [the November 18 advanced interactions handoff](docs/HANDOFF_ADVANCED_INTERACTIONS_2026-11-18.md)
 for the latest Legacy release state, pickups, corpse handling, haptics, GOG,
 analog movement, and verification and recovery instructions.
 
@@ -87,3 +155,14 @@ Ordinary Steam is the primary Legacy installation. Preserve active game and
 SteamVR sessions, personal saves, and VR calibration. Never deploy ignored
 build output on timestamp alone. Use the verified executable, DLL, and launcher
 pin hashes documented in the release handoff.
+
+## Deferred issues
+
+- **Neural Rendering VR Frame Generation doubling.** Dustin confirmed the
+  OpenXR True Stereo pose fix resolved doubling with Frame Generation off.
+  Doubling still occurs with Neural VR Frame Generation on. The earlier 120 Hz
+  capture recorded about 113 repeated frames per second and zero generated
+  frames near the report. Revisit only when Dustin asks. Compare Metro's
+  submitted poses and timestamps with the layer's repeated and generated
+  frames. The capture log is
+  `Builds/live-roomscale-20261129/wpr-120-20261129-232541/neural-openxr-metro-42668.log`.

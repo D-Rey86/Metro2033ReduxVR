@@ -15,6 +15,11 @@ static float Decode(float axis)
 int main()
 {
     using NativeMovementAxes::PreserveDirection;
+    NativeMovementAxes::TouchGate joystick{1, true}, touchpad{2};
+    assert(joystick.Accept(true) && joystick.Accept(false));
+    assert(touchpad.Accept(false) && touchpad.Accept(true) && !touchpad.Accept(false));
+    touchpad = {3};
+    assert(touchpad.Accept(false));
     for (float magnitude : {.20f, .24f, .38f, .64f, 1.f}) {
         float x = 0.f, y = magnitude;
         PreserveDirection(x, y, magnitude);

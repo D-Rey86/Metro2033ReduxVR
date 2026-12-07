@@ -33,6 +33,21 @@ int main(){
     Check(fabs(Length(out.shoulder)-.15)<1e-12&&fabs(Length(Subtract({.15,0,0},out.shoulder))-.06)<1e-12);
     const auto saved=out;Check(!Solve({0,0,0},{.15,0,0},{0,0,1},.34,.28,{0,-1,0},out));Check(!memcmp(&saved,&out,sizeof(out)));
     Check(!Solve({0,0,0},{0,0,0},{.1,0,0},.34,.28,{0,-1,0},out));Check(!memcmp(&saved,&out,sizeof(out)));
+    for(double side:{-1.,1.}){
+        const Vector clavicle={side*.035,0,0},shoulder={side*.185,0,0};
+        const Vector wrist={-side*.12,-.14,.74},outward={side,0,0},down={0,-1,0};
+        Check(Follow(clavicle,shoulder,wrist,.34,.28,down,out));
+        const auto original=out;
+        LimitMedialShoulder(clavicle,shoulder,wrist,.34,.28,outward,down,0,out);
+        Check(out.shoulder.x==original.shoulder.x&&out.lengthScale==original.lengthScale);
+        LimitMedialShoulder(clavicle,shoulder,wrist,.34,.28,outward,down,1,out);
+        Check(Dot(Subtract(out.shoulder,clavicle),outward)>.074999);
+        Check(fabs(Length(Subtract(out.shoulder,clavicle))-.15)<1e-12);
+        HandArmIK::Chain fitted={out.shoulder,.34*out.lengthScale,.28*out.lengthScale,{0,0,1},down};
+        HandArmIK::Result solution;
+        Check(HandArmIK::Solve(fitted,wrist,down,solution));
+        Check(!solution.reachClamped&&Length(Subtract(solution.wrist,wrist))<1e-12);
+    }
     std::mt19937 rng(41);std::uniform_real_distribution<double> random(-1,1);
     for(unsigned n=0;n<2000;++n){
         const Vector base={random(rng)*3,random(rng)*3,random(rng)*3};Vector restDirection,targetDirection;

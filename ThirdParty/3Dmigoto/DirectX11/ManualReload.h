@@ -95,6 +95,11 @@ public:
     const Owner& Identity()const{return owner_;}
     const Ammo& NativeAmmo()const{return ammo_;}
     const Unit& Carried()const{return unit_;}
+    bool SeatedRounds(unsigned& type)const{
+        if((phase_!=Phase::NeedsCycle&&phase_!=Phase::AwaitLoad)||!unit_.amount)return false;
+        type=unit_.type;
+        return true;
+    }
     const Command& Pending()const{return pending_;}
     bool Bound()const{return bound_;}
     bool HandHeld()const{return handHeld_;}

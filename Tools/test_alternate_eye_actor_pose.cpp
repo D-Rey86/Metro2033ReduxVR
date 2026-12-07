@@ -93,16 +93,104 @@ static void TestScriptedReplacementSections()
         return queue.Take(stream);
     };
     auto *replay = record(second);
-    assert(replay && replay->HasScriptedHandsAfter(stream, HandSuit::Heavy, false));
-    assert(!replay->HasScriptedHandsAfter(stream + Packet::kBytes, HandSuit::Heavy, false));
-    assert(!replay->HasScriptedHandsAfter(stream, HandSuit::Stealth, false));
+    assert(replay && (replay->ScriptedHandsAfter(stream, HandSuit::Heavy, false) == HandReplacement::Both));
+    assert(replay->ScriptedHandsAfter(stream + Packet::kBytes, HandSuit::Heavy, false) == HandReplacement::None);
+    assert(replay->ScriptedHandsAfter(stream, HandSuit::Stealth, false) == HandReplacement::None);
     native[2].words[4]++;
-    assert(!replay->HasScriptedHandsAfter(stream, HandSuit::Heavy, false));
+    assert(replay->ScriptedHandsAfter(stream, HandSuit::Heavy, false) == HandReplacement::None);
     queue.Release(replay);
 
     second.model = 0x1300;
     replay = record(second);
-    assert(replay && !replay->HasScriptedHandsAfter(stream, HandSuit::Heavy, false));
+    assert(replay && replay->ScriptedHandsAfter(stream, HandSuit::Heavy, false) == HandReplacement::None);
+    queue.Release(replay);
+
+    player.playerHands = HandSuit::Stealth;
+    first.replacesPlayerHands = HandSuit::Stealth;
+    first.replacementPart = BothHands;
+    first.requiresScriptedCamera = true;
+    auto *detached = record(second);
+    assert(detached && detached->ScriptedHandsAfter(stream, HandSuit::Stealth, false, true) == HandReplacement::None);
+    queue.Release(detached);
+
+    first.detachedScriptedHands = true;
+    detached = record(second);
+    assert(detached && detached->ScriptedHandsAfter(stream, HandSuit::Stealth, false, false) == HandReplacement::None);
+    assert(detached->ScriptedHandsAfter(stream, HandSuit::Stealth, false, true) == HandReplacement::Both);
+    assert(detached->ScriptedHandsAfter(stream, HandSuit::Stealth, true, false) == HandReplacement::Both);
+    queue.Release(detached);
+
+    first = second;
+    first.replacesPlayerHands = HandSuit::Stealth;
+    first.replacementPart = HandSectionOne;
+    first.handScene = HandScene::BlackStationSurrender;
+    second = first;
+    second.replacementPart = HandSectionTwo;
+    auto *surrender = record(second);
+    assert(surrender);
+    assert(surrender->ScriptedHandsAfter(stream, HandSuit::Stealth, true, false) == HandReplacement::None);
+    assert(surrender->ScriptedHandsAfter(stream, HandSuit::Stealth, false, false,
+        HandScene::DryOpening) == HandReplacement::None);
+    assert(surrender->ScriptedHandsAfter(stream, HandSuit::Stealth, false, false,
+        HandScene::BlackStationSurrender) == HandReplacement::Both);
+    queue.Release(surrender);
+
+    second.handScene = HandScene::DryOpening;
+    surrender = record(second);
+    assert(surrender && surrender->ScriptedHandsAfter(stream, HandSuit::Stealth, false, false,
+        HandScene::BlackStationSurrender) == HandReplacement::None);
+    queue.Release(surrender);
+}
+
+static void TestScriptedMeshCoverage()
+{
+    static CommandQueue queue;
+    Packet native[5] = {};
+    for (unsigned i = 0; i < 5; ++i)
+        native[i] = {{Packet::kOpcode, 0x80000890, 0, 0, 0, i * 64, 0x00400001}};
+    const auto stream = reinterpret_cast<uintptr_t>(native);
+    const auto record = [&](unsigned i, const Owner &owner) {
+        queue.Record(stream, i * Packet::kBytes, native[i], owner);
+    };
+    Owner player = {0x1100, 0x2100, 0x3100, 8};
+    player.playerHands = HandSuit::Basic;
+    player.playerMeshParts = HandSectionOne;
+    Owner sleeves = {0x1200, 0x2200, 0x3200, 8};
+    sleeves.replacesPlayerHands = HandSuit::Basic;
+    sleeves.replacedMeshParts = HandSectionOne;
+    record(0, player);
+    record(1, sleeves);
+    auto *replay = queue.Take(stream);
+    assert(replay && replay->ScriptedHandsAfter(stream, HandSuit::Basic, false, false,
+        HandScene::None, HandSectionOne) == HandReplacement::Both);
+    assert(replay->ScriptedHandsAfter(stream, HandSuit::Basic, false, false,
+        HandScene::None, HandSectionTwo) == HandReplacement::None);
+    queue.Release(replay);
+
+    Owner authored = {0x1300, 0x2300, 0x3300, 31};
+    authored.replacesPlayerHands = HandSuit::Ranger;
+    authored.replacementPart = HandSectionOne;
+    authored.handReplacement = HandReplacement::Right;
+    Owner hands = authored;
+    hands.section = 0x2400;
+    hands.replacementPart = HandSectionTwo;
+    Owner parked = hands;
+    parked.model = 0x1500;
+    const auto recordRigs = [&]() {
+        record(0, player);
+        record(1, authored);
+        record(2, parked);
+        record(3, hands);
+        record(4, parked);
+        return queue.Take(stream);
+    };
+    replay = recordRigs();
+    assert(replay && replay->ScriptedHandsAfter(stream, HandSuit::Ranger, true) == HandReplacement::Right);
+    queue.Release(replay);
+    authored.replacesLeftHand = true;
+    replay = recordRigs();
+    assert(replay && replay->ScriptedHandsAfter(stream, HandSuit::Ranger, true) == HandReplacement::Both);
+    assert(replay->ScriptedHandsAfter(stream + 3 * Packet::kBytes, HandSuit::Ranger, true) == HandReplacement::None);
     queue.Release(replay);
 }
 
@@ -143,6 +231,7 @@ int main()
 {
     TestPacketOwnership();
     TestScriptedReplacementSections();
+    TestScriptedMeshCoverage();
     TestEyePairHistory();
     TestD3DPaletteRange();
     puts("AER actor packet ownership, pose pairing, and D3D palette binding passed.");

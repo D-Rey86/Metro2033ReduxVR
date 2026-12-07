@@ -100,4 +100,31 @@ inline bool Follow(Vector clavicleBase,Vector restShoulder,Vector wrist,
     if(!Finite(next.shoulder))return false;
     next.adjusted=true;out=next;return true;
 }
+
+inline void LimitMedialShoulder(Vector clavicleBase,Vector restShoulder,Vector wrist,
+    double upperLength,double lowerLength,Vector outward,Vector referenceBend,double weight,Result& fit){
+    if(!fit.adjusted||weight<=0)return;
+    const auto rest=Subtract(restShoulder,clavicleBase);
+    const auto fitted=Subtract(fit.shoulder,clavicleBase);
+    const double radius=Length(rest);
+    // At a centred reach keep half the rig's outward clavicle span.
+    // Keep the forward and vertical direction of the original fit.
+    const double minimumOut=-radius+(radius+.5*Dot(rest,outward))*weight;
+    if(Dot(fitted,outward)>=minimumOut)return;
+    Vector sagittalDirection;
+    if(!ProjectBend(fitted,outward,sagittalDirection)
+        &&!ProjectBend(referenceBend,outward,sagittalDirection))return;
+    const double sagittal=std::sqrt((std::max)(0.,radius*radius-minimumOut*minimumOut));
+    const auto shoulder=Add(clavicleBase,Add(Scale(outward,minimumOut),Scale(sagittalDirection,sagittal)));
+    const double distance=Length(Subtract(wrist,shoulder));
+    const double maximum=upperLength+lowerLength,minimum=std::fabs(upperLength-lowerLength);
+    const double inset=64*std::numeric_limits<double>::epsilon()
+        *(radius+maximum+Length(clavicleBase)+Length(wrist));
+    const double scale=distance>maximum-inset?distance/(maximum-inset):
+        distance<minimum+inset?distance/(minimum+inset):1;
+    if(scale>0){
+        fit.shoulder=shoulder;
+        fit.lengthScale=scale;
+    }
+}
 }

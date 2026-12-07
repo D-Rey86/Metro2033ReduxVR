@@ -24,23 +24,47 @@ int main() {
     for(unsigned i=0;i<5;++i)*reinterpret_cast<void**>(table+slots[i]*8)=b+methods[i];
     const unsigned char setter[]={0x40,0x53,0x48,0x81,0xec,0x30,0x01,0x00,0x00,0x48,0x8b,0xd9,0x48,0x8b,0xca};
     std::memcpy(b+0x5e00,setter,sizeof(setter));
+    auto tessellation=b+0xcf4218,silhouette=b+0xcf3ea0,silhouetteTable=b+0xbdb7b0;
+    *reinterpret_cast<void**>(tessellation)=table;
+    *reinterpret_cast<void**>(tessellation+8)=b+0xbdd788;
+    std::memcpy(b+0xbdd788,"r_dx11_tess",12);
+    *reinterpret_cast<void**>(tessellation+0x18)=b+0xd037b4;
+    *reinterpret_cast<unsigned*>(tessellation+0x24)=1;
+    *reinterpret_cast<void**>(silhouette)=silhouetteTable;
+    *reinterpret_cast<void**>(silhouetteTable+8)=b+0x5e00;
+    *reinterpret_cast<void**>(silhouette+8)=b+0xbdd798;
+    std::memcpy(b+0xbdd798,"r_tess_ss",10);
+    *reinterpret_cast<void**>(silhouette+0x18)=b+0xcf3ec8;
+    *reinterpret_cast<unsigned*>(silhouette+0x24)=2;
     auto before=image;
-    assert(ReadTarget(b,target)&&target.command==command&&target.execute==b+0x5e00);
+    assert(ReadTarget(b,target)&&target.quality==command&&target.execute==b+0x5e00);
+    assert(target.tessellation==tessellation&&target.silhouetteTessellation==silhouette);
     assert(image==before); // Resolution never edits native commands, UI limits or values.
     *reinterpret_cast<unsigned*>(b+0x150)=0x1358000;
-    assert(ReadTarget(b,target)&&target.command==command&&target.execute==b+0x5e00);
+    assert(ReadTarget(b,target)&&target.quality==command&&target.execute==b+0x5e00);
+    assert(target.tessellation==tessellation&&target.silhouetteTessellation==silhouette);
     *reinterpret_cast<unsigned*>(b+0x150)=0x156f000;
     assert(!ReadTarget(b,target));
     *reinterpret_cast<unsigned*>(b+0x150)=0x13ca000;
     b[0x108]^=1;assert(!ReadTarget(b,target));b[0x108]^=1;
     b[0xc00000]='x';assert(!ReadTarget(b,target));b[0xc00000]='r';
     b[0x5e00]^=1;assert(!ReadTarget(b,target));b[0x5e00]^=1;
+    b[0xbdd798]^=1;assert(ReadTarget(b,target));
+    assert(target.quality==command&&!target.tessellation&&!target.silhouetteTessellation);
+    const char* requested="0";
+    assert(ProtectedArgument(tessellation,target,requested)==requested);
+    b[0xbdd798]^=1;
     assert(ReadTarget(b,target));
     for(const char* input:{"0","1","2","3","junk"}) {
-        assert(std::string(QualityArgument(command,target.command,input))=="1");
-        assert(QualityArgument(b,target.command,input)==input); // AF/other integer settings.
+        assert(std::string(ProtectedArgument(command,target,input))=="1");
+        assert(std::string(ProtectedArgument(tessellation,target,input))=="1");
+        assert(std::string(ProtectedArgument(silhouette,target,input))=="2");
+        assert(ProtectedArgument(b,target,input)==input); // AF/other integer settings.
     }
-    assert(!QualityArgument(command,target.command,nullptr));
-    const char* empty="";assert(QualityArgument(command,target.command,empty)==empty);
-    std::puts("PASS: native Quality assignment protection, unchanged AF/other commands, queries and executable validation");
+    const char* empty="";
+    for(auto protectedCommand:{command,tessellation,silhouette}) {
+        assert(!ProtectedArgument(protectedCommand,target,nullptr));
+        assert(ProtectedArgument(protectedCommand,target,empty)==empty);
+    }
+    std::puts("PASS: Medium Quality, Very High Tessellation, native queries and unrelated commands");
 }

@@ -63,35 +63,45 @@ inline bool AcquireClavicles(const HandArmNativeReference::Sample& sample,const 
     }
     memcpy(clavicleBody,staged,sizeof(staged));clavicleReference=true;return true;
 }
-struct SeatedBend {
+struct ElbowBendContinuity {
     const Vector* previous;
     double seconds;
     Vector next;
 };
 inline bool SolveSide(unsigned side,const float wrist[12],const float rest[3],
     const float bodyRotation[12],const float* clavicle,float out[4][12],bool* adjusted=nullptr,
-    SeatedBend* seated=nullptr,bool* refusedStretch=nullptr){
+    ElbowBendContinuity* continuity=nullptr,bool* refusedStretch=nullptr){
     if(side>1||!wrist||!rest||!bodyRotation||!out)return false;
     const auto& rig=Rig();const auto body=A(bodyRotation),target=A(wrist);
     if(!rig.valid||!HandFingerPose::Rigid(body)||!HandFingerPose::Rigid(target))return false;
     const auto& source=rig.source[side];
     const Vector pole=Subtract(Point(body,bodyElbowPole21[side]),P(body));
     const Vector reach=Subtract(Point(body,Subtract(source.wrist,source.shoulder)),P(body));
-    Vector shoulder={rest[0],rest[1],rest[2]};bool changed=false;double lengthScale=1;
+    const Vector restShoulder={rest[0],rest[1],rest[2]};
+    const Vector outward=Scale({body.m[0],body.m[4],body.m[8]},side?1.0:-1.0);
+    const Vector wristPosition=P(target);
+    const double crossBody=refusedStretch?0:CrossBodyReachWeight(wristPosition,restShoulder,body,outward);
+    const double upperLength=Length(rig.upper[side]),lowerLength=Length(rig.lower[side]);
+    Vector shoulder=restShoulder;bool changed=false;double lengthScale=1;
     if(clavicle){
+        const Vector start={clavicle[0],clavicle[1],clavicle[2]};
         HandArmReach::Result fit;
-        if(!HandArmReach::Follow({clavicle[0],clavicle[1],clavicle[2]},shoulder,P(target),Length(rig.upper[side]),Length(rig.lower[side]),pole,fit))return false;
+        if(!HandArmReach::Follow(start,restShoulder,wristPosition,upperLength,lowerLength,pole,fit))return false;
+        HandArmReach::LimitMedialShoulder(start,restShoulder,wristPosition,
+            upperLength,lowerLength,outward,pole,crossBody,fit);
         shoulder=fit.shoulder;changed=fit.adjusted;lengthScale=fit.lengthScale;
         if(refusedStretch&&lengthScale!=1){*refusedStretch=true;return false;}
     }
     Vector direction,bend;
-    if(!Normalize(Subtract(P(target),shoulder),direction)&&!Normalize(reach,direction))return false;
+    if(!Normalize(Subtract(wristPosition,shoulder),direction)&&!Normalize(reach,direction))return false;
     if(!StablePole(pole,direction,body,bend))return false;
     bend=WristBendHint(bend,direction,Subtract(Point(target,rig.palmElbowDirection[side]),P(target)));
-    if(seated&&!SeatedElbowBend(pole,bend,direction,body,side,seated->previous,seated->seconds,bend,seated->next))return false;
-    const HandArmIK::Chain chain={shoulder,Length(rig.upper[side])*lengthScale,Length(rig.lower[side])*lengthScale,reach,bend};
+    bend=Add(bend,Scale(outward,crossBody));
+    if(continuity&&!ContinuousElbowBend(pole,bend,direction,body,side,continuity->previous,
+        continuity->seconds,bend,continuity->next))return false;
+    const HandArmIK::Chain chain={shoulder,upperLength*lengthScale,lowerLength*lengthScale,reach,bend};
     HandArmIK::Result solved;StretchDeltas delta;
-    if(!HandArmIK::Solve(chain,P(target),bend,solved))return false;
+    if(!HandArmIK::Solve(chain,wristPosition,bend,solved))return false;
     if(lengthScale==1){
         if(!Build(source,shoulder,solved,delta.rigid))return false;
         delta.scaled=delta.rigid;
@@ -108,7 +118,7 @@ inline bool SolveSide(unsigned side,const float wrist[12],const float rest[3],
         if(!clavicleReference||!clavicle)return false;
         auto root=HandFingerPose::Multiply(body,clavicleBody[side]);
         for(unsigned r=0;r<3;++r)root.m[r*4+3]=clavicle[r];
-        const Vector start={clavicle[0],clavicle[1],clavicle[2]},restShoulder={rest[0],rest[1],rest[2]};
+        const Vector start={clavicle[0],clavicle[1],clavicle[2]};
         Vector oldPole,newPole;Affine turn;
         if(!StablePole(pole,Subtract(restShoulder,start),body,oldPole)
             ||!StablePole(oldPole,Subtract(shoulder,start),body,newPole)
@@ -118,14 +128,26 @@ inline bool SolveSide(unsigned side,const float wrist[12],const float rest[3],
     }
     memcpy(out,staged,sizeof(staged));if(adjusted)*adjusted=changed;return true;
 }
+inline bool OpenDominantCuff(unsigned side){
+#if defined(METRO_ARTICULATED_HANDS)
+    return side==1&&family==HandArmFamily::Kind::Normal&&VRPose::IsNativePrimaryEmptyForFreeHand();
+#else
+    return false;
+#endif
+}
 inline bool Skin(const float targets[8][12],const float parent[12],bool sleeve,bool left,unsigned sides,float palette[964]){
     const auto* bindings=Bindings();if(!bindings)return false;const auto p=A(parent);if(!HandFingerPose::Rigid(p)||!sides||(sides&~3u))return false;
     float inverse[12];if(!NativeVisualReplay::MountInverse(parent,inverse))return false;
     HandArmSkinning::Channel channels[8]{};unsigned count=0;
     for(unsigned side=0;side<2;++side){
         if(!(sides&(1u<<side))||(!sleeve&&side!=(left?0u:1u)))continue;
+        const bool followOpenPalm=OpenDominantCuff(side);
         for(unsigned i=0;i<(sleeve?4u:2u);++i){const unsigned joint=side*4+i,segment=i<2?1:0;auto& c=channels[count++];c.baseRow=sleeve?joint*3:((left?45:99)+i*3);memcpy(c.inverseBind,bindings->inverseBind[joint].m,48);
-            Affine stretched;if(!StretchAtPivot(A(targets[joint]),stretchAxes[side][segment],stretchFactors[side][segment],stretched))return false;
+            // The distal cuff and the open palm use the same rigid skinning.
+            // Length fitting still applies to the other forearm deformers.
+            Affine stretched=A(targets[joint]);
+            if(!(i==1&&followOpenPalm)
+                &&!StretchAtPivot(stretched,stretchAxes[side][segment],stretchFactors[side][segment],stretched))return false;
             NativeVisualReplay::MountMultiply(inverse,stretched.m,c.targetGlobal);}
     }
     return count&&HandArmSkinning::ApplyAffine(channels,count,palette,964);

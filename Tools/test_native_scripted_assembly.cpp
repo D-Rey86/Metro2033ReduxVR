@@ -42,6 +42,9 @@ int main()
         || CameraOwnership(true, 0, false, false) != CameraOwner::None
         || CameraOwnership(true, 5, false, true) != CameraOwner::None
         || CameraOwnership(true, 5, true, false) != CameraOwner::Replacement) return 8;
+    if (CameraOwnership(true, 1, false, false, true) != CameraOwner::Ladder
+        || CameraOwnership(false, 1, false, false, true) != CameraOwner::None
+        || CameraOwnership(true, 2, false, false, true) != CameraOwner::None) return 9;
     if (!NativeScriptedAssembly::OwnsPerformanceCamera(true, true)
         || NativeScriptedAssembly::OwnsPerformanceCamera(false, true)
         || NativeScriptedAssembly::OwnsPerformanceCamera(true, false)

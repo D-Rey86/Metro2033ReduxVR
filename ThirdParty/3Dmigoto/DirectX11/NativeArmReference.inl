@@ -5,14 +5,11 @@ static float palettes[2][964],pendingNormalPalette[964];
 static ID3D11DeviceContext1* owner=nullptr,*pendingOwner=nullptr;
 static unsigned long long generation=0,serial=0;
 static unsigned pairs=0;static bool ready=false;
-struct ShoulderFit {
-    float centre[3]={};
+struct ClavicleReference {
     HandFingerPose::Affine clavicles[2]={};
     bool hasClavicles=false,valid=false;
 };
-// View generation owns native draw samples. A recreated render target does
-// not change the player's fitted shoulder position for the same outfit.
-static ShoulderFit shoulderFits[static_cast<unsigned>(HandArmFamily::Kind::Opening)+1];
+static ClavicleReference clavicleReferences[static_cast<unsigned>(HandArmFamily::Kind::Opening)+1];
 static bool watchForearmRequested=false;
 static unsigned watchForearmFrame=~0u;
 static HandFingerPose::Affine watchForearm={};
@@ -28,7 +25,7 @@ static void Select(ID3D11DeviceContext1* context,HandArmFamily::Kind family){
     VRPose::ResetLeftArmEquipmentFrame();
 #endif
     ArmGeometryCore06::family=family;ArmGeometryCore06::ResetReference();
-    ArmGeometry06::inferredFit=false;ArmGeometry06::bodyReady=false;
+    ArmGeometry06::bodyReady=false;
     ArmGeometry06::frame=~0u;ArmGeometry06::readyMask=0;sArmSleeveStagedFrame=~0u;
     ArmGeometry06::twistValid[0]=ArmGeometry06::twistValid[1]=false;
     samples[0].generation=samples[1].generation=0;
@@ -71,29 +68,21 @@ static void Acquire(){
         ||!NativeVisualReplay::ComposeHeadCenteredMount(head,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],identity,view)
         ||!NativeVisualReplay::MountInverse(view,inverse))return;
     ++pairs;
-    auto& fit=shoulderFits[static_cast<unsigned>(ArmGeometryCore06::family)];
+    auto& reference=clavicleReferences[static_cast<unsigned>(ArmGeometryCore06::family)];
     if(!ArmGeometryCore06::AcquireReference(samples[0],samples[1])
-        ||(!fit.valid&&!ArmGeometryCore06::AcquireClavicles(samples[0],inverse))){
+        ||(!reference.valid&&!ArmGeometryCore06::AcquireClavicles(samples[0],inverse))){
         ArmGeometryCore06::ResetReference();ARM_DIAGNOSTIC(++rejections);return;
     }
-    if(!fit.valid){
-        const auto& rig=ArmGeometryCore06::Rig();
-        const auto& left=rig.source[0].shoulder;
-        const auto& right=rig.source[1].shoulder;
-        const float middle[]={float((left.x+right.x)*.5),float((left.y+right.y)*.5),float((left.z+right.z)*.5)};
-        for(unsigned axis=1;axis<3;++axis)
-            fit.centre[axis]=inverse[axis*4]*middle[0]+inverse[axis*4+1]*middle[1]+inverse[axis*4+2]*middle[2]+inverse[axis*4+3];
-        if(!NativeVisualReplay::MountFinite(fit.centre,3)){
-            ArmGeometryCore06::ResetReference();return;
-        }
-        fit.hasClavicles=ArmGeometryCore06::clavicleReference;
-        if(fit.hasClavicles)memcpy(fit.clavicles,ArmGeometryCore06::clavicleBody,sizeof(fit.clavicles));
-        fit.valid=true;
+    if(!reference.valid){
+        reference.hasClavicles=ArmGeometryCore06::clavicleReference;
+        if(reference.hasClavicles)
+            memcpy(reference.clavicles,ArmGeometryCore06::clavicleBody,sizeof(reference.clavicles));
+        reference.valid=true;
     }
-    memcpy(ArmGeometry06::inferredCentre,fit.centre,sizeof(fit.centre));
-    ArmGeometryCore06::clavicleReference=fit.hasClavicles;
-    if(fit.hasClavicles)memcpy(ArmGeometryCore06::clavicleBody,fit.clavicles,sizeof(fit.clavicles));
-    ArmGeometry06::inferredFit=true;ready=true;ARM_DIAGNOSTIC(acquiredFrame=G->frame_no);
+    ArmGeometryCore06::clavicleReference=reference.hasClavicles;
+    if(reference.hasClavicles)
+        memcpy(ArmGeometryCore06::clavicleBody,reference.clavicles,sizeof(reference.clavicles));
+    ready=true;ARM_DIAGNOSTIC(acquiredFrame=G->frame_no);
 }
 static void Note(ID3D11DeviceContext1* context,unsigned kind){
     if(!ArmProbe::requested||!context||kind>1||!StereoTwin::gViewGeneration)return;

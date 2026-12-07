@@ -91,6 +91,34 @@ def unwrap_incendiary(folder):
     (body/'indices.bin').write_bytes(struct.pack('<%dI'%len(ids),*ids))
     return len(new_vertices)
 
+def sidewall_map(xyz, uv, triangles, size, low_z, high_z):
+    records={}
+    for tri in triangles:
+        pos=xyz[tri];tex=uv[tri]*size
+        if pos[:,2].max()-pos[:,2].min()<300 or pos[:,1].max()<40:
+            continue
+        matrix=np.column_stack((tex[1]-tex[0],tex[2]-tex[0]))
+        if abs(np.linalg.det(matrix))<1e-8:continue
+        low=np.maximum(0,np.floor(tex.min(0)).astype(int))
+        high=np.minimum(size-1,np.ceil(tex.max(0)).astype(int))
+        xx,yy=np.meshgrid(np.arange(low[0],high[0]+1),np.arange(low[1],high[1]+1))
+        pixels=np.column_stack((xx.ravel(),yy.ravel()))
+        bary=(pixels+.5-tex[0])@np.linalg.inv(matrix).T
+        points=pos[0]+bary[:,0,None]*(pos[1]-pos[0])+bary[:,1,None]*(pos[2]-pos[0])
+        valid=(bary.min(1)>=-1e-6)&(bary.sum(1)<=1+1e-6)
+        valid&=(points[:,1]>40)&(abs(points[:,0])<=39)&(points[:,2]>=low_z)&(points[:,2]<=high_z)
+        for pixel,p in zip(pixels[valid],points[valid]):
+            index=int(pixel[1]*size+pixel[0])
+            logical=(int(round((p[0]+39)/78*95)),int(round((high_z-p[2])/(high_z-low_z)*95)))
+            if index in records and records[index]!=logical:
+                raise ValueError(('Overlapping incompatible UVs',index,records[index],logical,tri.tolist(),p.tolist()))
+            records[index]=logical
+    if len(records)<=300:
+        raise ValueError(('Insufficient sidewall texels',low_z,high_z,len(records)))
+    payload=struct.pack('<4I',0x31434E47,size,size,len(records))
+    payload+=b''.join(struct.pack('<IHH',i,*xy) for i,xy in sorted(records.items()))
+    return payload
+
 def prepare(source, output):
     if output.exists():
         raise ValueError('Preserve existing package')
@@ -112,33 +140,12 @@ def prepare(source, output):
         xyz-=origin
         # Main original long casing spans about Z=-180..191. Use its upper
         # sidewall, below the cap. 28.6mm wide by 33mm tall; +Y faces wearer.
-        records={}
-        for tri in triangles:
-            pos=xyz[tri];tex=uv[tri]*size
-            if pos[:,2].max()-pos[:,2].min()<300 or pos[:,1].max()<40:
-                continue
-            matrix=np.column_stack((tex[1]-tex[0],tex[2]-tex[0]))
-            if abs(np.linalg.det(matrix))<1e-8:continue
-            low=np.maximum(0,np.floor(tex.min(0)).astype(int))
-            high=np.minimum(size-1,np.ceil(tex.max(0)).astype(int))
-            xx,yy=np.meshgrid(np.arange(low[0],high[0]+1),np.arange(low[1],high[1]+1))
-            pixels=np.column_stack((xx.ravel(),yy.ravel()))
-            bary=(pixels+.5-tex[0])@np.linalg.inv(matrix).T
-            points=pos[0]+bary[:,0,None]*(pos[1]-pos[0])+bary[:,1,None]*(pos[2]-pos[0])
-            valid=(bary.min(1)>=-1e-6)&(bary.sum(1)<=1+1e-6)
-            valid&=(points[:,1]>40)&(abs(points[:,0])<=39)&(points[:,2]>=15)&(points[:,2]<=105)
-            for pixel,p in zip(pixels[valid],points[valid]):
-                index=int(pixel[1]*size+pixel[0])
-                logical=(int(round((p[0]+39)/78*95)),int(round((105-p[2])/90*95)))
-                if index in records and records[index]!=logical:
-                    raise ValueError(('Overlapping incompatible UVs',name,index,records[index],logical,tri.tolist(),p.tolist()))
-                records[index]=logical
-        assert len(records)>300, (name,len(records))
-        payload=struct.pack('<4I',0x31434E47,size,size,len(records))
-        payload+=b''.join(struct.pack('<IHH',i,*xy) for i,xy in sorted(records.items()))
+        payload=sidewall_map(xyz,uv,triangles,size,15,105)
+        pack_payload=sidewall_map(xyz,uv,triangles,size,-155,-65)
+        (folder/'count-map-backpack.bin').write_bytes(pack_payload)
         (folder/'count-map.bin').write_bytes(payload)
         (folder/'count-albedo.rgba').write_bytes(image.tobytes())
-        reports.append(dict(name=name,size=size,vertices=len(raw)//32,mapped_pixels=len(records),
+        reports.append(dict(name=name,size=size,vertices=len(raw)//32,mapped_pixels=(len(payload)-16)//8,
                             native_patch={'x':[-39,39],'y_min':40,'z':[15,105]},origin=origin.tolist()))
     (output/'count-mapping.json').write_text(json.dumps(reports,indent=2)+'\n')
     manifest=json.loads((output/'manifest.json').read_text())

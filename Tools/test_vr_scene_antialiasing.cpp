@@ -16,6 +16,13 @@ int main()
     assert(VRSceneAA::FromValue(-1) == Mode::Off);
     assert(VRSceneAA::FromValue(static_cast<int>(Mode::Count)) == Mode::Off);
 
+    assert(VRSceneAA::MenuMode(Mode::FXAAQuality) == Mode::FXAAQuality);
+    assert(VRSceneAA::NextMenuMode(Mode::Off, true) == Mode::FXAAQuality);
+    assert(VRSceneAA::NextMenuMode(Mode::FXAAQuality, true) == Mode::Temporal);
+    assert(VRSceneAA::NextMenuMode(Mode::Temporal, true) == Mode::Off);
+    assert(VRSceneAA::NextMenuMode(Mode::Off, false) == Mode::Temporal);
+    assert(VRSceneAA::NextMenuMode(Mode::Temporal, false) == Mode::FXAAQuality);
+
     constexpr UINT size = 64;
     using Image = std::array<std::uint32_t, size * size>;
     Image source[2];
@@ -108,7 +115,10 @@ int main()
         Image filtered[static_cast<int>(Mode::Count)] = {};
         for (int mode = 0; mode < static_cast<int>(Mode::Count); ++mode) {
             ctx->OMSetRenderTargets(1, target.GetAddressOf(), nullptr);
-            const float settings[] = {float(eye), float(mode), 1.0f / size, 1.0f / size};
+            // Temporal uses its own shader and history. During history
+            // invalidation the production spatial pass receives Off.
+            const bool temporal = mode == static_cast<int>(Mode::Temporal);
+            const float settings[] = {float(eye), temporal ? 0.0f : float(mode), 1.0f / size, 1.0f / size};
             ctx->UpdateSubresource(parameters.Get(), 0, nullptr, settings, 0, 0);
             ctx->Draw(3, 0);
             ctx->OMSetRenderTargets(0, nullptr, nullptr);
@@ -128,13 +138,13 @@ int main()
                 const auto edge = pixel & channel;
                 if (i % size < 49) {
                     softened += edge != 0 && edge != channel;
-                    if (mode == 0)
+                    if (mode == 0 || temporal)
                         assert(pixel == source[eye][i]);
                 }
             }
             assert(filtered[mode][0] == source[eye][0]);
             assert(filtered[mode][size - 1] == source[eye][size - 1]);
-            if (mode == 0)
+            if (mode == 0 || temporal)
                 assert(softened == 0);
             else
                 assert(softened > 25 && softened < 5 * size);
@@ -163,8 +173,9 @@ int main()
                 assert(qualityError < offError);
             }
         }
-        for (int a = 0; a < static_cast<int>(Mode::Count); ++a)
-            for (int b = a + 1; b < static_cast<int>(Mode::Count); ++b)
+        assert(filtered[static_cast<int>(Mode::Temporal)] == filtered[static_cast<int>(Mode::Off)]);
+        for (int a = 0; a < static_cast<int>(Mode::Temporal); ++a)
+            for (int b = a + 1; b < static_cast<int>(Mode::Temporal); ++b)
                 assert(filtered[a] != filtered[b]);
     }
     std::puts("Custom AA modes preserve flat colors and filter only the selected eye slice.");

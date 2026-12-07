@@ -32,6 +32,28 @@ static void StartBolt(Handling& h,Context& c,Session& s,bool strip=false,float o
     Grab(h,c,s);assert(h.State()==Mode::Bolt&&s.State()==Phase::NeedsCycle);
 }
 int main(){
+    assert(AssistTurn(0.f,.4f)==.4f);
+    assert(AssistTurn(0.f,.65f)>.65f);
+    assert(AssistTurn(0.f,.75f)==1.f);
+    assert(AssistTurn(1.f,.25f)==0.f);
+    assert(AssistTurn(.3f,.3f)==.3f);
+    {
+        float seat[12],carrier[12];
+        Identity(seat);
+        const auto* tip=ManualReloadHelsing::Top();
+        for(float roll:{0.f,1.5707963f,3.14159265f,4.712389f}){
+            Identity(carrier);
+            const float c=std::cos(roll),s=std::sin(roll);
+            carrier[0]=carrier[5]=c;carrier[1]=-s;carrier[4]=s;
+            carrier[3]=tip[0]-c*tip[0]+s*tip[1];
+            carrier[7]=tip[1]-s*tip[0]-c*tip[1];
+            assert(InSocket(seat,carrier,1.f,false,false,false,false,false,true));
+        }
+        Identity(carrier);
+        carrier[5]=carrier[10]=-1.f;
+        carrier[7]=2.f*tip[1];carrier[11]=2.f*tip[2];
+        assert(!InSocket(seat,carrier,1.f,false,false,false,false,false,true));
+    }
     for(const bool leftHanded : {false,true}){
         // A lowered, turned torso still uses the free hand's own shoulder.
         const EquipmentBody::Frame body{{.4f,1.1f,.2f},0.f,1.f,1,true};

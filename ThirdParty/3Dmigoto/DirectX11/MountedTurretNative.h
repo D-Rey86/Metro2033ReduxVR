@@ -7,6 +7,7 @@
 namespace MountedTurretNative {
 using MountedTurret::Affine;
 using MountedTurret::Point;
+constexpr unsigned kWeaponVtableRva = 0xa1cfa0;
 struct Api {
     const unsigned char* base=nullptr;
     using Assign=void* (*)(void**,void*);
@@ -35,7 +36,7 @@ struct Api {
                 ||std::memcmp(game+0x3726b0,rotate,sizeof(rotate))
                 ||std::memcmp(game+0x372710,rotate,sizeof(rotate))
                 ||std::memcmp(game+0x372650,buttons,sizeof(buttons))
-                ||*reinterpret_cast<const void* const*>(game+0xa1cfa0+0xe80)!=game+0x375b00
+                ||*reinterpret_cast<const void* const*>(game+kWeaponVtableRva+0xe80)!=game+0x375b00
                 ||*reinterpret_cast<const void* const*>(game+0xb4d390+0x1b0)!=game+0x1d6568)return false;
             assign=reinterpret_cast<Assign>(const_cast<unsigned char*>(game)+0x238de0);
             press=reinterpret_cast<Use>(const_cast<unsigned char*>(game)+0x235230);
@@ -111,7 +112,7 @@ inline bool Read(const Api& api,const void* localPlayer,const void* bodyReferenc
         const auto payload=Pointer(reference);
         if(!payload)return false;
         const auto entity=payload-0xa0;
-        if(Pointer(entity)!=game+0xa1cfa0||Pointer(entity+0xa0)!=reference)return false;
+        if(Pointer(entity)!=game+kWeaponVtableRva||Pointer(entity+0xa0)!=reference)return false;
         const auto playerReference=Pointer(player+0xa0);
         if(!playerReference||Pointer(playerReference)!=player+0xa0
             ||!(*reinterpret_cast<const float*>(player+0x308)>0.f))return false;
@@ -167,7 +168,7 @@ inline bool ReadMounted(const Api& api,const void* localPlayer,Target& out){
     }__except(1){return false;}
 }
 inline const unsigned char* TrolleyPlatform(const Api& api,const Target& target){
-    if(!api.base||!target.entity||!target.mounted)return nullptr;
+    if(!api.base||!target.entity)return nullptr;
     __try {
         const auto ref=Pointer(target.entity+0x118);
         const auto payload=ref?Pointer(ref):nullptr;
@@ -180,7 +181,16 @@ inline const unsigned char* TrolleyPlatform(const Api& api,const Target& target)
         return name&&std::memcmp(name+0x14,model,sizeof(model))==0?platform:nullptr;
     }__except(1){return nullptr;}
 }
-inline bool TrolleyMounted(const Api& api,const Target& target){return TrolleyPlatform(api,target)!=nullptr;}
+inline bool TrolleyMounted(const Api& api,const Target& target){return target.mounted&&TrolleyPlatform(api,target)!=nullptr;}
+inline bool ReadFocusedStationary(const Api& api,const unsigned char* player,Target& focused){
+    if(!api.base||!player)return false;
+    __try {
+        const auto reference=Pointer(player+0x10a8);
+        const auto payload=reference?Pointer(reference):nullptr;
+        if(!payload||Pointer(payload-0xa0)!=api.base+kWeaponVtableRva)return false;
+        return Read(api,player,reference,focused)&&!TrolleyPlatform(api,focused);
+    }__except(1){return false;}
+}
 inline bool IdleLookTarget(const Api& api,const void* localPlayer){
     if(!localPlayer)return false;
     __try {
@@ -201,7 +211,7 @@ inline bool StillMounted(const Api& api,const Target& target){
     if(!api.base||!target.player||!target.entity||!target.reference)return false;
     __try {
         const auto p=target.player;const auto t=target.entity;
-        return Pointer(target.reference)==t+0xa0&&Pointer(t)==api.base+0xa1cfa0
+        return Pointer(target.reference)==t+0xa0&&Pointer(t)==api.base+kWeaponVtableRva
             &&Pointer(t+0xa0)==target.reference&&Pointer(p+0xf78)==target.reference
             &&*reinterpret_cast<const unsigned short*>(p+0xf90)==0xffff
             &&Pointer(t+0x4c0)==target.playerReference&&Pointer(target.playerReference)==p+0xa0
@@ -213,7 +223,7 @@ inline bool StillHandContext(const Api& api,const Target& target,bool ownsGrip){
     if(!ownsGrip||!api.base||!target.player||!target.entity||!target.reference)return false;
     __try {
         const auto p=target.player;const auto t=target.entity;
-        if(Pointer(target.reference)!=t+0xa0||Pointer(t)!=api.base+0xa1cfa0
+        if(Pointer(target.reference)!=t+0xa0||Pointer(t)!=api.base+kWeaponVtableRva
             ||Pointer(t+0xa0)!=target.reference||Pointer(p+0xa0)!=target.playerReference
             ||Pointer(target.playerReference)!=p+0xa0)return false;
         const auto owner=Pointer(t+0x4c0);

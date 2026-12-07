@@ -10,7 +10,6 @@
 #include "HealingGeometry.h"
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "BodyThrowableGeometry.h"
-#include "CorpseLootPouch.h"
 #include "ReloadPouchGeometry.h"
 #if defined(METRO_MANUAL_RELOAD)
 #include "ReloadPouchReserve.h"
@@ -40,6 +39,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
     static unsigned animatedFrame=~0u;
     static bool heldPoseValid=false;
     static bool heldGeometryDecided=false,heldGeometryCommitted=false;
+    static unsigned long long heldGeneration=0;
     static const Geometry* heldParts[6]={};
     static float heldInstances[6][16]={};
     static float heldMount[12]={};
@@ -74,6 +74,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
     static bool depthEnabled=false,depthReady=false,foregroundThisFrame=false,depthReported=false;
     static float foregroundMin=0,foregroundMax=1;
     static RenderedHandAttachment renderedHandAttachment;
+    static bool renderedChargerInDominantHand=false;
     static float canonicalInstances[6][16]={},anchorFromCapture[12]={};
     static LiveTexture textures[3];static LiveConstant screen;
 #if defined(METRO_GAS_MASK_VISUAL)
@@ -130,7 +131,9 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
             }
         }
         heldPoseValid=known&&VRPose::GetPersistentChargerAttachment(heldMount,out);
-        if(!heldPoseValid)renderedHandAttachment.Reset();
+        const bool dominant=heldPoseValid&&VRPose::IsChargerHeldInDominantHand();
+        if(!heldPoseValid||dominant!=renderedChargerInDominantHand)renderedHandAttachment.Reset();
+        renderedChargerInDominantHand=dominant;
         if(known&&out)away=0;else if(known&&started&&!away)away=now;
         if(!known)away=0;
         screenSeen=screenConflict=lightSeen=lightConflict=false;
@@ -145,8 +148,12 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
             animatedFrame=~0u;
             heldPoseValid=false;
             renderedHandAttachment.Reset();
-            VRPose::ResetPersistentChargerAttachment();
-            VRPose::ResetEquipmentBodyFrame();
+            // Tracked equipment uses the same body frame across replacement
+            // render targets. Only native world transitions retire that frame.
+            if(sceneUpdate.worldChanged){
+                VRPose::ResetPersistentChargerAttachment();
+                VRPose::ResetEquipmentBodyFrame();
+            }
             for(auto& constant:heldConstants)constant.Reset();
             if(cached)cached->RestoreBodyRest(context);
             // Scene references must not keep retired render targets alive or
@@ -176,7 +183,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
         }
     }
     if(known&&out&&nativeSlot==0&&!started)started=now;
-    if(cold&&!coldAttempted&&known&&!out){
+    if(cold&&!coldAttempted&&known){
         coldAttempted=true;started=now;
         context->GetDevice(baseDevice.GetAddressOf());baseDevice.As(&device);
         wchar_t geometry[MAX_PATH],shaders[MAX_PATH],recipes[MAX_PATH],materials[MAX_PATH];
@@ -210,8 +217,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
             if(assetReady){
                 MountMultiply(canonicalInstances[0],palette+148,captureFromRoot);
                 assetReady=MountInverse(captureFromRoot,rootFromCapture);
-                const float anchorFromRoot[12]={0,0,-1,.10107421875f,-1,0,0,-.139892578125f,0,1,0,.0091552734375f};
-                if(assetReady)MountMultiply(anchorFromRoot,rootFromCapture,anchorFromCapture);
+                if(assetReady)MountMultiply(ChargerHandleGrab::AnchorFromRoot(),rootFromCapture,anchorFromCapture);
             }
         }
         wchar_t path[MAX_PATH];FILE*f=nullptr;
@@ -227,7 +233,12 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
         if(coldFrame!=frame){coldFrame=frame;coldRoutes=0;coldConflict=false;
             generation=StereoTwin::gViewGeneration;}
         if(generation!=StereoTwin::gViewGeneration)coldConflict=true;
-        if(ps==0xC60F5D5B4F618297ULL&&sBoundRTVCount==3){
+        // An unarmed outfit change can fill the G-buffer without submitting
+        // the charger's opaque material. Armory's registered scene surfaces
+        // are also populated by the native static-world material.
+        const bool worldOpaque=ps==0xBD723CC8D6496169ULL&&sGBufferAlbedoFrame==frame
+            &&sBoundRTVs[2]==sGBufferAlbedoRTV&&sBoundDSV==sGBufferSceneDSV&&sBoundVSCB[1];
+        if((ps==0xC60F5D5B4F618297ULL||worldOpaque)&&sBoundRTVCount==3){
             if(coldRoutes&1){
                 for(unsigned i=0;i<3;++i)if(body[0][i].Get()!=sBoundRTVs[i])coldConflict=true;
                 if(bodyDepth[0].Get()!=sBoundDSV||cameraSource.Get()!=sBoundVSCB[1])coldConflict=true;
@@ -356,8 +367,8 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
     }
     // Exact native body at its original draw, before hand/eye patching. Reuse
     // the existing CPU upload snapshot; a missing/stale sample never readbacks.
-    if(cold&&cached&&ready&&known&&out&&nativeSlot==0&&!boundary
-        &&generation==current&&animatedFrame!=frame&&VRPose::IsChargerAttachmentPreviewEnabled()){
+    if(cold&&cached&&assetReady&&known&&out&&nativeSlot==0&&!boundary
+        &&animatedFrame!=frame&&VRPose::IsChargerAttachmentPreviewEnabled()){
         ID3D11Buffer*source=sBoundVSCB[8];
         if(source){
             sBonePaletteSnapshotWanted.insert(source);
@@ -365,7 +376,12 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
             if(pose!=sBonePaletteCPUSnapshots.end()&&pose->second.frame==frame
                 &&pose->second.data.size()>=160*sizeof(float)){
                 float live[160];memcpy(live,pose->second.data.data(),sizeof(live));
-                if(cached->UploadBodyAnimation(context,live,160,frame,frame))animatedFrame=frame;
+                if(cached->UploadBodyAnimation(context,live,160,frame,frame)){
+                    animatedFrame=frame;
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_ARTICULATED_HANDS) && (defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT))
+                    if(VRPose::TrackedChargerSession())VRPose::RecordChargerLever(frame,live);
+#endif
+                }
             }
         }
     }
@@ -390,14 +406,46 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
         // Once committed, later phases use the same immutable geometry and pose,
         // with their native live materials. No per-part material replay can fail.
         if(!heldGeometryDecided){
+            if(nativeSlot!=0)return false;
             heldGeometryDecided=true;
-            if(nativeSlot!=0||!render||!cold||!cached||!ready||!sceneUpdate.replay||!known||!out
-                ||!heldPoseValid||animatedFrame!=frame||generation!=current||phase!=1
+            // This path replaces geometry at Metro's own identified body draw.
+            // The holstered replay needs scene targets and transparent passes,
+            // but the held model inherits the current draw's materials and eyes.
+            if(!render||!cold||!cached||!assetReady||!known||!out||!current
                 ||std::abs(VRMenu::GetSettings().worldScale-1.f)>=.00001f)return false;
+            if(!heldPoseValid)heldPoseValid=VRPose::GetPersistentChargerAttachment(heldMount,true);
+            if(!heldPoseValid)return false;
             float parent[12];
             if(!G->vrCachedViewValid||!G->vrStereoParamsValid
-                ||!ComposeHeadCenteredMount(heldMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],anchorFromCapture,parent)
-                ||!lockToRenderedHand(parent))return false;
+                ||!ComposeHeadCenteredMount(heldMount,G->vrViewCorrection3x4,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],anchorFromCapture,parent))
+                return false;
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_CONTROLLER_GRIP_HANDS)
+            const bool dominantHand=VRPose::IsChargerHeldInDominantHand();
+            float palm[12],captureFromAnchor[12];
+            if(!GetHeldChargerPalm(dominantHand,palm)
+                ||!MountInverse(anchorFromCapture,captureFromAnchor))return false;
+            if(dominantHand){
+                float captureFromRoot[12];
+                MountMultiply(captureFromAnchor,ChargerHandleGrab::AnchorFromRoot(),captureFromRoot);
+                // Compose the native root directly from the submitted hand.
+                // The acquisition pose is only used until the charger is out.
+                if(!ChargerHandleGrab::FitPumpGrip(captureFromRoot,palm,parent))return false;
+#if defined(METRO_PHYSICAL_THROWABLES)
+                VRPose::RecordRightHeldChargerMount(parent,captureFromAnchor);
+                if(VRPose::ApplyTwoHandChargerParent(parent,captureFromAnchor)){
+                    float support[12];
+                    if(GetHeldChargerPalm(false,support))RecordCarriedCharger(parent,captureFromRoot,support);
+                }
+#endif
+            } else {
+                ChargerHandleGrab::PlaceCarryGripAtPalm(parent,captureFromAnchor,palm);
+                float captureFromRoot[12];
+                MountMultiply(captureFromAnchor,ChargerHandleGrab::AnchorFromRoot(),captureFromRoot);
+                RecordCarriedCharger(parent,captureFromRoot,palm);
+            }
+#else
+            if(!lockToRenderedHand(parent))return false;
+#endif
             for(unsigned i=0;i<6;++i){
                 auto*p=cached->ForReplay(i);
                 heldParts[i]=p?p->NativeGeometry(context):nullptr;
@@ -405,9 +453,10 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
                 ReparentInstance(parent,canonicalInstances[i],heldInstances[i]);
                 if(!MountFinite(heldInstances[i],16))return false;
             }
+            heldGeneration=current;
             heldGeometryCommitted=true;
         }
-        if(!heldGeometryCommitted||generation!=current)return false;
+        if(!heldGeometryCommitted||heldGeneration!=current)return false;
         *heldGeometry=heldParts[nativeSlot];
         memcpy(heldInstance,heldInstances[nativeSlot],16*sizeof(float));
         return true;

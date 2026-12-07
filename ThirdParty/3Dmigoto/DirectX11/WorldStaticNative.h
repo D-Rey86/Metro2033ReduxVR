@@ -7,7 +7,7 @@
 namespace WorldStaticNative {
 using namespace WorldStaticContact;
 using GeometrySweep=bool(*)(const Vec*,float,const void*,const WorldCollisionQuery::Transform*,
-    const Triangle*,const WorldCollisionQuery::Transform*,WorldCollisionQuery::Hit*,const unsigned short*,float);
+    const void*,const WorldCollisionQuery::Transform*,WorldCollisionQuery::Hit*,const unsigned short*,float);
 // The cache reader calls only the visual's GetName slot. Snapshot that interface
 // with a retained interned name, rather than retaining an engine entity/visual
 // past the spatial read lock. The 73B810 call graph and 6A5A0 leaf were measured.

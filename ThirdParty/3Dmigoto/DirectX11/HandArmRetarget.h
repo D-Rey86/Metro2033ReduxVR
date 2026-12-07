@@ -131,26 +131,49 @@ inline double SleeveAngularStep(double seconds){
     // Bound rotation to two revolutions per second, even across a frame stall.
     return 4*std::acos(-1.0)*(seconds>.05?.05:seconds);
 }
-// Fractional twist on sleeve deformers must not retain whole wrist turns:
-// (angle+2*pi)*fraction is a different bone rotation. Use the principal
-// rotation and unwind across its branch cut at a bounded animation speed.
-// This affects only sleeve bones; the tracked palm remains authoritative.
-inline bool BoundedSleeveTwist(const Affine& residual,Vector direction,const double* previous,
-    double seconds,double& out,bool& held){
-    Vector axis;const double pi=std::acos(-1.0);
+struct SleeveTwist {
+    double input=0;
+    double angle=0;
+};
+constexpr double SleeveHalfTurn=3.14159265358979323846;
+constexpr double SleeveTwistTail=SleeveHalfTurn/4;
+constexpr double SleeveTwistLimit=SleeveHalfTurn+SleeveTwistTail;
+
+inline bool BoundedSleeveTwist(const Affine& residual,Vector direction,const SleeveTwist* previous,
+    double seconds,SleeveTwist& out,bool& held){
+    Vector axis;
+    constexpr double fullTurn=2*SleeveHalfTurn;
     if(!HandFingerPose::Rigid(residual)||!Normalize(direction,axis)
         ||!std::isfinite(seconds)||seconds<0
-        ||(previous&&(!std::isfinite(*previous)||std::fabs(*previous)>pi)))return false;
-    double next;bool fallback=false;
-    if(Twist(residual,axis,next)){
-        if(previous){
-            const double step=SleeveAngularStep(seconds);
-            const double delta=next-*previous;
-            if(delta>step)next=*previous+step;
-            else if(delta < -step)next=*previous-step;
-        }
-    }else {next=previous?*previous:0.;fallback=true;}
-    out=next;held=fallback;return true;
+        ||(previous&&(!std::isfinite(previous->input)||std::fabs(previous->input)>fullTurn
+            ||!std::isfinite(previous->angle)||std::fabs(previous->angle)>SleeveTwistLimit)))return false;
+    double wrapped;
+    if(!Twist(residual,axis,wrapped)){
+        out=previous?*previous:SleeveTwist{};
+        held=true;return true;
+    }
+
+    // A half-turn changes the sign of the principal angle. Follow the
+    // observed direction through that seam before applying fractional twist.
+    double input=wrapped;
+    if(previous&&!UnwrapNear(wrapped,previous->input,input))return false;
+    // A deliberate full controller revolution returns to the neutral branch.
+    // Keeping that turn would wind fractional sleeve bones by different amounts.
+    if(std::fabs(input)>=fullTurn-64*std::numeric_limits<float>::epsilon())input=wrapped;
+
+    double angle=input;
+    const double beyondHalfTurn=std::fabs(input)-SleeveHalfTurn;
+    if(beyondHalfTurn>0){
+        // Preserve the response at the seam and taper the additional rotation.
+        angle=std::copysign(SleeveHalfTurn+beyondHalfTurn/(1+beyondHalfTurn/SleeveTwistTail),input);
+    }
+    if(previous){
+        const double step=SleeveAngularStep(seconds);
+        const double delta=angle-previous->angle;
+        if(delta>step)angle=previous->angle+step;
+        else if(delta < -step)angle=previous->angle-step;
+    }
+    out={input,angle};held=false;return true;
 }
 inline bool StablePole(Vector pole,Vector reach,const Affine& body,Vector& out){
     Vector direction,projected;
@@ -177,11 +200,26 @@ inline Vector WristBendHint(Vector neutral,Vector reach,Vector towardElbow){
     return Add(base,Scale(projected,WristBendWeight));
 }
 
+inline double CrossBodyReachWeight(Vector wrist,Vector shoulder,const Affine& body,Vector outward){
+    const double halfWidth=Dot(Subtract(shoulder,Point(body,{})),outward);
+    if(halfWidth<=0)return 0;
+    const auto reach=Subtract(wrist,shoulder);
+    const double inward=-Dot(reach,outward);
+    const double forward=Dot(reach,{body.m[2],body.m[6],body.m[10]});
+    if(inward<=0||forward<=0)return 0;
+    const auto ease=[](double ratio){
+        const double t=ratio<1?ratio:1;
+        return t*t*(3-2*t);
+    };
+    // Grow the correction from the shoulder line to the torso centre.
+    return ease(inward/halfWidth)*ease(forward/halfWidth);
+}
+
 // When reaching down near the lap, the neutral pole can line up with the
 // wrist. Its projected direction then changes sign across tiny movements.
 // Transport the last bend in the current torso frame through that region.
 // Outside it, recover the normal bend at the existing sleeve rotation limit.
-inline bool SeatedElbowBend(Vector pole,Vector preferred,Vector reach,const Affine& body,
+inline bool ContinuousElbowBend(Vector pole,Vector preferred,Vector reach,const Affine& body,
     unsigned side,const Vector* previous,double seconds,Vector& bend,Vector& localBend){
     Vector neutral,desired;
     if(!Normalize(pole,neutral)||!HandArmIK::ProjectBend(preferred,reach,desired))return false;

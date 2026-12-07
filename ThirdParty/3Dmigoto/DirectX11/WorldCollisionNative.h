@@ -1,4 +1,5 @@
 #pragma once
+#include <windows.h>
 #include "WeaponCollisionGeometry.h"
 #include "WorldCollisionRig.h"
 
@@ -39,11 +40,26 @@ inline bool CharacterHostility(const void* playerReference,const void* otherRefe
         return player&&other&&WorldCollisionQuery::HostileFactions(player[0x281],other[0x281]);
     }__except(1){return false;}
 }
+inline std::uintptr_t MaximumUserAddress(){
+    static const auto maximum=[] {
+        SYSTEM_INFO system{};
+        GetNativeSystemInfo(&system);
+        return reinterpret_cast<std::uintptr_t>(system.lpMaximumApplicationAddress);
+    }();
+    return maximum;
+}
 inline bool CharacterReference(const void* reference,const void* controllerType){
     if(!reference||!controllerType)return false;
     __try {
         const auto object=*static_cast<const unsigned char*const*>(reference);if(!object)return false;
-        const auto wrapper=*reinterpret_cast<const unsigned char*const*>(object-0xa0+0x4f8);if(!wrapper)return false;
+        const auto actor=object-0xa0;
+        const auto game=static_cast<const unsigned char*>(controllerType)-0xbfde30;
+        if(*reinterpret_cast<const void*const*>(actor)==game+0xa102c0)return false;
+        const auto wrapper=*reinterpret_cast<const unsigned char*const*>(actor+0x4f8);
+        // Ordinary props can store a flag at the actor's controller slot.
+        // Windows does not map the lowest 64 KiB into user processes.
+        const auto address=reinterpret_cast<std::uintptr_t>(wrapper);
+        if(address<0x10000||address>MaximumUserAddress()||address%alignof(void*))return false;
         const auto controller=*reinterpret_cast<const unsigned char*const*>(wrapper+8);
         return controller&&*reinterpret_cast<const void*const*>(controller)==controllerType
             &&*reinterpret_cast<const void*const*>(controller+0x80)==reference;
@@ -75,7 +91,8 @@ inline bool DeadHuman(const void* reference,const void* bodyType){
         // Authored bodies use the ordinary entity vtable and have no actor
         // life state. Their dedicated model families identify the corpse.
         return ModelPrefix(name,"dynamic\\human\\chr_corpse\\")
-            ||ModelPrefix(name,"dynamic\\objects\\body_parts\\act34_skeleton");
+            ||ModelPrefix(name,"dynamic\\objects\\body_parts\\act34_skeleton")
+            ||ModelPrefix(name,"dynamic\\objects\\body_parts\\skeleton_cloth");
     }__except(1){return false;}
 }
 inline bool SupportsDeadHumans(const unsigned char* game){
@@ -128,6 +145,20 @@ inline bool Read(Context& out,const unsigned char* game,const unsigned char* phy
         value.filter.playerReference=actorReference;value.filter.bodyVtable=game+0xbfe8a0;
         value.filter.bodyReference=BodyReference;
         value.filter.characterReference=CharacterReference;
+        // The level loader reads the connected level name from this field.
+        // Depository's baked mesh can wedge the gun out in open space. Keep
+        // the other collision owners, independent hands and native game
+        // physics active, and limit the exception to this connected level.
+        static const unsigned char levelNameRead[]={
+            0x48,0x8b,0x05,0x64,0xe7,0x5e,0x00,0x48,0x8b,0x80,0x30,0x01,0x00,0x00
+        };
+        if(!std::memcmp(game+0x71373d,levelNameRead,sizeof(levelNameRead))){
+            const auto level=*reinterpret_cast<const unsigned char*const*>(root+0x130);
+            static constexpr char depository[]="2033\\l26_depository";
+            if(level&&*reinterpret_cast<const std::uint32_t*>(level+0xc)==sizeof(depository)-1
+                &&!std::memcmp(level+0x14,depository,sizeof(depository)-1))
+                value.filter.ignoredGunLevelGeometry=game+0xbfbfd0;
+        }
         if(SupportsDeadHumans(game))value.filter.deadHuman=DeadHuman;
         static const unsigned char hostilitySignature[]={
             0x0f,0xb6,0x88,0x21,0x03,0,0,0x0f,0xb6,0x83,0x21,0x03,0,0,
@@ -158,7 +189,8 @@ inline bool HudBounds(const Context& context,const WeaponCollisionGeometry::Cata
     const Affine& nativeView,Vec& low,Vec& high,const std::uint32_t* excludedBones=nullptr,const float* overrideSkin=nullptr,unsigned overrideBones=0){
     __try {
         const auto game=context.game;
-        if(!hud||!owner||(*reinterpret_cast<const void* const* const*>(hud))[3]!=game+0x26a140
+        const auto table=hud?*reinterpret_cast<const void* const* const*>(hud):nullptr;
+        if(!table||!owner||table[3]!=game+0x26a140
             ||*reinterpret_cast<const void* const*>(hud+0x110)!=owner+8)return false;
         const auto ref=*reinterpret_cast<const unsigned char* const*>(hud+8);if(!ref)return false;
         const auto model=*reinterpret_cast<const unsigned char* const*>(ref);if(!model)return false;

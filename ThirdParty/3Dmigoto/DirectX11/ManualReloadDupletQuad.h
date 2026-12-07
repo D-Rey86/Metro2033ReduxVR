@@ -12,7 +12,26 @@ inline bool ModelMatches(const unsigned char* sha){
     static constexpr unsigned char expected[]={0x99,0xe0,0x29,0x1c,0x42,0xfb,0x92,0x3e,0x1e,0xfc,0xd6,0x9c,0xe7,0xff,0x7a,0xdf,0x45,0xba,0xb1,0xf2,0xd6,0xaa,0x6a,0x01,0xc1,0xdb,0x44,0x3f,0x56,0x0c,0xf8,0xf4};
     return sha&&!std::memcmp(sha,expected,32);
 }
-inline const float* Grip(){static constexpr float m[]={0.919414887318f,0.0176335896127f,0.392893294991f,-0.00601084219016f,0.10519387096f,-0.973622212481f,-0.20246786449f,0.140526064489f,-0.378959494736f,-0.227481874485f,0.897017970479f,-0.146840537103f};return m;}
+inline const float* PickupGrip(){
+    // The bundles stand upright in the belt carrier. Preserve that measured
+    // hand contact independently of the pose used once the shells are held.
+    static constexpr float m[]={
+        .919414887318f,.0176335896127f,.392893294991f,-.00601084219016f,
+        .105193870960f,-.973622212481f,-.20246786449f,.140526064489f,
+        -.378959494736f,-.227481874485f,.897017970479f,-.146840537103f
+    };
+    return m;
+}
+inline const float* Grip(){
+    // Flip the bundle about its measured centre so the insertion ends point
+    // out of the grasp. Rendering, seating and dropped shells use this pose.
+    static constexpr float m[]={
+        .9194148873f,-.0176335896f,-.3928932950f, .0986458727f,
+        .1051938710f, .9736222125f, .2024678645f,-.1318417554f,
+       -.3789594947f, .2274818745f,-.8970179705f, .0314674735f
+    };
+    return m;
+}
 inline const float* Curls(){static constexpr float c[]={0.262098903092f,0.796956055631f,0.35f,0.35f,0.35f};return c;}
 inline const float* Relative(unsigned slot){static constexpr float a[4][12]={{1.f,1.22175089326e-17f,0.f,0.f,5.14032283799e-18f,1.f,-0.f,0.f,3.61117012241e-17f,-1.23794700694e-17f,1.f,0.f},{0.915661513805f,-0.242546245456f,0.320523500443f,0.00842343550175f,0.0899307355285f,0.900827229023f,0.424762368202f,-0.0474688746035f,-0.391760677099f,-0.360113531351f,0.846665084362f,0.0581607595086f},{0.940191626549f,-0.157287955284f,0.302159130573f,-0.0321881249547f,0.144769236445f,0.987423181534f,0.0635391026735f,-0.0235491637141f,-0.30835288763f,-0.0159955620766f,0.951137423515f,-0.00999241322279f},{0.926613152027f,-0.094145603478f,0.364039689302f,-0.0261779781431f,0.016863077879f,0.977579176426f,0.209892630577f,-0.0418085344136f,-0.375637888908f,-0.188350364566f,0.907425105572f,0.0219253897667f}};return slot<4?a[slot]:nullptr;}
 inline const float* Centre(unsigned slot){static constexpr float a[4][3]={{-0.0199824210575f,0.0979187091482f,0.142455537802f},{-0.0199593184256f,0.144049615564f,0.142435051532f},{0.0191816502481f,0.0979064332165f,0.142657651466f},{0.0190808135675f,0.143831935045f,0.142582996094f}};return slot<4?a[slot]:nullptr;}

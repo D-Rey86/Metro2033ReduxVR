@@ -1,4 +1,5 @@
 #pragma once
+#include "ChargerHandleGrab.h"
 #include "NativeVisualAcquisition.h"
 #include "NativeVisualPipelineRecipe.h"
 #include "NativeVisualMaterialArchive.h"
@@ -147,16 +148,25 @@ public:
         }catch(const std::bad_alloc&){return E_OUTOFMEMORY;}
     }
     Pass* ForReplay(unsigned slot){return ready_&&slot<6?&parts_[slot]:nullptr;}
+    EquipmentBody::Point RestPumpPoint() const { return ChargerHandleGrab::PumpPoint(bodyRest_); }
     // Caller MUST qualify the exact native body and scene lifetime. Frame
     // equality rejects stale CPU snapshots; it does not establish identity.
     // Call once before either eye, not between the two draws. No readback,
     // allocation, game-buffer writes, or changes to the five rigid detail parts.
     bool UploadBodyAnimation(ID3D11DeviceContext1*c,const float*live,size_t words,
-        unsigned sourceFrame,unsigned frame) {
+        unsigned sourceFrame,unsigned frame,EquipmentBody::Point* pump=nullptr) {
         if(!ready_||sourceFrame!=frame)return false;
         float pending[964];memcpy(pending,bodyRest_,sizeof(pending));
-        return TransferChargerBody(pending,964,live,words)
-            &&parts_[0].UploadSharedVSConstant(c,8,pending,sizeof(pending));
+        if(!TransferChargerBody(pending,964,live,words))return false;
+        // The meter paint's plane is at root Y=.015. Part of the animated
+        // needle (measured minimum Y=.013549) lies behind that plane. Give the
+        // undistorted native needle a 0.5 mm minimum clearance in the held view.
+        constexpr float needleLift=.002f;
+        for(unsigned r=0;r<3;++r)
+            pending[(13+r)*4+3]+=needleLift*bodyRest_[(37+r)*4+1];
+        if(!parts_[0].UploadSharedVSConstant(c,8,pending,sizeof(pending)))return false;
+        if(pump)*pump=ChargerHandleGrab::PumpPoint(pending);
+        return true;
     }
     // Explicit rest reset for a new scene/session. A stale or invalid live
     // sample must not silently replace the last valid pose with a guessed pose.

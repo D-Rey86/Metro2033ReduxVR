@@ -9,6 +9,11 @@ inline bool Fuel(unsigned n,unsigned long long vs,unsigned long long ps){return 
 inline bool Rigid(unsigned n,unsigned long long vs,unsigned long long ps){return (n==7806&&vs==0x65C62A5148831C58ull&&ps==0x6597099FD3B895DBull)
  ||(n==1236&&((vs==0x93EF04911A6F1F6Dull&&ps==0xAE44CA1E2081CDAEull)||(vs==0x79A506AC688D896Aull&&ps==0xAAC376CA15A8A7B4ull)));}
 constexpr float MaximumAngle=1.3034424986f;
+constexpr float StrokeOpenFraction=.80f;
+constexpr float StrokeReturnFraction=.16f;
+inline bool NeedsPressure(float pressure,float maximum){
+ return std::isfinite(pressure)&&std::isfinite(maximum)&&maximum>0&&1000.f*pressure/maximum<.001f;
+}
 inline const float* Hinge(){static const float v[]={-.000000696618166f,-.003293353129f,-.021480716851f};return v;}
 inline const float* Axis(){static const float v[]={.999999999481f,-.00000733237844f,-.0000313755012f};return v;}
 inline const float* Minimum(){static const float v[]={.084228515625f,.051635742188f,.075439453125f};return v;}
