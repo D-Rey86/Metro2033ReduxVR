@@ -18,6 +18,7 @@ struct Sample {
     float rawReference[12]={},visibleReference[12]={},seat[12]={},magazine[12]={},worldMagazine[12]={},supply[12]={};
     float boltHome[12]={},receiver[12]={},worldSeat[12]={};
     bool worldSeatValid=false;
+    bool originalWeaponOrientation=false;
     float guideAngle=0,guidePositionError=0,guideRotationError=0,guideBlend=0,boltDistance=0;
     bool valid=false,supplyValid=false,boltValid=false,guideVisible=false,strip=false,shell=false,bullet=false,bullpup=false,beltBox=false,vsv=false,shambler=false,tikhar=false,helsing=false,hellbreath=false,bigun=false,flame=false,extended=false;
     unsigned helsingAmount=8;
@@ -167,11 +168,19 @@ class Handling {
     float boltGrab_[12]={};
     float releasedBoltDistance_=0;
     float units_=1;
-    bool CaptureMagazine(const float reference[12],const float magazine[12],bool strip,bool bullpup,bool beltBox,bool vsv,bool tikhar,bool helsing,bool hellbreath,bool flame,bool extended){
+    bool CaptureMagazine(const float reference[12],const float magazine[12],const Sample& sample){
         float handScale=0,magazineScale=0;
         if(!RigidScale(reference,handScale)||!RigidScale(magazine,magazineScale))return false;
         const float relativeScale=magazineScale/handScale;
-        float attachment[12];std::memcpy(attachment,ManualReloadGrip::ReferenceFromMagazine(strip,bullpup,beltBox,vsv,tikhar,helsing,hellbreath,flame),48);strip_=strip;bullpup_=bullpup;beltBox_=beltBox;vsv_=vsv;tikhar_=tikhar;helsing_=helsing;hellbreath_=hellbreath;flame_=flame;extended_=extended;
+        float attachment[12];std::memcpy(attachment,ManualReloadGrip::ReferenceFromMagazine(
+            sample.strip,sample.bullpup,sample.beltBox,sample.vsv,sample.tikhar,sample.helsing,sample.hellbreath,sample.flame),48);
+        strip_=sample.strip;bullpup_=sample.bullpup;beltBox_=sample.beltBox;vsv_=sample.vsv;tikhar_=sample.tikhar;
+        helsing_=sample.helsing;hellbreath_=sample.hellbreath;flame_=sample.flame;extended_=sample.extended;
+        // Keep the magazine in the receiver's parity while the anatomically
+        // mirrored support hand carries it. Reflect in the grasp frame about
+        // the grasp origin so capture, insertion and release share one pose.
+        if (sample.originalWeaponOrientation && ReversesWinding(reference) != ReversesWinding(magazine))
+            for (unsigned column = 0; column < 4; ++column) attachment[column] = -attachment[column];
         for(float& v:attachment)v*=relativeScale;
         const auto identity=HandFingerPose::Identity();return grab_.Capture(identity.m,attachment);
     }
@@ -421,7 +430,7 @@ public:
             &&(ManualReloadGuide::Touches(c.sample.seat,c.sample.visibleReference,c.contactRadius,c.sample.strip,c.sample.bullpup,c.sample.beltBox,c.sample.vsv,c.sample.tikhar,c.sample.helsing,c.sample.hellbreath,c.sample.flame,c.sample.extended)
                 ||(strip_&&ManualReloadGuide::StripTouchesHand(c.sample.seat,c.sample.contactHandBox,c.sample.contactHandHalf))
                 ||tubePickup)){
-            if(CaptureMagazine(c.sample.visibleReference,c.sample.seat,c.sample.strip,c.sample.bullpup,c.sample.beltBox,c.sample.vsv,c.sample.tikhar,c.sample.helsing,c.sample.hellbreath,c.sample.flame,c.sample.extended)&&session.BeginExtraction(false)
+            if(CaptureMagazine(c.sample.visibleReference,c.sample.seat,c.sample)&&session.BeginExtraction(false)
                 &&session.FinishExtraction()){
                 // Grabbing detaches the unit. The existing native HUD mailbox
                 // acknowledges the single unload; hand motion never supplies
@@ -433,7 +442,7 @@ public:
             const unsigned type=ammo.selectable?(c.ammoSelect?3u:0u):ammo.type;
             const bool pickup=c.pouchContactKnown?c.pouchContact:PouchContact(c);
             if(pickup&&ammo.StockFor(type).reserve
-                &&CaptureMagazine(s.visibleReference,s.supply,s.strip,s.bullpup,s.beltBox,s.vsv,s.tikhar,s.helsing,s.hellbreath,s.flame,s.extended)&&session.PickUpFresh(type)){
+                &&CaptureMagazine(s.visibleReference,s.supply,s)&&session.PickUpFresh(type)){
                 mode_=Mode::Carry;released_=false;snapArmed_=true;carried_=session.Carried();Offset(c);return Cue::Grab;}
         }else if(phase==Phase::NeedsCycle&&!beltBox_&&!tikhar_&&c.sample.boltValid){
             const auto bolt=WorldContact::Position(Affine(c.sample.boltHome));

@@ -6043,7 +6043,8 @@ void HackerContext::DrawVRMenu()
 	if (showingTutorial) {
 		const auto ammoMode = VRMenu::ActiveWeaponAmmoMode();
 		const auto card = VRTutorials::Describe(tutorial, VRMenu::LeftHandedActive(),
-			ammoMode == VRMenu::PickupMode::Immersive, VRMenu::GetSettings().swapAnalogSticks);
+			ammoMode == VRMenu::PickupMode::Immersive, VRMenu::GetSettings().swapAnalogSticks,
+			VRMenu::GetSettings().autoHolster);
 		const float bottom = card.third ? -.27f : -.18f;
 		quad(-.94f, bottom, .94f, .23f, .024f, .022f, .024f, .94f);
 		quad(-.94f, .216f, .94f, .23f, .45f, .052f, .05f, 1.0f);
@@ -11121,6 +11122,19 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	bool nativeAuthoredView, authoredViewTracksPitch, trackedPitchOnly;
 	VRPose::GetNativeCameraRenderCredit(floats, &aimYaw, &aimPitch, &nativeAuthoredView,
 		&authoredViewTracksPitch, &trackedPitchOnly);
+	const auto sceneView = VRMenu::ActiveScriptedSceneView();
+	const bool prologueScreen = sceneView == VRMenu::ScriptedSceneView::Screen
+		&& VRPose::PrologueOutdoorScreenTrackActive();
+	const bool comfortAllowed = (nativeAuthoredView || prologueScreen)
+		&& sceneView != VRMenu::ScriptedSceneView::Current
+		&& VRPose::ScriptedSceneComfortAllowed();
+	const bool scriptedHeadLook = comfortAllowed && sceneView == VRMenu::ScriptedSceneView::HeadLook;
+	bool scriptedScreen = false;
+	if (sceneView == VRMenu::ScriptedSceneView::Screen) {
+		if (!IsViewmodelPass() && G->vrCurrentEye == VRPose::PrimaryRenderEye())
+			VRPose::NoteScriptedSceneScreenCamera(comfortAllowed);
+		scriptedScreen = comfortAllowed || (IsViewmodelPass() && VRPose::ScriptedSceneScreenCameraActive());
+	}
 	const float cameraCreditYaw = aimYaw, cameraCreditPitch = aimPitch;
 	{
 		static bool logged = false;
@@ -11276,6 +11290,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		constexpr float kMaxPitch = 1.48353f;  // 85 degrees
 		constexpr float kMaxPitchSine = .9961947f;
 		static thread_local NativeCameraCredits::AuthoredHeading heading;
+		static thread_local NativeCameraCredits::AuthoredHeading pitchReference;
 		const bool authoredSceneVisible = nativeAuthoredView && !VRPose::IsCinemaFrame();
 		// Returning to the world-up basis mid-shot would abruptly drop the
 		// native roll as the camera rises above the vertical region. Stereo
@@ -11310,7 +11325,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 			if (nativeAuthoredView && !VRPose::CraneGameplayCameraActive()) {
 				// Recenter can invalidate the reference before the next pose
 				// poll. Anchor only when the new reference and scene are visible.
-				headTurn = heading.RelativeYaw(trackedYaw, G->frame_no,
+				headTurn = heading.RelativeAngle(trackedYaw, G->frame_no,
 					VRPose::GetControllerRecenterGeneration(),
 					G->vrReferenceRotationCaptured, authoredSceneVisible, headYawReady);
 			}
@@ -11356,7 +11371,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 			// yaw/pitch/roll are already in a world-levelled frame and are
 			// directly summable with the game's.
 			float gamePitchDeg = 0.0f, headYawDeg = 0.0f, headPitchDeg = 0.0f;
-			if (preserveNativeBasis) {
+			if (preserveNativeBasis || scriptedHeadLook) {
 				// Near a vertical authored view, the forward vector no longer
 				// defines a stable horizon. Retain Metro's entire rigid basis.
 				const float c = cosf(headTurn), s = sinf(headTurn);
@@ -11365,6 +11380,16 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 				const float roll[9] = { cr,-sr,0, sr,cr,0, 0,0,1 };
 				float turned[9];
 				VRPose::Multiply3x3(origR, worldTurn, turned);
+				if (scriptedHeadLook) {
+					const float trackedPitch = asinf((std::max)(-1.0f, (std::min)(1.0f, hf[1])));
+					const float pitch = pitchReference.RelativeAngle(trackedPitch, G->frame_no,
+						VRPose::GetControllerRecenterGeneration(), G->vrReferenceRotationCaptured, authoredSceneVisible);
+					const float cp = cosf(pitch), sp = sinf(pitch);
+					const float localPitch[9] = { 1,0,0, 0,cp,-sp, 0,sp,cp };
+					float pitched[9];
+					VRPose::Multiply3x3(localPitch, turned, pitched);
+					memcpy(turned, pitched, sizeof(turned));
+				}
 				VRPose::Multiply3x3(roll, turned, R);
 			} else if (kAdditiveViewBuild && (headYawReady || nativeAuthoredView)) {
 				const float gameYaw = originalHeading;
@@ -11427,7 +11452,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 			}
 
 			const float hl = sqrtf(f[0]*f[0] + f[2]*f[2]);
-			if (!preserveNativeBasis && hl > 1e-5f) {
+			if (!preserveNativeBasis && !scriptedHeadLook && hl > 1e-5f) {
 				float levelRight[3] = { f[2] / hl, 0.0f, -f[0] / hl };
 				float levelUp[3] = {
 					f[1] * levelRight[2] - f[2] * levelRight[1],
@@ -11553,7 +11578,9 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	// basis. Normalized matrix blending is stable here because the endpoints
 	// differ only by the bounded headset/cancellation residual, never anywhere
 	// near 180 degrees. Rows are right, up, forward for this view matrix.
-	if (kPortalCameraLateLatchBlend < 1.0f) {
+	if (scriptedScreen) {
+		memcpy(R, engineFollowR, sizeof(R));
+	} else if (kPortalCameraLateLatchBlend < 1.0f) {
 		const float a = kPortalCameraLateLatchBlend < 0.0f ? 0.0f
 			: kPortalCameraLateLatchBlend;
 		float blended[9];
@@ -11624,13 +11651,14 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		VRPose::CompensatePhysicalCrouchCameraPosition(measuredCameraPos);
 		crouchCorrectionY = measuredCameraPos[1] - cameraPos[1];
 	}
-	renderedCameraPos[1] += crouchCorrectionY;
+	if (!scriptedScreen)
+		renderedCameraPos[1] += crouchCorrectionY;
 	// Publish the same yaw used below so projectile creation can rotate its
 	// tracked origin displacement in the exact rendered-camera frame.
 	const float renderedBodyYaw = originalHeading;
 	VRPose::SetRenderedBodyHeading(renderedBodyYaw);
 	VRPose::EnsureStereoParams(&floats[24]);
-	if (kHeadTranslationEnabled) {
+	if (kHeadTranslationEnabled && !scriptedScreen) {
 		float headDelta[3] = { 0, 0, 0 };
 		float translationSwim = 0.0f;
 		const bool haveHeadDelta = !nativeAuthoredView && !IsViewmodelPass()
@@ -11673,7 +11701,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 				cameraPos[0], cameraPos[1], cameraPos[2], renderedCameraPos[0],
 				renderedCameraPos[1], renderedCameraPos[2], translationSwim);
 	}
-	if (!sLastNativeViewmodelCamera)
+	if (!sLastNativeViewmodelCamera && !scriptedScreen)
 		VRPose::ShareAlternateEyeGameCamera(renderedCameraPos, R);
 
 	// Metro2033ReduxVR milestone 2 (stereo): shift the camera sideways by
@@ -11693,9 +11721,9 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		? cameraPos : renderedCameraPos;
 	float eyeOffset[3] = {}, T[3];
 	for (int row = 0; row < 3; row++) {
-		if (G->vrStereoParamsValid)
+		if (G->vrStereoParamsValid && !scriptedScreen)
 			eyeOffset[row] = G->vrEyeOffsetView[G->vrCurrentEye][row];
-		T[row] = -(R[row * 3 + 0] * viewPosition[0] + R[row * 3 + 1] * viewPosition[1]
+		T[row] = scriptedScreen ? origT[row] : -(R[row * 3 + 0] * viewPosition[0] + R[row * 3 + 1] * viewPosition[1]
 			+ R[row * 3 + 2] * viewPosition[2]) - eyeOffset[row];
 	}
 
@@ -11930,7 +11958,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		}
 	}
 
-	if (G->vrStereoParamsValid && projectionLooksLikeMainCamera) {
+	if (G->vrStereoParamsValid && projectionLooksLikeMainCamera && !scriptedScreen) {
 		float projectionScale = sNativeADSProjectionScale;
 		if (nativeGamepad && !nativeAuthoredView) {
 			if (!sLastNativeViewmodelCamera) {
@@ -14250,7 +14278,8 @@ static bool CarriedChargerPumpTarget(float target[12]){
 #endif
 
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-static bool ViewmodelWeaponPlacement(ID3D11DeviceContext1* context, float scale, float out[12])
+static bool ViewmodelWeaponPlacement(ID3D11DeviceContext1* context, float scale, float out[12],
+    VRPose::WeaponHandReflection* weaponHand = nullptr)
 {
     // Hands, receiver and attachments consume the same mount even when Metro
     // changes their submission order or publishes a new palm mid-frame.
@@ -14259,6 +14288,7 @@ static bool ViewmodelWeaponPlacement(ID3D11DeviceContext1* context, float scale,
         unsigned frame = ~0u;
         unsigned long long generation = 0;
         float scale = 0, affine[12] = {};
+        VRPose::WeaponHandReflection weaponHand;
         bool valid = false;
     } placement;
     const auto generation = StereoTwin::gViewGeneration;
@@ -14269,9 +14299,10 @@ static bool ViewmodelWeaponPlacement(ID3D11DeviceContext1* context, float scale,
         placement.generation = generation;
         placement.scale = scale;
         VRPose::SetWorldCollisionWeaponScale(scale);
-        placement.valid = VRPose::GetControllerWeaponAffine(placement.affine, scale);
+        placement.valid = VRPose::GetControllerWeaponAffine(placement.affine, scale, &placement.weaponHand);
     }
     if (placement.valid) memcpy(out, placement.affine, 48);
+    if (weaponHand) *weaponHand = placement.weaponHand;
     return placement.valid;
 }
 #endif
@@ -18734,9 +18765,10 @@ static bool PinWorldGripWithinReach(bool left,float parent[12],const float refer
 // Returns true if it substituted, in which case the caller restores the
 // original binding afterwards so nothing else inherits our buffer.
 bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classifying,
-	bool leftHand, bool rightHandOnly, unsigned chargerHandProfile)
+	bool leftHand, bool rightHandOnly, unsigned chargerHandProfile, bool dominantWeaponHand)
 {
     bool mirroredWeapon=false;
+    bool separateWeaponHand=false;
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     WorldContact::Proxy worldHandCollider,worldGripCore;
     float worldHandReference[12]={};bool worldHandReady=false;
@@ -19413,23 +19445,28 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
             if(!leftHand&&!rightHandOnly){
                 float affine[12],correction[12];
+                VRPose::WeaponHandReflection weaponHand;
                 VRPose::SetWorldCollisionWeaponScale(weaponScale);
                 bool mounted=false;
                 if(!classifying&&!watchMesh&&IsViewmodelPass()){
-                    mounted=ViewmodelWeaponPlacement(mOrigContext1,weaponScale,affine);
-                }else mounted=VRPose::GetControllerWeaponAffine(affine,weaponScale);
+                    mounted=ViewmodelWeaponPlacement(mOrigContext1,weaponScale,affine,&weaponHand);
+                }else mounted=VRPose::GetControllerWeaponAffine(affine,weaponScale,&weaponHand);
                 if(mounted)mounted=ControllerWeaponMount::InFirstEyeChart(affine,G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],affine);
                 if(!mounted&&VRPose::GetSharedWeaponLegacyCorrection(correction)){
                     float legacy[12];BuildWeaponAffineFromParams(legacy,p);
                     NativeVisualReplay::MountMultiply(correction,legacy,affine);mounted=true;
                 }
                 if(mounted){
-                    mirroredWeapon=VRMenu::LeftHandedActive()&&NativeVisualReplay::ReversesWinding(affine);
 #if defined(METRO_MANUAL_RELOAD)
                     // Publish the exact already-computed C25 result. The reload
                     // guide must not recalculate controller placement or queries.
                     VRPose::NoteManualReloadGunAffine(affine);
 #endif
+                    // The stock receiver and reload references stay in the
+                    // authored chart. Mirror the hand alone around its palm.
+                    separateWeaponHand=dominantWeaponHand&&weaponHand.active;
+                    if(separateWeaponHand)NativeVisualReplay::ReflectLocalX(affine,weaponHand.palmX);
+                    mirroredWeapon=VRMenu::LeftHandedActive()&&NativeVisualReplay::ReversesWinding(affine);
                     float* rows[3]={p.d0,p.d1,p.d2};
                     for(unsigned r=0;r<3;++r){
                         for(unsigned c=0;c<3;++c)rows[r][c]=affine[r*4+c];
@@ -19906,7 +19943,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 				// the barrel during physical and thumbstick turns even though the
 				// gun itself remained correct.
 				// Only weapon draws may publish the affine used by laser/muzzle effects.
-				if (!leftHand && !rightHandOnly) {
+				if (!leftHand && !rightHandOnly && !separateWeaponHand) {
 					if (indexCount == 40740 && sFlamethrowerBodyFrame == G->frame_no) {
 						sFlamethrowerParams = dispatchParams;
 						sFlamethrowerParamsFrame = G->frame_no;
@@ -19964,7 +20001,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 			// transform as the private weapon instance, including the view/body
 			// pre-cancellation performed above.
 			// Only weapon draws may publish the affine used by laser/muzzle effects.
-			if (!leftHand && !rightHandOnly) {
+			if (!leftHand && !rightHandOnly && !separateWeaponHand) {
 				if (indexCount == 40740 && sFlamethrowerBodyFrame == G->frame_no) {
 					sFlamethrowerParams = dispatchParams;
 					sFlamethrowerParamsFrame = G->frame_no;
@@ -30380,7 +30417,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
                 const unsigned chargerHandProfile = lateGameVisibleArms ? 2u : (postClothingArms ? 1u : 0u);
                 if (!left) VRPose::MarkChargerRightHandProfile(chargerHandProfile);
                 if (!SubstituteWeaponInstanceBuffer(IndexCountPerInstance, false,
-                    left, independentRightHand, chargerHandProfile))
+                    left, independentRightHand, chargerHandProfile, !left && !independentRightHand))
 				{
 					if (rightBonesEye0)
 						EndLeftHandBonePalette();
@@ -30547,7 +30584,15 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 			sPendingDrawBaseVertex = BaseVertexLocation;
 			const bool journalBook = IndexCountPerInstance == 2919 && InstanceCount == 1
 				&& FastLookupShaderHash(mCurrentVertexShaderHandle)->second == 0x79BA9F1ECFAF0CA1ull;
-			if (SubstituteWeaponInstanceBuffer(IndexCountPerInstance, false)) {
+            const bool openingWeaponHand =
+#if defined(METRO_IK_ARMS)
+                sOpeningSequenceArmFrame == G->frame_no && IndexCountPerInstance == 7161
+                && StartIndexLocation == ArmCombined::openingStart + 3453
+                && BaseVertexLocation == ArmCombined::openingBase;
+#else
+                false;
+#endif
+			if (SubstituteWeaponInstanceBuffer(IndexCountPerInstance, false, false, false, 0, openingWeaponHand)) {
 				// The viewmodel is several meshes - gun, hands, watch - each
 				// arriving here in turn. Without this, the twin pass below
 				// leaves the constant buffer holding the RIGHT eye's matrices

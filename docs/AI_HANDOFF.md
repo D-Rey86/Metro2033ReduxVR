@@ -1,3 +1,12 @@
+## Maintainer support and tooling
+
+Start with the [portable maintainer and AI support handoff](MAINTAINER_SUPPORT_HANDOFF_2026-12-07.md)
+for Beta 2 player triage, release fingerprints, source navigation, verification,
+local recovery, and build and packaging procedures.
+Its [Current local work](MAINTAINER_SUPPORT_HANDOFF_2026-12-07.md#current-local-work)
+section tracks the Beta 2 fixes branch, installed candidate, rollback, and open
+verification. Update that section as each work session progresses.
+
 ## Current Legacy baseline — December 7, 2026
 
 Start with [the Beta 2 handoff](HANDOFF_BETA_2_2026-12-07.md) and the

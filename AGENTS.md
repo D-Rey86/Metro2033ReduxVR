@@ -84,6 +84,13 @@ image and the menus inside the game window, preserving proportions with black
 bars where needed. Check gameplay and menus in windowed and fullscreen modes
 at different aspect ratios, and verify that the headset view is unaffected.
 
+Use the [maintainer and AI support handoff](docs/MAINTAINER_SUPPORT_HANDOFF_2026-12-07.md)
+for player triage, release fingerprints, code navigation and recovery.
+Keep its Current local work section up to date during every work session and
+before handing back to Dustin. Update it after substantive changes, test
+results, or installations, including work in progress. Record the working
+branch, diagnosis, affected files, what passed and what remains, the exact
+installed build and rollback when relevant, and the next concrete action.
 Start with [the Beta 2 handoff](docs/HANDOFF_BETA_2_2026-12-07.md) for the
 current release, input changes, embedded resources, package verification, and
 rollback. Continue with [the December 6 pre-release handoff](docs/HANDOFF_PRE_RELEASE_BUGS_2026-12-06.md)

@@ -12,7 +12,7 @@ static BackpackJournal::Hold sBackpackJournalHold;
 static bool BackpackEquipmentTakesGrip(const EquipmentSnapshot& snapshot,unsigned role,
     const BackpackCarry::Sample& pack,const float palm[12]);
 #if defined(METRO_GAS_MASK_VISUAL)
-static bool BackpackFilterTakesGrip(const EquipmentSnapshot& snapshot,bool rightHand);
+static bool FilterTakesGrip(const EquipmentSnapshot& snapshot,bool rightHand,bool backpackOnly=false);
 static bool RightChargerContact(const EquipmentSnapshot& snapshot);
 #endif
 
@@ -124,7 +124,7 @@ static BackpackCarry::Sample UpdateBackpackInput(unsigned free, const unsigned (
                 hand.palm=palm;
             }
 #if defined(METRO_GAS_MASK_VISUAL)
-            const bool filterContact=BackpackFilterTakesGrip(snapshot,role!=0);
+            const bool filterContact=FilterTakesGrip(snapshot,role!=0,true);
             const bool chargerContact=role==1&&RightChargerContact(snapshot);
             if (filterContact||chargerContact) {
                 float inverse[12];

@@ -608,7 +608,8 @@ public:
 	// cycle itself (timing) or the specific values it writes (data).
 	void PatchInstanceXformAtOffset(ID3D11Buffer *buf, UINT offset, bool isWeaponLayout);
 	bool SubstituteWeaponInstanceBuffer(UINT indexCount, bool classifying,
-		bool leftHand = false, bool rightHandOnly = false, unsigned chargerHandProfile = 0);
+		bool leftHand = false, bool rightHandOnly = false, unsigned chargerHandProfile = 0,
+		bool dominantWeaponHand = false);
 	void RestoreWeaponInstanceBuffer();
 
 	// Metro2033ReduxVR: clears the per-frame "already corrected" offset

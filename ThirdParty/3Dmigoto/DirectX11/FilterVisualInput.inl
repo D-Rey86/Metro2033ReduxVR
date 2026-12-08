@@ -96,13 +96,13 @@ static bool TouchesVisibleFilter(const EquipmentSnapshot& snapshot,bool rightHan
         &&(backpack?BackpackFilterContact(relative,half,distance):EquipmentGrabHit(EquipmentLayout::Filter,relative,half));
 }
 #if defined(METRO_SHARED_BODY_GRAB)
-static bool BackpackFilterTakesGrip(const EquipmentSnapshot& snapshot,bool rightHand)
+static bool FilterTakesGrip(const EquipmentSnapshot& snapshot,bool rightHand,bool backpackOnly)
 {
     if(!InterlockedCompareExchange(&sFilterVisualReady,0,0))return false;
     AcquireSRWLockShared(&sFilterVisualLock);
     const bool visible=sFilterVisualKnown&&!sFilterVisualHeld&&!sFilterVisualHidden&&snapshot.frame-sFilterVisualFrame<=1;
     ReleaseSRWLockShared(&sFilterVisualLock);
-    return visible&&TouchesVisibleFilter(snapshot,rightHand,true);
+    return visible&&TouchesVisibleFilter(snapshot,rightHand,backpackOnly);
 }
 #endif
 static bool UpdateFilterVisualInput(bool grip,bool blocked,int pickup=-1,bool rightHand=false)

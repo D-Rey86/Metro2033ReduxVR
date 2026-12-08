@@ -234,7 +234,8 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
     history.requestedAt=now;
     return true;
 }
-static void Weapon(float affine[12],const float palm[12],unsigned long long generation,const float* handBounds){
+static void Weapon(float affine[12],const float palm[12],unsigned long long generation,const float* handBounds,
+    bool separateHandMirror){
     if(!Allowed())return;
     EquipmentSnapshot snapshot;if(!GetEquipmentSnapshot(snapshot))return;
     AcquireSRWLockExclusive(&lock);
@@ -262,10 +263,14 @@ static void Weapon(float affine[12],const float palm[12],unsigned long long gene
 #endif
                 bool geometry=WorldCollisionNative::GunBounds(native,catalogue,hud,nativeView,gun,minimum,maximum,excludedAttachment,excludedBones,overrideSkin,overrideBones,attachmentSkins,attachmentCount);
                 if(geometry&&handBounds){
-                    minimum={(std::min)(minimum.x,handBounds[0]),(std::min)(minimum.y,handBounds[1]),(std::min)(minimum.z,handBounds[2])};
-                    maximum={(std::max)(maximum.x,handBounds[3]),(std::max)(maximum.y,handBounds[4]),(std::max)(maximum.z,handBounds[5])};
+                    const float handMinX=separateHandMirror?2.f*anchor.x-handBounds[3]:handBounds[0];
+                    const float handMaxX=separateHandMirror?2.f*anchor.x-handBounds[0]:handBounds[3];
+                    minimum={(std::min)(minimum.x,handMinX),(std::min)(minimum.y,handBounds[1]),(std::min)(minimum.z,handBounds[2])};
+                    maximum={(std::max)(maximum.x,handMaxX),(std::max)(maximum.y,handBounds[4]),(std::max)(maximum.z,handBounds[5])};
                 }
-                if(geometry&&Key(role,gun.identity^(excludedAttachment?std::uintptr_t(0x6d61674d616e7561ull):0),snapshot,key)
+                const auto identity=gun.identity^(excludedAttachment?std::uintptr_t(0x6d61674d616e7561ull):0)
+                    ^(separateHandMirror?std::uintptr_t(0x6f72696767756e73ull):0);
+                if(geometry&&Key(role,identity,snapshot,key)
                     &&WorldCollisionRig::BoxBounds(minimum,maximum,anchor,units*meshScale,reflected,proxy)
                     &&WorldCollisionRig::Root(head,anchor,units,root,reflected))
                     Solve(role,key,Product(worldFromHead,root),&proxy,1,worldFromHead);
@@ -300,8 +305,9 @@ void SetWorldCollisionWeaponScale(float scale){
     if(changed){AcquireSRWLockExclusive(&sNativeWeaponAffineLock);sNativeWeaponAffineFrame=~0u;
         ReleaseSRWLockExclusive(&sNativeWeaponAffineLock);}
 }
-static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],unsigned long long generation,const float* bounds){
-    WorldCollisionRuntime::Weapon(affine,palm,generation,bounds);
+static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],unsigned long long generation,
+    const float* bounds,bool separateHandMirror){
+    WorldCollisionRuntime::Weapon(affine,palm,generation,bounds,separateHandMirror);
 }
 static void ConstrainWorldWeaponPoint(float point[3]){
     using namespace WorldCollisionRuntime;
@@ -313,7 +319,12 @@ static void ConstrainWorldWeaponPoint(float point[3]){
     if(!GetControllerWeaponAffine(affine,1.f)||!GetEquipmentSnapshot(snapshot))return;
     AcquireSRWLockExclusive(&lock);
     WorldCollisionRig::Identity key;Vec value={point[0],point[1],point[2]};
-    if(Context()&&Key(2,gun.identity,snapshot,key)&&histories[2].ContactPoint(G->frame_no,key,value)){
+    const auto identity=gun.identity
+#if defined(METRO_WEAPON_HOLSTER)
+        ^(UsesOriginalLeftHandWeaponOrientation()?std::uintptr_t(0x6f72696767756e73ull):0)
+#endif
+        ;
+    if(Context()&&Key(2,identity,snapshot,key)&&histories[2].ContactPoint(G->frame_no,key,value)){
         point[0]=value.x;point[1]=value.y;point[2]=value.z;
     }
     ReleaseSRWLockExclusive(&lock);

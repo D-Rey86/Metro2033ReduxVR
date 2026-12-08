@@ -110,12 +110,23 @@ apply settings marked **Requires Restart**.
 
 With motion controllers, the dominant hand aims and fires. The support hand
 is your other hand. To switch sides, choose the dominant hand in the launcher,
-or change **Controls → Left Dominant** and restart. **Swap Sticks** changes
-which stick moves and which turns. Use **Seated Mode** for a seated setup.
+or change **Controls → Left Dominant** and restart. By default, the left stick
+moves and the right stick turns. **Swap Sticks** exchanges those roles and their
+clicks. Click the movement stick to sprint. Use **Seated Mode** for a seated setup.
 
 Set **Smooth Turn Sensitivity** under **Controls**. It ranges from 10% to
 200% and defaults to 50%.
 **Snap Angle** sets the size of each snap turn.
+
+Enable **Auto Holster** under **Controls** to stow a gun when you release the
+weapon hand's Grip. Hold Grip when drawing from the shoulder or hip and
+release it to stow. Releasing the support hand ends bracing. Auto Holster is
+off by default.
+
+In left-dominant mode, **Controls → Original Left-Hand Gun Models** keeps
+the Kalash, Kalash 2012, and Revolver in their original model orientation.
+The left controller still aims and fires. The option is off by default and
+takes effect after restarting Metro.
 
 For an Xbox-compatible gamepad, select **Gamepad head aim** in the launcher,
 or enable **Controls → Gamepad Mode** and restart Metro. Look to aim, use the
@@ -127,12 +138,12 @@ headset reference.
 
 - Tap **Grip** with an empty hand to use an interaction prompt. Physical
   grabs and equipment gestures get first use of the input.
-- Hold the support-hand **Trigger** and click the weapon-hand thumbstick to
+- Hold the support-hand **Trigger** and click the turning stick to
   pause. Use the weapon hand's secondary face button to go back in menus.
 - With Touch controllers, use the physical right **A** to jump and **B** to
-  toggle crouch with either dominant hand. In left-dominant gameplay, **X**
-  handles face-button reload actions and **Y** cycles weapons. You can also
-  crouch physically.
+  toggle crouch with either dominant hand. In left-dominant gameplay with
+  **Manual Reload** on, tap **X** to drop a detachable magazine or hold it
+  to reload. **Y** cycles weapons. You can also crouch physically.
 - Under **Controls → Jump / Crouch**, select **Right Stick Up / Down** to
   use up to jump and down to toggle crouch with the standard stick layout.
   With **Swap Sticks** enabled, jump and crouch follow the turning stick to
@@ -171,13 +182,13 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
 | --- | --- |
 | Backpack and journal | Reach over your support-side shoulder with an empty hand, hold **Grip**, and pull the backpack forward. Read the objective on the pack or take the journal with a free hand. |
 | Gas mask | Hold **Grip** on the mask on your backpack and bring it to your face. To remove a worn mask, grip it at your face and pull it away. Wipe across the worn mask with an empty hand to clear it. |
-| New filter | Hold **Grip** on a spare filter on the backpack. Bring it up to the worn mask and twist your wrist while holding Grip. Check the watch for the new filter time. |
+| New filter | Hold **Grip** on a spare filter on the backpack or your chest. Bring it to the worn mask and twist your wrist while holding Grip. Check the watch for the new filter time. |
 | Charger | Grip the charger on the backpack with your dominant hand to take the pump grip. Squeeze that hand's **Trigger** to pump. To transfer it, grip the fixed carrying loop with the support hand before releasing the pump grip. To pump again, grip the levers with the dominant hand. Release both grips to stow it. |
 | Syringe | Grip a syringe from your chest. Touch it to your body or other arm and press that hand's **Trigger**. |
 | Flashlight | Tap **Trigger** with an empty hand beside your temple. |
 | Night vision | Once you have the goggles, hold the support-hand **Trigger** in front of your face. Pull down to put them on or up to remove them. |
 | Lighter | Grip the equipped lighter with a free hand to take it out. |
-| Draw or holster | Tap **Grip** with the weapon hand over either shoulder. Reach to your dominant-side hip for a revolver holstered there. |
+| Draw or holster | To stow your gun, tap **Grip** with the weapon hand at its holster or over an empty shoulder. There’s extra reach toward the outside and back of either eligible shoulder when stowing. To draw or switch, tap **Grip** at an occupied holster. The revolver draws from your dominant-side hip. |
 | Aim and scope zoom | Raise the gun and line up the sights. For a supported 2× or 4× optic, align the scope with your aiming eye to zoom. **Controls → Force Scope ADS** controls whether zoom also uses Metro's aim-down-sights pose. |
 | Brace a long gun | Place your free hand under the front of the gun and hold **Grip** to steady it. |
 
@@ -190,6 +201,10 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
   To throw a stored grenade or knife, hold **Grip** to carry it, look toward
   the target, and release Grip during the throw. Ignite a grenade with the
   holding hand's **Trigger** or by touching its wick to the lighter flame.
+- To keep your spare filter within reach while carrying a gun, pull the pack
+  forward, grip the filter with your free hand, and release it at the chest
+  cue. To move it back, hold the pack out and release the filter at its
+  backpack mount. The placement saves when the transfer completes.
 - Grip the regular melee knife with a free hand, swing or stab, and release
   Grip to stow it. Tap the weapon-hand **Trigger** to flip its grip when held
   in that hand.
@@ -199,6 +214,12 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
   Arm mounts use **IK Arms**, enabled by default. Use **Resize Body Grab
   Areas** to adjust reach and **Advanced** to preview and save weapon or
   support-hand fit.
+- In **Advanced**, choose **Save Weapon Fit** to keep position and rotation
+  changes after restart. The menu reports whether the save succeeded. For a
+  pose-based adjustment, choose **Align Gun to Controller** with a gun drawn.
+  Aim the virtual gun where you want it, press **A** to freeze it, then move
+  your weapon-hand controller into a comfortable grip and press **A** again
+  to save the fit for all guns.
 
 ### Controller and vest haptics
 
@@ -213,17 +234,18 @@ The vest is off by default.
 ## Manual reloading
 
 **Manual Reload** is on by default. Enable **Reload Help** under **Reload** to
-see the next physical step when a reload action is available. You can still
-press **X** for a button reload, or use the primary face button on the right
-controller in left-dominant mode. For automatic reload on empty, switch off
-**Manual Reload** and restart Metro.
+see the next physical step when a reload action is available. Press **X** for
+a button reload in right-dominant gameplay. In left-dominant gameplay on
+Touch controllers, tap the left **X** and release it to drop a detachable
+magazine, or hold **X** for about 0.4 seconds to reload. For automatic reload
+on empty, switch off **Manual Reload** and restart Metro.
 
-- Pull the magazine free or click the weapon-hand thumbstick where the gun
+- Pull the magazine free or click the turning stick where the gun
   supports it. For a fresh magazine or round, hold **Grip** over your free
   hand's shoulder.
 - On the Bastard, Kalash, Kalash 2012, and VSV, hold the free hand's **Trigger**
   as you grip over that shoulder to select military-grade ammo.
-- Click the weapon-hand thumbstick to open or close the Revolver cylinder or
+- Click the turning stick to open or close the Revolver cylinder or
   Duplet barrels. The Revolver and Duplet also support flick closing. Insert
   each shell separately in the quad-barrel Duplet.
 - On the Tikhar, Helsing, or Flamethrower, hold the support-hand **Trigger**

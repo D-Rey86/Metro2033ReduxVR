@@ -61,6 +61,28 @@ struct BackpackSwap {
 inline bool GripButton(bool namedGrip,bool axisClick,bool supportedGripAxis){
     return namedGrip||(supportedGripAxis&&axisClick);
 }
+
+// Arm only from a held sample for the same weapon and tracking reference.
+// A blocked route supplies no weapon, which discards the previous sample.
+class GripRelease {
+    const void* weapon_ = nullptr;
+    unsigned device_ = 0;
+    unsigned long long epoch_ = 0;
+    unsigned recenter_ = 0;
+public:
+    bool Update(const void* weapon, unsigned device, unsigned long long epoch, unsigned recenter, bool held)
+    {
+        const bool released = !held && weapon && weapon == weapon_ &&
+            device == device_ && epoch == epoch_ && recenter == recenter_;
+        weapon_ = held ? weapon : nullptr;
+        device_ = device;
+        epoch_ = epoch;
+        recenter_ = recenter;
+        return released;
+    }
+    bool Holding() const { return weapon_ != nullptr; }
+};
+
 // Interaction volume in the existing torso frame, whose origin is the tracked
 // head. This is an explicit prototype UX placement, not a measured shoulder bone.
 struct Shoulder {
@@ -107,19 +129,19 @@ inline bool AtBodyMount(Mount mount,EquipmentBody::Point p,bool release=false){
 inline bool IsShoulderMount(Mount mount){
     return mount==Mount::Shoulder||mount==Mount::CrossBodyShoulder;
 }
+inline bool OverShoulderReach(Mount mount, EquipmentBody::Point point, float radius){
+    if(!IsShoulderMount(mount))return false;
+    if(mount==Mount::CrossBodyShoulder)point.x=-point.x;
+    if(point.x<.12f||point.z>.08f)return false;
+    const Shoulder shoulder;
+    if(point.z<shoulder.centre.z)point.z=(std::min)(point.z+.12f,shoulder.centre.z);
+    return shoulder.Contains(point,radius);
+}
 // Grip clicks can reach farther behind the dominant shoulder or higher on
 // the opposite shoulder. Keep the original volumes for other gestures.
 inline bool AtShoulderReach(Mount mount,EquipmentBody::Point p){
     if(!EquipmentBody::Finite(p))return false;
-    if(IsShoulderMount(mount)){
-        const Shoulder shoulder;
-        auto over=p;
-        if(mount==Mount::CrossBodyShoulder)over.x=-over.x;
-        if(over.x>=.12f&&over.z<=.08f){
-            if(over.z<shoulder.centre.z)over.z=(std::min)(over.z+.12f,shoulder.centre.z);
-            if(shoulder.Contains(over,shoulder.radius))return true;
-        }
-    }
+    if(OverShoulderReach(mount,p,Shoulder{}.radius))return true;
     if(mount==Mount::CrossBodyShoulder){
         const auto centre=BodyGrip(mount);
         if(p.y>centre.y)p.y=(std::max)(p.y-.12f,centre.y);
@@ -130,6 +152,18 @@ inline bool AtShoulderReach(Mount mount,EquipmentBody::Point p){
         p.x=(std::max)(centre.x,p.x-.065f);
         p.z=(std::max)(centre.z,p.z-.075f);
         return AtBodyMount(mount,p);
+    }
+    return false;
+}
+inline bool AtShoulderForStow(const Layout& layout, unsigned weapon, EquipmentBody::Point point){
+    if(!PrimaryWeapon(weapon)||!EquipmentBody::Finite(point))return false;
+    for(const auto mount:{Mount::Shoulder,Mount::CrossBodyShoulder}){
+        const auto assigned=layout[mount];
+        if(PrimaryWeapon(assigned)&&assigned!=weapon)continue;
+        // Add 6 cm around the over-shoulder reach on the back side of the
+        // torso. The backpack straps and chest contacts are on the front.
+        if(AtShoulderReach(mount,point)
+            ||(point.z<=0.f&&OverShoulderReach(mount,point,Shoulder{}.radius+.06f)))return true;
     }
     return false;
 }

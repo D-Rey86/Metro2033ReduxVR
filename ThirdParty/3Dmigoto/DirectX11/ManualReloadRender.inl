@@ -220,6 +220,10 @@ static void PublishHandlingSample(const Frame& f){
         }
     }
     MountMultiply(G->vrViewCorrection3x4,f.seatedMagazine,next.seat);MountMultiply(G->vrViewCorrection3x4,f.targetMagazine,next.magazine);
+#if defined(METRO_WEAPON_HOLSTER)
+    next.originalWeaponOrientation = UsesOriginalLeftHandWeaponOrientation()
+        && !ReversesWinding(f.submittedGun);
+#endif
     // Reuse the existing submitted-seat -> eye -> world chain used by held
     // magazines. This is the installed unit, independent of either hand pose.
     float worldFromEye[12];

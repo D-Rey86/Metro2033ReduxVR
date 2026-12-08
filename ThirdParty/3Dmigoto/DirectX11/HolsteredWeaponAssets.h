@@ -7,6 +7,10 @@ enum class Model : unsigned {
     Revolver, Kalash, Kalash2012, AKSU, Bastard, Duplet, Shambler, Bigun,
     VSV, Tikhar, Helsing, Hellbreath, Flamethrower, Abzats, Preved, RPK, Saiga, Count
 };
+constexpr bool AllowsOriginalLeftHandOrientation(Model model)
+{
+    return model == Model::Kalash || model == Model::Kalash2012 || model == Model::Revolver;
+}
 struct Part { unsigned vertices=0, indices=0; };
 struct Visual {
     const wchar_t* folder;

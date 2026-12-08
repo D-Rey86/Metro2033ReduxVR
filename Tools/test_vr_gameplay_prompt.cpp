@@ -27,6 +27,10 @@ int main() {
     Expect(L"popup_weapons", c, L"[L Y]");
     Expect(L"map", c, L"[L Trigger + L Stick Click]");
     Expect(L"wpn_reload", c, L"[L X]");
+    Expect(L"sprint", c, L"[L Stick Click]");
+    c.swapSticks = true;
+    Expect(L"sprint", c, L"[R Stick Click]");
+    c.swapSticks = false;
 
     c.leftDominant = true;
     Expect(L"use", c, L"[Grip]");
@@ -42,9 +46,10 @@ int main() {
     Expect(L"jump", c, L"[R Stick Up]");
     Expect(L"crouch_toggle", c, L"[R Stick Down]");
     Expect(L"wpn_fire", c, L"[L Trigger]");
-    Expect(L"sprint", c, L"[R Stick Click]");
+    Expect(L"sprint", c, L"[L Stick Click]");
     Expect(L"xpad_left_thumb", c, L"[L Stick]");
     c.swapSticks = true;
+    Expect(L"sprint", c, L"[R Stick Click]");
     Expect(L"jump", c, L"[L Stick Up]");
     Expect(L"crouch_toggle", c, L"[L Stick Down]");
     Expect(L"xpad_left_thumb", c, L"[R Stick]");
@@ -143,6 +148,14 @@ int main() {
     assert(std::strstr(VRTutorials::Describe(Tip::DistancePickup, true).second, "Tap Grip"));
     assert(std::strstr(VRTutorials::Describe(Tip::Container, false).first, "lid or door edge"));
     assert(std::strstr(VRTutorials::Describe(Tip::SupportGrip, true).first, "free hand"));
+    const auto standardHolster = VRTutorials::Describe(Tip::Holsters, false);
+    assert(std::strstr(standardHolster.first, "Tap Grip") && !standardHolster.third);
+    const bool handedness[] = {false, true};
+    for (bool leftHanded : handedness) {
+        const auto autoHolster = VRTutorials::Describe(Tip::Holsters, leftHanded, true, false, true);
+        assert(std::strstr(autoHolster.second, leftHanded ? "left hip" : "right hip"));
+        assert(std::strstr(autoHolster.third, "Release your weapon-hand Grip"));
+    }
     assert(std::strstr(VRTutorials::Describe(Tip::BackpackJournal, true).first, "current objective"));
     const auto firingRange = VRTutorials::Describe(Tip::FiringRange, false);
     assert(std::strstr(firingRange.first, "Grip at LOADOUT"));
