@@ -316,6 +316,8 @@ bool ApplyNativeSupportHand(unsigned family, const float weaponAffine[12], float
         MountMultiply(hand, inverseGrip, out);
         return true;
     }
+    if (UsesOriginalLeftHandWeaponOrientation() && !ReversesWinding(hand))
+        ReflectLocalX(hand, pose.modelGrip[3]);
     memcpy(out, hand, 48);
     memcpy(palette + 4, pose.palette, pose.rows * 4 * sizeof(float));
     return true;

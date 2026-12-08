@@ -55,10 +55,12 @@ static void check_impl(bool b,int line){++checks;if(!b){std::printf("FAIL %u lin
 static void chest(){const float m[12]={1,0,0,-.15f,0,1,0,1.45f,0,0,1,-.1f};memcpy(sample.left,m,sizeof(m));}
 static bool tick(bool grip,bool blocked=false){++G->frame_no;sample.frame=sRenderedContact.frame=sGasMaskVisualFrame=G->frame_no;return UpdateFilterVisualInput(grip,blocked);}
 int main(int argc,char** argv){
- check(!BackpackFilterTakesGrip(sample,true));
+ check(!FilterTakesGrip(sample,true,true));
  sample.body.valid=true;sample.body.epoch=1;sample.body.origin={0,1.7f,0};
  const float h[12]={1,0,0,0,0,1,0,1.7f,0,0,1,0};memcpy(sample.head,h,sizeof(h));chest();SetFilterVisualReady(true);
- check(!tick(false));check(tick(true));bool held=false;float pose[12];check(GetFilterVisualTransform(pose,&held)&&held);
+ check(!tick(false));
+ check(FilterTakesGrip(sample,true,false)&&!FilterTakesGrip(sample,true,true));
+ check(tick(true));bool held=false;float pose[12];check(GetFilterVisualTransform(pose,&held)&&held);
  check(sPendingNativeFilterAction==0);check(tick(true));check(sPendingNativeFilterAction==0);
  sample.left[7]=1.6f;sample.left[11]=-.2f;check(tick(true));check(sPendingNativeFilterAction==0);
  float angle=25.f*3.14159265f/180.f;sample.left[0]=sample.left[10]=cosf(angle);sample.left[2]=sinf(angle);sample.left[8]=-sinf(angle);

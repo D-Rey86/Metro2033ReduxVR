@@ -19,6 +19,11 @@ enum class AERPhase {
 	AutoCapSync = 2,
 };
 
+enum class ScriptedSceneView { Current, HeadLook, Screen };
+
+// Keep the saved preference while the scripted-scene views are suspended.
+constexpr bool ScriptedSceneComfortEnabled = false;
+
 enum class TurningMode {
 	Smooth = 0,
 	Snap = 1,
@@ -49,6 +54,7 @@ constexpr PickupMode ReadPickupModeValue(int value, PickupMode fallback)
 
 struct Settings {
 	RenderMode renderMode;
+	ScriptedSceneView scriptedSceneView;
 	AERPhase aerPhase;
 	float stereoSeparationMm;
 	float worldScale;
@@ -70,6 +76,8 @@ struct Settings {
 	int snapAngle;
 	int smoothTurnPercent;
 	bool stickJumpCrouch;
+	bool autoHolster;
+	bool originalLeftHandGuns;
 	float equipmentTurnDegrees;
 	bool ikArms;
 	float ikShoulderHeightCm;
@@ -94,6 +102,10 @@ struct Settings {
 void Initialize();
 const Settings &GetSettings();
 Settings &MutableSettings();
+inline ScriptedSceneView ActiveScriptedSceneView()
+{
+	return ScriptedSceneComfortEnabled ? GetSettings().scriptedSceneView : ScriptedSceneView::Current;
+}
 void ToggleRenderMode();
 // ResolutionScale is the scale latched from disk during Initialize(). Menu
 // edits update Settings::resolutionScale for the next launch, but never change
@@ -110,6 +122,7 @@ bool SeatedModeChangePending();
 bool GamepadModeChangePending();
 bool LeftHandedActive();
 bool LeftHandedChangePending();
+bool OriginalLeftHandGunsActive();
 bool WorldCollisionActive();
 bool ImmersivePickupsActive();
 PickupMode ActiveWeaponAmmoMode();

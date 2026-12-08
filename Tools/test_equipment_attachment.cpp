@@ -395,6 +395,39 @@ int main(){
         ApplyRadioBackpackDefaults(radio);
         Check(Valid(radio)&&radio.targets[Filter]==Backpack&&radio.backpackMounts[Filter][10]==-1);
         const auto context=MakeContext();
+        const float formerStock[12]={0.496973991f, 0.284015775f, -0.819969416f, -0.206819087f,
+            -0.481086493f, 0.876590133f, 0.0120487213f, -0.304220796f,
+            0.72219944f, 0.388488233f, 0.572278738f, -.0819346756f};
+        const float savedFit[12]={0.876204133f, 0.419760376f, -0.236782253f, -0.18628113f,
+            -0.429922462f, 0.902814627f, 0.00957620144f, -0.340395808f,
+            0.217789724f, 0.0934081003f, 0.971514463f, 0.0130661093f};
+        Near(radio.mounts[Filter],savedFit);
+        float chest[12];
+        Check(EquipmentLayout::Pose(radio,Filter,context.body,Anchor(Filter),chest));
+        const auto chestCenter=EquipmentTransfer::Translation(chest);
+        for(bool left:{false,true}){
+            float expected[12];std::memcpy(expected,savedFit,sizeof(expected));
+            if(left)MirrorBodyMount(expected);
+            for(float depth:{formerStock[11],.10f}){
+                Layout oldFilter=radio;
+                auto& mount=oldFilter.mounts[Filter];
+                std::memcpy(mount,formerStock,sizeof(mount));
+                if(left)MirrorBodyMount(mount);
+                mount[11]=depth;
+                ApplyRadioBackpackDefaults(oldFilter,left);
+                Near(mount,expected);
+                Check(oldFilter.targets[Filter]==Backpack);
+            }
+            Layout customFilter=radio;
+            auto& mount=customFilter.mounts[Filter];
+            std::memcpy(mount,formerStock,sizeof(mount));
+            if(left)MirrorBodyMount(mount);
+            mount[3]+=.01f;
+            float customPose[12];std::memcpy(customPose,mount,sizeof(customPose));
+            ApplyRadioBackpackDefaults(customFilter,left);
+            Near(mount,customPose);
+        }
+        Check(EquipmentTransfer::Find(radio,Filter,context,chestCenter).target==Body);
         for(unsigned item:{Charger,Mask,Filter,Grenade,StickyGrenade,Incendiary}){
             Check(radio.targets[item]==Backpack);
             float body[12],pack[12];

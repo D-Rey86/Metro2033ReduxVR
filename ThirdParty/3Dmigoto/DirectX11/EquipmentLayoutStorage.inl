@@ -95,22 +95,16 @@ static EquipmentLayout::Layout DefaultEquipmentLayout(){
     if(VRMenu::LeftHandedActive()){
         // Reflect body mounts in the torso chart while keeping each prop's
         // own transform proper. Arm entries already follow the logical arms.
-        for(auto& mount:result.mounts){
-            NativeVisualReplay::ReflectLocalX(mount);
-            for(unsigned c=0;c<4;++c)mount[c]=-mount[c];
-        }
+        for(auto& mount:result.mounts)EquipmentLayout::MirrorBodyMount(mount);
         for(auto& arm:result.arms){
             NativeVisualReplay::ReflectLocalX(arm.local.m);
             for(unsigned c=0;c<4;++c)arm.local.m[c]=-arm.local.m[c];
         }
-        // The mirrored saved chest offsets put the filter behind the head
-        // and the lighter on the torso plane. Use the original front chest
-        // depth for both grabs, keeping the saved height and lateral spacing.
-        for(const unsigned id : {EquipmentLayout::Filter,EquipmentLayout::Lighter})
-            result.mounts[id][11]=EquipmentLayout::Anchor(id).z;
+        // Keep the lighter grab in front of the torso.
+        result.mounts[EquipmentLayout::Lighter][11]=EquipmentLayout::Anchor(EquipmentLayout::Lighter).z;
     }
 #if defined(METRO_SHARED_BODY_GRAB)
-    EquipmentLayout::ApplyRadioBackpackDefaults(result);
+    EquipmentLayout::ApplyRadioBackpackDefaults(result,VRMenu::LeftHandedActive());
 #endif
     return result;
 }
@@ -127,7 +121,7 @@ static EquipmentLayout::Layout LoadEquipmentLayout(){
         if(version<7)memcpy(candidate.mounts[EquipmentLayout::Revolver],result.mounts[EquipmentLayout::Revolver],48);
         result=candidate;if(!left&&version==1)LoadLegacyThrowableLayout(result);if(!left&&version<3)LoadLegacyArmKnife(result);
 #if defined(METRO_SHARED_BODY_GRAB)
-        EquipmentLayout::ApplyRadioBackpackDefaults(result);
+        EquipmentLayout::ApplyRadioBackpackDefaults(result,left);
 #endif
     }
     else InterlockedExchange(&sEquipmentCalibrationStatus,5);

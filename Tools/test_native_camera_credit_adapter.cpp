@@ -420,18 +420,18 @@ static void TestRailcarLeftHandPose()
 
 int main() {
     NativeCameraCredits::AuthoredHeading heading;
-    Check(heading.RelativeYaw(1.5f, 3, 2, true, true) == 0.0f);
-    Check(heading.RelativeYaw(1.0f, 4, 2, true, true) == -.5f);
+    Check(heading.RelativeAngle(1.5f, 3, 2, true, true) == 0.0f);
+    Check(heading.RelativeAngle(1.0f, 4, 2, true, true) == -.5f);
     // The generation may advance one draw before the new pose is ready.
-    Check(heading.RelativeYaw(1.0f, 5, 3, false, true) == 0.0f);
-    Check(heading.RelativeYaw(0.0f, 5, 3, true, true) == 0.0f);
-    Check(heading.RelativeYaw(.5f, 6, 3, true, true) == .5f);
-    Check(heading.RelativeYaw(1.5f, 7, 3, true, false) == 0.0f);
-    Check(heading.RelativeYaw(.5f, 8, 3, true, true) == 0.0f);
-    Check(heading.RelativeYaw(0.0f, 9, 3, true, true) == -.5f);
-    Check(heading.RelativeYaw(0.0f, 10, 3, true, true, false) == -.5f);
-    Check(heading.RelativeYaw(0.0f, 11, 4, true, true, false) == 0.0f);
-    Check(heading.RelativeYaw(1.0f, 12, 4, true, true) == 0.0f);
+    Check(heading.RelativeAngle(1.0f, 5, 3, false, true) == 0.0f);
+    Check(heading.RelativeAngle(0.0f, 5, 3, true, true) == 0.0f);
+    Check(heading.RelativeAngle(.5f, 6, 3, true, true) == .5f);
+    Check(heading.RelativeAngle(1.5f, 7, 3, true, false) == 0.0f);
+    Check(heading.RelativeAngle(.5f, 8, 3, true, true) == 0.0f);
+    Check(heading.RelativeAngle(0.0f, 9, 3, true, true) == -.5f);
+    Check(heading.RelativeAngle(0.0f, 10, 3, true, true, false) == -.5f);
+    Check(heading.RelativeAngle(0.0f, 11, 4, true, true, false) == 0.0f);
+    Check(heading.RelativeAngle(1.0f, 12, 4, true, true) == 0.0f);
     Check(!heading.KeepNativeBasis(13, true, false));
     Check(heading.KeepNativeBasis(14, true, true));
     Check(heading.KeepNativeBasis(15, true, false));

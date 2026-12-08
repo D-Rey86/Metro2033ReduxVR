@@ -221,6 +221,10 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	// decides for the next frame.
 	void UpdateCinemaFrame();
 	bool IsCinemaFrame();
+	bool ScriptedSceneComfortAllowed();
+bool PrologueOutdoorScreenTrackActive();
+	void NoteScriptedSceneScreenCamera(bool active);
+	bool ScriptedSceneScreenCameraActive();
 	// A 3D scene pass (scene-sized colour target with depth) was bound in
 	// `frame`. The loading-panel shader also draws the "press any button"
 	// prompt over the live 3D fly-through; only a frame WITHOUT a 3D scene
@@ -455,19 +459,18 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	// frame and is independent of scale and position.
 	void GetWeaponRotAdjust(float out[2]);
 
-	// Persistent offsets for the weapon currently being rendered. These are
-	// the values shown and edited by the VR menu; each complete weapon mesh set
-	// owns a separate profile in vr_weapon_calibrations.txt.
-	bool GetCurrentWeaponMenuAdjust(float position[3], float rotationDegrees[3]);
+	// Named weapon fit rows edit the shared aim correction. The older overlay
+	// can also use these controls for the dominant hand when the gun is stowed.
+	bool GetCurrentWeaponMenuAdjust(float position[3], float rotationDegrees[3], bool weaponFitOnly = false);
 	bool IsVRCalibrationPaused();
 	bool CanCalibrateWeaponPose();
 	bool LockCalibrationWeaponPose();
 	bool SaveMatchedWeaponPose();
 	void ClearCalibrationWeaponPose();
 	bool CalibrationWeaponPoseLocked();
-	bool AdjustCurrentWeaponMenuPosition(int axis, float deltaMetres);
-	bool AdjustCurrentWeaponMenuRotation(int axis, float deltaDegrees);
-	bool SaveCurrentWeaponMenuAdjust();
+	bool AdjustCurrentWeaponMenuPosition(int axis, float deltaMetres, bool weaponFitOnly = false);
+	bool AdjustCurrentWeaponMenuRotation(int axis, float deltaDegrees, bool weaponFitOnly = false);
+	bool SaveCurrentWeaponMenuAdjust(bool weaponFitOnly = false);
 	// The normal left-hand mesh uses one controller-relative forced pose across
 	// all weapons, so its menu editor writes the established global hand file.
 	bool GetCurrentLeftHandMenuAdjust(float position[3], float rotationDegrees[3]);
@@ -566,8 +569,13 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	bool GetWeaponRotationDelta(float out[9]);
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation,const float* bounds=nullptr);
-    bool GetControllerWeaponAffine(float out[12],float meshScale);
+    struct WeaponHandReflection {
+        bool active = false;
+        float palmX = 0.f;
+    };
+    bool GetControllerWeaponAffine(float out[12],float meshScale,WeaponHandReflection* weaponHand=nullptr);
 #if defined(METRO_WEAPON_HOLSTER)
+    bool UsesOriginalLeftHandWeaponOrientation();
     void ObserveNativeSupportHand(unsigned family, const float parent[12], const float* palette,
         float primaryPalm[12]);
     bool HasNativeSupportHand(unsigned family);

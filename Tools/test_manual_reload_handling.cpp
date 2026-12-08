@@ -1,4 +1,5 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/ManualReloadHandling.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/ManualReloadFaceGesture.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/ManualReloadShoulder.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/ManualReloadVisual.h"
 #include <cassert>
@@ -32,6 +33,74 @@ static void StartBolt(Handling& h,Context& c,Session& s,bool strip=false,float o
     Grab(h,c,s);assert(h.State()==Mode::Bolt&&s.State()==Phase::NeedsCycle);
 }
 int main(){
+    {
+        int gun = 0, replacement = 0;
+        FaceGesture face;
+        const auto sample = [&](bool down, unsigned now) { return face.Update(down, true, 1, 1, &gun, now); };
+        sample(false, 0);
+        assert(!sample(true, 10).nativeReload);
+        assert(sample(false, 409).dropMagazine == &gun);
+        assert(!sample(false, 410).dropMagazine);
+
+        sample(true, 500);
+        assert(!sample(true, 899).nativeReload);
+        assert(sample(true, 900).nativeReload == &gun);
+        assert(sample(true, 974).nativeReload == &gun);
+        assert(!sample(true, 975).nativeReload && !sample(true, 1200).nativeReload);
+        const auto afterHold = sample(false, 1201);
+        assert(!afterHold.dropMagazine && !afterHold.nativeReload);
+
+        sample(true, 1300);
+        const auto thresholdRelease = sample(false, 1700);
+        assert(!thresholdRelease.dropMagazine && thresholdRelease.nativeReload == &gun);
+        assert(sample(false, 1774).nativeReload == &gun);
+        assert(!sample(false, 1775).nativeReload);
+
+        sample(true, 1800);
+        face.Update(true, false, 1, 1, nullptr, 1830);
+        assert(!sample(true, 2300).nativeReload && !sample(false, 2301).dropMagazine);
+        for (const auto interruption : {0, 1, 2}) {
+            sample(true, 2400);
+            const auto interrupted = face.Update(false, true, interruption == 0 ? 2 : 1,
+                interruption == 1 ? 2 : 1, interruption == 2 ? &replacement : &gun, 2500);
+            assert(!interrupted.dropMagazine && !interrupted.nativeReload);
+            sample(false, 2510);
+        }
+        sample(true, 2600);
+        assert(sample(false, 2630).dropMagazine == &gun);
+    }
+    for (const bool bullpup : {false, true}) {
+        auto c = Initial();
+        c.sample.originalWeaponOrientation = true;
+        c.sample.bullpup = bullpup;
+        if (bullpup) {
+            const float* bounds = ManualReloadBullpup::ShellBounds();
+            for (unsigned axis = 0; axis < 3; ++axis)
+                c.sample.rawReference[axis * 4 + 3] = (bounds[axis] + bounds[axis + 3]) * .5f;
+        }
+        // Keep the support hand reflected while this receiver and magazine
+        // retain stock winding. Both AK families must still seat the unit.
+        ReflectLocalX(c.sample.rawReference);
+        std::memcpy(c.sample.visibleReference,c.sample.rawReference,48);
+        Session s;
+        Handling h;
+        s.Observe(c.owner,AmmoValue());
+        Grab(h,c,s);
+        assert(h.HandHeld() && ReversesWinding(h.Attachment()));
+        ++c.now;
+        const auto held = Evaluate(h,c);
+        assert(held.valid && ReversesWinding(held.reference) && !ReversesWinding(held.magazine));
+        AckNative(s,AmmoValue(0,1,46));
+        float moved[12];
+        std::memcpy(moved,c.sample.seat,48);
+        moved[7] -= .15f;
+        HandAtMagazine(c,h,moved);
+        ++c.now;
+        assert(h.Update(c,s) == Cue::None);
+        HandAtMagazine(c,h,c.sample.seat);
+        ++c.now;
+        assert(h.Update(c,s) == Cue::Seat);
+    }
     assert(AssistTurn(0.f,.4f)==.4f);
     assert(AssistTurn(0.f,.65f)>.65f);
     assert(AssistTurn(0.f,.75f)==1.f);

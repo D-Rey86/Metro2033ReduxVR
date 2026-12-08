@@ -11,6 +11,7 @@ static unsigned sNativeWeaponAffineSourceFrame=~0u;
 static unsigned long long sNativeWeaponAffineGeneration=0;
 static float sNativeWeaponAffine[12];
 static bool sNativeWeaponAffineValid=false;
+static bool sNativeWeaponAffineOriginal=false;
 
 static bool SharedWeaponAdjustmentAllowed() {
     return G->vrCachedViewValid&&!VRMenu::GetSettings().gamepadMode
@@ -113,7 +114,8 @@ void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long gene
     if(sNativeWeaponHandBoundsValid)memcpy(sNativeWeaponHandBounds,bounds,sizeof(sNativeWeaponHandBounds));
     ReleaseSRWLockExclusive(&sNativeWeaponPalmLock);
 }
-bool GetControllerWeaponAffine(float out[12],float meshScale) {
+bool GetControllerWeaponAffine(float out[12],float meshScale,WeaponHandReflection* weaponHand) {
+    if(weaponHand)*weaponHand={};
     if(!out||!std::isfinite(meshScale)||meshScale<=0||!NativeWeaponPalmAllowed())return false;
     float source[12],handBounds[6];bool handBoundsValid;unsigned sourceFrame;unsigned long long generation;
     AcquireSRWLockShared(&sNativeWeaponPalmLock);
@@ -124,12 +126,20 @@ bool GetControllerWeaponAffine(float out[12],float meshScale) {
     // preceding reference is usable for that phase only; absent draws expire.
     if(sourceFrame==~0u||sourceFrame>G->frame_no||G->frame_no-sourceFrame>1)return false;
     unsigned revision=0;const auto offset=SharedWeaponOffset(&revision);
+    const bool original =
+#if defined(METRO_WEAPON_HOLSTER)
+        UsesOriginalLeftHandWeaponOrientation();
+#else
+        false;
+#endif
     EnsureWeaponDeltasForFrame();
     AcquireSRWLockExclusive(&sNativeWeaponAffineLock);
     if(sNativeWeaponAffineFrame!=G->frame_no||sNativeWeaponAffineRevision!=revision
-        ||sNativeWeaponAffineSourceFrame!=sourceFrame||sNativeWeaponAffineGeneration!=generation){
+        ||sNativeWeaponAffineSourceFrame!=sourceFrame||sNativeWeaponAffineGeneration!=generation
+        ||sNativeWeaponAffineOriginal!=original){
         sNativeWeaponAffineFrame=G->frame_no;sNativeWeaponAffineRevision=revision;
         sNativeWeaponAffineSourceFrame=sourceFrame;sNativeWeaponAffineGeneration=generation;
+        sNativeWeaponAffineOriginal=original;
         sNativeWeaponAffineValid=false;
         float barrel[12],adjusted[12],support[9];
         const bool frozen=ReadLockedCalibrationWeapon(adjusted);
@@ -139,14 +149,16 @@ bool GetControllerWeaponAffine(float out[12],float meshScale) {
             if(ControllerWeaponMount::SupportRotationDelta(!frozen&&sTwoHandActive&&sCachedRotValid,
                 sCachedRot,sCachedOneHandRot,support))
                 sNativeWeaponAffineValid=ControllerWeaponMount::FromBarrelPose(adjusted,source,support,
-                    GetTrackingWorldScale(),1.f,sNativeWeaponAffine,VRMenu::LeftHandedActive());
-            if(sNativeWeaponAffineValid&&!frozen)ConstrainWorldWeaponAffine(sNativeWeaponAffine,source,generation,handBoundsValid?handBounds:nullptr);
+                    GetTrackingWorldScale(),1.f,sNativeWeaponAffine,VRMenu::LeftHandedActive()&&!original);
+            if(sNativeWeaponAffineValid&&!frozen)ConstrainWorldWeaponAffine(sNativeWeaponAffine,source,generation,
+                handBoundsValid?handBounds:nullptr,original);
         }
     }
     const bool valid=sNativeWeaponAffineValid;
     if(valid)memcpy(out,sNativeWeaponAffine,sizeof(sNativeWeaponAffine));
     ReleaseSRWLockExclusive(&sNativeWeaponAffineLock);
     if(!valid)return false;
+    if(weaponHand)*weaponHand={original,source[3]};
     // Scale around the anatomical palm, retaining its exact position.
     if(meshScale!=1.f)for(unsigned r=0;r<3;++r){
         const float anchor=out[r*4]*source[3]+out[r*4+1]*source[7]+out[r*4+2]*source[11]+out[r*4+3];

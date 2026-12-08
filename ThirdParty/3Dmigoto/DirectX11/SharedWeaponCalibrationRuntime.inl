@@ -3,13 +3,28 @@ static SRWLOCK sSharedWeaponCalibrationSaveLock=SRWLOCK_INIT;
 static SharedWeaponCalibration::State sSharedWeaponCalibration;
 static volatile LONG sSharedWeaponCalibrationLoaded=0;
 static unsigned sSharedWeaponCalibrationRevision=0;
-static const char* const kSharedWeaponCalibrationFile="vr_weapon_aim_v1.txt";
+static const std::wstring& SharedWeaponCalibrationPath() {
+    static const std::wstring path = [] {
+        std::wstring exe(32768, L'\0');
+        const auto length = GetModuleFileNameW(nullptr, &exe[0], static_cast<DWORD>(exe.size()));
+        if (!length || length >= exe.size()) return std::wstring{};
+        const auto separator = exe.find_last_of(L"\\/", length - 1);
+        if (separator == std::wstring::npos) return std::wstring{};
+        exe.resize(separator + 1);
+        return exe + L"vr_weapon_aim_v1.txt";
+    }();
+    return path;
+}
 static void LoadSharedWeaponCalibration() {
     if(InterlockedCompareExchange(&sSharedWeaponCalibrationLoaded,0,0))return;
     AcquireSRWLockExclusive(&sSharedWeaponCalibrationLock);
     if(!sSharedWeaponCalibrationLoaded){
         FILE* file=nullptr;
-        if(!fopen_s(&file,kSharedWeaponCalibrationFile,"r")&&file){sSharedWeaponCalibration.Load(file);fclose(file);}
+        const auto& path = SharedWeaponCalibrationPath();
+        // Read older saves from the launch directory if the game has no local override yet.
+        if (!path.empty() && _wfopen_s(&file, path.c_str(), L"r") == ENOENT)
+            _wfopen_s(&file, L"vr_weapon_aim_v1.txt", L"r");
+        if (file) { sSharedWeaponCalibration.Load(file); fclose(file); }
         InterlockedExchange(&sSharedWeaponCalibrationLoaded,1);
     }
     ReleaseSRWLockExclusive(&sSharedWeaponCalibrationLock);
@@ -34,14 +49,18 @@ static bool AdjustSharedWeaponCalibration(bool angular,int axis,float delta) {
     ReleaseSRWLockExclusive(&sSharedWeaponCalibrationLock);return result;
 }
 static bool SaveSharedWeaponCalibration() {
+    const auto& path = SharedWeaponCalibrationPath();
+    if (path.empty()) return false;
+    const auto temporary = path + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
     LoadSharedWeaponCalibration();AcquireSRWLockExclusive(&sSharedWeaponCalibrationSaveLock);
     AcquireSRWLockShared(&sSharedWeaponCalibrationLock);auto next=sSharedWeaponCalibration;
     ReleaseSRWLockShared(&sSharedWeaponCalibrationLock);
-    FILE* file=nullptr;bool result=!fopen_s(&file,"vr_weapon_aim_v1.txt.tmp","w")&&file;
+    FILE* file=nullptr;bool result=!_wfopen_s(&file, temporary.c_str(), L"w")&&file;
     if(result){
         result=next.Save(file);if(fclose(file)!=0)result=false;
-        if(result)result=MoveFileExA("vr_weapon_aim_v1.txt.tmp",kSharedWeaponCalibrationFile,
+        if(result)result=MoveFileExW(temporary.c_str(), path.c_str(),
             MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
+        if (!result) DeleteFileW(temporary.c_str());
     }
     if(result){AcquireSRWLockExclusive(&sSharedWeaponCalibrationLock);
         sSharedWeaponCalibration.committed=next.committed;ReleaseSRWLockExclusive(&sSharedWeaponCalibrationLock);}

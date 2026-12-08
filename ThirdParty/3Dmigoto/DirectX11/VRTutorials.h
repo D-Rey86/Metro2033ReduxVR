@@ -26,7 +26,8 @@ struct Card {
     const char* third = nullptr;
 };
 
-inline Card Describe(Tip tip, bool leftDominant, bool immersiveWeaponAmmo = true, bool leftStick = false)
+inline Card Describe(Tip tip, bool leftDominant, bool immersiveWeaponAmmo = true, bool leftStick = false,
+                     bool autoHolster = false)
 {
     switch (tip) {
     case Tip::Backpack:
@@ -47,7 +48,12 @@ inline Card Describe(Tip tip, bool leftDominant, bool immersiveWeaponAmmo = true
         return {"Hide a body", "Hold Grip on a body to drag or lift it.",
                 "Move it out of sight to help avoid detection."};
     case Tip::Holsters:
-        return {"Draw and holster", "Tap Grip with your gun hand over either shoulder.",
+        if (autoHolster)
+            return {"Draw and holster", "Hold Grip at a shoulder holster to draw.",
+                    leftDominant ? "Use your left hip for a holstered revolver." :
+                                   "Use your right hip for a holstered revolver.",
+                    "Release your weapon-hand Grip to holster."};
+        return {"Draw and holster", "Tap Grip at the gun's holster or an empty shoulder to stow.",
                 leftDominant ? "Reach to your left hip for a holstered revolver." :
                                "Reach to your right hip for a holstered revolver."};
     case Tip::LoosePickup:
@@ -90,8 +96,9 @@ inline Card Describe(Tip tip, bool leftDominant, bool immersiveWeaponAmmo = true
         return {"Flashlight", leftDominant ? "Tap Right Trigger with an empty hand beside your head." :
                                              "Tap Left Trigger with an empty hand beside your head.", nullptr};
     case Tip::Filter:
-        return {"Replace a gas mask filter", "Hold Grip on a spare filter on your backpack.",
-                "Bring it to your worn mask and twist. Check the time on your watch."};
+        return {"Replace a gas mask filter", "Hold Grip on a spare filter on your pack or chest.",
+                "Bring it to your worn mask and twist. Check the time on your watch.",
+                "With the pack out, release a spare at the chest or pack cue to move it."};
     case Tip::Charger:
         return {"Charge your gear", "Grip the charger on your backpack with your dominant hand.",
                 "Squeeze that hand's Trigger to pump. Release your grips to stow."};

@@ -1,9 +1,19 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/WeaponHolster.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/HolsteredWeaponAssets.h"
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
 using namespace WeaponHolster;
 int main(){
+    using HolsteredWeaponAssets::AllowsOriginalLeftHandOrientation;
+    using HolsteredWeaponAssets::Model;
+    static_assert(AllowsOriginalLeftHandOrientation(Model::Kalash));
+    static_assert(AllowsOriginalLeftHandOrientation(Model::Kalash2012));
+    static_assert(AllowsOriginalLeftHandOrientation(Model::Revolver));
+    unsigned originalModels = 0;
+    for (unsigned model = 0; model < static_cast<unsigned>(Model::Count); ++model)
+        if (AllowsOriginalLeftHandOrientation(static_cast<Model>(model))) ++originalModels;
+    assert(originalModels == 3 && !AllowsOriginalLeftHandOrientation(Model::Count));
     {
         const auto twoLongGuns=PlaceWeapons({0b011,0});
         assert(twoLongGuns[Mount::Shoulder]==0&&twoLongGuns[Mount::CrossBodyShoulder]==1);
@@ -76,6 +86,25 @@ int main(){
     assert(!AtShoulderReach(Mount::CrossBodyShoulder,{-.10f,-.07f,.15f}));
     assert(!AtShoulderReach(Mount::CrossBodyShoulder,{-.40f,-.03f,.13f})); // Outside strap.
     assert(AtShoulderReach(Mount::CrossBodyShoulder,{-.18f,-.06f,-.12f}));
+    const auto hipOnly=PlaceWeapons({1u,1u});
+    assert(hipOnly[Mount::Hip]==0 && AtShoulderForStow(hipOnly,0,near));
+    assert(AtShoulderForStow(hipOnly,0,BodyGrip(Mount::CrossBodyShoulder)));
+    assert(!AtShoulderForStow(hipOnly,0,{.34f,-.065f,.15f})); // Backpack strap.
+    const auto twoLongGuns=PlaceWeapons({3u,0u});
+    assert(AtShoulderForStow(twoLongGuns,0,near));
+    const EquipmentBody::Point outside{.43f,-.16f,-.08f}, farBack{.22f,-.16f,-.41f};
+    const EquipmentBody::Point cross{-.43f,-.16f,-.08f}, front{.42f,-.10f,.04f};
+    assert(!AtShoulderReach(Mount::Shoulder,outside)&&AtShoulderForStow(twoLongGuns,0,outside));
+    assert(!AtShoulderReach(Mount::Shoulder,farBack)&&AtShoulderForStow(twoLongGuns,0,farBack));
+    assert(!AtShoulderReach(Mount::CrossBodyShoulder,cross)&&AtShoulderForStow(twoLongGuns,1,cross));
+    assert(!AtShoulderForStow(twoLongGuns,1,outside)&&!AtShoulderForStow(twoLongGuns,0,cross));
+    assert(AtShoulderForStow(PlaceWeapons({1u,0u}),0,cross));
+    assert(!AtShoulderForStow(twoLongGuns,NoWeapon,outside));
+    assert(!AtShoulderForStow(twoLongGuns,0,front));
+    assert(!AtShoulderForStow(twoLongGuns,0,{.4f,-.63f,-.055f}));
+    assert(!AtShoulderForStow(twoLongGuns,0,{.06f,-.08f,-.08f}));
+    assert(!AtShoulderForStow(twoLongGuns,0,{.22f,-.16f,-.46f}));
+    assert(!AtShoulderForStow(twoLongGuns,0,{.49f,-.16f,-.08f}));
     assert(DroppedWeaponMount({.28f,-.02f,-.26f})==Mount::Shoulder);
     assert(DroppedWeaponMount({-.28f,-.02f,-.26f})==Mount::CrossBodyShoulder);
     assert(DroppedWeaponMount({-.10f,-.02f,-.26f})==Mount::Count);
@@ -130,6 +159,29 @@ int main(){
     assert(GripButton(true,false,false));
     assert(GripButton(false,true,true));
     assert(!GripButton(false,true,false)&&!GripButton(false,false,true));
+    {
+        int gun = 0, otherGun = 0;
+        GripRelease grip;
+        assert(!grip.Update(&gun, 2, 1, 1, false) && !grip.Holding());
+        assert(!grip.Update(&gun, 2, 1, 1, true) && grip.Holding());
+        assert(!grip.Update(&gun, 2, 1, 1, true));
+        assert(grip.Update(&gun, 2, 1, 1, false) && !grip.Holding());
+        assert(!grip.Update(&gun, 2, 1, 1, false));
+
+        assert(!grip.Update(&gun, 2, 1, 1, true));
+        assert(!grip.Update(nullptr, 2, 1, 1, false)); // Lost tracking or other ownership.
+        assert(!grip.Update(&gun, 2, 1, 1, false));
+        assert(!grip.Update(&gun, 2, 1, 1, true));
+        assert(!grip.Update(&gun, 3, 1, 1, false)); // Different controller.
+        assert(!grip.Update(&gun, 2, 1, 1, true));
+        assert(!grip.Update(&gun, 2, 2, 1, false)); // Different body epoch.
+        assert(!grip.Update(&gun, 2, 1, 1, true));
+        assert(!grip.Update(&gun, 2, 1, 2, false)); // Recenter.
+        assert(!grip.Update(&gun, 2, 1, 1, true));
+        assert(!grip.Update(&otherGun, 2, 1, 1, false)); // Native replacement.
+        assert(!grip.Update(&otherGun, 2, 1, 1, true));
+        assert(grip.Update(&otherGun, 2, 1, 1, false));
+    }
     // Cue follows a neutral, armed reach; held entry and unavailable contexts
     // cannot advertise a press that the actual gesture would refuse.
     Press cuePress;EntryFeedback feedback;

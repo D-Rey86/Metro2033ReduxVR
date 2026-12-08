@@ -49,7 +49,7 @@ struct AuthoredHeading {
         return nativeBasis;
     }
 
-    float RelativeYaw(float headYaw, unsigned frame, unsigned recenter,
+    float RelativeAngle(float headAngle, unsigned frame, unsigned recenter,
         bool referenceReady, bool sceneVisible, bool directionReady = true)
     {
         if (!referenceReady || !sceneVisible) {
@@ -63,11 +63,11 @@ struct AuthoredHeading {
             return newOrigin ? 0.0f : relative;
         }
         if (newOrigin) {
-            origin = headYaw;
+            origin = headAngle;
             trackingOrigin = recenter;
         }
         lastFrame = frame;
-        relative = headYaw - origin;
+        relative = headAngle - origin;
         return relative;
     }
 };

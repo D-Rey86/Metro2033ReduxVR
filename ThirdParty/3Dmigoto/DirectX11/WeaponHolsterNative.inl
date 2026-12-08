@@ -9,6 +9,7 @@ static volatile LONG sWeaponFreePrimaryEmpty=0;
 static volatile LONG sWeaponHolsterSavedKind=0xffff;
 static volatile LONG sWeaponHolsterBodyMounts=0;
 constexpr LONG kToggleSavedWeapon=1, kFirstWeaponSelection=2, kSwapBackpackWeapon=kFirstWeaponSelection+3;
+constexpr LONG kAutoStowWeapon = kSwapBackpackWeapon + 1;
 static std::atomic<unsigned> sHolsteredWeaponVisualReady{0};
 struct StoredWeaponLoadout {
     unsigned frame=~0u;
@@ -17,10 +18,12 @@ struct StoredWeaponLoadout {
     HolsteredWeaponAssets::Model visuals[3]={};
 };
 static StoredWeaponLoadout sStoredWeaponLoadout;
+static std::atomic<unsigned> sOriginalLeftHandWeaponFrame{~0u};
 static void* sWeaponMountEquipment=nullptr;
 static WeaponHolster::Inventory sWeaponMountInventory;
 static WeaponHolster::Layout sWeaponMountLayout;
 static WeaponHolster::BackpackSwap sQueuedBackpackSwap, sBackpackSwapInFlight;
+static const void* sQueuedReleasedWeapon = nullptr;
 struct HolsterVisualIdentity {
     const BYTE *weapon=nullptr,*table=nullptr,*name=nullptr;
     HolsteredWeaponAssets::Model model=HolsteredWeaponAssets::Model::Count;
@@ -30,6 +33,8 @@ static HolsterVisualIdentity sHolsterVisualIdentities[3];
 // Never observe or cancel a half-written request. Neither path waits on a lock.
 static volatile LONG sWeaponHolsterBusy=0;
 static WeaponHolster::Press sWeaponShoulderPress;
+static WeaponHolster::GripRelease sAutoHolsterGrip;
+static std::atomic<bool> sAutoHolsterGripHeld{false};
 static WeaponHolster::EntryFeedback sWeaponShoulderFeedback;
 static BYTE* sWeaponHolsterNativeBase=NULL;
 typedef void*(*tWeaponPrimaryFallback)(void*,void*,int,int);
@@ -37,6 +42,19 @@ static tWeaponPrimaryFallback sWeaponPrimaryFallback=NULL;
 typedef void(*tWeaponEquipmentCommit)(void*,int,BYTE,int,int,int,int,int);
 static tWeaponEquipmentCommit sWeaponEquipmentCommit=NULL;
 static bool WeaponHolsterSuppressFire(){return InterlockedCompareExchange(&sWeaponHolsterOwned,0,0)!=0;}
+bool UsesOriginalLeftHandWeaponOrientation(){
+    if (!VRMenu::OriginalLeftHandGunsActive()) return false;
+    const unsigned frame = sOriginalLeftHandWeaponFrame.load(std::memory_order_relaxed);
+    return frame != ~0u && G->frame_no - frame <= 1;
+}
+static bool AutoHolsterGripHeld(){
+    return VRMenu::GetSettings().autoHolster && sAutoHolsterGripHeld.load(std::memory_order_relaxed);
+}
+
+static void ResetAutoHolsterGrip(){
+    sAutoHolsterGrip = {};
+    sAutoHolsterGripHeld.store(false, std::memory_order_relaxed);
+}
 
 static void ResetWeaponHolster(){
     InterlockedExchange(&sWeaponHolsterOwned,0);
@@ -47,8 +65,11 @@ static void ResetWeaponHolster(){
     InterlockedExchange(&sWeaponHolsterSavedKind,0xffff);
     InterlockedExchange(&sWeaponHolsterBodyMounts,0);
     sStoredWeaponLoadout={};
+    sOriginalLeftHandWeaponFrame.store(~0u, std::memory_order_relaxed);
     sQueuedBackpackSwap={};
     sBackpackSwapInFlight={};
+    sQueuedReleasedWeapon = nullptr;
+    ResetAutoHolsterGrip();
     for(auto& identity:sHolsterVisualIdentities)identity={};
 }
 struct WeaponNativeSnapshot {
@@ -114,9 +135,11 @@ static bool NativePrimarySlotsVacant(const WeaponNativeSnapshot& native){
 }
 static BYTE* ReadPrimaryWeapon(const WeaponNativeSnapshot& native,unsigned kind){
     if(!WeaponHolster::PrimaryWeapon(kind))return nullptr;
-    const unsigned pool=kPrimaryWeaponPools[kind];
-    auto* const payload=*reinterpret_cast<BYTE* const*>(static_cast<BYTE*>(native.equipment)+0x38+8*pool);
-    return payload&&payload[0xaa]==pool?payload-0x430:nullptr;
+    __try {
+        const unsigned pool=kPrimaryWeaponPools[kind];
+        auto* const payload=*reinterpret_cast<BYTE* const*>(static_cast<BYTE*>(native.equipment)+0x38+8*pool);
+        return payload&&payload[0xaa]==pool?payload-0x430:nullptr;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return nullptr;}
 }
 
 using NativeAttachmentEnabled=bool (*)(const BYTE*,int);
@@ -382,6 +405,8 @@ static void DispatchWeaponHolsterLocked(){
     const LONG request=InterlockedExchange(&sWeaponHolsterPending,0);
     const auto swap=sQueuedBackpackSwap;
     sQueuedBackpackSwap={};
+    const auto* releasedWeapon = sQueuedReleasedWeapon;
+    sQueuedReleasedWeapon = nullptr;
     if(!request||!sWeaponEquipmentCommit)return;
     if(VRMenu::IsOpen()||IsPauseMenuExpected()||IsNativeMainMenuActive()||IsJournalPresented())return;
     void* player=NULL;WeaponNativeSnapshot native={};
@@ -390,9 +415,13 @@ static void DispatchWeaponHolsterLocked(){
     const bool owned=WeaponHolsterSuppressFire();
     const unsigned savedKind=(unsigned)InterlockedCompareExchange(&sWeaponHolsterSavedKind,0,0);
     const bool backpackSwap=request==kSwapBackpackWeapon;
+    const bool autoStow = request == kAutoStowWeapon;
+    if (autoStow && (!releasedWeapon || owned || !VRMenu::GetSettings().autoHolster
+        || !IsGameplayModeActive() || IsInventoryMenuHeld() || ScriptedHandPerformanceActive()
+        || ReadPrimaryWeapon(native, native.kind) != releasedWeapon)) return;
+    const bool select = request >= kFirstWeaponSelection && !autoStow;
     const unsigned target=backpackSwap?swap.packed:
-        request>=kFirstWeaponSelection?unsigned(request-kFirstWeaponSelection):savedKind;
-    const bool select=request>=kFirstWeaponSelection;
+        select?unsigned(request-kFirstWeaponSelection):savedKind;
     const bool draw=select||owned;
     if(select){
         const auto inventory=ReadHolsterInventory(native);
@@ -430,11 +459,14 @@ static void DispatchWeaponHolster(){
     __try {DispatchWeaponHolsterLocked();}
     __finally {InterlockedExchange(&sWeaponHolsterBusy,0);}
 }
-static bool UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
+static bool UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked,bool physicalGrip,
+    bool autoBlocked,bool autoReleaseBlocked){
     InstallWeaponHolsterNative();
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     if(MountedTurretKeepsHolster()){
         InterlockedExchange(&sWeaponHolsterTick,LONG(GetTickCount()));
+        sOriginalLeftHandWeaponFrame.store(~0u, std::memory_order_relaxed);
+        ResetAutoHolsterGrip();
         sWeaponShoulderPress.Update(false,true,~0u,0,grip,{},{});
         sWeaponShoulderFeedback.Update(false,0);return false;
     }
@@ -487,6 +519,13 @@ static bool UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
     }
     loadout.layout=assignment;
     sStoredWeaponLoadout=loadout;
+    if (VRMenu::OriginalLeftHandGunsActive()) {
+        // Use the completed weapon identity, including the variant split for
+        // AKSU and RPK, from the same inventory sample as the holster meshes.
+        const bool supported = native.state == 1 && WeaponHolster::PrimaryWeapon(native.kind)
+            && HolsteredWeaponAssets::AllowsOriginalLeftHandOrientation(loadout.visuals[native.kind]);
+        sOriginalLeftHandWeaponFrame.store(supported ? G->frame_no : ~0u, std::memory_order_relaxed);
+    }
     if (!unavailable && poseValid && WeaponHolster::PrimaryWeapon(loadout.drawn))
         QueueTutorial(VRTutorials::Tip::Holsters);
     const auto& layout=loadout.layout;
@@ -523,10 +562,20 @@ static bool UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
         }
     }
 #endif
+    const bool canStow = WeaponHolster::ToggleAllowed(false,0,native.kind,native.state,
+        native.pendingKind,native.pendingState);
+    // Apply the wider stow reach after direct weapon selection. A stow can
+    // use the current weapon's shoulder or a spare shoulder.
+    if(poseValid && !WeaponHolster::PrimaryWeapon(target) && canStow
+        && WeaponHolster::AtShoulderForStow(layout,native.kind,p)){
+        target=native.kind;
+        targetOnBody=true;
+        insideRelease=true;
+    }
     const bool inside=WeaponHolster::PrimaryWeapon(target);
     const bool canChoose=!sBackpackSwapInFlight&&
         (WeaponHolster::FreeHandPrimary(native.kind,native.state,native.pendingKind,native.pendingState,native.quiet)
-        ||WeaponHolster::ToggleAllowed(false,0,native.kind,native.state,native.pendingKind,native.pendingState));
+        ||canStow);
     bool throwable=false;
 #if defined(METRO_PHYSICAL_THROWABLES)
     if(grip&&targetOnBody&&sWeaponShoulderPress.Ready(inside,true)&&poseValid&&!unavailable
@@ -540,6 +589,21 @@ static bool UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
             target==native.kind?kToggleSavedWeapon:kFirstWeaponSelection+LONG(target);
         if(!InterlockedCompareExchange(&sWeaponHolsterPending,request,0))sQueuedBackpackSwap=swap;
     }
+    if (VRMenu::GetSettings().autoHolster) {
+        const bool trackGrip = poseValid && !autoBlocked && !pressed && !sBackpackSwapInFlight
+            && !IsPauseMenuExpected() && !IsJournalPresented() && !IsInventoryMenuHeld()
+            && native.state == 1;
+        const auto* weapon = trackGrip ? ReadPrimaryWeapon(native, native.kind) : nullptr;
+        const bool released = sAutoHolsterGrip.Update(weapon, sHealingInputRightIndex,
+            pose.body.epoch, pose.recenter, physicalGrip);
+        sAutoHolsterGripHeld.store(sAutoHolsterGrip.Holding(), std::memory_order_relaxed);
+        if (released && !autoReleaseBlocked && native.quiet && sWeaponEquipmentCommit
+            && WeaponHolster::ToggleAllowed(false, 0, native.kind, native.state, native.pendingKind, native.pendingState)
+            && !InterlockedCompareExchange(&sWeaponHolsterPending, kAutoStowWeapon, 0))
+            sQueuedReleasedWeapon = weapon;
+    } else if (sAutoHolsterGrip.Holding()) {
+        ResetAutoHolsterGrip();
+    }
     const bool feedbackReady=sVRSystem&&poseValid&&!unavailable
         &&sHealingInputRightIndex<vr::k_unMaxTrackedDeviceCount
         &&sWeaponShoulderPress.Ready(inside,targetOnBody||targetOnPack)&&canChoose&&!throwable
@@ -548,9 +612,10 @@ static bool UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked){
         sVRSystem->TriggerHapticPulse(sHealingInputRightIndex,0,1800);
     return pressed;
 }
-static bool UpdateWeaponShoulder(bool haveRight,bool grip,bool blocked){
+static bool UpdateWeaponShoulder(bool haveRight,bool grip,bool blocked,bool physicalGrip=false,
+    bool autoBlocked=true,bool autoReleaseBlocked=true){
     if(InterlockedCompareExchange(&sWeaponHolsterBusy,1,0))return false;
-    __try {return UpdateWeaponShoulderLocked(haveRight,grip,blocked);}
+    __try {return UpdateWeaponShoulderLocked(haveRight,grip,blocked,physicalGrip,autoBlocked,autoReleaseBlocked);}
     __finally {InterlockedExchange(&sWeaponHolsterBusy,0);}
 }
 #if defined(METRO_SHARED_BODY_GRAB)

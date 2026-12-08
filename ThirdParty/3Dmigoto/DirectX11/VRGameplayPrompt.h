@@ -79,7 +79,7 @@ inline const wchar_t* Label(const wchar_t* text, std::size_t size, const Control
     if (is("xpad_y")) return Face(controls.support, supportLeft, true);
     if (is("wpn_fire") || is("xpad_right_trigger")) return weaponLeft ? L"[L Trigger]" : L"[R Trigger]";
     if (is("popup_devices") || is("xpad_left_trigger")) return supportLeft ? L"[L Trigger]" : L"[R Trigger]";
-    if (is("sprint")) return supportLeft ? L"[L Stick Click]" : L"[R Stick Click]";
+    if (is("sprint")) return moveLeft ? L"[L Stick Click]" : L"[R Stick Click]";
     if (is("map")) return supportLeft ? L"[L Trigger + L Stick Click]" : L"[R Trigger + R Stick Click]";
     if (is("xpad_right_thumb")) return moveLeft ? L"[Head / R Stick]" : L"[Head / L Stick]";
     if (is("xpad_left_thumb")) {

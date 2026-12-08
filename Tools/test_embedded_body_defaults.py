@@ -34,6 +34,12 @@ saved = (FIXTURES / "approved_vr_equipment_layout_2026-12-05.txt").read_text().s
 assert saved[0] == "METRO_BODY_LAYOUT 7" and len(saved) == 13
 rows = [floats(line) for line in saved[1:]]
 assert all(len(row) == 39 and row[0] == i for i, row in enumerate(rows))
+# The 2026-12-07 saved layout superseded only the chest filter mount.
+rows[2][1:13] = [
+    0.876204133, 0.419760376, -0.236782253, -0.18628113,
+    -0.429922462, 0.902814627, 0.00957620144, -0.340395808,
+    0.217789724, 0.0934081003, 0.971514463, 0.0130661093,
+]
 exact(floats(table), [v for row in rows for v in row[1:13]])
 # The independent C++ layout test also checks target/segment/local arm matrices.
 pose = (SOURCE / "VRPose.cpp").read_text(encoding="utf-8")

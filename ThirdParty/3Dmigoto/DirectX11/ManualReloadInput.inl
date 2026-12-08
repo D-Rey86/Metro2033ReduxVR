@@ -8,7 +8,7 @@ static void RevokeManualReloadInput(){
     ManualReloadRenderRuntime::handling.Reset();ReleaseSRWLockExclusive(&ManualReloadRenderRuntime::lock);
 }
 static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
-    bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp,bool& shoulderContact){
+    bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp,bool& shoulderContact,const void* faceDrop){
     static bool selectUntilRelease=false;
     if(!ammoSelect)selectUntilRelease=false;
     ammoSelectConsumed=selectUntilRelease;
@@ -38,7 +38,10 @@ static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bo
     sampleOwner=ManualReloadRenderRuntime::handlingSampleOwner;
     visualOwner=ManualReloadRenderRuntime::profile.owner;
     ReleaseSRWLockShared(&ManualReloadRenderRuntime::lock);
-    ManualReloadHandling::Context context;context.owner=native.owner;context.now=GetTickCount64();context.grip=grip;context.trigger=trigger;context.sample=sample;context.releaseButton=releaseButton;
+    // The face tap only ejects detachable magazines. Keep the thumbstick
+    // click for the cylinder and breech operations handled above.
+    ManualReloadHandling::Context context;context.owner=native.owner;context.now=GetTickCount64();context.grip=grip;context.trigger=trigger;context.sample=sample;
+    context.releaseButton=releaseButton||(faceDrop&&reinterpret_cast<std::uintptr_t>(faceDrop)==native.owner.weapon);
     AcquireSRWLockShared(&lock);if(shared.carriedOwner==handler.Identity())context.retainedUnit=shared.carriedUnit;ReleaseSRWLockShared(&lock);
     context.carryEnabled=handler.Identity().lifetime==CurrentManualReloadEngineLifetime()&&!IsNativeMainMenuCached();
     context.carrySuspended=(!liveHeldPose&&G->frame_no-sampled>1)||!body||!equipment.leftValid||VRMenu::IsOpen()||IsPauseMenuExpected()||IsInventoryMenuHeld()||IsJournalPresented();
@@ -111,9 +114,9 @@ static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bo
 }
 
 static bool UpdateManualReloadInput(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
-    bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp,bool& shoulderContact){
+    bool ammoSelect,bool& ammoSelectConsumed,DupletGraspContact& dupletGrasp,bool& shoulderContact,const void* faceDrop){
     const bool consumed=UpdateManualReloadInteraction(grip,trigger,blocked,releaseButton,releaseBlocked,
-        ammoSelect,ammoSelectConsumed,dupletGrasp,shoulderContact);
+        ammoSelect,ammoSelectConsumed,dupletGrasp,shoulderContact,faceDrop);
     ManualReloadHelpRuntime::Update();
     return consumed;
 }
