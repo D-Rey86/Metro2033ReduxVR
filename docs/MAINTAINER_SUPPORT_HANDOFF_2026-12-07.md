@@ -16,7 +16,7 @@ Started on December 7, 2026, after the publication of **0.1.0 Beta 2**. This han
 
 ## Current local work
 
-Updated December 7, 2026. The working tree is on `codex/beta-2-fixes` with local changes based on the published Beta 2 commit `b0818d9`. The public release still uses the shipped hashes below. Verify the working tree and exact local hashes before building or restoring anything.
+Updated December 7, 2026. The `codex/beta-2-fixes` branch was merged into `main` for [Beta 3](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.3). The release tag and matching source bundle point to `6097e72e23de206ac63b3d495d3722d7042540f8`. The player ZIP has SHA-256 `d8e3243295cfc2cd479115f9cec90e8e909114ef83192ed5a6e6c66adc2ea99d`. The public asset returned HTTP 200 and matched the verified size and digest. Find the staged payload, ZIP, installer and manual-install checks, and `github-publication.json` in `Builds/beta-20261207-v0.1.0-beta.3`. Verify the working tree and exact local hashes before building or restoring anything.
 
 | Work | Diagnosis, evidence, and next action |
 | --- | --- |
@@ -73,7 +73,7 @@ The [historical notes index](history/README.md) links the original private-devel
 
 For the original world objects popping in and out, read the [August 9 finding](history/11-milestone2-stereo-plan.md#pop-in--flicker-root-cause-and-fix-2026-08-09) and the [eliminated hypotheses](DEVELOPMENT_LOG.md#41-pop-in--flicker--eliminated-hypotheses). Metro's CPU screen-space visibility test was rejecting objects visible in the headset. The original fix bypassed that particular test. The [September 12 launch-time option](DEVELOPMENT_LOG.md#expanded-visibility-launch-time-toggle-candidate--2026-09-12) records how the broader visibility work became configurable. The [September 21 PR2 comparison](HANDOFF_PR2_PERFORMANCE_2026-09-21.md#what-the-ab-proves) confirmed that enabling the CPU bypass by itself removed the returning pop-in, with the object and cluster frustum bypasses off for that comparison.
 
-## Release identity and support boundaries
+## Beta 2 release reference and support boundaries
 
 The project is Dustin's open-source, unofficial Windows x64 VR mod for **Metro 2033 Redux Legacy 1.0.0.3**. The active targets are the **Steam** and **GOG** Legacy builds. Steam AppID is `286690`. The selected branch in both stores is `metro_2033_redux_legacy`. Epic, Next-Gen, and arbitrary executable revisions are outside the Beta 2 support matrix. Next-Gen research is parked and has its own preserved branch, assets and profiles.
 
