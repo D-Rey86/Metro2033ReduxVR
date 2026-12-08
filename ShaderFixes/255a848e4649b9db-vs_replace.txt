@@ -1,0 +1,143 @@
+// Collimated (parallax-free) reflex/holographic reticle - PROTOTYPE.
+//
+// Original: VS 255A848E4649B9DB, a rigid-instanced transparent surface. Metro
+// draws reflex reticles as a flat textured disc on the sight glass (Helsing:
+// 24 indices, 9 vertices, local plane Z = -0.08203125, centre at local XY 0,0).
+// Viewed from a VR eye that is not exactly where the flat game's ADS camera
+// sat, that reads as a sticker on the glass.
+//
+// A real collimator shows each reticle point along a fixed direction relative
+// to the gun. That is equivalent to viewing the original decal from a fixed
+// design eye point A (on the sight axis, `relief` behind the plane), whatever
+// the real eye E is. For points on the plane the mapping is affine:
+//     V' = E + (V - A) * (hE / hA)
+// where hE, hA are the distances of E and A from the plane. V' stays on the
+// same plane (depth, soft-fade and occlusion are unchanged), so moving the
+// vertices is exact; no pixel-shader change is needed. Clip distances keep
+// the moved reticle inside the original window, so the dot vanishes past the
+// glass edge exactly like a real sight.
+//
+// E is recovered per eye from the folded projection the mod already binds
+// (rows x, y, w of m_P vanish at the eye), so True Stereo and AER both get
+// correct per-eye results with no CPU work.
+//
+// Gating: d3dx.ini [ShaderOverride] for this hash writes x7 = index_count
+// before the draw and 0 after. Only qualified counts within 1.5 m of the eye
+// are collimated; every other draw using this VS keeps the original path.
+// y7 = eye relief in metres (0 -> 0.10), z7 = window radius (0 -> 0.0165).
+
+cbuffer cb_main_matrices1 : register(b1)
+{
+  row_major float3x4 m_V : packoffset(c0);
+  row_major float3x4 m_iV : packoffset(c3);
+  row_major float4x4 m_P : packoffset(c6);
+  row_major float4x4 m_iP : packoffset(c10);
+  row_major float4x4 m_VP : packoffset(c14);
+  row_major float4x4 m_iVP : packoffset(c18);
+}
+
+cbuffer cb_surface : register(b5)
+{
+  float4 fade_params : packoffset(c0);
+  float4 surf_params : packoffset(c1);
+  float4 surf_color : packoffset(c2);
+  float4 surf_scale : packoffset(c3);
+}
+
+Texture1D<float4> IniParams : register(t120);
+Texture2D<float4> StereoParams : register(t125);
+
+static const float kQuant = 0.000366210938;
+
+bool QualifiedReticle(float count)
+{
+  // Helsing green reticle (measured). Add other sights' reticle counts here
+  // once their draws are captured; keep them exact.
+  return count == 24.0;
+}
+
+float3 SolveEye(float4 r0, float4 r1, float4 r3)
+{
+  // Point where projected x, y and w are all zero: the eye.
+  float3 n0 = r0.xyz, n1 = r1.xyz, n3 = r3.xyz;
+  float3 c13 = cross(n1, n3);
+  float det = dot(n0, c13);
+  return -(r0.w * c13 + r1.w * cross(n3, n0) + r3.w * cross(n0, n1)) / det;
+}
+
+void main(
+  int4 v0 : POSITION0,
+  float4 v1 : NORMAL0,
+  float4 v2 : TANGENT0,
+  float4 v3 : BINORMAL0,
+  uint4 v4 : BONES0,
+  float4 v5 : WEIGHTS0,
+  int2 v6 : TEXCOORD0,
+  float4 v7 : xform0,
+  float4 v8 : xform1,
+  float4 v9 : xform2,
+  float4 v10 : xform3,
+  uint v11 : SV_InstanceID0,
+  out float4 o0 : SV_Position0,
+  out float4 o1 : TEXCOORD0,
+  out float4 o2 : TEXCOORD1,
+  out float4 clip0 : SV_ClipDistance0,
+  out float4 clip1 : SV_ClipDistance1)
+{
+  float3 local = float3(v0.xyz) * kQuant;
+  float3x3 L = float3x3(v7.xyz, v8.xyz, v9.xyz);
+  float3 T = float3(v7.w, v8.w, v9.w);
+
+  clip0 = 1;
+  clip1 = 1;
+
+  float4 params = IniParams.Load(int2(7, 0));
+  if (QualifiedReticle(params.x) && dot(T, T) < 1.5 * 1.5) {
+    float relief = params.y > 0 ? params.y : 0.10;
+    float radius = params.z > 0 ? params.z : 0.0165;
+    float2 centre = float2(0, 0);
+
+    float3 eyeView = SolveEye(m_P[0], m_P[1], m_P[3]);
+    float det = determinant(L);
+    if (all(isfinite(eyeView)) && abs(det) > 1e-8) {
+      // Inverse of the rigid (possibly scaled) instance transform.
+      float3x3 adj = float3x3(
+        cross(L[1], L[2]),
+        cross(L[2], L[0]),
+        cross(L[0], L[1]));
+      float3 eye = mul(transpose(adj), eyeView - T) / det;
+      // Sight looks along local +Z; the eye is on the -Z side of the plane.
+      float hE = local.z - eye.z;
+      if (hE > 0.01) {
+        float s = hE / relief;
+        float2 moved = eye.xy + (local.xy - centre) * s;
+        float2 rel = moved - centre;
+        // Octagonal window (8 clip planes) around the original disc.
+        static const float c45 = 0.70710678;
+        float apothem = radius * 0.92387953;
+        clip0 = apothem - float4(rel.x, -rel.x, rel.y, -rel.y);
+        clip1 = apothem - float4(dot(rel, float2(c45, c45)), dot(rel, float2(-c45, c45)),
+                                 dot(rel, float2(c45, -c45)), dot(rel, float2(-c45, -c45)));
+        local.xy = moved;
+      }
+    }
+  }
+
+  float4 r1;
+  r1.xyz = mul(L, local) + T;
+  r1.w = 1;
+  o0.x = dot(m_P[0], r1);
+  o0.y = dot(m_P[1], r1);
+  o0.z = dot(m_P[2], r1);
+  o0.w = dot(m_P[3], r1);
+
+  o1.xy = float2(v6.xy) * 0.000488281250;
+  o1.w = v1.w * v10.w;
+  o1.z = 1;
+
+  float d = sqrt(dot(r1.xyz, r1.xyz));
+  o2.xyz = r1.xyz;
+  float near = saturate(r1.z + r1.z);
+  float fade = 1 - sqrt(saturate(d * fade_params.y + fade_params.x));
+  o2.w = near * fade;
+}
