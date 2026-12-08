@@ -13861,9 +13861,14 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         bool shoulderAmmoContact=false;
 #if defined(METRO_GAS_MASK_VISUAL)
         bool manualReloadConsumed=false;
-        const bool gripBlocksReload = rightGrip
-#if defined(METRO_WEAPON_HOLSTER)
-            && !(weaponGrip && AutoHolsterGripHeld())
+        // Players hold the weapon-hand Grip while aiming. As with the Beta 2
+        // support-grip fix, that held button must not stop the support hand
+        // from pulling a magazine, taking pouch ammo or pumping. Actual
+        // right-hand ownership (body equipment or a held throwable) still
+        // blocks these gestures.
+        const bool gripBlocksReload = SharedBodyRightOwns()
+#if defined(METRO_PHYSICAL_THROWABLES)
+            || ThrowableOwnsHand(1)
 #endif
             ;
 #if defined(METRO_MANUAL_RELOAD)

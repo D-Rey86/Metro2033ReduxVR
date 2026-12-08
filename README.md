@@ -4,7 +4,7 @@ An experimental 6DOF VR mod for **Metro 2033 Redux Legacy** on Windows. It adds 
 
 ## Download and install
 
-**[Download Metro 2033 Redux VR Beta 3](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.3/Metro2033ReduxVR-v0.1.0-beta.3.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.3)
+**[Download Metro 2033 Redux VR Beta 4](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.4/Metro2033ReduxVR-v0.1.0-beta.4.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.4)
 
 You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 or 11**, and a working **SteamVR or OpenXR** setup. Select `metro_2033_redux_legacy` in your store before installing. [Steam and GOG setup instructions](Packaging/Tester/README.md#requirements)
 
@@ -41,7 +41,7 @@ Open **Options → VR Menu** from the title screen or pause menu. See the [VR co
 - The installer and launcher require the verified Legacy executable for your store. Next-Gen and the Epic Games Store version are unsupported.
 - Metro's master Quality preset is locked to **Medium** in VR. SSAA and texture filtering remain adjustable. Higher SSAA increases GPU cost. See the [beta guide's video settings](Packaging/Tester/README.md#install-the-beta).
 - SteamVR has a reported black screen after the intro on some setups. Desktop mirror cropping and ultrawide verification remain open. Performance varies by headset, runtime, and GPU. NVIDIA has received the most testing.
-- Scripted scenes use the original VR camera behavior. The experimental **Head Look** and **2D Screen** options are disabled in Beta 3.
+- Scripted scenes use the original VR camera behavior. The experimental **Head Look** and **2D Screen** options are disabled in Beta 4.
 
 ## Reporting issues
 
