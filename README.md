@@ -1,67 +1,51 @@
 # Metro 2033 Redux VR
 
-An experimental 6DOF VR mod for the Windows x64 version of **Metro 2033 Redux**. It adds stereoscopic rendering, head tracking, motion-controller aiming and input, VR-aware hands and weapons, and an in-headset configuration menu.
+An experimental 6DOF VR mod for **Metro 2033 Redux Legacy** on Windows. It adds stereoscopic rendering, room-scale head tracking, motion-controller aiming, physical weapon and equipment interactions, and an in-headset settings menu.
 
-This repository is the clean public source tree. It intentionally does not contain Metro game files, captured frames, shader dumps, crash dumps, private test packages, or the project's large experimental history. You must own Metro 2033 Redux to use or develop the mod.
+## Download and install
 
-## Current state
+**[Download Metro 2033 Redux VR Beta 3](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.3/Metro2033ReduxVR-v0.1.0-beta.3.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.3)
 
-The mod is playable, but it is still an unfinished community project rather than a polished release.
+You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 or 11**, and a working **SteamVR or OpenXR** setup. Select `metro_2033_redux_legacy` in your store before installing. [Steam and GOG setup instructions](Packaging/Tester/README.md#requirements)
 
-Working areas include:
+1. Close Metro. If you are upgrading, remove the previous mod version using its own removal instructions.
+2. Extract the entire ZIP in File Explorer and run **Install.cmd**. If discovery asks for a location, select the folder containing `metro.exe`.
+3. Open **Metro 2033 Redux VR.exe** in the game folder, choose **SteamVR** or **OpenXR**, and select **Play**. If you choose OpenXR, set your headset's active OpenXR runtime before starting the game.
+
+For setup without the installer, use the [manual File Explorer installation and removal instructions](Packaging/Tester/README.md#manual-installation).
+
+## Features
 
 - SteamVR and OpenXR headset tracking with True Stereo and AER rendering
 - room-scale head translation and controller-driven weapon aiming
 - locomotion, snap/smooth turning, recentering, and configurable world scale
 - VR presentation for the main menu, HUD, journal, watch, lighter, charger, weapons, hands, and scopes
 - proportional grip/trigger fingers, runtime-based hand alignment and one common gun calibration
-- shoulder holster/draw, native outfit IK arms and a sleeve-mounted watch
-- left-handed weapon and support roles, with independent movement and turning stick selection
+- shoulder holstering and drawing, optional Auto Holster, and spare filters that can move between the backpack and chest during play
+- left-dominant controls, optional original models for the Kalash, Kalash 2012, and Revolver, and a Swap Sticks setting that also swaps stick clicks
+- manual reload, weapon fit that saves across restarts, native outfit IK arms, and a sleeve-mounted watch
 - seated mode with stabilized elbow bending, optional hand/weapon collision with scene-depth occlusion, and native gamepad vibration routed to VR controllers
 - two-hand stationary and trolley turret aiming with rigid handle poses
 - movable equipment on the body or either arm, with either-controller placement
 - head-aimed native grenade/knife throws, wick ignition by trigger or lighter, and physical melee
 - world collision for hands/weapons and full-blade knife contact with a minor arm gesture
 - tap the weapon-hand trigger while holding the regular melee knife to switch between normal and reverse grips, with fitted finger poses around its wooden handle
-- compatibility-oriented render resolution and frame-pacing controls
-- automatic Steam and GOG install discovery with Legacy version checks
+- adjustable render resolution and frame-pacing controls
 - motion-controller practice in **Chapters → Firing Range** and optional
   gamepad head aim for the campaign
 
-Important limitations:
+Open **Options → VR Menu** from the title screen or pause menu. See the [VR controls guide](Packaging/Tester/README.md#vr-controls) for gestures, weapon fit, reloads, and bHaptics setup.
 
-- The master Quality preset is protected at Medium. Support for Low, High and Very High is deferred, not established to be impossible; accidental selections are converted back to Medium. Native SSAA (0.5×, Off, 2×, 3×, 4×) and Texture Filtering (4×, 16×) remain selectable; higher SSAA still increases GPU cost. See [video settings verification](docs/VIDEO_SETTINGS_COMPATIBILITY_2026-11-08.md) for coverage and remaining limits.
-- In motion-controller mode, empty-hand interactions use Grip and in-game
-  tutorials cover the main VR gestures.
-- Rendering both eyes is expensive. A true single-pass stereo path is not finished.
-- NVIDIA GPUs are the most-tested path; AMD compatibility still needs real hardware testing.
-- The mod targets verified Steam and GOG executables for Metro 2033 Redux Legacy 1.0.0.3. Use the [Steam or GOG Legacy installation steps](Packaging/Tester/README.md#requirements) to select `metro_2033_redux_legacy`. The mod blocks Next-Gen and unsupported store builds.
-- The launcher offers SteamVR and OpenXR. Hardware acceptance varies by headset, runtime, and graphics adapter.
-- Some hardware combinations have reported distant-scene flicker, menu double vision, or unusually low performance that has not yet been reproduced consistently.
+## Beta limitations
 
-See [project status](docs/STATUS.md), [performance work](docs/PERFORMANCE.md), and [initial source provenance](docs/PROVENANCE.md) before starting a fix.
+- The installer and launcher require the verified Legacy executable for your store. Next-Gen and the Epic Games Store version are unsupported.
+- Metro's master Quality preset is locked to **Medium** in VR. SSAA and texture filtering remain adjustable. Higher SSAA increases GPU cost. See the [beta guide's video settings](Packaging/Tester/README.md#install-the-beta).
+- SteamVR has a reported black screen after the intro on some setups. Desktop mirror cropping and ultrawide verification remain open. Performance varies by headset, runtime, and GPU. NVIDIA has received the most testing.
+- Scripted scenes use the original VR camera behavior. The experimental **Head Look** and **2D Screen** options are disabled in Beta 3.
 
-Open **Options → VR Menu** from the title screen or pause menu. For the
-current gestures, pickup modes, calibration, bHaptics setup, and reload
-controls, use the [beta guide](Packaging/Tester/README.md#vr-controls).
+## Reporting issues
 
-New maintainers and coding agents should begin with the [maintainer/AI handoff](docs/AI_HANDOFF.md). The sanitized [full development log](docs/DEVELOPMENT_LOG.md) preserves the chronological investigation history and failed approaches, while the [historical engineering notes](docs/history/README.md) retain deeper subsystem handoffs cited by the log.
-
-See the [Beta 3 release notes](docs/RELEASE_NOTES_BETA_3.md) for installation,
-holster and filter changes, and updated controls. The [Beta 2 handoff](docs/HANDOFF_BETA_2_2026-12-07.md)
-records the earlier campaign firing, controls, launcher, and packaging changes.
-The [December 6 handoff](docs/HANDOFF_PRE_RELEASE_BUGS_2026-12-06.md)
-records the integrated Legacy build, verification limits, and remaining beta
-release work. The [November 10 handoff](docs/HANDOFF_LEGACY_MISC_RELEASE_2026-11-10.md)
-covers the earlier Legacy fixes and recovery.
-
-The historical [October 24 collision release handoff](docs/HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md)
-records accepted collision/knife behavior, diagnostic cleanup, required assets,
-verification limits and recovery for that local integration.
-
-The [October 21 integrated handoff](docs/HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md)
-records the controls and embedded defaults as of that build, local installation and recovery, and
-the validation limits of the hands, IK, equipment, throwing and melee work.
+Use **Report Issues** in the launcher. Include your storefront, headset and connection method, GPU, VR runtime, render mode, checkpoint, and what happened. Attach `vr_compatibility_log.txt` from the game folder. See the [reporting guide](Packaging/Tester/README.md#reporting) for input and frame-pacing captures.
 
 ## Building
 
@@ -69,19 +53,12 @@ The project currently targets Windows x64 and Visual Studio 2022 with the Deskto
 
 The output is written under `ThirdParty/3Dmigoto/builds/x64/Release/`. Detailed instructions and packaging boundaries are in [BUILDING.md](BUILDING.md).
 
-## Testing
-
-Do not install a development build over the only copy of a working game setup. Use a clean Metro installation or keep separate clean/test game directories. The installer template verifies the known executable hash, rejects diagnostic-enabled runtime configurations, backs up replaced files, records hashes, applies the tested Metro graphics combination to the active `%LOCALAPPDATA%` profile, and supports safe uninstall.
-
-Use the [beta reporting steps](Packaging/Tester/README.md#reporting) to
-collect diagnostics for the affected run.
-
 ## Contributing
 
-The most valuable contributions are reproducible compatibility investigations, profiling, AMD testing, and a correct low-regression stereo optimization. Please read [CONTRIBUTING.md](CONTRIBUTING.md), [architecture](docs/ARCHITECTURE.md), and [ROADMAP.md](ROADMAP.md).
+The repository contains the mod source. You need your own copy of Metro 2033 Redux to use or develop the mod. Use a separate game directory to test development builds. For current maintenance and rollback details, start with the [maintainer and AI handoff](docs/AI_HANDOFF.md). See the [contribution guide](CONTRIBUTING.md), [architecture](docs/ARCHITECTURE.md), and [development history](docs/DEVELOPMENT_LOG.md) for engineering context.
 
 ## License and attribution
 
 The modified 3Dmigoto-derived code is distributed under GPL-3.0. OpenVR and OpenXR retain their own licenses. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-Metro 2033 Redux and the 4A Engine are property of their respective owners. This is an unofficial fan project and is not affiliated with or endorsed by 4A Games, Deep Silver, Valve, or Khronos.
+Metro 2033 Redux and the 4A Engine are property of their respective owners. This independent fan project has no affiliation with or endorsement from 4A Games, Deep Silver, Valve, or Khronos.

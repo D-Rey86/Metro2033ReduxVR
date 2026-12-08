@@ -5,7 +5,7 @@ Started on December 7, 2026, after the publication of **0.1.0 Beta 2**. This han
 ## Start here
 
 1. Read [project instructions](../AGENTS.md) and, on Dustin's PC, `C:/Users/Dustin/.codex/AGENTS.md`. The latter holds his cross-project working rules. The summary below helps a maintainer follow them from another environment.
-2. For a player question, start with the [packaged player guide](../Packaging/Tester/README.md) and the [Beta 2 release notes](RELEASE_NOTES_BETA_2.md). Confirm the player's exact beta before giving menu instructions.
+2. For a player question, start with the [packaged player guide](../Packaging/Tester/README.md) and the [Beta 3 release notes](RELEASE_NOTES_BETA_3.md). Confirm the player's exact beta before giving menu instructions.
 3. For a code change, read the [Beta 2 engineering handoff](HANDOFF_BETA_2_2026-12-07.md) and the relevant entry in [Subsystem references](#subsystem-references). Check Git status, the current revision, and actual installed hashes before using any older handoff.
 4. For a build or recovery, start with [Building and packaging](../BUILDING.md), the [launcher and asset recipes](../Tools/VRLauncher/README.md), and the exact artifacts and receipts below.
 5. Before resuming an open issue, read [Current local work](#current-local-work) for the installed candidate, evidence, and next steps. Keep it current as you work.
@@ -17,6 +17,8 @@ Started on December 7, 2026, after the publication of **0.1.0 Beta 2**. This han
 ## Current local work
 
 Updated December 7, 2026. The `codex/beta-2-fixes` branch was merged into `main` for [Beta 3](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.3). The release tag and matching source bundle point to `6097e72e23de206ac63b3d495d3722d7042540f8`. The player ZIP has SHA-256 `d8e3243295cfc2cd479115f9cec90e8e909114ef83192ed5a6e6c66adc2ea99d`. The public asset returned HTTP 200 and matched the verified size and digest. Find the staged payload, ZIP, installer and manual-install checks, and `github-publication.json` in `Builds/beta-20261207-v0.1.0-beta.3`. Verify the working tree and exact local hashes before building or restoring anything.
+
+The [repository landing page](../README.md) links directly to the Beta 3 ZIP, release notes, and manual installation guide. The repository About description lists Steam and GOG Legacy with SteamVR and OpenXR. Check these entry points when publishing the next version.
 
 | Work | Diagnosis, evidence, and next action |
 | --- | --- |
