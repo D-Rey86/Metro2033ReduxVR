@@ -17,12 +17,16 @@ Started on December 7, 2026, after the publication of **0.1.0 Beta 2**. This han
 ## Current local work
 
 **December 12, 2026 — local Beta 5 candidate on `codex/beta-5-release`.**
-The staged Legacy build is `840E6B9FB410E071A9B88D59F66C368CB377AD9759EFD1B801BAE15D9F8DA0D0`.
+The staged Legacy build is `C3DD5245F11689BE52F9200EFF70CA93DC439849EF37F449AF700B46B0DBA349`.
 See [Beta 5 notes](RELEASE_NOTES_BETA_5.md) for the player changes.
 Lens-only zoom supersedes earlier prototype notes. Ship all nine compiled
 shaders and regenerate the menu and chapter indexes together. The 415
 project source checksums from the PDB matched this working tree. Packaging
 receipts go in `Builds/beta-20261212-v0.1.0-beta.5`. No publication yet.
+The regenerated menu archive grew from 12,094,497 to 12,094,573 bytes.
+The first GOG OpenXR test showed that the loader skipped it. DLLMainHook.cpp
+now accepts this additional size. It is the only changed compiler input.
+
 
 Updated December 8, 2026. [Beta 4](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.4) is published as a prerelease, not marked Latest. Its tag and source bundle point to merge commit `13241eeeadedd0a485607447e93bcafca7430fc6` (PR 9). It changes only the runtime DLL from Beta 3 (`AFB7F615BF7454EDBE17D36699F69CAD2CAE3FA8DE4EF6F464CF146131EF3BE3`, the support-hand reload fix below, which Dustin confirmed on his headset). The player ZIP has SHA-256 `846408685a4f7c79dcbfb536280d053815af590cc580f609960ec2fd1e43749f` and is 281,911,006 bytes. The public asset returned HTTP 200 and matched. Receipts are in `Builds/beta-20261208-v0.1.0-beta.4`: `verification.md` covers the audit, the 354-file manifest, the installer and manual-install checks, and `github-publication.json`. The Beta 3 publish step needed local fixes to run under Windows PowerShell 5.1 (login and text encoding). Those fixes are recorded in that folder and are not committed. D: had about 560 MB free after packaging, so free space before the next release without bulk-deleting `Builds`.
 
