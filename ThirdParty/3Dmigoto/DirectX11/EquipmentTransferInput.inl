@@ -112,25 +112,58 @@ static void FinishStorageStow(void* player,unsigned long long epoch,unsigned lon
 
 // A successful unarmed throwable/knife transfer must take ownership of its
 // release before the existing throw path can dispatch a native projectile.
+// Change-only compatibility-log trace of storage transfers (one line when the
+// stage, item, hand, pack owner or destination changes, and on each release).
+static void TraceStorageTransfer(const char* stage,int item,int role,int owner,int target,
+    const EquipmentTransfer::FindTrace* find=nullptr)
+{
+    static char last[96]={};
+    char key[96];
+    const int bodyCm=find&&find->toBody>=0.f?int(find->toBody*100.f+.5f):-1;
+    const bool withinRadius=find&&find->toBody>=0.f&&find->toBody<=find->radius;
+    _snprintf_s(key,sizeof(key),_TRUNCATE,"%s|%d|%d|%d|%d|%d|%d",stage,item,role,owner,target,
+        find?find->stage:-1,withinRadius?1:0);
+    static unsigned lines=0;
+    if(!strcmp(key,last)||lines>=600)return;  // bounded: a flapping state cannot flood the log
+    strcpy_s(last,key);++lines;
+    if(find)
+        CompatibilityLog("storage_transfer stage=%s item=%d hand_role=%d pack_owner=%d target=%d find_stage=%d "
+            "hand_to_body_cm=%d hand_to_source_cm=%d radius_cm=%d\n",stage,item,role,owner,target,find->stage,bodyCm,
+            find->toSource>=0.f?int(find->toSource*100.f+.5f):-1,int(find->radius*100.f+.5f));
+    else
+        CompatibilityLog("storage_transfer stage=%s item=%d hand_role=%d pack_owner=%d target=%d\n",
+            stage,item,role,owner,target);
+}
+
 static unsigned UpdateStorageTransfer(const BackpackCarry::Sample& pack,const unsigned (&devices)[2],
     const bool (&grips)[2],const bool (&triggers)[2],bool allowed)
 {
     using namespace EquipmentLayout;
     sStorageCueFrame.store(~0u,std::memory_order_relaxed);
     if(!allowed){sStorageRelease.Reset();sPendingStorageChange={};return 0;}
-    if(pack.owner<0&&!sPendingStorageChange.player){sStorageRelease.Reset();return 0;}
+    // With no pack held, only a held Mask can move, and only to its body
+    // mount (face or pack to hip, either hand).
+    int looseRole=-1;
+    if(pack.owner<0&&!sPendingStorageChange.player){
+        for(unsigned r=0;r<2&&looseRole<0;++r)
+            if(devices[r]!=GripInteract::NoDevice&&HeldStorageItem(r,triggers[r])==Mask)looseRole=int(r);
+        if(looseRole<0){TraceStorageTransfer("idle",-1,-1,pack.owner,-1);sStorageRelease.Reset();return 0;}
+    }
     EquipmentSnapshot snapshot{};
     auto* player=InterlockedCompareExchangePointer(&sGasMaskStatePlayer,nullptr,nullptr);
     if(!player||!sGasMaskVisualKnown||!GetEquipmentSnapshot(snapshot)||snapshot.frame-sGasMaskVisualFrame>1){
+        TraceStorageTransfer("not_ready",-1,-1,pack.owner,-1);
         sStorageRelease.Reset();sPendingStorageChange={};return 0;
     }
     const auto now=GetTickCount64();
     FinishStorageStow(player,snapshot.body.epoch,now);
-    if(pack.owner<0||sPendingStorageChange.player){sStorageRelease.Reset();return 0;}
-    const unsigned role=unsigned(1-pack.owner);
-    if((pack.consumed&(1u<<role))||devices[role]==GripInteract::NoDevice){sStorageRelease.Reset();return 0;}
+    if(sPendingStorageChange.player||(pack.owner<0&&looseRole<0)){sStorageRelease.Reset();return 0;}
+    const unsigned role=pack.owner<0?unsigned(looseRole):unsigned(1-pack.owner);
+    if((pack.consumed&(1u<<role))||devices[role]==GripInteract::NoDevice){
+        TraceStorageTransfer((pack.consumed&(1u<<role))?"hand_consumed":"hand_untracked",-1,int(role),pack.owner,-1);
+        sStorageRelease.Reset();return 0;}
     const int item=HeldStorageItem(role,triggers[role]);
-    if(item<0){sStorageRelease.Reset();return 0;}
+    if(item<0){TraceStorageTransfer("no_item",-1,int(role),pack.owner,-1);sStorageRelease.Reset();return 0;}
     const float* hand=role?snapshot.right:snapshot.left;
     const EquipmentBody::Point center={hand[3],hand[7],hand[11]};
     EquipmentAttachment::Context context;
@@ -146,12 +179,16 @@ static unsigned UpdateStorageTransfer(const BackpackCarry::Sample& pack,const un
     for(unsigned h=0;h<2;++h)context.arms[h]=sEquipmentMountState.arms[h];
     ReleaseSRWLockShared(&sEquipmentLayoutLock);
     const int retained=sStorageRelease.RetainedSlot(item,role,devices[role],snapshot.body.epoch);
-    const auto destination=EquipmentTransfer::Find(layout,unsigned(item),context,center,retained,
-        sBackpackJournalVisualReady.load(std::memory_order_relaxed));
+    EquipmentTransfer::FindTrace findTrace;
+    auto destination=EquipmentTransfer::Find(layout,unsigned(item),context,center,retained,
+        sBackpackJournalVisualReady.load(std::memory_order_relaxed),&findTrace);
+    if(pack.owner<0&&(item!=Mask||destination.target!=Body))destination=EquipmentTransfer::Destination{};
     bool entered=false;
     const bool place=sStorageRelease.Update(item,role,devices[role],snapshot.body.epoch,
         grips[role],destination,now,entered);
     if(grips[role]&&destination)PublishStorageCue(snapshot,destination,unsigned(item));
+    TraceStorageTransfer(grips[role]?"held":"released",item,int(role),pack.owner,
+        destination?int(destination.target):-1,&findTrace);
     if(entered)QueueInteractionHaptic(role,GameplayHaptics::Interaction::Grip);
     if(!place)return 0;
     StorageChange change;change.item=item;change.from=layout.targets[item];change.target=destination.target;

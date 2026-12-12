@@ -447,6 +447,8 @@ bool PrologueOutdoorScreenTrackActive();
 	// Unknown, iron-sight and reflex configurations always return 1x, so scope
 	// detection never has to press Metro's aim control as a probe.
 	float GetRequestedScopeMagnification();
+	// Grip pose already evaluated by the native scope engagement path.
+	bool IsScopeWithinReach();
 
 	// Live weapon-position nudge in view-space metres, driven from the left
 	// stick and added to kWeaponOffsetView. Logged whenever it changes, so
@@ -482,6 +484,9 @@ bool PrologueOutdoorScreenTrackActive();
 	// into the persistent calibration profiler. A saved profile is matched as
 	// a set, allowing several weapons to be calibrated in one session.
 	void ObserveWeaponCalibrationMesh(unsigned indexCount, int baseWeaponId = -1);
+	// Per-gun sight zero: a collimated sight (CollimatedReticle::kSights index)
+	// was drawn on the held gun this frame.
+	void NoteCollimatedSightDraw(int sight);
 	// Returns the persistent key registered for a stable weapon-body draw, or
 	// -1 when this body has not yet been registered by calibration.
 	int GetRegisteredWeaponKey(unsigned indexCount);
@@ -576,8 +581,7 @@ bool PrologueOutdoorScreenTrackActive();
     bool GetControllerWeaponAffine(float out[12],float meshScale,WeaponHandReflection* weaponHand=nullptr);
 #if defined(METRO_WEAPON_HOLSTER)
     bool UsesOriginalLeftHandWeaponOrientation();
-    void ObserveNativeSupportHand(unsigned family, const float parent[12], const float* palette,
-        float primaryPalm[12]);
+    void ObserveNativeSupportHand(unsigned family, const float parent[12], const float* palette);
     bool HasNativeSupportHand(unsigned family);
     bool ApplyNativeSupportHand(unsigned family, const float weaponAffine[12], float* palette, float out[12]);
 #endif
@@ -637,8 +641,8 @@ bool PrologueOutdoorScreenTrackActive();
 	bool GetPersistentChargerAttachment(float out[12], bool nativeOut);
 #if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_PHYSICAL_THROWABLES)
 	void RecordRightHeldChargerMount(const float submitted[12],const float captureFromAnchor[12]);
-	bool ConstrainChargerSupportHand(float hand[12],float watch[12],const float modelGrip[12]);
-    bool RightTouchesCarriedCharger(unsigned session);
+	bool ConstrainChargerSupportHand(float hand[12],float* watch,const float modelGrip[12],bool submittedChart);
+    bool PumpHandTouchesCarriedCharger(unsigned session);
     unsigned RegrippedChargerSession();
     bool ConstrainChargerPumpHand(float hand[12]);
     bool ApplyTwoHandChargerParent(float parent[12],const float captureFromAnchor[12]);
@@ -646,6 +650,7 @@ bool PrologueOutdoorScreenTrackActive();
 #endif
     unsigned TrackedChargerSession();
 	bool IsChargerHeldInDominantHand();
+	bool IsChargerHeldByPumpHand();
 	void ResetPersistentChargerAttachment();
 	void ResetEquipmentBodyFrame();
 	bool WantsChargerHandleContactHand();

@@ -18,3 +18,15 @@ BEGIN
     DEFPUSHBUTTON "OK", IDOK, 180, 130, 48, 17
     PUSHBUTTON "Cancel", IDCANCEL, 233, 130, 49, 17
 END
+
+IDD_SEND_LOGS DIALOGEX 0, 0, 293, 118
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Send Logs"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "Your name (or Discord name)", -1, 10, 9, 270, 10
+    EDITTEXT IDC_SEND_LOGS_NAME, 10, 21, 272, 14, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT "This collects the VR mod's logs, settings and diagnostics captures from the game folder. Your Windows user name, profile folder and PC name are removed first. The ZIP is saved in the game's vr_reports folder.", IDC_SEND_LOGS_INFO, 10, 44, 272, 42
+    DEFPUSHBUTTON "Create Report", IDOK, 163, 93, 66, 17, WS_GROUP | WS_TABSTOP
+    PUSHBUTTON "Cancel", IDCANCEL, 233, 93, 49, 17
+END

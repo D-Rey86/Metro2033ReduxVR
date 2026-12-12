@@ -41,10 +41,33 @@ bool GetGasMaskVisualTransform(float out[12],bool* grabbed,bool* cracked,bool* s
         {kGasMaskAnchor[0],kGasMaskAnchor[1],kGasMaskAnchor[2]},item,false,stockStowed))return false;
     return NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out);
 }
-static bool TouchesVisibleGasMask(const EquipmentSnapshot& snapshot,bool rightHand=false)
+static bool MaskWinsFilterContact(const EquipmentSnapshot& snapshot,bool rightHand,float maskDepth);
+// A press touches the mask when the hand volume overlaps the mask's visible
+// mesh. Both hands use the same volume test; depth reports how far the palm
+// centre is inside that mesh box (negative) or outside it (positive).
+static bool TouchesVisibleGasMask(const EquipmentSnapshot& snapshot,bool rightHand=false,float* depth=nullptr)
 {
+    if(depth)*depth=1e30f;
+    AcquireSRWLockShared(&sEquipmentGrabLock);const auto settings=sEquipmentGrabSettings;ReleaseSRWLockShared(&sEquipmentGrabLock);
+    const auto bounds=EquipmentGrab::ContactBounds(EquipmentLayout::Mask,TrackingWorldScale(),settings);
+    const auto touches=[&](const float relative[12],EquipmentBody::Point half){
+        if(!EquipmentGrab::VolumeHit(bounds,relative,half))return false;
+        if(depth)*depth=EquipmentGrab::PalmDepth(bounds,relative);
+        return true;
+    };
 #if defined(METRO_SHARED_BODY_GRAB)
-    if(rightHand)return SharedRightBodyContactHit(snapshot,EquipmentLayout::Mask,{kGasMaskAnchor[0],kGasMaskAnchor[1],kGasMaskAnchor[2]});
+    if(rightHand){
+        float box[12],item[12],inverse[12],relative[12];
+        EquipmentBody::Point half;
+        if(!SharedRightHandBox(snapshot,box,half))
+            return SharedRightBodyContactHit(snapshot,EquipmentLayout::Mask,{kGasMaskAnchor[0],kGasMaskAnchor[1],kGasMaskAnchor[2]});
+        if(!EquipmentMount(EquipmentLayout::Mask,snapshot.body,{kGasMaskAnchor[0],kGasMaskAnchor[1],kGasMaskAnchor[2]},item)
+            ||!NativeVisualReplay::MountInverse(item,inverse))return false;
+        NativeVisualReplay::MountMultiply(inverse,box,relative);
+        const float scale=TrackingWorldScale();
+        for(float& value:relative)value*=scale;
+        return touches(relative,half);
+    }
 #else
     if(rightHand)return false;
 #endif
@@ -56,10 +79,10 @@ static bool TouchesVisibleGasMask(const EquipmentSnapshot& snapshot,bool rightHa
     if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller)
         ||!EquipmentMount(EquipmentLayout::Mask,snapshot.body,{kGasMaskAnchor[0],kGasMaskAnchor[1],kGasMaskAnchor[2]},item)
         ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount))return false;
-    // Exact selected body's half extents (packed native units * 3/8192),
-    // plus 2.5 cm palm-contact tolerance. Same centre as the rendered model.
+    // The rendered hand volume against the mask's exact visible bounds, the
+    // same test the filter on the backpack uses.
     return ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue)
-        &&EquipmentGrabHit(EquipmentLayout::Mask,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
+        &&touches(relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
 }
 static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts& chest,
     bool rightHand=false,GasMaskWipe::AvailableHands swipeAllowed={})
@@ -124,12 +147,12 @@ static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts&
     if(known&&allowed&&grip&&!blocked){
         if(worn&&state==Held)state=Consumed;
         if(state==Idle&&pressed&&(rightHand||!IsLeftHandNearWeapon())){
-            float item[12];
+            float item[12],maskDepth=0.f;
             const bool maskContact=!worn&&(
 #if defined(METRO_SHARED_BODY_GRAB)
                 rightHand?rightPickup==SharedBodyGrab::Pickup::Mask:
 #endif
-                TouchesVisibleGasMask(snapshot));
+                TouchesVisibleGasMask(snapshot,false,&maskDepth)&&MaskWinsFilterContact(snapshot,false,maskDepth));
             if(!worn&&maskContact
                 &&EquipmentMount(EquipmentLayout::Mask,snapshot.body,{kGasMaskAnchor[0],kGasMaskAnchor[1],kGasMaskAnchor[2]},item)
                 &&sGasMaskAttachment.Begin(hand,item,epoch))state=Held;
@@ -145,7 +168,7 @@ static bool UpdateGasMaskVisualInput(bool grip,bool blocked,ChestPickupContacts&
             }
         }
         if(state==Held&&nearHead()){
-            if(InvokeNativeGasMaskPlayerAction("visible mask at face")){state=PendingOn;requested=G->frame_no;}
+            if(InvokeNativeGasMaskPlayerAction("visible mask at face",true)){state=PendingOn;requested=G->frame_no;}
             else state=Consumed;
         }else if(state==Removing&&pulledAway()){
             // The newly removed mask is centred on the grasp, retaining the

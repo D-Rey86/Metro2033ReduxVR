@@ -509,6 +509,20 @@ int main(){
         Check(!EquipmentTransfer::Find(layout,item,context,EquipmentTransfer::Translation(point)));
     }
     auto transferContext=MakeContext();
+    {
+        Layout mask;
+        mask.targets[Mask]=Body;
+        float body[12];
+        Check(EquipmentLayout::Pose(mask,Mask,transferContext.body,Anchor(Mask),body));
+        const auto hip=EquipmentTransfer::Translation(body);
+        auto nearPack=transferContext;
+        const auto seam=RadioBackpackGeometry::Mask;
+        const float besideHip[12]={1,0,0,hip.x+.10f-seam.x,0,1,0,hip.y-seam.y,0,0,1,hip.z-seam.z};
+        std::memcpy(nearPack.backpack,besideHip,sizeof(besideHip));
+        const EquipmentBody::Point handAtPack{hip.x+.10f,hip.y,hip.z};
+        Check(EquipmentTransfer::Find(mask,Mask,nearPack,handAtPack).target==Backpack);
+        Check(!EquipmentTransfer::Find(mask,Mask,nearPack,hip));
+    }
     Layout occupied;
     occupied.targets[Mask]=Backpack;
     const auto full=EquipmentTransfer::Slots[5];

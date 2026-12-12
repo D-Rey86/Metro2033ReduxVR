@@ -48,9 +48,9 @@ the folder containing `metro.exe` from File Explorer and paste it into the
 installer. The installer skips unavailable drives listed by either store.
 
 The installer verifies the payload, backs up the files it replaces, and
-records the installation. It sets Medium quality, Very High tessellation,
-VSync Off, SSAA Off, and 16× texture filtering in the active Metro profile.
-The profile is under `%LOCALAPPDATA%\4A Games\Metro 2033`.
+records the installation. It sets Medium quality, Very High tessellation and
+VSync Off in the active Metro profile. It leaves your SSAA and texture
+filtering choices unchanged. The profile is under `%LOCALAPPDATA%\4A Games\Metro 2033`.
 
 ### Optional Metro OFXR frame generation
 
@@ -87,7 +87,8 @@ release 34 and preserves the 16-bit eye output at higher render scales.
    The launcher prepares the VR Menu and Firing Range for your copy of Legacy.
    In Metro's
    video options, use **Medium** quality, **Very High** tessellation,
-   **VSync Off**, **SSAA Off**, and **16×** texture filtering for the tested baseline.
+   and **VSync Off**. SSAA and texture filtering are up to you; higher SSAA
+   costs more GPU time.
 5. To undo a manual install, close Metro. Use the extracted `Payload` as
    the file list. Remove the files the mod added and restore your backed-up
    originals to their previous paths. Restore your backed-up `user.cfg` if
@@ -114,6 +115,10 @@ or change **Controls → Left Dominant** and restart. By default, the left stick
 moves and the right stick turns. **Swap Sticks** exchanges those roles and their
 clicks. Click the movement stick to sprint. Use **Seated Mode** for a seated setup.
 
+**Picture → Brightness** and Metro’s Gamma slider adjust the same setting.
+Use **UI → Reflex Brightness** to adjust the red marker. The marker can
+disappear when it moves outside the visible glass.
+
 Set **Smooth Turn Sensitivity** under **Controls**. It ranges from 10% to
 200% and defaults to 50%.
 **Snap Angle** sets the size of each snap turn.
@@ -138,8 +143,12 @@ headset reference.
 
 - Tap **Grip** with an empty hand to use an interaction prompt. Physical
   grabs and equipment gestures get first use of the input.
-- Hold the support-hand **Trigger** and click the turning stick to
-  pause. Use the weapon hand's secondary face button to go back in menus.
+- To pause, hold the support-hand **Trigger** and click the turning stick.
+  In left-dominant mode, hold the right **Trigger** and click the left
+  stick instead. Use the weapon hand's secondary face button to go back in
+  menus. On OpenXR, the physical left **Menu** button also toggles pause
+  when the runtime passes it through. Use the trigger and stick shortcut
+  if SteamVR reserves that button.
 - With Touch controllers, use the physical right **A** to jump and **B** to
   toggle crouch with either dominant hand. In left-dominant gameplay with
   **Manual Reload** on, tap **X** to drop a detachable magazine or hold it
@@ -181,15 +190,15 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
 | Action | Gesture |
 | --- | --- |
 | Backpack and journal | Reach over your support-side shoulder with an empty hand, hold **Grip**, and pull the backpack forward. Read the objective on the pack or take the journal with a free hand. |
-| Gas mask | Hold **Grip** on the mask on your backpack and bring it to your face. To remove a worn mask, grip it at your face and pull it away. Wipe across the worn mask with an empty hand to clear it. |
+| Gas mask | Hold **Grip** on the mask on your backpack and bring it to your face. To remove a worn mask, grip it at your face and pull it away. Wipe across the worn mask with an empty hand to clear it. Wearing the mask with no filter time left does not protect you from toxic air. |
 | New filter | Hold **Grip** on a spare filter on the backpack or your chest. Bring it to the worn mask and twist your wrist while holding Grip. Check the watch for the new filter time. |
-| Charger | Grip the charger on the backpack with your dominant hand to take the pump grip. Squeeze that hand's **Trigger** to pump. To transfer it, grip the fixed carrying loop with the support hand before releasing the pump grip. To pump again, grip the levers with the dominant hand. Release both grips to stow it. |
+| Charger | Grip the charger on the backpack with your **right** hand to take the pump grip, in both right- and left-handed mode. Squeeze the right **Trigger** to pump; it works one-handed. Either hand can hold it: to transfer it, grip the fixed carrying loop with the left hand before releasing the pump grip. To pump again, grip the levers with the right hand. Release both grips to stow it. |
 | Syringe | Grip a syringe from your chest. Touch it to your body or other arm and press that hand's **Trigger**. |
 | Flashlight | Tap **Trigger** with an empty hand beside your temple. |
 | Night vision | Once you have the goggles, hold the support-hand **Trigger** in front of your face. Pull down to put them on or up to remove them. |
 | Lighter | Grip the equipped lighter with a free hand to take it out. |
 | Draw or holster | To stow your gun, tap **Grip** with the weapon hand at its holster or over an empty shoulder. There’s extra reach toward the outside and back of either eligible shoulder when stowing. To draw or switch, tap **Grip** at an occupied holster. The revolver draws from your dominant-side hip. |
-| Aim and scope zoom | Raise the gun and line up the sights. For a supported 2× or 4× optic, align the scope with your aiming eye to zoom. **Controls → Force Scope ADS** controls whether zoom also uses Metro's aim-down-sights pose. |
+| Scope zoom | Supported 2× and 4× scopes automatically magnify the view inside the lens. The surrounding scene stays at normal size. |
 | Brace a long gun | Place your free hand under the front of the gun and hold **Grip** to steady it. |
 
 - With three long guns and the backpack weapon present, hold the pack in your
@@ -212,10 +221,16 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
   enable **Move Body Items**. Return to gameplay, grip the item with either
   hand, move or rotate it into place, then click the same grip again to save.
   Arm mounts use **IK Arms**, enabled by default. Use **Resize Body Grab
-  Areas** to adjust reach and **Advanced** to preview and save weapon or
+  Areas** to adjust reach and **Advanced** to preview and adjust weapon or
   support-hand fit.
-- In **Advanced**, choose **Save Weapon Fit** to keep position and rotation
-  changes after restart. The menu reports whether the save succeeded. For a
+- **Body → Show Grab Areas** (off by default, saved, no restart) outlines in
+  play the exact areas the game tests for each worn item, including the gas
+  mask, filter, grenades and journal on a held backpack, plus white boxes for
+  your hands. An item is grabbed where your hand's box overlaps its outline.
+- Weapon and support-hand fit changes save automatically about a second after
+  you make them, from **Advanced** or the pause-menu fit rows, and are kept
+  after restart. **Save Weapon Fit** still saves at once and reports whether
+  the save succeeded. **Reset Weapon and Hand Fit** returns to the defaults. For a
   pose-based adjustment, choose **Align Gun to Controller** with a gun drawn.
   Aim the virtual gun where you want it, press **A** to freeze it, then move
   your weapon-hand controller into a comfortable grip and press **A** again
@@ -270,7 +285,24 @@ reverts graphics settings it applied. It reports files or settings it kept
 because they changed after installation. It shows where the backup was
 retained. For a manual install, follow the rollback steps above.
 
+The uninstaller then lists the settings, calibration, equipment layout, logs
+and diagnostics the mod saved beside `metro.exe` and asks whether to remove
+them. Press Enter to keep them, so your VR menu choices and calibration carry
+over to the next install. Type `Y` for a completely clean reinstall, which is
+useful when troubleshooting. Removed files are moved into the retained backup
+folder, so they can be copied back. Metro's own saves and video settings are
+never removed. For scripted use, pass `-RemoveSettings` or `-KeepSettings`;
+`-NonInteractive` on its own keeps them.
+
 ## Reporting
+
+**Send Logs** in the launcher sends a diagnostic ZIP to the mod author’s
+Google Drive when you choose **Send**. The report includes the name you
+enter, logs, settings, recent diagnostic captures, a game folder listing
+and mod file information. The launcher removes common personal identifiers
+from text files. A copy stays in the game’s `vr_reports` folder. Include
+the reference code when you describe the problem. If the upload fails,
+you can review the local ZIP and attach it yourself.
 
 Use **Report Issues** in the launcher. Include the beta version, storefront,
 headset, controllers, connection method, GPU and driver, runtime, refresh
@@ -287,7 +319,8 @@ For a more detailed report, choose **Diagnostics** before starting each run.
 | Controls or tracking | **Input and tracking** | `input-tracking.csv` |
 
 For frame pacing, pause and choose **Options → VR Menu → Controls →
-Capture Now**, then resume for five seconds. For input and tracking, choose
+Capture Now**, then resume and play for ten seconds. Recording starts when
+you resume, so menu time is never included. For input and tracking, choose
 **Controls → Start Capture**, resume and reproduce the issue, then return to
 **Controls → Stop Capture**. Wait for **Saved** before sending the CSV.
 An attempt marked **No gameplay captured** produces no new CSV.

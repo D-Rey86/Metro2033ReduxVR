@@ -872,6 +872,148 @@ namespace StereoTwin {
 		return t;
 	}
 
+	// ---- SHARP SCOPE VIEW third set -------------------------------------
+	// Third copies of twinned targets, made lazily by the scope pass and
+	// dropped by ReleaseThird(). Views are keyed by the game's own view and
+	// built from its description with the array dimension folded away.
+	namespace {
+		std::unordered_map<ID3D11Resource *, ID3D11Texture2D *> sThirdTextures;
+		std::unordered_map<ID3D11RenderTargetView *, ID3D11RenderTargetView *> sThirdRTVs;
+		std::unordered_map<ID3D11DepthStencilView *, ID3D11DepthStencilView *> sThirdDSVs;
+		std::unordered_map<ID3D11ShaderResourceView *, ID3D11ShaderResourceView *> sThirdSRVs;
+	}
+	int gThirdBytesMB = 0;
+
+	// Caller holds sLock.
+	static ID3D11Texture2D *ThirdTextureLocked(ID3D11Resource *original)
+	{
+		auto tt = sThirdTextures.find(original);
+		if (tt != sThirdTextures.end())
+			return tt->second;
+		auto it = sTextures.find(original);
+		if (it == sTextures.end())
+			return NULL;
+		D3D11_TEXTURE2D_DESC d = it->second.desc;
+		d.ArraySize = 1;
+		ID3D11Device *device = NULL;
+		original->GetDevice(&device);
+		ID3D11Texture2D *third = NULL;
+		if (device) {
+			if (FAILED(device->CreateTexture2D(&d, NULL, &third)))
+				third = NULL;
+			device->Release();
+		}
+		sThirdTextures[original] = third;   // a failure is remembered too
+		if (third)
+			gThirdBytesMB += (int)(((unsigned long long)d.Width * d.Height *
+				ApproxBytesPerPixel(d.Format)) / (1024 * 1024));
+		else
+			LogInfo("StereoTwin: FAILED to create a sharp-scope target %ux%u fmt %d\n",
+				d.Width, d.Height, d.Format);
+		return third;
+	}
+
+	ID3D11Resource *ThirdResource(ID3D11Resource *original)
+	{
+		if (!original || !sLockReady) return NULL;
+		EnterCriticalSection(&sLock);
+		ID3D11Texture2D *t = ThirdTextureLocked(original);
+		LeaveCriticalSection(&sLock);
+		return t;
+	}
+
+#define METRO_THIRD_VIEW(FN, VIEW, DESC, DIM, CREATE, TWINS, CACHE, FOLD)	\
+	VIEW *FN(VIEW *v)								\
+	{										\
+		if (!v || !sLockReady) return NULL;					\
+		EnterCriticalSection(&sLock);						\
+		auto it = CACHE.find(v);						\
+		if (it != CACHE.end()) {						\
+			VIEW *r = it->second;						\
+			LeaveCriticalSection(&sLock);					\
+			return r;							\
+		}									\
+		VIEW *made = NULL;							\
+		if (TWINS.find(v) != TWINS.end()) {					\
+			ID3D11Resource *res = NULL;					\
+			v->GetResource(&res);						\
+			ID3D11Texture2D *tex = res ? ThirdTextureLocked(res) : NULL;	\
+			if (res) res->Release();					\
+			DESC d;								\
+			v->GetDesc(&d);							\
+			bool ok = true;							\
+			FOLD								\
+			ID3D11Device *device = NULL;					\
+			if (tex && ok) {						\
+				tex->GetDevice(&device);				\
+				if (device) {						\
+					if (FAILED(device->CREATE(tex, &d, &made)))	\
+						made = NULL;				\
+					device->Release();				\
+				}							\
+			}								\
+		}									\
+		CACHE[v] = made;							\
+		LeaveCriticalSection(&sLock);						\
+		return made;								\
+	}
+
+	METRO_THIRD_VIEW(ThirdRTV, ID3D11RenderTargetView, D3D11_RENDER_TARGET_VIEW_DESC, RTV,
+		CreateRenderTargetView, sRTVs, sThirdRTVs,
+		if (d.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DARRAY) {
+			ok = d.Texture2DArray.FirstArraySlice == 0 && d.Texture2DArray.ArraySize == 1;
+			const UINT mip = d.Texture2DArray.MipSlice;
+			d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+			d.Texture2D.MipSlice = mip;
+		} else if (d.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY) {
+			ok = d.Texture2DMSArray.FirstArraySlice == 0 && d.Texture2DMSArray.ArraySize == 1;
+			d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DMS;
+		})
+
+	METRO_THIRD_VIEW(ThirdDSV, ID3D11DepthStencilView, D3D11_DEPTH_STENCIL_VIEW_DESC, DSV,
+		CreateDepthStencilView, sDSVs, sThirdDSVs,
+		if (d.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2DARRAY) {
+			ok = d.Texture2DArray.FirstArraySlice == 0 && d.Texture2DArray.ArraySize == 1;
+			const UINT mip = d.Texture2DArray.MipSlice;
+			d.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+			d.Texture2D.MipSlice = mip;
+		} else if (d.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2DMSARRAY) {
+			ok = d.Texture2DMSArray.FirstArraySlice == 0 && d.Texture2DMSArray.ArraySize == 1;
+			d.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DMS;
+		})
+
+	METRO_THIRD_VIEW(ThirdSRV, ID3D11ShaderResourceView, D3D11_SHADER_RESOURCE_VIEW_DESC, SRV,
+		CreateShaderResourceView, sSRVs, sThirdSRVs,
+		if (d.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY) {
+			ok = d.Texture2DArray.FirstArraySlice == 0 && d.Texture2DArray.ArraySize == 1;
+			const UINT most = d.Texture2DArray.MostDetailedMip;
+			const UINT levels = d.Texture2DArray.MipLevels;
+			d.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+			d.Texture2D.MostDetailedMip = most;
+			d.Texture2D.MipLevels = levels;
+		} else if (d.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY) {
+			ok = d.Texture2DMSArray.FirstArraySlice == 0 && d.Texture2DMSArray.ArraySize == 1;
+			d.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DMS;
+		})
+#undef METRO_THIRD_VIEW
+
+	void ReleaseThird()
+	{
+		if (!sLockReady)
+			return;
+		EnterCriticalSection(&sLock);
+		for (auto &kv : sThirdRTVs) if (kv.second) kv.second->Release();
+		for (auto &kv : sThirdDSVs) if (kv.second) kv.second->Release();
+		for (auto &kv : sThirdSRVs) if (kv.second) kv.second->Release();
+		for (auto &kv : sThirdTextures) if (kv.second) kv.second->Release();
+		sThirdRTVs.clear();
+		sThirdDSVs.clear();
+		sThirdSRVs.clear();
+		sThirdTextures.clear();
+		gThirdBytesMB = 0;
+		LeaveCriticalSection(&sLock);
+	}
+
 	void RegisterBackBuffer(ID3D11Device *device, ID3D11Texture2D *backBuffer)
 	{
 		if (!device || !backBuffer)
@@ -1082,6 +1224,7 @@ namespace StereoTwin {
 	{
 		if (!sLockReady)
 			return;
+		ReleaseThird();
 		EnterCriticalSection(&sLock);
 		for (auto &kv : sRTVs) if (kv.second) kv.second->Release();
 		for (auto &kv : sDSVs) if (kv.second) kv.second->Release();

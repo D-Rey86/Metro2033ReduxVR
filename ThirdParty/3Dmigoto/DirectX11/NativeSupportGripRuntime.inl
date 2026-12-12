@@ -39,9 +39,6 @@ struct Contact {
 
 static Receiver receiver;
 static Pose pose;
-static Receiver scopedGripOwner;
-static float scopedReceiverGrip[3];
-static bool scopedRecovering = false;
 static constexpr unsigned palmRows[] = {51, 51, 57, 54};
 static SRWLOCK contactLock = SRWLOCK_INIT;
 static Contact contact;
@@ -172,54 +169,11 @@ static DupletGraspContact DupletPoint(const Contact& sample, const float grip[12
 }
 }
 
-void ObserveNativeSupportHand(unsigned family, const float hand[12], const float* palette,
-    float primaryPalm[12])
+void ObserveNativeSupportHand(unsigned family, const float hand[12], const float* palette)
 {
     using namespace NativeSupportGripRuntime;
     receiver = {};
-    if (!ReadReceiver(receiver)) {
-        scopedGripOwner = {};
-        scopedRecovering = false;
-        return;
-    }
-    // Metro's scope firing clip can send the right palm to its hip-fire
-    // location while the scoped receiver stays in place. Anchor the mount
-    // to the grip relative to the receiver, keeping its live recoil and pose.
-    constexpr BYTE scopedIdle = 3, scopedFire = 7;
-    const bool scoped = InterlockedCompareExchange(&sVisualScopeADSActive, 0, 0) != 0;
-    const bool sameGrip = SameWeapon(scopedGripOwner, receiver)
-        && receiver.frame - scopedGripOwner.frame <= 1;
-    if (scoped && (receiver.action == scopedIdle || receiver.action == scopedFire)) {
-        scopedRecovering = sameGrip && (scopedRecovering || receiver.action == scopedFire);
-        float inverse[12], grip[12];
-        const bool haveGrip = MountInverse(receiver.root, inverse);
-        if (haveGrip) {
-            MountMultiply(inverse, primaryPalm, grip);
-            // A return to the idle state precedes the palm blending back
-            // onto the grip. Keep the established point across that blend.
-            if (scopedRecovering && receiver.action == scopedIdle) {
-                float error = 0.f;
-                for (unsigned i = 0; i < 3; ++i) {
-                    const float delta = grip[4*i+3] - scopedReceiverGrip[i];
-                    error += delta*delta;
-                }
-                scopedRecovering = error > .006f*.006f;
-            }
-        }
-        if (scopedRecovering) {
-            for (unsigned i = 0; i < 3; ++i)
-                primaryPalm[4*i+3] = receiver.root[4*i+3] + receiver.root[4*i]*scopedReceiverGrip[0]
-                    + receiver.root[4*i+1]*scopedReceiverGrip[1] + receiver.root[4*i+2]*scopedReceiverGrip[2];
-            scopedGripOwner.frame = receiver.frame;
-        } else if (receiver.action == scopedIdle && haveGrip) {
-            for (unsigned i = 0; i < 3; ++i)
-                scopedReceiverGrip[i] = grip[4*i+3];
-            scopedGripOwner = receiver;
-        }
-    } else {
-        scopedGripOwner = {};
-        scopedRecovering = false;
-    }
+    if (!ReadReceiver(receiver)) return;
     if (!SameWeapon(pose.owner, receiver) || pose.family != family) pose = {};
     if (receiver.duplet || pose.ready || !receiver.idle || !ControllerGripPose::Rigid(hand)) return;
     const unsigned leftRows[] = {54, 60, 69, 63};

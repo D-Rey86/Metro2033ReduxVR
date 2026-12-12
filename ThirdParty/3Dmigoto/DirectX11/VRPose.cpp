@@ -132,6 +132,7 @@
 
 #include "VRDiagnostics.inl"
 
+bool MetroLaunchedOutsideGameFolder();   // DLLMainHook.cpp
 namespace {
 
 	bool sAttemptedInit = false;
@@ -163,6 +164,8 @@ namespace {
 				"%04u-%02u-%02u %02u:%02u:%02u local\n",
 				now.wYear, now.wMonth, now.wDay,
 				now.wHour, now.wMinute, now.wSecond);
+			if (MetroLaunchedOutsideGameFolder())
+				fputs("launch_folder=other; VR settings anchored to the game folder\n", opened);
 			return opened;
 		}();
 		if (!file)
@@ -2353,6 +2356,13 @@ namespace VRPose {
 		return true;
 	}
 
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+	// Per-gun iron-sight zero: the full model yaw/pitch (radians) for the held
+	// gun, replacing the global barrel trim. Defined with the native weapon
+	// HUD hooks further down; false for guns without a measured zero.
+	static bool CurrentGunSightZero(float &yaw, float &pitch);
+#endif
+
 	// The calibrated barrel axis in the corrected view-model frame.  Keep
 	// this in one place: the reticle, redirected shot, and any upstream trace
 	// redirect must all start from the same rendered weapon direction.
@@ -2378,9 +2388,22 @@ namespace VRPose {
 		// every redirected projectile on exactly the same ray.
 		const VRMenu::Settings &menu = VRMenu::GetSettings();
 		static const float kDegreesToRadians = 0.01745329252f;
-		const float mp = kModelBarrelPitch + sShotAimBias[0]
+		// A measured gun replaces the global trim with its own sight line, so
+		// the reticle and shots meet its iron sights. The player's own
+		// RETICLE YAW / PITCH zero still applies on top.
+		float modelPitch = kModelBarrelPitch, modelYaw = kModelBarrelYaw;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+		{ // Per-gun sight zero is always on (2026-12-11).
+			float yaw, pitch;
+			if (CurrentGunSightZero(yaw, pitch)) {
+				modelYaw = yaw;
+				modelPitch = pitch;
+			}
+		}
+#endif
+		const float mp = modelPitch + sShotAimBias[0]
 			+ menu.hudPosition[1] * kDegreesToRadians;
-		const float my = kModelBarrelYaw + sShotAimBias[1]
+		const float my = modelYaw + sShotAimBias[1]
 			+ menu.hudPosition[0] * kDegreesToRadians;
 		const float mc = cosf(mp);
 		const float m[3] = { sinf(my) * mc, sinf(mp), cosf(my) * mc };
@@ -4153,8 +4176,6 @@ namespace VRPose {
 	// Thousandths of the magnification requested by a positively identified
 	// optic. Integral hand-off keeps renderer/input thread access atomic.
 	static volatile LONG sRequestedScopeScaleMilli = 1000;
-	// The scope gesture can own the native visual aiming input between shots.
-	static volatile LONG sVisualScopeADSActive = 0;
 	// Physical gamepad LT state, separate from the motion-controller gesture.
 	static volatile LONG sGamepadAiming = 0;
 	// Native support ownership is tied to the equipped weapon and a grip edge.
@@ -4193,15 +4214,7 @@ namespace VRPose {
 	static volatile PVOID sLiveKeyboardHookCallbackAddress = NULL;
 	static volatile PVOID sLiveKeyboardGateA = NULL;
 	static volatile PVOID sLiveKeyboardGateB = NULL;
-	// Live objects learned from the fire wrapper. Used only by the temporary
-	// native-ADS state diff below to discover which gameplay state changes
-	// independently of the visible viewmodel animation.
-	static volatile PVOID sADSProbeFireOwner = NULL;
-	static volatile PVOID sADSProbeService = NULL;
 	static volatile PVOID sADSProbeWeapon = NULL;
-	static unsigned char sADSProbeOwnerBefore[0x1000] = {};
-	static unsigned char sADSProbeServiceBefore[0x1000] = {};
-	static unsigned char sADSProbeWeaponBefore[0x1000] = {};
 	static volatile PVOID sPneumaticDiffWeapon = NULL;
 	static volatile PVOID sPneumaticDiffService = NULL;
 	static volatile PVOID sPneumaticDiffPlayer = NULL;
@@ -4214,9 +4227,6 @@ namespace VRPose {
 		std::vector<unsigned char> before;
 	};
 	static std::vector<PneumaticPointerCandidate> sPneumaticPointerCandidates;
-	static volatile LONG sADSProbeCountdown = 0;
-	static volatile LONG sADSProbeTargetState = 0;
-
 	// Defined further down, next to the other controller-pose helpers.
 	static bool IsWeaponNearFace();
 	static bool IsScopeNearEye();
@@ -4280,72 +4290,6 @@ namespace VRPose {
 	// Clears the gameplay-only native ADS flag when the gun leaves the eye.
 	// The weapon pointer itself is learned by the native dispersion hook.
 	static void UpdateGameplayADSFlag(bool aiming);
-
-	static void BeginNativeADSStateDiff(bool aiming)
-	{
-		void *owner = InterlockedCompareExchangePointer(&sADSProbeFireOwner, NULL, NULL);
-		void *service = InterlockedCompareExchangePointer(&sADSProbeService, NULL, NULL);
-		void *weapon = InterlockedCompareExchangePointer(&sADSProbeWeapon, NULL, NULL);
-		if (!owner && !service && !weapon) {
-			LogInfo("VRPose ADS-diff: no live fire objects yet; fire once before changing aim\n");
-			return;
-		}
-		if (owner)
-			ReadProcessMemory(GetCurrentProcess(), owner, sADSProbeOwnerBefore,
-				sizeof(sADSProbeOwnerBefore), NULL);
-		if (service)
-			ReadProcessMemory(GetCurrentProcess(), service, sADSProbeServiceBefore,
-				sizeof(sADSProbeServiceBefore), NULL);
-		if (weapon)
-			ReadProcessMemory(GetCurrentProcess(), weapon, sADSProbeWeaponBefore,
-				sizeof(sADSProbeWeaponBefore), NULL);
-		InterlockedExchange(&sADSProbeTargetState, aiming ? 1 : 0);
-		InterlockedExchange(&sADSProbeCountdown, 20);
-		LogInfo("VRPose ADS-diff: armed transition to %d owner=%p service=%p weapon=%p\n",
-			aiming ? 1 : 0, owner, service, weapon);
-	}
-
-	static void TickNativeADSStateDiff()
-	{
-		LONG left = InterlockedCompareExchange(&sADSProbeCountdown, 0, 0);
-		if (left <= 0 || InterlockedDecrement(&sADSProbeCountdown) != 0)
-			return;
-
-		void *objects[3] = {
-			InterlockedCompareExchangePointer(&sADSProbeFireOwner, NULL, NULL),
-			InterlockedCompareExchangePointer(&sADSProbeService, NULL, NULL),
-			InterlockedCompareExchangePointer(&sADSProbeWeapon, NULL, NULL)
-		};
-		const unsigned char *before[3] = {
-			sADSProbeOwnerBefore, sADSProbeServiceBefore, sADSProbeWeaponBefore
-		};
-		const char *names[3] = { "owner", "service", "weapon" };
-		for (int which = 0; which < 3; ++which) {
-			if (!objects[which])
-				continue;
-			unsigned char after[0x1000] = {};
-			SIZE_T got = 0;
-			if (!ReadProcessMemory(GetCurrentProcess(), objects[which], after, sizeof(after), &got)
-				|| got != sizeof(after))
-				continue;
-			int logged = 0, total = 0;
-			for (DWORD off = 0; off < sizeof(after); off += 4) {
-				if (memcmp(before[which] + off, after + off, 4) == 0)
-					continue;
-				total++;
-				if (logged++ < 160) {
-					unsigned oldValue = 0, newValue = 0;
-					memcpy(&oldValue, before[which] + off, 4);
-					memcpy(&newValue, after + off, 4);
-					LogInfo("VRPose ADS-diff: state=%ld %s +0x%03X %08X -> %08X\n",
-						InterlockedCompareExchange(&sADSProbeTargetState, 0, 0),
-						names[which], off, oldValue, newValue);
-				}
-			}
-			LogInfo("VRPose ADS-diff: state=%ld %s changedBlocks=%d\n",
-				InterlockedCompareExchange(&sADSProbeTargetState, 0, 0), names[which], total);
-		}
-	}
 
 	// Live weapon-position adjustment, driven from the left stick.
 	//
@@ -4617,6 +4561,11 @@ namespace VRPose {
 
 		bool externalProfilesLoaded = false;
 		FILE *f = NULL;
+#if !defined(METRO_CONTROLLER_GRIP_HANDS)
+		// Release builds keep one global gun fit (vr_weapon_aim_v1.txt) and
+		// global hand calibration. A per-gun file left by an older build would
+		// replace the embedded per-weapon profiles and fight those, so only the
+		// legacy per-gun build reads it.
 		if (fopen_s(&f, "vr_weapon_calibrations.txt", "r") == 0 && f) {
 			externalProfilesLoaded = true;
 			char buffer[4096];
@@ -4624,6 +4573,7 @@ namespace VRPose {
 				loadProfileLine(buffer, true);
 			fclose(f);
 		}
+#endif
 		// Keep the last legacy entry for an identity. The file is append-history
 		// from the old matcher, so later entries represent the user's latest
 		// lock-in and older duplicates must not compete with them.
@@ -5412,6 +5362,10 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 	bool IsChargerHeldInDominantHand()
 	{
 		return InterlockedCompareExchange(&sChargerAttachedRight,0,0)!=0;
+	}
+	bool IsChargerHeldByPumpHand()
+	{
+		return IsChargerHeldInDominantHand() != (TrackedChargerSession() && VRMenu::LeftHandedActive());
 	}
 	static void UpdatePersistentChargerAttachment(bool haveLeft, bool haveRight)
 	{
@@ -6610,18 +6564,8 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 		SendInput(1, &in, sizeof(INPUT));
 	}
 
-	static void SetVisualScopeADS(bool active)
+	static void ResetScopeMagnification()
 	{
-		const LONG next = active ? 1 : 0;
-		if (InterlockedExchange(&sVisualScopeADSActive, next) == next)
-			return;
-		BeginNativeADSStateDiff(active);
-		SendMouseButton(true, active);
-	}
-
-	static void ReleaseVisualScopeADS()
-	{
-		SetVisualScopeADS(false);
 		InterlockedExchange(&sRequestedScopeScaleMilli, 1000);
 	}
 
@@ -11546,8 +11490,12 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 #endif
 				)
 				return false;
-			if(chargerStateKnown&&!chargerOut&&IsChargerAttachmentPreviewEnabled())
-				nearFrontWaist=rightHand||RenderedHandTouchesChargerHandle();
+			if (chargerStateKnown && !chargerOut && IsChargerAttachmentPreviewEnabled()) {
+				// The weapon-hand route already qualified contact with the charger.
+				// Test the rendered support hand against the handle before it can
+				// consume a grip intended for other equipment.
+				nearFrontWaist = rightHand || RenderedHandTouchesChargerHandle();
+			}
 #if !defined(METRO_EQUIPMENT_PICKUP_TRACE)
 			if(!rightHand && haveWaistLocal && chargerStateKnown && !chargerOut && gameplayActive && !menuOpen && !gamepadMode)
 				MeasureChargerHandlePress(nearWeapon);
@@ -12004,9 +11952,64 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 	typedef uintptr_t (*tMetroGasMaskPlayerAction)(uintptr_t, uintptr_t,
 		uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 	static tMetroGasMaskPlayerAction trampoline_MetroGasMaskPlayerAction = NULL;
+	using MetroGasMaskEquipCheck = int (*)(void *, int, int);
+	static MetroGasMaskEquipCheck trampoline_MetroGasMaskEquipCheck = nullptr;
+	static const BYTE *sGasMaskEquipReturn = nullptr;
+	static const BYTE *sGasMaskDepletionReturn = nullptr;
+	static thread_local void *sEmptyMaskEquipPlayer = nullptr;
+	static int ReadFilterInventorySeconds(void *player);
+
+	static int Hooked_MetroGasMaskEquipCheck(void *equipment, int equip, int checkTransition)
+	{
+		const int result = trampoline_MetroGasMaskEquipCheck(equipment, equip, checkTransition);
+		if (result || equip != 1 || checkTransition != 0 || !sEmptyMaskEquipPlayer
+			|| _ReturnAddress() != sGasMaskEquipReturn)
+			return result;
+
+		// The native non-equip query checks that this player owns a mask without
+		// requiring filter time. Stock equip still handles the queue and animation.
+		if (equipment == *(void **)((BYTE *)sEmptyMaskEquipPlayer + 0xB70))
+			return trampoline_MetroGasMaskEquipCheck(equipment, 0, 0);
+		return result;
+	}
+
+	static void InstallGasMaskEquipCheckHook(BYTE *base)
+	{
+		static const BYTE equipCheck[] = { 0x44, 0x8B, 0xCA, 0x45, 0x85, 0xC0, 0x74, 0x27,
+			0x66, 0x83, 0xB9, 0xC2, 0x06, 0x00, 0x00, 0x00 };
+		static const BYTE equipCall[] = { 0xFF, 0x90, 0xC8, 0x01, 0x00, 0x00, 0x85, 0xC0, 0x74, 0x1C };
+		static const BYTE depletionCall[] = { 0x48, 0x8B, 0xCA, 0xE8, 0xCE, 0x5F, 0xF4, 0xFF,
+			0x83, 0x8B, 0xA8, 0x04, 0x00, 0x00, 0x02 };
+		BYTE *function = base + 0x4FCE00;
+		__try {
+			if (memcmp(function, equipCheck, sizeof(equipCheck))
+				|| memcmp(base + 0x4FA050, equipCall, sizeof(equipCall))
+				|| memcmp(base + 0x342FCA, depletionCall, sizeof(depletionCall)))
+				return;
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) { return; }
+
+		SIZE_T hookId = 0;
+		if (cHookMgr.Hook(&hookId, (LPVOID *)&trampoline_MetroGasMaskEquipCheck,
+			function, Hooked_MetroGasMaskEquipCheck) || !trampoline_MetroGasMaskEquipCheck)
+			return;
+		sGasMaskEquipReturn = base + 0x4FA056;
+		sGasMaskDepletionReturn = base + 0x342FD2;
+	}
+
 	static uintptr_t Hooked_MetroGasMaskPlayerAction(uintptr_t a1, uintptr_t a2,
 		uintptr_t a3, uintptr_t a4, uintptr_t a5, uintptr_t a6)
 	{
+		void *player = (void *)a1;
+		if (_ReturnAddress() == sGasMaskDepletionReturn && UsesPhysicalGasMaskPresentation()
+			&& player == InterlockedCompareExchangePointer(&sGasMaskStatePlayer, nullptr, nullptr)) {
+			bool worn = false;
+			// Leave Metro's depletion, suffocation and damage processing intact.
+			// Only the spent-filter routine's automatic removal loses the toggle.
+			if (QueryNativeGasMaskWorn(player, &worn, nullptr) && worn
+				&& ReadFilterInventorySeconds(player) == 0)
+				return 0;
+		}
 		return trampoline_MetroGasMaskPlayerAction(a1, a2, a3, a4, a5, a6);
 	}
 
@@ -12033,11 +12036,13 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 		if (error || !trampoline_MetroGasMaskPlayerAction)
 			LogInfo("VRPose gas-mask player-action hook FAILED at +0x288FA0 "
 				"(err=0x%x)\n", error);
-		else
+		else {
 			LogInfo("VRPose gas-mask player-action hook installed at +0x288FA0\n");
+			InstallGasMaskEquipCheckHook(base);
+		}
 	}
 
-	static bool InvokeNativeGasMaskPlayerAction(const char *gesturePhase)
+	static bool InvokeNativeGasMaskPlayerAction(const char *gesturePhase, bool equip = false)
 	{
 		void *playerActions = InterlockedCompareExchangePointer(
 			&sMetroPlayerActions, NULL, NULL);
@@ -12056,6 +12061,8 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 			return false;
 		}
 		bool invoked = false;
+		void *previousEquipPlayer = sEmptyMaskEquipPlayer;
+		sEmptyMaskEquipPlayer = equip && sGasMaskEquipReturn ? player : nullptr;
 		__try {
 			trampoline_MetroGasMaskPlayerAction((uintptr_t)player, 0, 0, 0, 0, 0);
 			InterlockedExchangePointer(&sGasMaskStatePlayer, player);
@@ -12065,6 +12072,7 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 			LogInfo("VRPose gas-mask gesture: %s native transition raised an exception\n",
 				gesturePhase);
 		}
+		sEmptyMaskEquipPlayer = previousEquipPlayer;
 		LogInfo("VRPose gas-mask gesture: %s native toggle invoked=%d\n",
 			gesturePhase, invoked ? 1 : 0);
 		return invoked;
@@ -12296,7 +12304,7 @@ static volatile LONG sChargerSupportGrip=0;
 static std::atomic<unsigned> sRegrippedCharger{0};
 unsigned RegrippedChargerSession(){
     const unsigned held=sRegrippedCharger.load(std::memory_order_relaxed);
-    return held&&held==TrackedChargerSession()&&!IsChargerHeldInDominantHand()?held:0;
+    return held&&held==TrackedChargerSession()&&!IsChargerHeldByPumpHand()?held:0;
 }
 static WorldContact::Vec sChargerSupportGripInController;
 
@@ -12312,8 +12320,10 @@ void RecordRightHeldChargerMount(const float submitted[12],const float captureFr
     EquipmentSnapshot snapshot;
     const float scale=TrackingWorldScale();
     float eyeAnchor[12],headAnchor[12],tracking[12],inverse[12],relative[12];
-    if(!GetEquipmentSnapshot(snapshot)||!snapshot.rightValid||scale<=0
-        ||!MountInverse(snapshot.right,inverse))return;
+    const bool pumpDominant = !VRMenu::LeftHandedActive();
+    if (!GetEquipmentSnapshot(snapshot) || !(pumpDominant ? snapshot.rightValid : snapshot.leftValid)
+        || scale <= 0 || !MountInverse(pumpDominant ? snapshot.right : snapshot.left, inverse))
+        return;
     MountMultiply(submitted,captureFromAnchor,eyeAnchor);
     MountMultiply(G->vrViewCorrection3x4,eyeAnchor,headAnchor);
     for(unsigned r=0;r<3;++r){
@@ -12330,7 +12340,7 @@ void RecordRightHeldChargerMount(const float submitted[12],const float captureFr
     sHeldChargerMountEpoch=snapshot.body.epoch;
     sHeldChargerMountOrigin=snapshot.recenter;
     sHeldChargerMountSerial=sChargerAttachmentSerial.load(std::memory_order_relaxed);
-    sHeldChargerMountDevice=sHealingInputRightIndex;
+    sHeldChargerMountDevice = pumpDominant ? sHealingInputRightIndex : sChargerInputLeftIndex;
     ReleaseSRWLockExclusive(&sHeldChargerMountLock);
 }
 
@@ -12339,18 +12349,20 @@ static bool RightHeldChargerMount(const EquipmentSnapshot& snapshot,float tracki
     AcquireSRWLockShared(&sHeldChargerMountLock);
     // The mount is controller-local. Rebuild it from the live tracked hand
     // even when the charger or supporting hand is outside either eye image.
-    const bool valid=snapshot.rightValid&&sHeldChargerMountFrame!=~0u
+    const bool pumpDominant = !VRMenu::LeftHandedActive();
+    const bool valid=(pumpDominant ? snapshot.rightValid : snapshot.leftValid)&&sHeldChargerMountFrame!=~0u
         &&snapshot.body.epoch==sHeldChargerMountEpoch&&snapshot.recenter==sHeldChargerMountOrigin
         &&sHeldChargerMountSerial==sChargerAttachmentSerial.load(std::memory_order_relaxed)
-        &&sHeldChargerMountDevice==sHealingInputRightIndex;
-    if(valid)NativeVisualReplay::MountMultiply(snapshot.right,sRightControllerFromCharger,tracking);
+        &&sHeldChargerMountDevice==(pumpDominant ? sHealingInputRightIndex : sChargerInputLeftIndex);
+    if(valid)NativeVisualReplay::MountMultiply(pumpDominant ? snapshot.right : snapshot.left,sRightControllerFromCharger,tracking);
     ReleaseSRWLockShared(&sHeldChargerMountLock);
     return valid;
 }
 
-static bool LeftTouchesHeldCharger(const EquipmentSnapshot& snapshot,const float tracking[12])
+static bool CarryHandTouchesHeldCharger(const EquipmentSnapshot& snapshot,const float tracking[12])
 {
-    if (!snapshot.leftValid) return false;
+    const bool carryDominant = VRMenu::LeftHandedActive();
+    if (!(carryDominant ? snapshot.rightValid : snapshot.leftValid)) return false;
     float charger[12];
     const float scale=TrackingWorldScale();
     if (!NativeVisualReplay::TrackingItemToHead(snapshot.head,tracking,scale,charger)) return false;
@@ -12358,7 +12370,7 @@ static bool LeftTouchesHeldCharger(const EquipmentSnapshot& snapshot,const float
     // The grip point is the same one snapped to the bar on acquisition.
     // This remains available when an outfit hasn't drawn the legacy hand.
     float trackedPalm[12], inverse[12];
-    if (GetControllerHandModelPoseHeadRelative(true,trackedPalm)
+    if (GetControllerHandModelPoseHeadRelative(!carryDominant,trackedPalm)
         && NativeVisualReplay::MountInverse(charger,inverse)) {
         const float x=trackedPalm[3]*scale, y=trackedPalm[7]*scale, z=-trackedPalm[11]*scale;
         const EquipmentBody::Point point{
@@ -12375,6 +12387,7 @@ static bool LeftTouchesHeldCharger(const EquipmentSnapshot& snapshot,const float
         if (dx*dx+dy*dy+dz*dz<=reach*reach) return true;
     }
 #endif
+    if (carryDominant) return false;
     HandContactDescriptor contact;
     AcquireSRWLockShared(&sRenderedContactLock);contact=sChargerSupportContact;ReleaseSRWLockShared(&sRenderedContactLock);
     float hand[12],relative[12];
@@ -12390,12 +12403,14 @@ static bool LeftTouchesHeldCharger(const EquipmentSnapshot& snapshot,const float
 
 static bool TwoHandChargerMount(const EquipmentSnapshot& snapshot,float tracking[12])
 {
-    if(!InterlockedCompareExchange(&sChargerSupportGrip,0,0)||!snapshot.leftValid
-        ||!RightHeldChargerMount(snapshot,tracking))return false;
+    const bool carryDominant = VRMenu::LeftHandedActive();
+    if (!InterlockedCompareExchange(&sChargerSupportGrip,0,0)
+        || !(carryDominant ? snapshot.rightValid : snapshot.leftValid)
+        || !RightHeldChargerMount(snapshot,tracking)) return false;
     using namespace WorldContact;
     Affine object,left;
     memcpy(object.m,tracking,sizeof(object.m));
-    memcpy(left.m,snapshot.left,sizeof(left.m));
+    memcpy(left.m,carryDominant ? snapshot.right : snapshot.left,sizeof(left.m));
     AcquireSRWLockShared(&sHeldChargerMountLock);
     const Vec support=sChargerSupportGripInController;
     ReleaseSRWLockShared(&sHeldChargerMountLock);
@@ -12439,10 +12454,10 @@ bool ConstrainChargerPumpHand(float hand[12])
     return true;
 }
 
-bool ConstrainChargerSupportHand(float hand[12],float watch[12],const float modelGrip[12])
+bool ConstrainChargerSupportHand(float hand[12],float* watch,const float modelGrip[12],bool submittedChart)
 {
     using namespace NativeVisualReplay;
-    if(!InterlockedCompareExchange(&sChargerSupportGrip,0,0)||!IsChargerHeldInDominantHand())return false;
+    if(!InterlockedCompareExchange(&sChargerSupportGrip,0,0)||!IsChargerHeldByPumpHand())return false;
     EquipmentSnapshot snapshot;
     float tracking[12],head[12];
     if(!GetEquipmentSnapshot(snapshot)||!TwoHandChargerMount(snapshot,tracking)
@@ -12450,18 +12465,22 @@ bool ConstrainChargerSupportHand(float hand[12],float watch[12],const float mode
         return false;
     const auto bar=ChargerHandleGrab::CarryGripCenter;
     const float* eyeOffset=G->vrEyeOffsetView[PrimaryRenderEye()];
+    if (submittedChart) {
+        const float identity[12] = {1,0,0,0,0,1,0,0,0,0,1,0};
+        if (!ComposeHeadCenteredMount(head,G->vrViewCorrection3x4,eyeOffset,identity,head)) return false;
+    }
     float grip[12];MountMultiply(hand,modelGrip,grip);
     for(unsigned r=0;r<3;++r){
         const unsigned i=r*4;
-        // The hand renderer will apply its inverse view correction later.
-        const float delta=head[i+3]+head[i+1]*bar.y-eyeOffset[r]-grip[i+3];
-        hand[i+3]+=delta;watch[i+3]+=delta;
+        const float delta=head[i+3]+head[i+1]*bar.y-(submittedChart ? 0.f : eyeOffset[r])-grip[i+3];
+        hand[i+3]+=delta;
+        if (watch) watch[i+3]+=delta;
     }
     return true;
 }
 #endif
 
-static unsigned UpdateChargerStow(unsigned tracked,unsigned grips,bool allowed,unsigned free)
+static unsigned UpdateChargerStow(unsigned tracked,unsigned grips,bool allowed,unsigned free,bool pumpContact)
 {
     bool out = false;
     const bool active = allowed && (IsChargerVisualActive() || sChargerAttachedSession)
@@ -12469,29 +12488,35 @@ static unsigned UpdateChargerStow(unsigned tracked,unsigned grips,bool allowed,u
     unsigned owner = IsChargerHeldInDominantHand() ? 1 : 0;
     unsigned support=0;
 #if defined(METRO_PHYSICAL_THROWABLES)
+    const unsigned pumpRole = VRMenu::LeftHandedActive() ? 0 : 1;
+    const unsigned carryRole = 1 - pumpRole;
+    const unsigned pumpBit = 1u << pumpRole, carryBit = 1u << carryRole;
     static NativeChargerInput::PumpGripPress pumpPress;
-    const bool pressed=pumpPress.Update((tracked&grips&2)!=0);
+    const bool pressed=pumpPress.Update((tracked&grips&pumpBit)!=0);
     const unsigned session=active?TrackedChargerSession():0;
     bool onPump=false;
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-    if(pressed&&session&&owner==0&&(free&2))onPump=RightTouchesCarriedCharger(session);
+    if(pressed&&session&&owner==carryRole&&(free&pumpBit))
+        onPump=pumpContact||PumpHandTouchesCarriedCharger(session);
+#else
+    (void)pumpContact;
 #endif
     unsigned pump=NativeChargerInput::PumpGripSession(sRegrippedCharger.load(std::memory_order_relaxed),
-        session,owner==0,(tracked&2)!=0,(grips&2)!=0,onPump);
-    if(onPump)QueueInteractionHaptic(1,GameplayHaptics::Interaction::Grip);
+        session,owner==carryRole,(tracked&pumpBit)!=0,(grips&pumpBit)!=0,onPump);
+    if(onPump)QueueInteractionHaptic(pumpRole,GameplayHaptics::Interaction::Grip);
     bool attached=InterlockedCompareExchange(&sChargerSupportGrip,0,0)!=0;
-    const bool supportEligible=active&&owner==1&&(tracked&1);
-    if(!supportEligible||!(grips&1))attached=false;
+    const bool supportEligible=active&&owner==pumpRole&&(tracked&carryBit);
+    if(!supportEligible||!(grips&carryBit))attached=false;
     // Input arbitration and the rendered contact can become available on
     // different polls. Accept the squeeze when the free hand meets the loop.
-    if(supportEligible&&!attached&&(grips&free&1)){
+    if(supportEligible&&!attached&&(grips&free&carryBit)){
         EquipmentSnapshot snapshot;float item[12];
         // Input runs before this poll publishes its body pose. The charger
         // and hand contact are paired with that same completed frame.
         float controllerFromTracking[12];
         attached=GetEquipmentSnapshot(snapshot,1)&&RightHeldChargerMount(snapshot,item)
-            &&LeftTouchesHeldCharger(snapshot,item)
-            &&NativeVisualReplay::MountInverse(snapshot.left,controllerFromTracking);
+            &&CarryHandTouchesHeldCharger(snapshot,item)
+            &&NativeVisualReplay::MountInverse(carryRole ? snapshot.right : snapshot.left,controllerFromTracking);
         if(attached){
             const float scale=TrackingWorldScale();
             WorldContact::Affine object,controller;
@@ -12502,25 +12527,27 @@ static unsigned UpdateChargerStow(unsigned tracked,unsigned grips,bool allowed,u
             AcquireSRWLockExclusive(&sHeldChargerMountLock);
             sChargerSupportGripInController=WorldContact::Point(controller,position);
             ReleaseSRWLockExclusive(&sHeldChargerMountLock);
-            QueueInteractionHaptic(0,GameplayHaptics::Interaction::Grip);
+            QueueInteractionHaptic(carryRole,GameplayHaptics::Interaction::Grip);
         }
     }
-    const bool passToLeft=attached&&!(grips&2);
-    const bool passToRight=pump&&!(grips&1);
-    if(passToLeft||passToRight){
+    const bool passToCarry=attached&&!(grips&pumpBit);
+    const bool passToPump=pump&&!(grips&carryBit);
+    if(passToCarry||passToPump){
         EquipmentSnapshot snapshot;float item[12],headPose[12];
-        if(GetEquipmentSnapshot(snapshot,1)&&(passToRight?snapshot.rightValid:snapshot.leftValid)){
-            bool haveItem=passToLeft&&(TwoHandChargerMount(snapshot,item)||RightHeldChargerMount(snapshot,item));
+        const unsigned recipient = passToPump ? pumpRole : carryRole;
+        if(GetEquipmentSnapshot(snapshot,1)&&(recipient?snapshot.rightValid:snapshot.leftValid)){
+            bool haveItem=passToCarry&&(TwoHandChargerMount(snapshot,item)||RightHeldChargerMount(snapshot,item));
             AcquireSRWLockExclusive(&sHolsteredChargerVisualLock);
             const auto epoch=ChargerAttachmentEpoch();
-            if(passToRight&&snapshot.leftValid)haveItem=sChargerControllerAttachment.Pose(snapshot.left,epoch,item);
+            if(passToPump&&(carryRole?snapshot.rightValid:snapshot.leftValid))
+                haveItem=sChargerControllerAttachment.Pose(carryRole?snapshot.right:snapshot.left,epoch,item);
             if(haveItem&&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),headPose)
-                &&sChargerControllerAttachment.Begin(passToRight?snapshot.right:snapshot.left,item,epoch)){
+                &&sChargerControllerAttachment.Begin(recipient?snapshot.right:snapshot.left,item,epoch)){
                 memcpy(sChargerAttachedHeadPose,headPose,sizeof(headPose));
                 sChargerAttachedFrame=G->frame_no;
                 sChargerAttachedValid=true;
-                sChargerAttachedDevice=passToRight?sHealingInputRightIndex:sChargerInputLeftIndex;
-                owner=passToRight?1:0;
+                sChargerAttachedDevice=recipient?sHealingInputRightIndex:sChargerInputLeftIndex;
+                owner=recipient;
                 InterlockedExchange(&sChargerAttachedRight,owner);
                 attached=false;pump=0;
             }
@@ -12529,9 +12556,10 @@ static unsigned UpdateChargerStow(unsigned tracked,unsigned grips,bool allowed,u
     }
     sRegrippedCharger.store(pump,std::memory_order_relaxed);
     InterlockedExchange(&sChargerSupportGrip,attached?1:0);
-    support=attached?1u:(pump?2u:0u);
+    support=attached?carryBit:(pump?pumpBit:0u);
 #else
     (void)free;
+    (void)pumpContact;
 #endif
     if(!active)return 0;
     const unsigned holding=(1u<<owner)|support;
@@ -13065,7 +13093,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		const vr::VRControllerState_t &right, bool haveRight, float stickDead,
 		GripInteract::Hand supportHand, GripInteract::Hand weaponHand,
 		bool dialogueActive, WORD dialogueButtons, bool leftDominant,
-		bool moveStickClick, bool turnStickClick, float nativeOptionX = 0.0f)
+		bool moveStickClick, bool turnStickClick, float nativeOptionX,
+		bool pauseStickClick, bool leftMenuPause)
 	{
 		const bool havePhysicalRight = leftDominant ? haveLeft : haveRight;
 		const auto &physicalRight = leftDominant ? left : right;
@@ -13081,19 +13110,30 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		// left-stick movement and jumping can be used at the same time.
 		const bool separateFaces = rightGameplayFaces && !gameMenuNavigation && !mod;
 		const bool sharedMenuInput = leftDominant && havePhysicalRight && !rightMenuIsFace;
-		const bool cycleOnWeaponHand = sharedMenuInput || separateFaces;
-		const auto &inventoryController = cycleOnWeaponHand ? right : left;
-		const bool cycleDown = (cycleOnWeaponHand ? haveRight : haveLeft)
+		// Left Y stays on the weapon hand even when the right controller is unavailable.
+		const bool cycleWithoutSupport = leftDominant && !havePhysicalRight && !gameMenuNavigation;
+		const bool cycleOnWeaponHand = sharedMenuInput || separateFaces || cycleWithoutSupport;
+		const bool leftNativeMenu = leftDominant && gameMenuNavigation;
+		// Track the same physical button through native Back and into gameplay.
+		// A press that dismisses the menu must be released before it cycles.
+		const bool trackWeaponButton = cycleOnWeaponHand || leftNativeMenu;
+		const auto &inventoryController = trackWeaponButton ? right : left;
+		const bool cycleDown = (trackWeaponButton ? haveRight : haveLeft)
 			&& (inventoryController.ulButtonPressed
 				& vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) != 0;
 		// A held controller button must still look like one short Y tap to Metro.
 		static bool cycleWasDown = false;
 		static ULONGLONG cycleUntil = 0;
 		const auto now = GetTickCount64();
-		if (VRMenu::IsOpen()) cycleUntil = 0;
+		if (VRMenu::IsOpen() || leftNativeMenu) cycleUntil = 0;
 		else if (cycleDown && !cycleWasDown) cycleUntil = now + 75;
 		cycleWasDown = cycleDown;
-		const bool cyclePulse = cycleDown && now < cycleUntil;
+		// Left-dominant menus: the support (physical right) controller's face
+		// buttons confirm and go back, like the right-dominant layout.
+		const bool supportMenuFaces = leftDominant && gameMenuNavigation && haveLeft && !mod;
+		const bool supportMenuBack = supportMenuFaces
+			&& (left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) != 0;
+		const bool cyclePulse = cycleDown && now < cycleUntil && !supportMenuFaces;
 		// Vertical right-stick D-pad actions are deliberately hold-to-activate.
 		// A short accidental upward/downward nudge should not pull out the
 		// lighter or consume a medkit. Horizontal D-pad actions remain immediate.
@@ -13164,18 +13204,24 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			out |= XINPUT_GAMEPAD_Y;
 		if (!mod && moveStickClick)
 			out |= XINPUT_GAMEPAD_LEFT_THUMB;       // Sprint
-		if (mod && turnStickClick)
+		if ((mod && pauseStickClick) || leftMenuPause)
 			out |= XINPUT_GAMEPAD_START;            // Pause
 		if (haveLeft) {
 			const uint64_t b = left.ulButtonPressed;
 			if (gameMenuNavigation && (b & vr::ButtonMaskFromId(vr::k_EButton_A)))
-				out |= XINPUT_GAMEPAD_X;                // Native menu controls
+				out |= supportMenuFaces ? XINPUT_GAMEPAD_A : XINPUT_GAMEPAD_X; // Native menu controls
 
 			// Menus behave more predictably with discrete D-pad navigation than
 			// with a continuously changing analog axis. Dominant axis only avoids
 			// stepping both a row and a column on diagonal input.
 			if (gameMenuNavigation && !mod) {
-				const float x = left.rAxis[0].x, y = left.rAxis[0].y;
+				float x = left.rAxis[0].x, y = left.rAxis[0].y;
+				// Left-dominant: either stick navigates; the stronger deflection wins.
+				if (leftDominant && haveRight
+					&& fabsf(right.rAxis[0].x) + fabsf(right.rAxis[0].y) > fabsf(x) + fabsf(y)) {
+					x = right.rAxis[0].x;
+					y = right.rAxis[0].y;
+				}
 				if (fabsf(x) > stickDead || fabsf(y) > stickDead) {
 					if (fabsf(y) >= fabsf(x))
 						out |= y > 0.0f ? XINPUT_GAMEPAD_DPAD_UP
@@ -13249,7 +13295,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			facePressedInMenu = false;
 		else if (gameMenuNavigation)
 			facePressedInMenu = true;
-		const bool menuBackDown = !hunterOpening && bareRightMenu && gameMenuNavigation;
+		const bool menuBackDown = !hunterOpening && gameMenuNavigation && (bareRightMenu || supportMenuBack);
 		if ((!gameMenuNavigation || menuBackDown) && sNativeVROptionsActive.load(std::memory_order_relaxed))
 			sNativeVROptionsActive.store(false, std::memory_order_relaxed);
 		const bool manualCrouchDown = !hunterOpening && !authoredHands && (rightMenuIsFace
@@ -13332,7 +13378,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			out |= dialogueButtons;
 		}
 
-		// We generate Start ourselves (modifier + turning-stick click), so its
+		// Both pause bindings generate Start, so its
 		// rising edge is a dependable pause-menu toggle. While paused movement
 		// must stay cardinal so up/down does not become a compensated diagonal.
 		static WORD sPreviousOut = 0;
@@ -13533,7 +13579,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         if(valid){
             memcpy(out,sFingerCurls[side],5*sizeof(float));
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
-            if(!left&&IsChargerHeldInDominantHand()){
+            if(left==VRMenu::LeftHandedActive()&&IsChargerHeldByPumpHand()){
                 GetChargerPumpCurls(out,sFingerInputTrigger[side]);
             }
 #endif
@@ -13557,6 +13603,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #include "NativeVRGameplayPrompt.inl"
 	void UpdateControllerInput()
 	{
+		// Install before any controller check: the Firing Range loader's
+		// confirmation is delivered through this hook even while no
+		// controller is tracked yet.
+		InstallXInputHooks();
 		UpdatePracticeStartup();
 		UpdateVestHaptics();
 #if defined(METRO_ARTICULATED_HANDS)
@@ -13567,7 +13617,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		NativeBodyTurnInputScope nativeBodyTurnInput;
 		static const bool kControllerInputEnabled = true;
 		if (!kControllerInputEnabled || !sVRSystem){
-			ReleaseVisualScopeADS();
+			ResetScopeMagnification();
 			PublishMotionFire(false);
 			sCraneRaisePressedAt.store(0, std::memory_order_relaxed);
 			sGripInteract.Cancel();
@@ -13596,7 +13646,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_MANUAL_RELOAD)
 			CancelLeftReloadFace();
 #endif
-			ReleaseVisualScopeADS();
+			ResetScopeMagnification();
 			sCraneRaisePressedAt.store(0, std::memory_order_relaxed);
 			UpdateGamepadVRMenu();
 			return;
@@ -13615,7 +13665,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		bool haveLeft = GetControllerState(vr::TrackedControllerRole_LeftHand, &left, leftDevice);
 		bool haveRight = GetControllerState(vr::TrackedControllerRole_RightHand, &right, rightDevice);
 		if (!haveRight) {
-			ReleaseVisualScopeADS();
+			ResetScopeMagnification();
 			PublishMotionFire(false);
 		}
 		const bool leftDominant = VRMenu::LeftHandedActive();
@@ -13623,6 +13673,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		const auto &physicalRight = leftDominant ? left : right;
 		const bool havePhysicalLeft = leftDominant ? haveRight : haveLeft;
 		const bool havePhysicalRight = leftDominant ? haveLeft : haveRight;
+		// The OpenXR bridge reports the Quest left menu as System. Its
+		// ApplicationMenu bit belongs to Y on the left and B on the right.
+		const bool leftMenuPause = sOpenXRBridgeActive && havePhysicalLeft &&
+			(physicalLeft.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_System)) != 0;
 		if (VRDiagnostics::SessionMode() == VRDiagnostics::Mode::InputTracking) {
 			const auto hand = [](bool valid, vr::TrackedDeviceIndex_t device, const vr::VRControllerState_t& source) {
 				VRDiagnostics::HandSample result{};
@@ -13722,7 +13776,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             UpdateLighterVisualInput(false,true,true);
             UpdateNativeChargerGesture(false);
             UpdateNativeChargerGesture(false,true);
-            UpdateChargerStow(0,0,false,false);
+            UpdateChargerStow(0,0,false,0,false);
             sSharedLeftRelease.Update(false,false);
             ChestPickupContacts chest;
             UpdateGasMaskVisualInput(false,true,chest);
@@ -13738,6 +13792,13 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		const auto stickClick = vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad);
 		const bool moveStickClick = haveMoveStick && (moveController.ulButtonPressed & stickClick) != 0;
 		const bool turnStickClick = haveTurnStick && (turnController.ulButtonPressed & stickClick) != 0;
+		// Pause (and its recenter hold): support trigger plus a stick click.
+		// Right-dominant keeps the turning stick. Left-dominant uses the
+		// physical left stick, whichever role Swap Sticks gives it, so the
+		// trigger and the click are on different hands.
+		const bool pauseStickClick = leftDominant
+			? haveRight && (right.ulButtonPressed & stickClick) != 0
+			: turnStickClick;
 		const bool craneControls = CraneGameplayCameraActive() && !VRMenu::IsOpen();
 		const bool craneRaiseInput = craneControls && haveLeft && left.rAxis[1].x > .5f;
 		sCraneRaisePressedAt.store(craneRaiseInput ? GetTickCount() : 0, std::memory_order_relaxed);
@@ -13954,6 +14015,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         unsigned backpackConsumed=0;
 #if defined(METRO_SHARED_BODY_GRAB)
         unsigned chargerFreeHands=0;
+        bool chargerPumpContact=false;
 #endif
 #if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_PHYSICAL_THROWABLES)
         unsigned storageReleased=0;
@@ -13990,7 +14052,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             const bool blocked =
                 gamepadMode || calibrationOwnsInput || !IsGameplayModeActive() || IsNativeMainMenuCached()
                 || IsCinemaFrame() || VRMenu::IsOpen() || IsPauseMenuExpected()
-                || IsInventoryMenuHeld() || turretConsumed || ScriptedHandPerformanceActive();
+                || IsInventoryMenuHeld() || turretConsumed
+                || (ScriptedHandPerformanceActive() && !NativeUnarmedControllerHands()
+                    && !MountedTurretControllerHandsActive());
             const auto pack = UpdateBackpackInput(freeHands & ~pickupHands, devices, grips, blocked);
             const bool triggers[] = {haveLeft&&left.rAxis[1].x>.4f, haveRight&&meleeRightTrigger>.4f};
             const int journalRole = BackpackJournalHand();
@@ -14005,7 +14069,20 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
         }
 #endif
         const bool benchPanel=VRMenu::PracticePanelOpen();
-        worldPickupPriority=ImmersivePickup::Publish({supportDevice,!benchPanel&&supportInteractGrip,(freeHands&1)!=0},
+        bool chargerPumpReserved=false;
+#if defined(METRO_SHARED_BODY_GRAB)
+        const unsigned heldCharger=leftDominant&&supportInteractGrip&&(freeHands&~pickupHands&1)
+            ? TrackedChargerSession() : 0;
+        if(heldCharger&&!IsChargerHeldByPumpHand()
+            &&!gamepadMode&&!calibrationOwnsInput&&IsGameplayModeActive()&&!IsCinemaFrame()
+            &&!IsPauseMenuExpected()&&!VRMenu::IsOpen()&&!IsInventoryMenuHeld()&&!IsJournalPresented()){
+            // A real grip on the held lever takes precedence over loose loot.
+            // This physical right controller is the support role here.
+            chargerPumpContact=leftGripPressedForWeapon&&PumpHandTouchesCarriedCharger(heldCharger);
+            chargerPumpReserved=chargerPumpContact||RegrippedChargerSession()==heldCharger;
+        }
+#endif
+        worldPickupPriority=ImmersivePickup::Publish({supportDevice,!benchPanel&&!chargerPumpReserved&&supportInteractGrip,(freeHands&1)!=0},
             {weaponDevice,!benchPanel&&weaponInteractGrip,(freeHands&2)!=0});
 #if defined(METRO_SHARED_BODY_GRAB)
         chargerFreeHands=freeHands & ~(pickupHands|worldPickupPriority);
@@ -14036,7 +14113,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             (supportDevice != GripInteract::NoDevice ? 1u : 0u) | (weaponDevice != GripInteract::NoDevice ? 2u : 0u),
             (supportInteractGrip ? 1u : 0u) | (weaponInteractGrip ? 2u : 0u),
             chargerCanStow,
-            chargerFreeHands);
+            chargerFreeHands,chargerPumpContact);
         if (chargerHands & 1) { leftGrip = supportGrip = false; left.ulButtonPressed &= ~gripButtons; }
         if (chargerHands & 2) { rightGrip = weaponGrip = false; right.ulButtonPressed &= ~gripButtons; }
 #endif
@@ -14280,19 +14357,19 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			CancelLeftReloadFace();
 #endif
 			if (bodyCalibrationGameplay && !VRMenu::IsOpen() && !VRMenu::OwnsNativeOptionsCancel()) {
-				// Let the modifier plus the turning-stick click reopen Pause
+				// Let either pause binding reopen Pause
 				// without forwarding movement or equipment actions.
 				vr::VRControllerState_t pauseLeft{}, pauseRight{};
 				pauseLeft.rAxis[1].x = left.rAxis[1].x;
 				PublishPadButtons(pauseLeft, haveLeft, pauseRight, haveRight, .35f, {}, {},
-					false, 0, leftDominant, false, turnStickClick);
+					false, 0, leftDominant, false, turnStickClick, 0.0f, pauseStickClick, leftMenuPause);
 			}
 			InterlockedExchange(&sWeaponInventoryHeld, 0);
 			InterlockedExchange(&sPadFollowRX, 0);
 			InterlockedExchange(&sPadFollowRY, 0);
 			SetKeyState(&kW, false); SetKeyState(&kS, false);
 			SetKeyState(&kD, false); SetKeyState(&kA, false);
-			ReleaseVisualScopeADS();
+			ResetScopeMagnification();
 			PublishMotionFire(false);
 			InterlockedExchange(&sAimingNow, 0);
 			return;
@@ -14468,7 +14545,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		const bool stickJumpOwnsTurn = PublishPadButtons(left, haveLeft, right, haveRight, kStickDead,
             supportInteraction,weaponInteraction,
             dialogueActive,dialogueButtons,leftDominant,moveStickClick,turnStickClick,
-            nativeVROptions ? menuRightX : 0.0f);
+            nativeVROptions ? menuRightX : 0.0f, pauseStickClick, leftMenuPause);
 		if (!haveMoveStick)
 			PublishPadLeftStick(0.0f, 0.0f);
 
@@ -15245,16 +15322,6 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			// Sprint (stick click) and Equipment Inventory (grip) both go
 			// out through the virtual pad now - see PublishPadButtons.
 
-			// The modifier plus the movement-stick click cycles Render Mode.
-			{
-				static int sModeHeld = 0;
-				if (modHeld && moveStickClick) {
-					if (++sModeHeld == 150)   // ~2s at 72fps
-						VRMenu::ToggleRenderMode();
-				} else {
-					sModeHeld = 0;
-				}
-			}
 			// Left X / Y now carry Use-Reload-Interact and Weapons Inventory
 			// through the virtual pad, not Light and Crouch as keystrokes.
 
@@ -15269,37 +15336,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			// The left trigger no longer aims: it is the modifier for the
 			// d-pad now, and leaving it wired here would have meant every
 			// filter swap and medkit also raised the sights.
-			// NO FORCED ADS.
-			//
-			// Raising the gun no longer presses the game's aim button. The
-			// engine's ADS did suppress recoil and sway, but it also drags
-			// the weapon to the face through the skinned bone palette,
-			// fighting the controller the gun is pinned to - and that
-			// movement cannot be cancelled without decoding the palette
-			// (the hands were confirmed to be a single mesh, 12132, so
-			// there is no cheap way at it). The gesture now drives OUR own
-			// recoil control instead; see the recoil measurement in the aim
-			// loop.
-			//
-			// Kept as a flag rather than deleted: flipping this back on is
-			// the fastest way to compare the engine's suppression against
-			// ours, and the engine's version probably also tightens bullet
-			// SPREAD, which camera-side cancellation cannot reproduce.
-			// The gun-to-face gesture is the VR ADS control. Forward it to Metro's
-			// native ADS action so recoil/sway/spread use the game's own tuned
-			// suppression rather than a replacement recoil model.
-			// Keep native visual ADS off while its recoil/spread state is being
-			// separated from the weapon animation. The gesture remains published
-			// through IsAiming for that gameplay-only hook.
-			// Native visual ADS remains disabled: its animation pulls the weapon,
-			// watch and attachments away from the tracked controller.
-			// Native visual ADS is useful for magnifying scopes, but probing an
-			// unknown weapon by pressing Metro's aim control is not safe. On the
-			// shotgun that control is secondary fire; on ordinary guns it also left
-			// the two AER eyes at different animation states and disturbed culling.
-			// Only a positively matched rendered configuration may receive native
-			// visual ADS. Unknown, iron and reflex sights do nothing here while the
-			// gameplay-only recoil suppression below remains available to all guns.
+			// Preserve gameplay aim without pressing native aim. Its animation
+			// moves the tracked model and applies depth of field over the lens.
 			bool wantAim = IsWeaponNearFace();
 
 #if defined(METRO_WEAPON_HOLSTER) && defined(METRO_CONTROLLER_GRIP_HANDS)
@@ -15354,25 +15392,13 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					meshLine.str().c_str());
 			}
 			sWasScopeNearFace = wantAim;
-			// Scope zoom and Metro's visual ADS animation are separate controls.
-			// The projection magnification always follows a positively identified
-			// 2x/4x optic near the eye. The menu setting controls only whether that
-			// same gesture also presses Metro's aim button and pulls the weapon into
-			// its native ADS pose.
 			const LONG scopeScale = IsScopeNearEye() && (known2x || known4x) ? (known4x ? 3488 : 1744) : 1000;
 #endif
 			const bool wantScopeZoom = scopeScale != 1000;
 			wantAim = wantAim || wantScopeZoom;
 			InterlockedExchange(&sRequestedScopeScaleMilli, scopeScale);
-			const bool wantVisualScopeADS = !craneControls && wantScopeZoom
-				&& VRMenu::GetSettings().scopeForcedADS;
-
-			SetVisualScopeADS(wantVisualScopeADS);
-			// Still published: this is now "the player wants recoil control",
-			// which is what the gesture means from here on.
 			InterlockedExchange(&sAimingNow, wantAim ? 1 : 0);
 			UpdateGameplayADSFlag(wantAim);
-			TickNativeADSStateDiff();
 		}
 
 		// CLICK THE RIGHT STICK to cycle which viewmodel mesh is hidden.
@@ -15415,17 +15441,16 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			wasDown = down;
 		}
 
-        // The supporting controller can pump on its own, including when
-        // the dominant controller is asleep or out of tracking.
 #if defined(METRO_GAS_MASK_VISUAL)
-        const bool dominantSqueeze = rawDominantTrigger > .5f;
-        const bool heldBySupport = sChargerAttachedSession && !IsChargerHeldInDominantHand();
-        const bool pumpPressed = chargerPumping && (dominantSqueeze || (heldBySupport && rawSupportTrigger > .5f));
+        // The pump follows the physical right trigger independently of which
+        // controller carries the charger or supplies the weapon input.
+        const float chargerTrigger = leftDominant ? rawSupportTrigger : rawDominantTrigger;
+        const bool pumpPressed = chargerPumping && chargerTrigger > .5f;
         sChargerPumpPressedAt.store(pumpPressed ? GetTickCount() : 0, std::memory_order_relaxed);
 #endif
-		// Holding the Pause chord recenters, using the selected turning stick.
+		// Holding the Pause chord recenters (same stick as Pause).
 		static int sRecenterHeldFrames = 0;
-		if (modHeld && turnStickClick) {
+		if (modHeld && pauseStickClick) {
 			if (++sRecenterHeldFrames == 25)     // ~0.4s
 				RecenterAiming();
 		} else {
@@ -15450,7 +15475,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #endif
 #if defined(METRO_GAS_MASK_VISUAL)
             static bool chargerOwnsDominantTrigger = false;
-            chargerOwnsDominantTrigger = dominantSqueeze && (chargerPumping || chargerOwnsDominantTrigger);
+            // While the charger is out the dominant trigger never fires. Left-handed it
+            // does nothing at all (only the right trigger pumps).
+            chargerOwnsDominantTrigger = rawDominantTrigger > .5f && (chargerPumping || chargerOwnsDominantTrigger);
             if (chargerOwnsDominantTrigger) wantFire = false;
             wantFire=wantFire&&!IsPneumaticPumpActive();
 #endif
@@ -15531,28 +15558,26 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	// to whether the weapon is raised for general recoil control, and controller pitch must not be used
 	// because the player may deliberately aim at the floor or ceiling.
 	//
-	// Hysteresis, not a single threshold: a hand hovering near the cutoff
-	// would otherwise chatter the game's aim button on and off several
-	// times a second, which reads as the sights snapping in and out.
-	// The controller is at the weapon grip, below the optic. Centering this test
-	// on the HMD itself made the unforced scope sit too high before zoom engaged.
-	// Target the grip eight centimetres below eye height, then interpret the menu
-	// value as tolerance around that aligned position. A two-centimetre release
-	// margin still prevents tracking chatter without making the 0.01 m minimum
-	// behave like a much broader setting after activation.
+	// Keep the established gameplay tolerance and release margin. The lens
+	// camera uses IsScopeWithinReach independently of this pose test.
+	static constexpr float kAimToleranceMeters = 0.05f;
 	static const float kAimGripBelowEyeMeters = 0.08f;
 	static const float kAimReleaseHysteresisMeters = 0.02f;
-	// Scope zoom needs a second condition that general recoil control does not:
-	// the optic must actually be close to the eye. The tracked point is the
-	// controller grip, not the optic, so its allowed radius includes the normal
-	// grip-to-scope offset. Adding the menu tolerance makes 0.01 m a tight
-	// 0.26 m grip radius while retaining the useful 0.30 m default behavior.
 	static const float kScopeGripToEyeBaseMeters = 0.25f;
 	static bool sWeaponNearFace = false;
 	static bool sScopeNearEye = false;
 #if defined(METRO_WEAPON_HOLSTER) && defined(METRO_CONTROLLER_GRIP_HANDS)
-	static bool sGripCanReachScopeEye = false;
+	static std::atomic<bool> sGripCanReachScopeEye{false};
 #endif
+
+	bool IsScopeWithinReach()
+	{
+#if defined(METRO_WEAPON_HOLSTER) && defined(METRO_CONTROLLER_GRIP_HANDS)
+		return sGripCanReachScopeEye.load(std::memory_order_relaxed);
+#else
+		return sScopeNearEye;
+#endif
+	}
 
 	// A grip press within roughly one forearm's width of the HMD is treated as
 	// a head-mounted flashlight gesture. Use full 3-D distance so a hand merely
@@ -15847,7 +15872,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	static bool IsWeaponNearFace()
 	{
 #if defined(METRO_WEAPON_HOLSTER) && defined(METRO_CONTROLLER_GRIP_HANDS)
-		sGripCanReachScopeEye = false;
+		sGripCanReachScopeEye.store(false, std::memory_order_relaxed);
 #endif
 #if defined(METRO_WEAPON_HOLSTER)
         if(WeaponHolsterSuppressFire()){
@@ -15887,7 +15912,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		const float dy = c.m[1][3] - h.m[1][3];
 		const float dz = c.m[2][3] - h.m[2][3];
 		const float height = fabsf(dy + kAimGripBelowEyeMeters);
-		const float engageHeight = VRMenu::GetSettings().scopeSensitivityMeters;
+		const float engageHeight = kAimToleranceMeters;
 		const float releaseHeight = engageHeight + kAimReleaseHysteresisMeters;
 		const float scopeDistance = sqrtf(dx * dx + height * height + dz * dz);
 		const float engageScopeDistance = kScopeGripToEyeBaseMeters + engageHeight;
@@ -15900,8 +15925,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		const bool gripInFront = forward > 0.09f - frontMargin
 			&& lateral < 0.09f + 0.20f * forward + frontMargin;
 #if defined(METRO_WEAPON_HOLSTER) && defined(METRO_CONTROLLER_GRIP_HANDS)
-		sGripCanReachScopeEye = gripInFront && forward < 0.55f
-			&& dy < 0.10f && dy > -0.38f;
+		sGripCanReachScopeEye.store(gripInFront && forward < 0.55f
+			&& dy < 0.10f && dy > -0.38f, std::memory_order_relaxed);
 #endif
 
 		if (sWeaponNearFace)
@@ -24785,8 +24810,6 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		}
 
 		void *liveWeapon = NULL;
-		if (rcx)
-			InterlockedExchangePointer(&sADSProbeFireOwner, rcx);
 		if (obj) {
 			void *service = NULL;
 			void *weapon = NULL;
@@ -24798,8 +24821,6 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					weapon = (BYTE *)weapon - 0xA0;
 			}
 			__except (EXCEPTION_EXECUTE_HANDLER) {}
-			if (service)
-				InterlockedExchangePointer(&sADSProbeService, service);
 			if (weapon) {
 				liveWeapon = weapon;
 				InterlockedExchangePointer(&sADSProbeWeapon, weapon);
@@ -24967,10 +24988,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			InterlockedExchange(&sRecoilPitchIgnoreUntilFrame,
 				(LONG)G->frame_no + kRecoilPitchIgnoreFrames);
 
-		// A magnifying scope can already own the native ADS animation. An
-		// aim-out after each round would reset that continuous animation.
-		const bool visualADS = InterlockedCompareExchange(&sVisualScopeADSActive, 0, 0) != 0;
-		const bool pulseADS = motionControllerADS && !visualADS && IsAiming()
+		const bool pulseADS = motionControllerADS && IsAiming()
 			&& PulseNativeADS(liveWeapon, true);
 		if (pulseADS) {
 			static volatile LONG sPulseLogged = 0;
@@ -28381,6 +28399,7 @@ static void ConstrainWorldWeaponAffine(float affine[12],const float palm[12],uns
     const float* bounds,bool separateHandMirror);
 #include "NativeWeaponPoseRuntime.inl"
 #include "NativeWeaponLocomotion.inl"
+#include "GunSightZero.inl"
 #if defined(METRO_WEAPON_HOLSTER)
 #include "NativeMountedTurretRuntime.inl"
 #include "NativeSupportGripRuntime.inl"
@@ -30597,7 +30616,7 @@ static bool ManualReloadHandsBusy(){
 			sCompositorBlackView->Release();
 			sCompositorBlackView = nullptr;
 		}
-		for (int eye = 0; eye < 2; eye++) {
+		for (int eye = 0; eye < 2; ++eye) {
 			if (sCompositorTexture[eye]) {
 				sCompositorTexture[eye]->Release();
 				sCompositorTexture[eye] = nullptr;
@@ -31377,8 +31396,10 @@ static bool ManualReloadHandsBusy(){
 	void SubmitFrameToCompositor(::IDXGISwapChain *swapChain, ::ID3D11Device *device, ::ID3D11DeviceContext *context)
 	{
 		sCompositorFramePacingEnabled = false;
-		const bool practiceLoading = PracticeLoadingViewActive() && sPracticeLoadingOverlayVisible;
-		const bool hidePracticeView = practiceLoading || HidePracticeOpeningView();
+		// The range owns the transition as soon as its chapter load is queued.
+		// Hide Metro's loading image even before our overlay is ready.
+		const bool hidePracticeView = PracticeLoadingViewActive();
+		const bool practiceLoading = hidePracticeView && sPracticeLoadingOverlayVisible;
 		if (IsOpenXRSelected()) {
 			static bool logged = false;
 			if (!swapChain || !device || !context)
@@ -31872,7 +31893,6 @@ static bool ManualReloadHandsBusy(){
 			IsGameplayModeActive() && !IsNativeMainMenuCached() &&
 			!IsPauseMenuActive() && !VRMenu::IsOpen() && !ScriptedCameraActive() &&
 			!InterlockedCompareExchange(&sUpstreamCameraYieldingToScript, 0, 0);
-		// AER can reuse an earlier pair and submits that pair's original pose.
 		vr::EVRCompositorError errL, errR;
 		if (pairActive || submitStereoRenderPose) {
 			const vr::HmdMatrix34_t *sharedPose = submitStereoRenderPose ? &sLastPolledPose

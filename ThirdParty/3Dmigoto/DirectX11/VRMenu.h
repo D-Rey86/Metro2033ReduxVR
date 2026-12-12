@@ -68,8 +68,6 @@ struct Settings {
 	bool manualReload;
 	bool reloadHelp;
     float reloadPouch[3];
-	bool scopeForcedADS;
-	float scopeSensitivityMeters;
 	bool leftHandedMode;
 	bool swapAnalogSticks;
 	TurningMode turning;
@@ -80,6 +78,8 @@ struct Settings {
 	bool originalLeftHandGuns;
 	float equipmentTurnDegrees;
 	bool ikArms;
+	// Draw the tested grab volumes of body and backpack items during play.
+	bool showGrabAreas;
 	float ikShoulderHeightCm;
 	float weaponPosition[3];
 	float weaponRotation[3];
@@ -87,6 +87,12 @@ struct Settings {
 	bool ammoCounterEnabled;
 	float hudPosition[3];
 	float hudSize;
+	// Self-lit reflex/holographic reticle brightness, percent. 0 = the game's
+	// own (scene-lit) reticle; 100 = default self-lit dot.
+	int reflexBrightness;
+	// TEMPORARY A/B switch for the per-gun iron-sight zero (2026-12-10).
+	// Off restores the single global barrel trim. Remove after headset sign-off.
+	bool perGunSightZero;
 	bool seatedMode;
 	bool worldCollision;
 	bool immersivePickups;

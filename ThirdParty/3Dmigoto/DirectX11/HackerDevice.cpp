@@ -640,6 +640,10 @@ HRESULT HackerDevice::CreateIniParamResources()
 	// Entries 8..11 rather than 0..3 so the ini's own values cannot collide
 	// with the matrix, in this game or in anyone else's config.
 	G->iniParamsReserved = max(G->iniParamsReserved, StereoSinglePass::kReprojectionParam + 4);
+	// Collimated reticle light parameters (see CollimatedReticle.h).
+	G->iniParamsReserved = max(G->iniParamsReserved, 13);
+	// Picture-in-picture scope rows 13-15 (see PipScope.h).
+	G->iniParamsReserved = max(G->iniParamsReserved, 17);   // row 16: SHARP SCOPE VIEW
 
 	G->iniParams.resize(G->iniParamsReserved);
 	if (G->iniParams.empty()) {

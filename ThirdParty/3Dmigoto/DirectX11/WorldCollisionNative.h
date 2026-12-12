@@ -107,6 +107,27 @@ struct Context {
     const unsigned char* player=nullptr;void* controller=nullptr;void* capsule=nullptr;
     WorldCollisionQuery::Scene scene;WorldCollisionQuery::Filter filter;
 };
+// Call under the same SEH guard as the other native HUD reads.
+inline const unsigned char* BoundLocalPlayer(const unsigned char* root,const unsigned char*& reference){
+    const auto holder=root?*reinterpret_cast<const unsigned char* const*>(root+0x38):nullptr;
+    reference=holder?*reinterpret_cast<const unsigned char* const*>(holder+0xa0):nullptr;
+    const auto actor=reference?*reinterpret_cast<const unsigned char* const*>(reference):nullptr;
+    if(!actor)return nullptr;
+    const auto player=actor-0xa0;
+    return *reinterpret_cast<const unsigned char* const*>(player+0xa0)==reference
+        &&*reinterpret_cast<const void* const*>(reference)==player+0xa0?player:nullptr;
+}
+inline bool ReadWeaponContext(Context& out,const unsigned char* game){
+    if(!game)return false;
+    __try {
+        static const unsigned char signature[]={0x48,0x89,0x5c,0x24,0x20,0x55,0x48,0x83,0xec,0x40};
+        if(std::memcmp(game+0x1fcaa0,signature,sizeof(signature)))return false;
+        const unsigned char* reference=nullptr;
+        const auto player=BoundLocalPlayer(*reinterpret_cast<const unsigned char* const*>(game+0xd01ea8),reference);
+        if(!player)return false;
+        out={};out.game=game;out.player=player;return true;
+    }__except(1){return false;}
+}
 inline bool Read(Context& out,const unsigned char* game,const unsigned char* physics){
     if(!game||!physics)return false;
     __try {
@@ -120,13 +141,8 @@ inline bool Read(Context& out,const unsigned char* game,const unsigned char* phy
             ||std::memcmp(game+0x800c0,bodyTypeSignature,sizeof(bodyTypeSignature))
             ||*reinterpret_cast<const void*const*>(game+0xbfe8a0+3*sizeof(void*))!=game+0x800c0)return false;
         const auto root=*reinterpret_cast<const unsigned char* const*>(game+0xd01ea8);if(!root)return false;
-        const auto holder=*reinterpret_cast<const unsigned char* const*>(root+0x38);if(!holder)return false;
-        const auto reference=*reinterpret_cast<const unsigned char* const*>(holder+0xa0);if(!reference)return false;
-        const auto player=*reinterpret_cast<const unsigned char* const*>(reference);if(!player)return false;
-        const auto p=player-0xa0;
-        const auto actorReference=*reinterpret_cast<const unsigned char*const*>(p+0xa0);
-        if(!actorReference||actorReference!=reference
-            ||*reinterpret_cast<const void*const*>(actorReference)!=p+0xa0)return false;
+        const unsigned char* actorReference=nullptr;
+        const auto p=BoundLocalPlayer(root,actorReference);if(!p)return false;
         const auto wrapper=*reinterpret_cast<const unsigned char* const*>(p+0x4f8);if(!wrapper)return false;
         auto controller=*reinterpret_cast<unsigned char* const*>(wrapper+8);if(!controller)return false;
         if(*reinterpret_cast<const void* const*>(controller)!=game+0xbfde30)return false;
@@ -184,9 +200,9 @@ struct ModelBinding {
 };
 // Native first-person rendering consumes +80. +C0 is an additional native
 // adjustment and is intentionally not a source for visible collision bounds.
-inline bool HudBounds(const Context& context,const WeaponCollisionGeometry::Catalogue& catalogue,
+inline bool BindHud(const Context& context,const WeaponCollisionGeometry::Catalogue& catalogue,
     const unsigned char* hud,const unsigned char* owner,ModelBinding& cache,
-    const Affine& nativeView,Vec& low,Vec& high,const std::uint32_t* excludedBones=nullptr,const float* overrideSkin=nullptr,unsigned overrideBones=0){
+    const Affine* nativeView,Vec& low,Vec& high,const std::uint32_t* excludedBones=nullptr,const float* overrideSkin=nullptr,unsigned overrideBones=0){
     __try {
         const auto game=context.game;
         const auto table=hud?*reinterpret_cast<const void* const* const*>(hud):nullptr;
@@ -209,6 +225,7 @@ inline bool HudBounds(const Context& context,const WeaponCollisionGeometry::Cata
             if(!terminated)return false;next.asset=catalogue.Find(name);cache=next;
         }
         if(!cache.asset)return false;
+        if(!nativeView)return true;
         const unsigned bones=resource[0x89];
         if(overrideSkin&&bones!=overrideBones)return false;
         const auto skin=*reinterpret_cast<const float* const*>(resource+0x50);if(!skin)return false;
@@ -216,7 +233,7 @@ inline bool HudBounds(const Context& context,const WeaponCollisionGeometry::Cata
         std::uint32_t selected[4];if(excludedBones)for(unsigned i=0;i<4;++i)selected[i]=visible[i]&~excludedBones[i];
         Affine world;const auto matrix=reinterpret_cast<const float*>(hud+0x80);
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)world.m[r*4+c]=matrix[c*4+r];
-        const auto parent=Product(nativeView,world);
+        const auto parent=Product(*nativeView,world);
         return WeaponCollisionGeometry::Bounds(*cache.asset,overrideSkin?overrideSkin:skin+12,bones,overrideSkin?12u:36u,excludedBones?selected:visible,parent,low,high,&cache.visibility);
     }__except(1){cache=ModelBinding{};return false;}
 }
@@ -224,8 +241,8 @@ struct AttachmentSkin {const void* hud=nullptr;float skin[12]={};};
 struct GunBinding {
     ModelBinding models[17];std::uintptr_t identity=0;
 };
-inline bool GunBounds(const Context& context,const WeaponCollisionGeometry::Catalogue& catalogue,
-    const unsigned char* hud,const Affine& nativeView,GunBinding& cache,Vec& minimum,Vec& maximum,
+inline bool BindGun(const Context& context,const WeaponCollisionGeometry::Catalogue& catalogue,
+    const unsigned char* hud,const Affine* nativeView,GunBinding& cache,Vec& minimum,Vec& maximum,
     const void* excludedAttachment=nullptr,const std::uint32_t* excludedRootBones=nullptr,const float* overrideRootSkin=nullptr,unsigned overrideRootBones=0,
     const AttachmentSkin* attachmentSkins=nullptr,unsigned attachmentCount=0){
     __try {
@@ -244,7 +261,7 @@ inline bool GunBounds(const Context& context,const WeaponCollisionGeometry::Cata
         // only with the measured Flamethrower weapon class.
         const bool flame=can==game+0x1ce894&&*reinterpret_cast<const void* const*>(weapon)==game+0xa6f4b0;
         if(can!=game+0x1ce8c0&&can!=game+0x1d659c&&!flame)return false;
-        if(!HudBounds(context,catalogue,hud,weapon,cache.models[0],nativeView,minimum,maximum,excludedRootBones,overrideRootSkin,overrideRootBones))return false;
+        if(!BindHud(context,catalogue,hud,weapon,cache.models[0],nativeView,minimum,maximum,excludedRootBones,overrideRootSkin,overrideRootBones))return false;
         const unsigned count=*reinterpret_cast<const unsigned short*>(weapon+0xb82);
         const unsigned capacity=*reinterpret_cast<const unsigned short*>(weapon+0xb80);
         if(count>16||count>capacity)return false;
@@ -259,9 +276,9 @@ inline bool GunBounds(const Context& context,const WeaponCollisionGeometry::Cata
             mix(member);mix(child);if(!child)continue;
             const float* overrideChild=nullptr;
             for(unsigned j=0;j<attachmentCount;++j)if(child==attachmentSkins[j].hud){overrideChild=attachmentSkins[j].skin;break;}
-            Vec low,high;if(!HudBounds(context,catalogue,child,member,cache.models[i+1],nativeView,low,high,nullptr,overrideChild,overrideChild?1u:0u))return false;
+            Vec low,high;if(!BindHud(context,catalogue,child,member,cache.models[i+1],nativeView,low,high,nullptr,overrideChild,overrideChild?1u:0u))return false;
             mix(cache.models[i+1].resource);
-            if(child==excludedAttachment)continue;
+            if(!nativeView||child==excludedAttachment)continue;
             minimum={(std::min)(minimum.x,low.x),(std::min)(minimum.y,low.y),(std::min)(minimum.z,low.z)};
             maximum={(std::max)(maximum.x,high.x),(std::max)(maximum.y,high.y),(std::max)(maximum.z,high.z)};
         }

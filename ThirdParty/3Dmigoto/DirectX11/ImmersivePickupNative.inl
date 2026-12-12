@@ -708,7 +708,9 @@ static const BYTE* CoveringSupplyBox(const Candidate& item){
     return VisualCoversPickup(item,item.parent,visual,true)?visual:nullptr;
 }
 
-static bool OpenSupplyBox(const BYTE* visual){
+// The door hinge (grab and open-hand push) keeps the red case's original
+// 30 degree gate. Only pickups use the lower one.
+static bool OpenSupplyBox(const BYTE* visual,float redCaseOpenCosine=.9659258f){
     const auto get=reinterpret_cast<const BYTE*(*)(const BYTE*)>(api.image+0xe8f30);
     const auto* skin=get(visual);
     if(!skin||Pointer(skin)!=api.image+0xbfeeb0)return false;
@@ -739,8 +741,10 @@ static bool OpenSupplyBox(const BYTE* visual){
     }
     if(skin[0x89]!=2)return false;
     if(WorldCollisionNative::ModelPrefix(model,"dynamic\\objects\\misc\\locker_02")){
-        // The red case's first bone rotates away from the opening.
-        return std::fabs(pose[6]-1.f)<.01f&&std::isfinite(pose[0])&&pose[0]<=.8660254f;
+        // The red case's first bone rotates away from the opening. The prologue
+        // tower box rests 19.7 degrees open (measured), a 16 cm gap a hand fits
+        // through, so its contents count as reachable from 15 degrees, not 30.
+        return std::fabs(pose[6]-1.f)<.01f&&std::isfinite(pose[0])&&pose[0]<=redCaseOpenCosine;
     }
     if(!NativeEntityNameEquals(model,"dynamic\\objects\\misc\\locker_01")){
         // The first bone's skinning matrix gives the actual door yaw relative
@@ -1786,8 +1790,56 @@ static bool LockerAmmoHasRoom(BYTE* ammo,BYTE* player){
     return room[0]!=0;
 }
 
+#if defined(METRO_WEAPON_HOLSTER)
+// The Exhibition armory's ammo boxes are display props. The trader's script
+// advances to the charger only on Use of its "take_ammo_0000" object, which
+// flat play reaches by pressing Use at the table. Grip mode's head-aimed tap
+// does that; a physical pickup must too, or the handout stops after the ammo.
+static BYTE* ExhibitionTakeAmmo(){
+    auto* registry=api.image?Pointer(api.image+0xd022d0):nullptr;
+    if(!registry)return nullptr;
+    auto* lock=reinterpret_cast<volatile LONG*>(registry+8);
+    if(InterlockedCompareExchange(lock,-1,0))return nullptr;
+    BYTE* found=nullptr;
+    __try {
+        struct Entry { unsigned short id; BYTE* entity; };
+        static_assert(sizeof(Entry)==16,"native registry entry");
+        const auto* entries=*reinterpret_cast<const Entry* const*>(registry+0x10);
+        const auto count=*reinterpret_cast<const unsigned short*>(registry+0x1a);
+        for(unsigned i=0;entries&&i<count&&!found;++i){
+            auto* entity=entries[i].entity;
+            if(entity&&entries[i].id==*reinterpret_cast<const unsigned short*>(entity+0x108)
+                &&NativeEntityNameEquals(Pointer(entity+0x1b0),"take_ammo_0000"))found=entity;
+        }
+    }__finally {InterlockedExchange(lock,0);}
+    return found;
+}
+static bool UseExhibitionArmoryAmmo(Hold& hold,BYTE* entity,BYTE* player){
+    WeaponNativeSnapshot native={};
+    if(hold.kind!=Supply::Ammo||!ExhibitionArmory(player,native)||!ExhibitionBastard(ReadPrimaryWeapon(native,1))
+        ||!api.pressUse)return false;
+    BYTE* take=nullptr;
+    __try {take=ExhibitionTakeAmmo();}__except(EXCEPTION_EXECUTE_HANDLER){take=nullptr;}
+    if(!take)return false;
+    void* actor=nullptr;
+    api.assign(&actor,player);
+    if(!actor)return false;
+    // Put the prop back; the authored Take hands over the ammo. The caller
+    // still owns and releases the hold's references.
+    Return(entity,hold);
+    __try {UsePhysicalPickup(take,nullptr,&actor);}
+    __finally {api.assign(&actor,nullptr);}
+    QueueInteractionHaptic(hold.hand,GameplayHaptics::Interaction::Collect);
+    static LONG logged=0;
+    if(!InterlockedExchange(&logged,1))CompatibilityLog("armory=take-ammo-use\n");
+    return true;
+}
+#endif
 static bool CollectSupply(Hold& hold,BYTE* entity,BYTE* player,float scale,bool click,
     bool* lockerFull=nullptr){
+#if defined(METRO_WEAPON_HOLSTER)
+    if(UseExhibitionArmoryAmmo(hold,entity,player))return true;
+#endif
     if(hold.kind==Supply::Weapon){
 #if defined(METRO_WEAPON_HOLSTER)
         return click&&IsExhibitionBastardHandoff(entity,player)&&QueueNativeTake(hold,entity,player);

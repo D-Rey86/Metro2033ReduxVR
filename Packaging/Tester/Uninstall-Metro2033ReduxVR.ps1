@@ -4,7 +4,11 @@ param(
     [AllowNull()][string]$SteamRoot = (Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath,
     [AllowNull()][string]$EpicManifestRoot = $(if ($env:ProgramData) { Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests' }),
     [AllowNull()][string]$GogGamePath,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    # Mod settings, calibration and logs beside metro.exe. Without either switch an
+    # interactive uninstall asks once (default keep); -NonInteractive keeps them.
+    [switch]$RemoveSettings,
+    [switch]$KeepSettings
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,6 +45,28 @@ function Finish([string]$message, [ConsoleColor]$color, [int]$code) {
         Read-Host 'Press Enter to close' | Out-Null
     }
     exit $code
+}
+
+# Files the mod creates beside metro.exe while it runs: VR menu settings, runtime
+# choice, calibration and equipment layouts, logs and diagnostics. Only top-level
+# names the mod owns are matched, and anything the install record lists as a
+# payload or original file is never included. Metro's saves and user.cfg live
+# elsewhere and are never touched.
+function Get-ModSettingsItems([string]$gamePath, $record) {
+    $recorded = @{}
+    foreach ($file in $record.files) { $recorded[([string]$file.path).Replace('/', '\').ToLowerInvariant()] = $true }
+    $items = New-Object System.Collections.Generic.List[System.IO.FileSystemInfo]
+    foreach ($item in Get-ChildItem -LiteralPath $gamePath -Force -ErrorAction SilentlyContinue) {
+        $name = $item.Name
+        if ($recorded.ContainsKey($name.ToLowerInvariant())) { continue }
+        $owned = if ($item.PSIsContainer) {
+            $name -ieq 'vr_diagnostics'
+        } else {
+            $name -imatch '^vr_[A-Za-z0-9_.-]+$' -or $name -ieq 'metro2033vr-runtime.ini' -or $name -ieq 'd3d11_log.txt'
+        }
+        if ($owned) { $items.Add($item) }
+    }
+    return ,$items
 }
 
 function Read-TextFile([string]$path) {
@@ -193,10 +219,42 @@ try {
         Restore-MetroQuality -path $qualityPath -quality $record.qualitySetting -warnings $warnings
     }
 
+    $settingsItems = Get-ModSettingsItems -gamePath $GamePath -record $record
+    $removeSettingsNow = $false
+    if ($RemoveSettings -and $KeepSettings) {
+        Finish 'Use either -RemoveSettings or -KeepSettings, not both.' Red 1
+    }
+    if ($settingsItems.Count -gt 0) {
+        if ($RemoveSettings) { $removeSettingsNow = $true }
+        elseif (-not $KeepSettings -and -not $NonInteractive) {
+            Write-Host ''
+            Write-Host 'The mod also saved its own settings, calibration and logs in the game folder:' -ForegroundColor Cyan
+            foreach ($item in $settingsItems) { Write-Host "  $($item.Name)" }
+            Write-Host 'Remove them for a completely clean reinstall? Your Metro saves and video settings are not affected.'
+            $answer = Read-Host 'Type Y to remove them, or press Enter to keep them'
+            $removeSettingsNow = $answer.Trim() -imatch '^(y|yes)$'
+        }
+    }
+    $removedSettingsTo = $null
+    if ($removeSettingsNow) {
+        # Move rather than delete, so a player who changes their mind can restore them.
+        $removedSettingsTo = Join-Path ([string]$record.backupDirectory) ('removed-settings-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        New-Item -ItemType Directory -Path $removedSettingsTo -Force | Out-Null
+        foreach ($item in $settingsItems) {
+            Move-Item -LiteralPath $item.FullName -Destination (Join-Path $removedSettingsTo $item.Name) -Force
+        }
+    }
+
     Remove-Item -LiteralPath $recordPath -Force
     Write-Host ''
     Write-Host 'Metro2033ReduxVR was uninstalled.' -ForegroundColor Green
     Write-Host "The recoverable backup was retained at: $($record.backupDirectory)"
+    if ($removedSettingsTo) {
+        Write-Host "The mod's settings, calibration and logs were removed from the game folder and kept at: $removedSettingsTo"
+    }
+    elseif ($settingsItems.Count -gt 0) {
+        Write-Host "The mod's settings, calibration and logs were kept in the game folder."
+    }
     foreach ($warning in $warnings) {
         Write-Host $warning -ForegroundColor Yellow
     }

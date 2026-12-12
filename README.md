@@ -4,7 +4,7 @@ An experimental 6DOF VR mod for **Metro 2033 Redux Legacy** on Windows. It adds 
 
 ## Download and install
 
-**[Download Metro 2033 Redux VR Beta 4](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.4/Metro2033ReduxVR-v0.1.0-beta.4.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.4)
+**[Download Metro 2033 Redux VR Beta 5](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.5/Metro2033ReduxVR-v0.1.0-beta.5.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.5)
 
 You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 or 11**, and a working **SteamVR or OpenXR** setup. Select `metro_2033_redux_legacy` in your store before installing. [Steam and GOG setup instructions](Packaging/Tester/README.md#requirements)
 
@@ -14,7 +14,12 @@ You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 o
 
 For setup without the installer, use the [manual File Explorer installation and removal instructions](Packaging/Tester/README.md#manual-installation).
 
+[What changed in Beta 5](docs/RELEASE_NOTES_BETA_5.md)
+
 ## Features
+
+- automatic picture-in-picture zoom inside 2× and 4× lenses
+- adjustable reflex brightness and a **Show Grab Areas** option for checking hand placement
 
 - SteamVR and OpenXR headset tracking with True Stereo and AER rendering
 - room-scale head translation and controller-driven weapon aiming
@@ -41,11 +46,11 @@ Open **Options → VR Menu** from the title screen or pause menu. See the [VR co
 - The installer and launcher require the verified Legacy executable for your store. Next-Gen and the Epic Games Store version are unsupported.
 - Metro's master Quality preset is locked to **Medium** in VR. SSAA and texture filtering remain adjustable. Higher SSAA increases GPU cost. See the [beta guide's video settings](Packaging/Tester/README.md#install-the-beta).
 - SteamVR has a reported black screen after the intro on some setups. Desktop mirror cropping and ultrawide verification remain open. Performance varies by headset, runtime, and GPU. NVIDIA has received the most testing.
-- Scripted scenes use the original VR camera behavior. The experimental **Head Look** and **2D Screen** options are disabled in Beta 4.
+- Scripted scenes use the original VR camera behavior. The experimental **Head Look** and **2D Screen** options are disabled in Beta 5.
 
 ## Reporting issues
 
-Use **Report Issues** in the launcher. Include your storefront, headset and connection method, GPU, VR runtime, render mode, checkpoint, and what happened. Attach `vr_compatibility_log.txt` from the game folder. See the [reporting guide](Packaging/Tester/README.md#reporting) for input and frame-pacing captures.
+Use **Report Issues** in the launcher. You can also choose **Send Logs** and include the reference code in your report. Include your storefront, headset and connection method, GPU, VR runtime, render mode, checkpoint, and what happened. Attach `vr_compatibility_log.txt` from the game folder. See the [reporting guide](Packaging/Tester/README.md#reporting) for input and frame-pacing captures.
 
 ## Building
 

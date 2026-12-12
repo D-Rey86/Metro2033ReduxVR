@@ -22,9 +22,7 @@ $requiredGraphicsSettings = @(
     # Verified Legacy native token table: Low=0, Medium=1, High=2, Very High=3.
     [pscustomobject]@{ Key = 'r_quality_level'; Value = '1'; Name = 'Quality'; DisplayValue = 'Medium' },
     [pscustomobject]@{ Key = 'r_dx11_tess'; Value = '1'; Name = 'Tessellation'; DisplayValue = 'Very High' },
-    [pscustomobject]@{ Key = 'r_vsync'; Value = 'off'; Name = 'VSync'; DisplayValue = 'Off' },
-    [pscustomobject]@{ Key = 'r_supersample'; Value = '1'; Name = 'SSAA'; DisplayValue = 'Off' },
-    [pscustomobject]@{ Key = 'r_af_level'; Value = '1'; Name = 'Texture Filtering'; DisplayValue = '16x' }
+    [pscustomobject]@{ Key = 'r_vsync'; Value = 'off'; Name = 'VSync'; DisplayValue = 'Off' }
 )
 
 . (Join-Path $PSScriptRoot 'StoreDiscovery.ps1')
@@ -325,9 +323,8 @@ try {
         }
     }
 
-    # Keep every tester on the renderer state used to validate the VR routes.
-    # Metro labels r_supersample=1 as SSAA Off and r_af_level=1 as 16x texture
-    # filtering; these values were confirmed from the game's persisted config.
+    # Set only the renderer state the VR routes require. SSAA and texture
+    # filtering stay the player's choice, so reinstalling or upgrading keeps them.
     $graphicsConfigChanged = $true
     $graphicsSettingsState = @(Set-MetroGraphicsSettings -path $graphicsConfigPath -settings $requiredGraphicsSettings)
     $installedConfigText = (Read-TextFile $graphicsConfigPath).Text
@@ -365,7 +362,7 @@ try {
     Write-Host "Game folder: $GamePath"
     Write-Host "Backup:     $backupRoot"
     Write-Host "Metro config: $graphicsConfigPath"
-    Write-Host 'Metro graphics: Medium quality, Very High tessellation, VSync Off, SSAA Off, 16x texture filtering'
+    Write-Host 'Metro graphics: Medium quality, Very High tessellation, VSync Off (SSAA and texture filtering unchanged)'
     Write-Host ''
     if ($payloadManifest.files.path -contains 'Metro 2033 Redux VR.exe') {
         Write-Host 'Open Metro 2033 Redux VR.exe in the game folder and choose SteamVR or OpenXR.'

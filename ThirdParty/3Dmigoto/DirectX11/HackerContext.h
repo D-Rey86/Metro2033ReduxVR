@@ -553,6 +553,9 @@ public:
 	bool BeginTwinPass(bool instanced);
 	int ClassifyEyeDraw(bool instanced);
 	void EndTwinPass();
+	// SHARP SCOPE VIEW: mirror a world draw into the third target set.
+	bool BeginScopePass();
+	void EndScopePass();
 
 	// Single-pass stereo: fill both eyes from ONE draw with twice the
 	// instances, instead of drawing everything a second time. Returns true if

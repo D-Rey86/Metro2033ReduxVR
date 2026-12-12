@@ -54,29 +54,45 @@ static bool DirectBackpackFilterContact(const EquipmentSnapshot& snapshot,bool r
     return true;
 }
 #endif
+// depth: palm centre's signed distance to the filter bounds used for this
+// contact (negative inside), for choosing between two touched items.
 static bool TouchesVisibleFilter(const EquipmentSnapshot& snapshot,bool rightHand=false,bool backpackOnly=false,
-    float* distance=nullptr)
+    float* distance=nullptr,float* depth=nullptr)
 {
     if(distance)*distance=0.f;
+    if(depth)*depth=1e30f;
+    const auto palmDepth=[&](const float relative[12],bool onBackpack){
+        if(!depth)return;
+        AcquireSRWLockShared(&sEquipmentGrabLock);const auto settings=sEquipmentGrabSettings;ReleaseSRWLockShared(&sEquipmentGrabLock);
+        *depth=EquipmentGrab::PalmDepth(onBackpack?EquipmentGrab::Base(EquipmentLayout::Filter,0.f)
+            :EquipmentGrab::Bounds(EquipmentLayout::Filter,TrackingWorldScale(),settings),relative);
+    };
 #if defined(METRO_SHARED_BODY_GRAB)
     AcquireSRWLockShared(&sEquipmentLayoutLock);
     const bool backpack=sEquipmentLayout.targets[EquipmentLayout::Filter]==EquipmentLayout::Backpack;
     ReleaseSRWLockShared(&sEquipmentLayoutLock);
     if(backpackOnly&&!backpack)return false;
 #if defined(METRO_PHYSICAL_THROWABLES)
-    if(backpack&&DirectBackpackFilterContact(snapshot,rightHand,distance))return true;
+    bool direct=false;
+    if(backpack&&DirectBackpackFilterContact(snapshot,rightHand,distance)){
+        if(!depth)return true;
+        direct=true;
+    }
+#else
+    constexpr bool direct=false;
 #endif
     if(rightHand){
-        if(!backpack)return SharedRightBodyContactHit(snapshot,EquipmentLayout::Filter,{kFilterAnchor[0],kFilterAnchor[1],kFilterAnchor[2]});
+        if(!backpack)return SharedRightBodyContactHit(snapshot,EquipmentLayout::Filter,{kFilterAnchor[0],kFilterAnchor[1],kFilterAnchor[2]},depth);
         float box[12],item[12],inverse[12],relative[12];
         EquipmentBody::Point half;
         if(!SharedRightHandBox(snapshot,box,half)
             ||!EquipmentMount(EquipmentLayout::Filter,snapshot.body,{kFilterAnchor[0],kFilterAnchor[1],kFilterAnchor[2]},item)
-            ||!NativeVisualReplay::MountInverse(item,inverse))return false;
+            ||!NativeVisualReplay::MountInverse(item,inverse))return direct;
         NativeVisualReplay::MountMultiply(inverse,box,relative);
         const float scale=TrackingWorldScale();
         for(float& value:relative)value*=scale;
-        return BackpackFilterContact(relative,half,distance);
+        palmDepth(relative,true);
+        return direct||BackpackFilterContact(relative,half,distance);
     }
 #else
     constexpr bool backpack=false;
@@ -85,15 +101,17 @@ static bool TouchesVisibleFilter(const EquipmentSnapshot& snapshot,bool rightHan
     HandContactDescriptor contact;
     AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
     if(!contact.valid||snapshot.frame-contact.frame>1||contact.epoch!=snapshot.body.epoch
-        ||contact.recenter!=snapshot.recenter||contact.device!=sChargerInputLeftIndex)return false;
+        ||contact.recenter!=snapshot.recenter||contact.device!=sChargerInputLeftIndex)return direct;
     float controller[12],item[12],mount[12],relative[12];
     if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller)
         ||!EquipmentMount(EquipmentLayout::Filter,snapshot.body,{kFilterAnchor[0],kFilterAnchor[1],kFilterAnchor[2]},item)
-        ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount))return false;
+        ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount))return direct;
     // Aggregate original submesh bounds * native VS scale 3/8192, plus palm tolerance.
     const auto half=ChargerHandleGrab::ContactHalfSize(contact.prologue);
-    return ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue)
-        &&(backpack?BackpackFilterContact(relative,half,distance):EquipmentGrabHit(EquipmentLayout::Filter,relative,half));
+    if(!ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue))
+        return direct;
+    palmDepth(relative,backpack);
+    return direct||(backpack?BackpackFilterContact(relative,half,distance):EquipmentGrabHit(EquipmentLayout::Filter,relative,half));
 }
 #if defined(METRO_SHARED_BODY_GRAB)
 static bool FilterTakesGrip(const EquipmentSnapshot& snapshot,bool rightHand,bool backpackOnly)
@@ -105,6 +123,31 @@ static bool FilterTakesGrip(const EquipmentSnapshot& snapshot,bool rightHand,boo
     return visible&&TouchesVisibleFilter(snapshot,rightHand,backpackOnly);
 }
 #endif
+// Called after the mask has been touched. The mask keeps the press unless the
+// visible filter is also touched and holds the palm centre more deeply. The
+// same rule decides for either physical hand.
+static bool FilterTouchDepth(const EquipmentSnapshot& snapshot,bool rightHand,float* depth)
+{
+    if(!InterlockedCompareExchange(&sFilterVisualReady,0,0))return false;
+    AcquireSRWLockShared(&sFilterVisualLock);
+    const bool visible=sFilterVisualKnown&&!sFilterVisualHeld&&!sFilterVisualHidden&&snapshot.frame-sFilterVisualFrame<=1;
+    ReleaseSRWLockShared(&sFilterVisualLock);
+    return visible&&TouchesVisibleFilter(snapshot,rightHand,false,nullptr,depth);
+}
+static bool MaskWinsFilterContact(const EquipmentSnapshot& snapshot,bool rightHand,float maskDepth)
+{
+    float filterDepth=1e30f;
+    return !FilterTouchDepth(snapshot,rightHand,&filterDepth)||maskDepth<=filterDepth;
+}
+// The converse, for a press that reached the filter: a visible mask holding
+// the palm more deeply keeps it, even if the mask's own pickup was refused.
+static bool FilterWinsMaskContact(const EquipmentSnapshot& snapshot,bool rightHand,float filterDepth)
+{
+    float maskDepth=1e30f;
+    if(!InterlockedCompareExchange(&sGasMaskVisualReady,0,0)||!sGasMaskVisualKnown||sGasMaskVisualWorn||sGasMaskVisualHeld
+        ||!TouchesVisibleGasMask(snapshot,rightHand,&maskDepth))return true;
+    return filterDepth<maskDepth;
+}
 static bool UpdateFilterVisualInput(bool grip,bool blocked,int pickup=-1,bool rightHand=false)
 {
     enum State{Idle,Carrying,Twisting,Completed};
@@ -141,8 +184,10 @@ static bool UpdateFilterVisualInput(bool grip,bool blocked,int pickup=-1,bool ri
     // A visible spare can be picked up before putting the mask on. Wearing
     // the mask gates insertion/replacement, not the physical carrying state.
     if(allowed&&known&&player&&grip&&!blocked){
+        float filterDepth=1e30f;
         if(state==Idle&&pressed&&(rightHand||!IsLeftHandNearWeapon())
-            &&(pickup<0?TouchesVisibleFilter(snapshot,rightHand):pickup!=0)){
+            &&(pickup<0?TouchesVisibleFilter(snapshot,rightHand,false,nullptr,&filterDepth)
+                &&FilterWinsMaskContact(snapshot,rightHand,filterDepth):pickup!=0)){
             float item[12];
             if(EquipmentMount(EquipmentLayout::Filter,snapshot.body,{kFilterAnchor[0],kFilterAnchor[1],kFilterAnchor[2]},item)
                 &&sFilterAttachment.Begin(hand,item,epoch)){

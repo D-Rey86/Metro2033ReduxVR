@@ -21,10 +21,16 @@
 // (rows x, y, w of m_P vanish at the eye), so True Stereo and AER both get
 // correct per-eye results with no CPU work.
 //
-// Gating: d3dx.ini [ShaderOverride] for this hash writes x7 = index_count
-// before the draw and 0 after. Only qualified counts within 1.5 m of the eye
-// are collimated; every other draw using this VS keeps the original path.
-// y7 = eye relief in metres (0 -> 0.10), z7 = window radius (0 -> 0.0165).
+// Gating: the mod's DrawIndexedInstanced hook (CollimatedReticle.h) fills
+// IniParams rows 6 and 7 for one call when the bound VS, index count and
+// viewmodel pass match a measured sight, and zeroes them afterwards. A
+// d3dx.ini [ShaderOverride] cannot do this: held-weapon draws are submitted
+// from the mod's private instance path, which skips the command lists.
+//   row 6: xy = reticle centre (local), z = reticle plane Z, w = glass plane Z
+//   row 7: x = 1 enable, y = design eye relief (m), zw = window half-size
+// Each vertex must also lie on that plane inside 1.25 x the window and the
+// instance must be within 1.5 m of the eye; anything else using this VS
+// keeps the original path.
 
 cbuffer cb_main_matrices1 : register(b1)
 {
@@ -49,13 +55,6 @@ Texture2D<float4> StereoParams : register(t125);
 
 static const float kQuant = 0.000366210938;
 
-bool QualifiedReticle(float count)
-{
-  // Helsing green reticle (measured). Add other sights' reticle counts here
-  // once their draws are captured; keep them exact.
-  return count == 24.0;
-}
-
 float3 SolveEye(float4 r0, float4 r1, float4 r3)
 {
   // Point where projected x, y and w are all zero: the eye.
@@ -63,6 +62,83 @@ float3 SolveEye(float4 r0, float4 r1, float4 r3)
   float3 c13 = cross(n1, n3);
   float det = dot(n0, c13);
   return -(r0.w * c13 + r1.w * cross(n3, n0) + r3.w * cross(n0, n1)) / det;
+}
+
+// Moves a reticle vertex on its own plane so each eye sees it along the fixed
+// direction (local.xy - centre) / relief, and clips it to the sight window as
+// seen through the glass plane. Leaves everything else unchanged.
+//   row 6: xy = reticle centre, z = reticle plane Z, w = glass (window) plane Z
+//   row 7: x = 1 enable, y = design eye relief (m), zw = window half-size x, y (m)
+#ifdef SIGHT_DEBUG_SCALE
+// Development only: a gated reticle that stops early is magnified and lifted
+// by k cm, so a screenshot shows which check stopped it.
+#define SIGHT_STOP(k) { local.xy = centre + (local.xy - centre) * 6 + float2(0, 0.01 * k); return; }
+#else
+#define SIGHT_STOP(k) return;
+#endif
+
+void Collimate(inout float3 local, float3x3 L, float3 T, float4 p0, float4 p1, float4 p3,
+               out float4 clip0, out float4 clip1)
+{
+  clip0 = 1;
+  clip1 = 1;
+  float4 plane = IniParams.Load(int2(6, 0));
+  float4 params = IniParams.Load(int2(7, 0));
+  float2 centre = plane.xy;
+  float2 window = params.zw;
+#ifdef SIGHT_DEBUG_SCALE
+  // Development only (never in a shipped .bin): magnify the reticle and its
+  // window so simulator screenshots can show where it lands.
+  params.y /= SIGHT_DEBUG_SCALE;
+  window *= SIGHT_DEBUG_WINDOW;
+#endif
+  if ((params.x != 1.0 && params.x != 2.0) || params.y <= 0 || window.x <= 0 || window.y <= 0 || dot(T, T) >= 1.5 * 1.5)
+    return;
+  float2 n = (local.xy - centre) / window;
+  if (abs(local.z - plane.z) >= 0.0005 || dot(n, n) >= 1.5625)
+    SIGHT_STOP(1)
+  float3 eyeView = SolveEye(p0, p1, p3);
+  float det = determinant(L);
+  if (!all(isfinite(eyeView)) || abs(det) <= 1e-8)
+    SIGHT_STOP(2)
+  // Inverse of the rigid (possibly scaled) instance transform.
+  float3x3 adj = float3x3(cross(L[1], L[2]), cross(L[2], L[0]), cross(L[0], L[1]));
+  float3 eye = mul(transpose(adj), eyeView - T) / det;
+  // Sight looks along local +Z; the eye is on the -Z side of the plane.
+  float hE = local.z - eye.z;
+  if (hE <= 0.01)
+    SIGHT_STOP(3)
+  float2 dir = (local.xy - centre) / params.y;
+  // For reflex draws row 16 carries the two HUD centers in clip space
+  // after division by w. Use the actual viewmodel matrix for this eye.
+  // Intersect its two screen-coordinate planes in local space so that the
+  // original window clipping and decal size still apply to the moved ring.
+  if (params.x == 2.0)
+  {
+    float4 centers = IniParams.Load(int2(16, 0));
+    float2 target = eyeView.x > 0 ? centers.zw : centers.xy;
+    float3 xPlane = mul(p0.xyz - target.x * p3.xyz, L);
+    float3 yPlane = mul(p1.xyz - target.y * p3.xyz, L);
+    float3 axis = cross(xPlane, yPlane);
+    if (abs(axis.z) < 1e-8 || !all(isfinite(axis)))
+    {
+      clip0 = -1;
+      return;
+    }
+    dir += axis.xy / axis.z;
+  }
+  float hG = plane.w - eye.z;
+  if (hG <= 0.001)
+    hG = hE;
+  // Where this reticle ray crosses the glass, in window units. Affine in the
+  // vertex, so the interpolated clip distances are exact per pixel.
+  float2 rel = (eye.xy + dir * hG - centre) / window;
+  static const float c45 = 0.70710678;
+  static const float apothem = 0.92387953;
+  clip0 = apothem - float4(rel.x, -rel.x, rel.y, -rel.y);
+  clip1 = apothem - float4(dot(rel, float2(c45, c45)), dot(rel, float2(-c45, c45)),
+                           dot(rel, float2(c45, -c45)), dot(rel, float2(-c45, -c45)));
+  local.xy = eye.xy + dir * hE;
 }
 
 void main(
@@ -88,40 +164,7 @@ void main(
   float3x3 L = float3x3(v7.xyz, v8.xyz, v9.xyz);
   float3 T = float3(v7.w, v8.w, v9.w);
 
-  clip0 = 1;
-  clip1 = 1;
-
-  float4 params = IniParams.Load(int2(7, 0));
-  if (QualifiedReticle(params.x) && dot(T, T) < 1.5 * 1.5) {
-    float relief = params.y > 0 ? params.y : 0.10;
-    float radius = params.z > 0 ? params.z : 0.0165;
-    float2 centre = float2(0, 0);
-
-    float3 eyeView = SolveEye(m_P[0], m_P[1], m_P[3]);
-    float det = determinant(L);
-    if (all(isfinite(eyeView)) && abs(det) > 1e-8) {
-      // Inverse of the rigid (possibly scaled) instance transform.
-      float3x3 adj = float3x3(
-        cross(L[1], L[2]),
-        cross(L[2], L[0]),
-        cross(L[0], L[1]));
-      float3 eye = mul(transpose(adj), eyeView - T) / det;
-      // Sight looks along local +Z; the eye is on the -Z side of the plane.
-      float hE = local.z - eye.z;
-      if (hE > 0.01) {
-        float s = hE / relief;
-        float2 moved = eye.xy + (local.xy - centre) * s;
-        float2 rel = moved - centre;
-        // Octagonal window (8 clip planes) around the original disc.
-        static const float c45 = 0.70710678;
-        float apothem = radius * 0.92387953;
-        clip0 = apothem - float4(rel.x, -rel.x, rel.y, -rel.y);
-        clip1 = apothem - float4(dot(rel, float2(c45, c45)), dot(rel, float2(-c45, c45)),
-                                 dot(rel, float2(c45, -c45)), dot(rel, float2(-c45, -c45)));
-        local.xy = moved;
-      }
-    }
-  }
+  Collimate(local, L, T, m_P[0], m_P[1], m_P[3], clip0, clip1);
 
   float4 r1;
   r1.xyz = mul(L, local) + T;

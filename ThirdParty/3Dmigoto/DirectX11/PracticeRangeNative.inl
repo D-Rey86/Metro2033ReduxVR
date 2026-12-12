@@ -278,8 +278,23 @@ void UpdatePracticeStartup()
 {
     static const bool privateProfile = PracticeProfileReady();
     const auto session = sPracticeChapterSession.load(std::memory_order_acquire);
-    if (!privateProfile && session == PracticeChapterSession::Idle)
+    if (!privateProfile && session == PracticeChapterSession::Idle) {
+        // The range world loading without its session means the Chapters
+        // row bypassed StartPracticeChapter. Report it once per load.
+        static ULONGLONG nextCheck = 0;
+        static bool reported = false;
+        const auto now = GetTickCount64();
+        if (now >= nextCheck) {
+            nextCheck = now + 1000;
+            const auto* base = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+            const bool rangeWorld = base &&
+                PracticeWorldIs(base, kPracticeChapterWorld, sizeof(kPracticeChapterWorld) - 1);
+            if (rangeWorld && !reported)
+                CompatibilityLog("practice=range-world-without-session\n");
+            reported = rangeWorld;
+        }
         return;
+    }
     if (session == PracticeChapterSession::Returning) {
         constexpr char title[] = "2033\\000";
         const auto* base = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
@@ -349,19 +364,6 @@ void UpdatePracticeStartup()
     }
 }
 
-bool HidePracticeOpeningView()
-{
-    static const bool privateProfile = PracticeProfileReady();
-    if (!privateProfile && !PracticeChapterActive())
-        return false;
-    const auto phase = sPracticePhase.load(std::memory_order_acquire);
-    return phase == PracticePhase::Starting ||
-        (phase == PracticePhase::Loading && StampAge(&sFullscreenVideoFrame) <= 3) ||
-        ((phase == PracticePhase::Arming || phase == PracticePhase::Arriving) &&
-            StampAge(&sLoadingScreenFrame) > 3) ||
-        (phase == PracticePhase::AtRange && !IsGameplayModeActive());
-}
-
 }  // namespace
 
 void EnableNativePracticeChapter()
@@ -385,11 +387,28 @@ namespace {
 WORD PracticeLoadingConfirmation()
 {
     const auto phase = sPracticePhase.load(std::memory_order_acquire);
-    if ((phase != PracticePhase::Loading && phase != PracticePhase::Arming && phase != PracticePhase::Arriving) ||
-            StampAge(&sLoadingScreenFrame) > 3 || !NativeSimulationPaused())
+    const bool loadingPhase = phase == PracticePhase::Loading || phase == PracticePhase::Arming;
+    if (!loadingPhase && phase != PracticePhase::Arriving)
         return 0;
     static const auto* base = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
-    if (!base || !PracticeWorldIsMarket(base))
+    const bool panel = StampAge(&sLoadingScreenFrame) <= 3;
+    const bool paused = NativeSimulationPaused();
+    const bool market = base && PracticeWorldIsMarket(base);
+    // The loading panel's shader stamp is only a hint. While the range is
+    // still loading, Metro's paused Market loader is itself the signal, so
+    // the confirmation does not depend on recognising that one draw. A pause
+    // the player opened is excluded; Arriving still needs the panel.
+    const bool confirm = paused && market && !IsPauseMenuExpected() && (panel || loadingPhase);
+    // Record each change of the inputs once, for player reports.
+    const unsigned gates = static_cast<unsigned>(phase) | (panel ? 0x10u : 0u) | (paused ? 0x20u : 0u)
+        | (market ? 0x40u : 0u) | (trampoline_XInputGetState ? 0x80u : 0u);
+    static std::atomic<unsigned> sLoggedGates{~0u};
+    static std::atomic<int> sGateLogs{0};
+    if (sLoggedGates.exchange(gates, std::memory_order_relaxed) != gates && sGateLogs.fetch_add(1) < 48)
+        CompatibilityLog("practice=confirm-gates phase=%d panel=%d paused=%d market=%d hook=%d confirm=%d\n",
+            static_cast<int>(phase), panel ? 1 : 0, paused ? 1 : 0, market ? 1 : 0,
+            trampoline_XInputGetState ? 1 : 0, confirm ? 1 : 0);
+    if (!confirm)
         return 0;
     // Match the stock controller confirmation only while the isolated
     // Market loading panel is accepting input.

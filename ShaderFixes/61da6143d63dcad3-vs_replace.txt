@@ -1,0 +1,98 @@
+// Picture-in-picture scope eyepiece support for VS 61DA6143D63DCAD3.
+//
+// Original: Metro's rigid-instanced transparent glass shader (31 slots). It
+// draws the eyepiece glass of the 2x and 4x scopes, and other glass. Every
+// original output (o0-o3) is computed exactly as the original does.
+//
+// Two outputs are added after them. Pixel shaders that do not read them are
+// unaffected. They are zero unless the mod's draw hook (PipScope.h) has set
+// IniParams row 13 for one scope-eyepiece draw:
+//   TEXCOORD3 (o4): xyw = clip position of the point at infinity along the
+//                   scope's local +Z axis for this eye; z = eye index
+//                   (0 left, 1 right) from the eye the projection is built
+//                   around.
+//   TEXCOORD4 (o5): xyz = the vertex's mesh-local position, for the lens edge.
+
+cbuffer cb_main_matrices1 : register(b1)
+{
+  row_major float3x4 m_V : packoffset(c0);
+  row_major float3x4 m_iV : packoffset(c3);
+  row_major float4x4 m_P : packoffset(c6);
+  row_major float4x4 m_iP : packoffset(c10);
+  row_major float4x4 m_VP : packoffset(c14);
+  row_major float4x4 m_iVP : packoffset(c18);
+}
+
+Texture1D<float4> IniParams : register(t120);
+
+static const float kQuant = 0.000366210938;
+
+float3 SolveEye(float4 r0, float4 r1, float4 r3)
+{
+  // Point where projected x, y and w are all zero: the eye.
+  float3 n0 = r0.xyz, n1 = r1.xyz, n3 = r3.xyz;
+  float3 c13 = cross(n1, n3);
+  float det = dot(n0, c13);
+  return -(r0.w * c13 + r1.w * cross(n3, n0) + r3.w * cross(n0, n1)) / det;
+}
+
+void main(
+  int4 v0 : POSITION0,
+  float4 v1 : NORMAL0,
+  float4 v2 : TANGENT0,
+  float4 v3 : BINORMAL0,
+  uint4 v4 : BONES0,
+  float4 v5 : WEIGHTS0,
+  int2 v6 : TEXCOORD0,
+  float4 v7 : xform0,
+  float4 v8 : xform1,
+  float4 v9 : xform2,
+  float4 v10 : xform3,
+  uint v11 : SV_InstanceID0,
+  out float4 o0 : SV_Position0,
+  out float4 o1 : TEXCOORD0,
+  out float4 o2 : TEXCOORD1,
+  out float4 o3 : TEXCOORD2,
+  out float4 o4 : TEXCOORD3,
+  out float4 o5 : TEXCOORD4)
+{
+  float4 r0, r1;
+  r0.xyz = (float3)v0.xyz * kQuant;
+  r0.w = 1;
+  r1.x = dot(v7.xyzw, r0.xyzw);
+  r1.y = dot(v8.xyzw, r0.xyzw);
+  r1.z = dot(v9.xyzw, r0.xyzw);
+  r1.w = 1;
+  o0.x = dot(m_P[0], r1);
+  o0.y = dot(m_P[1], r1);
+  o0.z = dot(m_P[2], r1);
+  o0.w = dot(m_P[3], r1);
+  o2 = r1;
+  o1.xy = (float2)v6.xy * 0.000488281250;
+  o1.w = v1.w * v10.w;
+  o1.z = 1;
+  float fadeNear = saturate(r1.z * 0.285714298);
+  float fadeFar = saturate(-r1.z * 0.04 + 1);
+  float2 edge = fadeFar * r1.xy;
+  edge = 1 - min(abs(edge * 0.35), 1);
+  o3.w = edge.x * edge.y * (fadeNear * fadeFar);
+  float3 n = v1.zyx * 2 - 1;
+  o3.x = dot(v7.xyz, n);
+  o3.y = dot(v8.xyz, n);
+  o3.z = dot(v9.xyz, n);
+
+  o4 = 0;
+  o5 = 0;
+  float4 pip = IniParams.Load(int2(13, 0));
+  if (pip.x == 1.0) {
+    // Scope axis (mesh-local +Z) in view space, projected as a direction.
+    float4 axis = float4(normalize(float3(v7.z, v8.z, v9.z)), 0);
+    o4.x = dot(m_P[0], axis);
+    o4.y = dot(m_P[1], axis);
+    o4.w = dot(m_P[3], axis);
+    float3 eye = SolveEye(m_P[0], m_P[1], m_P[3]);
+    o4.z = all(isfinite(eye)) && eye.x > 0 ? 1 : 0;
+    o5.xyz = r0.xyz;
+    o5.w = 1;
+  }
+}

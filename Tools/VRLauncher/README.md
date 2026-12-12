@@ -46,6 +46,24 @@ in the top-right corner of the launcher opens the issue form so you can describe
 the problem and share relevant files.
 Reports stay on your computer until you choose to share them.
 
+## Send Logs
+
+**Send Logs…** in the top-right corner asks for your name, then collects the VR mod's logs into one ZIP in the game's
+`vr_reports` folder and shows it in Explorer. The ZIP holds
+`vr_compatibility_log.txt`, `vr_compatibility_previous.txt`, the VR settings
+files, `Metro2033ReduxVR.install.json`, recent `vr_diagnostics` and `vr_perf`
+reports, Metro's `user.cfg`, the size, date and SHA-256 of each mod file, and a
+list of the game folder. The Windows user name, profile folder, PC name and
+Metro account folder name are replaced in every text file first.
+
+When an upload address is set, **Send** posts the ZIP to the Google Apps
+Script in `LogUpload.gs`, which saves it in the mod author's Google Drive and
+replies with a reference code. Players need no account. A copy always stays
+in `vr_reports`, and the launcher shows it in Explorer if the upload fails.
+Set the deployed `/exec` URL in `defaultLogUploadUrl` in `LogUpload.h`, or
+add `LogUploadUrl=` under `[Metro2033ReduxVR]` in `metro2033vr-runtime.ini`.
+With no address the button only saves the ZIP.
+
 ## Market firing range
 
 Build `MetroVRPracticeProfile` with `METRO_VR_BUILD_PRACTICE_PROFILE=ON`.

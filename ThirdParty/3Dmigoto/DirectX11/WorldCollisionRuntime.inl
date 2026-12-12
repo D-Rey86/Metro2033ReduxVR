@@ -18,14 +18,13 @@ static float meshScale=1;
 static const WeaponCollisionGeometry::Asset* handAssets[4][2]={};
 
 
-static bool Initialize(){
-    if(attempted)return ready;attempted=true;
-    game=reinterpret_cast<const BYTE*>(GetModuleHandleA(nullptr));
-    physics=reinterpret_cast<const BYTE*>(GetModuleHandleA("PhysX3_x64.dll"));
-    if(!game||!physics)return false;
+static bool LoadCatalogue(){
+    static bool tried=false,loaded=false;
+    if(tried)return loaded;
+    tried=true;
     HMODULE module=nullptr;char path[MAX_PATH]={};
     if(!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCSTR>(&Initialize),&module))return false;
+        reinterpret_cast<LPCSTR>(&LoadCatalogue),&module))return false;
     const DWORD length=GetModuleFileNameA(module,path,sizeof(path));
     if(!length||length>=sizeof(path))return false;
     char* slash=strrchr(path,'\\');if(!slash)slash=strrchr(path,'/');if(!slash)return false;
@@ -35,7 +34,15 @@ static bool Initialize(){
     const long size=ftell(file);if(size<24||size>4*1024*1024){fclose(file);return false;}
     rewind(file);std::vector<unsigned char> bytes(size);
     const bool read=fread(bytes.data(),1,bytes.size(),file)==bytes.size();fclose(file);
-    ready=read&&catalogue.Decode(bytes.data(),bytes.size());
+    loaded=read&&catalogue.Decode(bytes.data(),bytes.size());
+    return loaded;
+}
+static bool Initialize(){
+    if(attempted)return ready;attempted=true;
+    game=reinterpret_cast<const BYTE*>(GetModuleHandleA(nullptr));
+    physics=reinterpret_cast<const BYTE*>(GetModuleHandleA("PhysX3_x64.dll"));
+    if(!game||!physics)return false;
+    ready=LoadCatalogue();
     if(ready){const char* families[]={"normal","armory","late","opening"};char name[80];
         for(unsigned family=0;family<4;++family)for(unsigned side=0;side<2;++side){
             sprintf_s(name,"collision/hand/%s/%u",families[family],side);handAssets[family][side]=catalogue.Find(name);
@@ -236,6 +243,24 @@ static bool Solve(unsigned role,const WorldCollisionRig::Identity& key,const Aff
 }
 static void Weapon(float affine[12],const float palm[12],unsigned long long generation,const float* handBounds,
     bool separateHandMirror){
+    if(!VRMenu::WorldCollisionActive()){
+#if defined(METRO_MANUAL_RELOAD)
+        if(VRMenu::ManualReloadActive()&&TrackedGameplayAllowed()){
+            // Keep the current HUD and its attachments available to reloads.
+            // The cached weapon-affine update already limits this to live poses.
+            AcquireSRWLockExclusive(&lock);
+            WorldCollisionNative::Context weaponContext;
+            static const auto* image=reinterpret_cast<const BYTE*>(GetModuleHandleA(nullptr));
+            const auto* hud=static_cast<const BYTE*>(WeaponLocomotionNative::cache[1].hud);
+            Vec unusedMinimum,unusedMaximum;
+            if(!hud||!LoadCatalogue()||!WorldCollisionNative::ReadWeaponContext(weaponContext,image)
+                ||!WorldCollisionNative::BindGun(weaponContext,catalogue,hud,nullptr,gun,unusedMinimum,unusedMaximum))
+                gun.identity=0;
+            ReleaseSRWLockExclusive(&lock);
+        }
+#endif
+        return;
+    }
     if(!Allowed())return;
     EquipmentSnapshot snapshot;if(!GetEquipmentSnapshot(snapshot))return;
     AcquireSRWLockExclusive(&lock);
@@ -261,7 +286,7 @@ static void Weapon(float affine[12],const float palm[12],unsigned long long gene
                 if(GetManualReloadGunCollision(hud,&excludedAttachment,manualExcludedBones))excludedBones=manualExcludedBones;
                 attachmentCount=GetDupletBarrelCollisionSkins(hud,attachmentSkins,ARRAYSIZE(attachmentSkins));
 #endif
-                bool geometry=WorldCollisionNative::GunBounds(native,catalogue,hud,nativeView,gun,minimum,maximum,excludedAttachment,excludedBones,overrideSkin,overrideBones,attachmentSkins,attachmentCount);
+                bool geometry=WorldCollisionNative::BindGun(native,catalogue,hud,&nativeView,gun,minimum,maximum,excludedAttachment,excludedBones,overrideSkin,overrideBones,attachmentSkins,attachmentCount);
                 if(geometry&&handBounds){
                     const float handMinX=separateHandMirror?2.f*anchor.x-handBounds[3]:handBounds[0];
                     const float handMaxX=separateHandMirror?2.f*anchor.x-handBounds[0]:handBounds[3];

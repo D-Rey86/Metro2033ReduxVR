@@ -57,8 +57,8 @@ try {
     $removedSteamLibrary = "${missingDrive}:\Removed Steam Library"
     $removedGogGame = "${missingDrive}:\Removed GOG Library\Metro 2033 Redux"
 
-    # Existing config: installation must set exactly the validated renderer
-    # combination. Uninstall restores each unchanged value independently while
+    # Existing config: installation must set exactly the required renderer
+    # settings and leave SSAA and texture filtering as the player set them. Uninstall restores each unchanged value independently while
     # preserving a later user change and unrelated content.
     $game1 = Join-Path $testRoot 'existing-config'
     $config1 = Join-Path $testRoot 'profiles\existing\user.cfg'
@@ -83,11 +83,11 @@ try {
     Assert-Setting $installed1 'r_quality_level' '1' 'Installer did not force Medium quality.'
     Assert-Setting $installed1 'r_dx11_tess' '1' 'Installer did not force Very High tessellation.'
     Assert-Setting $installed1 'r_vsync' 'off' 'Installer did not disable VSync.'
-    Assert-Setting $installed1 'r_supersample' '1' 'Installer did not disable SSAA.'
-    Assert-Setting $installed1 'r_af_level' '1' 'Installer did not force 16x texture filtering.'
+    Assert-Setting $installed1 'r_supersample' '2' 'Installer changed the player''s SSAA choice.'
+    Assert-Setting $installed1 'r_af_level' '0' 'Installer changed the player''s texture filtering choice.'
     Assert-True ($installed1 -match '(?m)^custom_test_value 10\r?$') 'Installer changed an unrelated config value.'
     $record1 = Get-Content -LiteralPath (Join-Path $game1 'Metro2033ReduxVR.install.json') -Raw | ConvertFrom-Json
-    Assert-True (@($record1.graphicsSettings.settings).Count -eq 5) 'Install record did not capture all five graphics settings.'
+    Assert-True (@($record1.graphicsSettings.settings).Count -eq 3) 'Install record did not capture exactly the three required graphics settings.'
 
     $changed1 = $installed1 -replace '(?m)^r_vsync off\r?$', 'r_vsync on'
     $changed1 = $changed1 -replace 'custom_test_value 10', 'custom_test_value 11'
@@ -97,8 +97,8 @@ try {
     Assert-Setting $uninstalled1 'r_quality_level' '3' 'Uninstaller did not restore the previous quality.'
     Assert-Setting $uninstalled1 'r_dx11_tess' '0' 'Uninstaller did not restore the previous tessellation.'
     Assert-Setting $uninstalled1 'r_vsync' 'on' 'Uninstaller overwrote a post-install VSync choice.'
-    Assert-Setting $uninstalled1 'r_supersample' '2' 'Uninstaller did not restore the previous SSAA value.'
-    Assert-Setting $uninstalled1 'r_af_level' '0' 'Uninstaller did not restore the previous texture filtering.'
+    Assert-Setting $uninstalled1 'r_supersample' '2' 'Uninstaller changed the player''s SSAA choice.'
+    Assert-Setting $uninstalled1 'r_af_level' '0' 'Uninstaller changed the player''s texture filtering choice.'
     Assert-True ($uninstalled1 -match '(?m)^custom_test_value 11\r?$') 'Uninstaller overwrote an unrelated post-install change.'
 
     # Missing config: remove only installer-owned lines and preserve content
@@ -113,9 +113,42 @@ try {
     & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -GamePath $game2 -NonInteractive
     $uninstalled2 = Read-All $config2
     foreach ($key in @('r_quality_level', 'r_dx11_tess', 'r_vsync', 'r_supersample', 'r_af_level')) {
+        # SSAA and texture filtering are never written, so none may appear either.
         Assert-True ($uninstalled2 -notmatch "(?m)^$([regex]::Escape($key)) ") "Uninstaller retained installer-owned setting $key."
     }
     Assert-True ($uninstalled2 -match '(?m)^custom_test_value 7\r?$') 'Uninstaller removed later unrelated config content.'
+
+    # Mod settings, calibration and logs: -NonInteractive keeps them; -RemoveSettings
+    # moves exactly the mod-owned names into the retained backup and nothing else.
+    foreach ($mode in @('keep', 'remove')) {
+        $gameS = Join-Path $testRoot "settings-$mode"
+        $configS = Join-Path $testRoot "profiles\settings-$mode\user.cfg"
+        New-Item -ItemType Directory -Path $gameS -Force | Out-Null
+        Copy-Item -LiteralPath $MetroExe -Destination (Join-Path $gameS 'metro.exe')
+        Add-StockIndex $gameS
+        & (Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1') -GamePath $gameS -UserConfigPath $configS -NonInteractive
+        $owned = @('vr_menu_settings.txt', 'metro2033vr-runtime.ini', 'vr_compatibility_log.txt', 'vr_equipment_layout.bak', 'vr_range_tutorial_seen')
+        foreach ($name in $owned) { [IO.File]::WriteAllText((Join-Path $gameS $name), 'x') }
+        New-Item -ItemType Directory -Path (Join-Path $gameS 'vr_diagnostics') -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $gameS 'vr_diagnostics\input-tracking.csv'), 'x')
+        [IO.File]::WriteAllText((Join-Path $gameS 'not_mod_owned.txt'), 'x')
+        $record = Get-Content -LiteralPath (Join-Path $gameS 'Metro2033ReduxVR.install.json') -Raw | ConvertFrom-Json
+        if ($mode -eq 'keep') {
+            & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -GamePath $gameS -NonInteractive
+            foreach ($name in $owned + 'vr_diagnostics') { Assert-True (Test-Path -LiteralPath (Join-Path $gameS $name)) "Non-interactive uninstall removed $name." }
+        } else {
+            & (Join-Path $PackageRoot 'Uninstall-Metro2033ReduxVR.ps1') -GamePath $gameS -NonInteractive -RemoveSettings
+            $moved = Get-ChildItem -LiteralPath ([string]$record.backupDirectory) -Directory -Filter 'removed-settings-*' | Select-Object -First 1
+            Assert-True ($null -ne $moved) 'Removed settings were not kept in the backup.'
+            foreach ($name in $owned + 'vr_diagnostics') {
+                Assert-True (-not (Test-Path -LiteralPath (Join-Path $gameS $name))) "-RemoveSettings left $name in the game folder."
+                Assert-True (Test-Path -LiteralPath (Join-Path $moved.FullName $name)) "-RemoveSettings lost $name."
+            }
+        }
+        Assert-True (Test-Path -LiteralPath (Join-Path $gameS 'not_mod_owned.txt')) 'Uninstaller removed a file the mod does not own.'
+        Assert-True (Test-Path -LiteralPath (Join-Path $gameS 'metro.exe')) 'Uninstaller removed metro.exe.'
+    }
+    Write-Host 'Mod settings keep/remove cases passed.'
 
     # Automatic Epic discovery must identify and reject the incompatible build
     # without changing the game or profile.

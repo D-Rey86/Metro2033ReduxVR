@@ -43,12 +43,19 @@ int main(){
     root.skin[47*36+12+7]=-.5f;Put(attachment,0x4f8,mag.hud.data());const void* attachments[]={attachment.data()};Put(weapon,0xb78,attachments);Put(weapon,0xb80,static_cast<unsigned short>(1));Put(weapon,0xb82,static_cast<unsigned short>(1));
     WorldCollisionNative::Context context;context.game=game;context.player=player.data();WorldCollisionNative::GunBinding cache;
     const auto view=HandFingerPose::Identity();WorldContact::Vec low,high;
-    assert(WorldCollisionNative::GunBounds(context,catalogue,root.hud.data(),view,cache,low,high));assert(std::abs(low.y+.7f)<.000001f);const auto identity=cache.identity;
+    assert(WorldCollisionNative::BindGun(context,catalogue,root.hud.data(),&view,cache,low,high));assert(std::abs(low.y+.7f)<.000001f);const auto identity=cache.identity;
     std::array<unsigned char,16> original;std::memcpy(original.data(),root.resource.data()+0x10,16);
     const std::uint32_t excluded[]={0xfffffffcu,0x0003ffffu,0,0};
-    assert(WorldCollisionNative::GunBounds(context,catalogue,root.hud.data(),view,cache,low,high,nullptr,excluded));assert(std::abs(low.y+.6f)<.000001f);
-    assert(WorldCollisionNative::GunBounds(context,catalogue,root.hud.data(),view,cache,low,high,mag.hud.data(),excluded));assert(std::abs(low.y+.01f)<.000001f&&high.y==.03f);
+    assert(WorldCollisionNative::BindGun(context,catalogue,root.hud.data(),&view,cache,low,high,nullptr,excluded));assert(std::abs(low.y+.6f)<.000001f);
+    assert(WorldCollisionNative::BindGun(context,catalogue,root.hud.data(),&view,cache,low,high,mag.hud.data(),excluded));assert(std::abs(low.y+.01f)<.000001f&&high.y==.03f);
     assert(cache.identity==identity);assert(!std::memcmp(original.data(),root.resource.data()+0x10,16));
-    assert(WorldCollisionNative::GunBounds(context,catalogue,root.hud.data(),view,cache,low,high));assert(std::abs(low.y+.7f)<.000001f&&cache.identity==identity);
+    assert(WorldCollisionNative::BindGun(context,catalogue,root.hud.data(),&view,cache,low,high));assert(std::abs(low.y+.7f)<.000001f&&cache.identity==identity);
+    low={17,18,19};high={20,21,22};
+    Put(weapon,0xb82,static_cast<unsigned short>(0));
+    assert(WorldCollisionNative::BindGun(context,catalogue,root.hud.data(),nullptr,cache,low,high));
+    assert(cache.identity!=identity && low.y==18 && high.y==21);
+    Put(weapon,0xb82,static_cast<unsigned short>(1));
+    assert(WorldCollisionNative::BindGun(context,catalogue,root.hud.data(),nullptr,cache,low,high));
+    assert(cache.identity==identity && low.y==18 && high.y==21);
     std::puts("PASS: magazine subtree/attachment exclusion, fixed receiver/bolt, stable binding identity and unchanged native visibility");
 }

@@ -4,8 +4,10 @@ namespace VRDiagnostics {
 namespace {
 
 enum class State { Armed, Requested, Recording, StopRequested, Saving, Saved, NoGameplay, Failed };
-constexpr ULONGLONG historyMs = 10000;
-constexpr ULONGLONG frameCaptureMs = 5000;
+// Captures keep only gameplay after the player resumes from the menu where
+// they were requested; pause-menu time and the frames before the request are
+// never saved.
+constexpr ULONGLONG frameCaptureMs = 10000;
 constexpr ULONGLONG inputCaptureMs = 25000;
 constexpr ULONGLONG giveUpWaitingMs = 25000;
 constexpr unsigned capacity = 4096;
@@ -104,9 +106,9 @@ DWORD WINAPI SaveHistory(void* data)
         const unsigned start = (history.next + capacity - history.count) % capacity;
         for (unsigned n = 0; n < history.count; ++n) {
             const auto& sample = history.samples[(start + n) % capacity];
-            if (sample.time + historyMs < history.marker)
+            if (!history.resumed || sample.time < history.resumed || sample.paused)
                 continue;
-            fprintf(file, "%lld,", static_cast<long long>(sample.time) - static_cast<long long>(history.marker));
+            fprintf(file, "%lld,", static_cast<long long>(sample.time) - static_cast<long long>(history.resumed));
             WriteSample(file, sample);
         }
         const bool written = ferror(file) == 0;
@@ -152,7 +154,7 @@ void Record(Sample& sample)
             history.resumed = now;
         constexpr bool frames = std::is_same<Sample, FrameSample>::value;
         constexpr auto duration = frames ? frameCaptureMs : inputCaptureMs;
-        const bool waitExpired = (frames || !history.resumed) && now - history.marker >= giveUpWaitingMs;
+        const bool waitExpired = !history.resumed && now - history.marker >= giveUpWaitingMs;
         const bool expired = waitExpired || (history.resumed && now - history.resumed >= duration)
             || history.gameplayCount == capacity;
         if (current == State::StopRequested || expired) {

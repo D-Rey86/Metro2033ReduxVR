@@ -8,7 +8,7 @@
 namespace EquipmentGrab {
 constexpr unsigned Count=EquipmentLayout::Revolver;
 constexpr unsigned HandBoxItem=Count;
-constexpr unsigned MaxBoxes=Count+4+2; // Five syringe slots and both hand contacts.
+constexpr unsigned MaxBoxes=Count+4+2+1+1; // Five syringe slots, both hand contacts, the pack's journal and the charger draw zone.
 struct Settings {
     float scale[EquipmentGrab::Count][3];
     // Headset-approved grab sizes, 2026-09-30. Custom files still override these.
@@ -46,6 +46,38 @@ inline Box Bounds(unsigned id,float worldScale,const Settings& settings){
     Box b=Base(id,worldScale);if(id>=EquipmentGrab::Count)return b;
     for(unsigned a=0;a<3;++a){if(settings.scale[id][a]==1.f)continue;const float c=(b.low[a]+b.high[a])*.5f,h=(b.high[a]-b.low[a])*.5f*settings.scale[id][a];b.low[a]=c-h;b.high[a]=c+h;}
     return b;
+}
+// Exact rendered gas-mask body (packed bounds * 3/8192, from
+// Tools/prepare_gas_mask_visual.py). Unlike Base(), the box is not centred on
+// the model origin: the mesh extends 5.6 cm further forward than back.
+inline Box MaskMesh(){
+    return {{-.1014404296875f,-.169921875f,-.1669921875f},{.10107421875f,.1856689453125f,.22265625f}};
+}
+// The volume a hand must overlap to touch an item. The mask uses its visible
+// mesh, resized only by a player's change from the default grab size.
+inline Box ContactBounds(unsigned id,float worldScale,const Settings& settings){
+    if(id!=EquipmentLayout::Mask)return Bounds(id,worldScale,settings);
+    static const Settings defaults;Box b=MaskMesh();
+    for(unsigned a=0;a<3;++a){
+        const float ratio=settings.scale[id][a]/defaults.scale[id][a];if(ratio==1.f)continue;
+        const float c=(b.low[a]+b.high[a])*.5f,h=(b.high[a]-b.low[a])*.5f*ratio;b.low[a]=c-h;b.high[a]=c+h;
+    }
+    return b;
+}
+inline bool VolumeHit(const Box& b,const float relative[12],EquipmentBody::Point handHalf){
+    const float bounds[]={b.low[0],b.low[1],b.low[2],b.high[0],b.high[1],b.high[2]};
+    return BodyThrowableGrab::HitBounds(bounds,relative,handHalf);
+}
+// Signed distance from the palm centre to the box surface; negative inside.
+// When one press touches two items, the smaller value is the item held.
+inline float PalmDepth(const Box& b,const float relative[12]){
+    float outside=0.f,inside=-1e30f;
+    for(unsigned a=0;a<3;++a){
+        const float q=fabsf(relative[a*4+3]-(b.low[a]+b.high[a])*.5f)-(b.high[a]-b.low[a])*.5f;
+        if(q>0.f)outside+=q*q;
+        inside=q>inside?q:inside;
+    }
+    return outside>0.f?sqrtf(outside):inside;
 }
 inline bool BackpackFilterHit(const float relative[12],EquipmentBody::Point handHalf){
     // Use the whole physical canister and the rendered hand volume. The

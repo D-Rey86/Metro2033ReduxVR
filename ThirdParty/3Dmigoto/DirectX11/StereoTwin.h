@@ -178,6 +178,19 @@ namespace StereoTwin {
 	ID3D11ShaderResourceView *TwinSRV(ID3D11ShaderResourceView *v);
 	ID3D11Resource           *TwinResource(ID3D11Resource *r);
 
+	// SHARP SCOPE VIEW: a third copy of every twinned target, created lazily
+	// the first time a scope pass asks for it and dropped by ReleaseThird()
+	// once no scope pass has used it for a while. Separate single-slice
+	// textures, so the game's own (slice-0) view descriptions describe them
+	// once the array dimension is folded away. NULL if the view or resource
+	// has no twin (eye-independent) or creation failed.
+	ID3D11RenderTargetView   *ThirdRTV(ID3D11RenderTargetView *gameView);
+	ID3D11DepthStencilView   *ThirdDSV(ID3D11DepthStencilView *gameView);
+	ID3D11ShaderResourceView *ThirdSRV(ID3D11ShaderResourceView *gameView);
+	ID3D11Resource           *ThirdResource(ID3D11Resource *original);
+	void ReleaseThird();
+	extern int gThirdBytesMB;
+
 	// One-time log of everything twinned and everything deliberately
 	// shared, with the memory cost. Fires a few seconds into gameplay.
 	// Hands back the Nth twinned texture of a given size, original and twin.

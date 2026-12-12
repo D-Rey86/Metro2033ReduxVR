@@ -9,7 +9,7 @@ enable_language(RC)
 
 add_executable(MetroVRLauncher WIN32 Launcher.cpp Launcher.rc)
 set_target_properties(MetroVRLauncher PROPERTIES OUTPUT_NAME "Metro 2033 Redux VR")
-target_link_libraries(MetroVRLauncher PRIVATE advapi32 shell32)
+target_link_libraries(MetroVRLauncher PRIVATE advapi32 shell32 ole32 bcrypt winhttp crypt32)
 if(MSVC)
     target_compile_options(MetroVRLauncher PRIVATE /utf-8)
 endif()

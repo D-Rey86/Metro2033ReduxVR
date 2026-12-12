@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$RuntimeDirectory,
@@ -78,7 +78,10 @@ $requiredFiles = @(
     'ShaderFixes\cc6b75435b2c136e-ps_replace.bin',
     'ShaderFixes\f0485ad68b8f0ae3-ps_replace.bin',
     'ShaderFixes\f40a4f7a8d939cb8-ps_replace.bin',
-    'ShaderFixes\fbb33c62c13b8556-ps_replace.bin'
+    'ShaderFixes\fbb33c62c13b8556-ps_replace.bin',
+    'ShaderFixes\255a848e4649b9db-vs_replace.bin',
+    'ShaderFixes\ae8ee3fafc5a1c9e-vs_replace.bin',
+    'ShaderFixes\61da6143d63dcad3-vs_replace.bin'
 )
 
 if ($IncludeVRLauncher) {
