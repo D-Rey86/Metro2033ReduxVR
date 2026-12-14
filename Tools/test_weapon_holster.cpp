@@ -9,11 +9,14 @@ int main(){
     using HolsteredWeaponAssets::Model;
     static_assert(AllowsOriginalLeftHandOrientation(Model::Kalash));
     static_assert(AllowsOriginalLeftHandOrientation(Model::Kalash2012));
-    static_assert(AllowsOriginalLeftHandOrientation(Model::Revolver));
+    static_assert(!AllowsOriginalLeftHandOrientation(Model::Revolver));
+    static_assert(AllowsOriginalLeftHandOrientation(Model::AKSU));
+    static_assert(AllowsOriginalLeftHandOrientation(Model::VSV));
+    static_assert(!AllowsOriginalLeftHandOrientation(Model::RPK));
     unsigned originalModels = 0;
     for (unsigned model = 0; model < static_cast<unsigned>(Model::Count); ++model)
         if (AllowsOriginalLeftHandOrientation(static_cast<Model>(model))) ++originalModels;
-    assert(originalModels == 3 && !AllowsOriginalLeftHandOrientation(Model::Count));
+    assert(originalModels == 4 && !AllowsOriginalLeftHandOrientation(Model::Count));
     {
         const auto twoLongGuns=PlaceWeapons({0b011,0});
         assert(twoLongGuns[Mount::Shoulder]==0&&twoLongGuns[Mount::CrossBodyShoulder]==1);

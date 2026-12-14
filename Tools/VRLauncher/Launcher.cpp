@@ -14,6 +14,8 @@
 #include <array>
 #include <memory>
 #include <shellapi.h>
+#include <commctrl.h>
+#pragma comment(lib, "comctl32.lib")
 #include "RunningProcess.h"
 #include <string>
 #include <thread>
@@ -56,6 +58,7 @@ bool PrepareNativeMenuIndexes(const std::filesystem::path& directory)
 
 constexpr UINT_PTR startupTimer = 1;
 constexpr int designWidth = 692;
+constexpr int supportLinksId = 203;
 #ifdef METRO_VR_DEV_SAVE_PICKER
 constexpr int savePickerId = 200;
 constexpr int renameSaveId = 201;
@@ -189,7 +192,7 @@ std::string LogReportSummary(const Launcher& ui)
 
 struct SendLogsRequest {
     bool upload = false;
-    std::wstring name;
+    std::wstring name, issue;
 };
 
 constexpr UINT logUploadDone = WM_APP + 41;
@@ -215,10 +218,11 @@ INT_PTR CALLBACK SendLogsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         SetWindowLongPtrW(dialog, DWLP_USER, lparam);
         if (reinterpret_cast<const SendLogsRequest*>(lparam)->upload) {
             SetDlgItemTextW(dialog, IDOK, L"Send");
-            SetDlgItemTextW(dialog, IDC_SEND_LOGS_INFO, L"Send collects the VR mod's logs, settings and diagnostics "
-                L"captures and uploads them to the mod author. Your Windows user name, profile folder and PC name "
-                L"are removed first. A copy stays in the game's vr_reports folder.");
+            SetDlgItemTextW(dialog, IDC_SEND_LOGS_INFO, L"Send shares your name, description, VR logs, settings and "
+                L"diagnostics with the mod author. Your Windows user name, profile folder and PC name are removed "
+                L"from the logs and description. A ZIP stays in the game's vr_reports folder.");
         }
+        SendDlgItemMessageW(dialog, IDC_SEND_LOGS_ISSUE, EM_SETLIMITTEXT, MetroVR::logIssueLimit, 0);
         SendDlgItemMessageW(dialog, IDC_SEND_LOGS_NAME, EM_SETLIMITTEXT, MetroVR::logBundleNameLimit, 0);
         return TRUE;
     }
@@ -228,6 +232,7 @@ INT_PTR CALLBACK SendLogsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     switch (LOWORD(wparam)) {
     case IDOK:
         request->name = DialogText(dialog, IDC_SEND_LOGS_NAME);
+        request->issue = DialogText(dialog, IDC_SEND_LOGS_ISSUE);
         if (request->name.empty()) {
             MessageBoxW(dialog, L"Enter your name so the report can be matched to you.",
                 L"Send Logs", MB_OK | MB_ICONINFORMATION);
@@ -263,7 +268,7 @@ void SendLogs(HWND window, Launcher& ui)
     SetWindowTextW(ui.status, L"Collecting logs…");
     UpdateWindow(ui.status);
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-    const auto report = MetroVR::CreateLogBundle(ui.directory, request.name, LogReportSummary(ui));
+    const auto report = MetroVR::CreateLogBundle(ui.directory, request.name, LogReportSummary(ui), request.issue);
     SetCursor(previous);
     if (!report.ok) {
         SetWindowTextW(ui.status, L"Couldn't collect the logs.");
@@ -825,7 +830,16 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         };
 
         label(L"METRO 2033 REDUX", 40, 22, 446, 43, ui->titleFont);
-        label(L"VR Launcher", 41, 67, 240, 23);
+        label(L"VR Launcher", 41, 67, 130, 23);
+        const HWND links = control(WC_LINK, L"<a>Support Me</a>     <a>Patreon</a>",
+            WS_TABSTOP, supportLinksId, 184, 67, 290, 24, ui->font);
+        for (int index = 0; index < 2; ++index) {
+            LITEM item{};
+            item.mask = LIF_ITEMINDEX | LIF_STATE;
+            item.iLink = index;
+            item.state = item.stateMask = LIS_DEFAULTCOLORS;
+            SendMessageW(links, LM_SETITEM, 0, reinterpret_cast<LPARAM>(&item));
+        }
         label(L"Display", 40, 132, 280, 25, ui->headingFont);
         label(L"VR runtime", 40, 169, 280, 22);
         button(steamButton, L"SteamVR", 40, 191, 134);
@@ -891,13 +905,29 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         const bool secondary = point.y == ui->Scale(67) ||
             reinterpret_cast<HWND>(lparam) == ui->activeRuntime ||
             reinterpret_cast<HWND>(lparam) == ui->ofxrHint || reinterpret_cast<HWND>(lparam) == ui->stickRoles;
-        SetTextColor(dc, ui->Color(secondary ? muted : ivory, COLOR_WINDOWTEXT));
+        const bool link = GetDlgCtrlID(reinterpret_cast<HWND>(lparam)) == supportLinksId;
+        if (link) SetBkColor(dc, ui->Color(surface, COLOR_WINDOW));
+        SetTextColor(dc, link ? ui->Color(amber, COLOR_HOTLIGHT)
+                              : ui->Color(secondary ? muted : ivory, COLOR_WINDOWTEXT));
         return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
     }
     case WM_ACTIVATE:
         if (LOWORD(wparam) != WA_INACTIVE && ui->activeRuntime)
             RefreshControls(*ui);
         return 0;
+    case WM_NOTIFY: {
+        const auto* notice = reinterpret_cast<const NMHDR*>(lparam);
+        if (notice && notice->idFrom == supportLinksId &&
+            (notice->code == NM_CLICK || notice->code == NM_RETURN)) {
+            const int index = reinterpret_cast<const NMLINK*>(lparam)->item.iLink;
+            if (index != 0 && index != 1) return 0;
+            const auto url = index == 0 ? L"https://ko-fi.com/drey813107" : L"https://www.patreon.com/D_Rey";
+            if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", url, nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+                MessageBoxW(window, L"Couldn't open the support page.", L"Metro 2033 Redux VR", MB_OK | MB_ICONERROR);
+            return 0;
+        }
+        break;
+    }
     case WM_COMMAND:
 #ifdef METRO_VR_DEV_SAVE_PICKER
         if (LOWORD(wparam) == savePickerId && HIWORD(wparam) == CBN_SELCHANGE) {
@@ -991,6 +1021,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show)
         return 1;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_LINK_CLASS};
+    InitCommonControlsEx(&controls);
     Launcher ui{MetroVR::ModuleDirectory(nullptr)};
 #ifdef METRO_VR_DEV_SAVE_PICKER
     if (ui.devSaves.game.is_absolute())

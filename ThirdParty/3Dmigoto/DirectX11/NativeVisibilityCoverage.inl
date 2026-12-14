@@ -9,11 +9,20 @@ static uintptr_t __fastcall Build(void *out, const float *vp, unsigned mask)
     bool use = false;
     if (_ReturnAddress() == module + 0x812B14 && vp == (float *)(module + 0xD22FA0)
         && mask == 0x1F && G && G->vrStereoParamsValid
-        && VRMenu::ExpandedVisibilityActive() && NativeStateFollowSelected()
-        && !InterlockedCompareExchange(&sUpstreamCameraYieldingToScript, 0, 0)) {
+        && NativeStateFollowSelected()) {
         __try {
-            use = NativeVisibilityCoverage::Widen((float *)(module + 0xD22F20),
-                (float *)(module + 0xD22F60), vp, G->vrEyeProjection4x4, widened);
+            const float* view = (float *)(module + 0xD22F20);
+            float rotation[9];
+            const bool freeLook = BufferedFreeLookView(view, rotation);
+            const bool expanded = VRMenu::ExpandedVisibilityActive();
+            if (freeLook || (expanded && !InterlockedCompareExchange(&sUpstreamCameraYieldingToScript, 0, 0))) {
+                use = NativeVisibilityCoverage::Widen(view,
+                    (float *)(module + 0xD22F60), vp, G->vrEyeProjection4x4, widened);
+                if (use && freeLook) {
+                    if (!expanded) memcpy(widened, vp, sizeof(widened));
+                    NativeVisibilityCoverage::Reorient(view, rotation, widened);
+                }
+            }
         } __except (EXCEPTION_EXECUTE_HANDLER) { use = false; }
     }
     return original(out, use ? widened : vp, mask);

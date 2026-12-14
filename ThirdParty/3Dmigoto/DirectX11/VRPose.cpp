@@ -118,6 +118,9 @@
 #include "StereoCensus.h"
 #include "OpenXRBackend.h"
 #include "VRMenu.h"
+#include "HeadBob.h"
+#include "../../../Tools/VRLauncher/PracticeProfile.h"
+#include "VRWelcome.h"
 #include "VRDiagnostics.h"
 #include <type_traits>
 #include "VRGameplayPrompt.h"
@@ -638,11 +641,11 @@ namespace {
 	static std::atomic<bool> sPracticeBenchPrompt{false};
 	static bool sPracticeBenchOverlay = false, sPracticeBenchOverlayPrompt = false;
 	bool ShowMenuOverlay(ID3D11Texture2D *texture, bool practiceLoading, bool tutorial = false,
-		bool practiceBenchPrompt = false)
+		bool practiceBenchPrompt = false, bool welcome = false)
 	{
 		const bool calibration = !tutorial && !practiceLoading && (VRMenu::CalibrationPreviewReady()
 			|| (VRPose::IsEquipmentCalibrationActive()&&!VRPose::IsPauseMenuActive()));
-		if (!texture || (!practiceLoading && !tutorial && !practiceBenchPrompt && !calibration && !VRMenu::IsOpen())) {
+		if (!texture || (!welcome && !practiceLoading && !tutorial && !practiceBenchPrompt && !calibration && !VRMenu::IsOpen())) {
 			HideMenuOverlay();
 			return false;
 		}
@@ -668,7 +671,7 @@ namespace {
 			overlay->SetOverlaySortOrder(sMenuOverlay, 8);
 			LogInfo("VRPose menu overlay: initialized as dedicated 2048-square quad\n");
 		}
-		const bool nativeOptions = !tutorial && !practiceLoading && VRMenu::OpenedFromNativeOptions();
+		const bool nativeOptions = welcome || (!tutorial && !practiceLoading && VRMenu::OpenedFromNativeOptions());
 		const bool bench = !tutorial && !practiceLoading && (practiceBenchPrompt || VRMenu::PracticePanelOpen());
 		const bool placementChanged = !sMenuOverlayVisible || tutorial != sTutorialOverlayVisible
 			|| nativeOptions != sOptionsOverlayVisible || bench != sPracticeBenchOverlay
@@ -735,10 +738,11 @@ namespace {
 				if (sVideoOverlayVisible && sVideoOverlayRoomFixed) {
 					sMenuOverlayRoomFixed = overlay->SetOverlayTransformAbsolute(sMenuOverlay,
 						vr::TrackingUniverseStanding, &sVideoOverlayPlacement) == vr::VROverlayError_None;
-				} else if (sLastPolledPoseValid) {
+				} else if ((welcome && sFrameRenderPosesValid) || sLastPolledPoseValid) {
 					// In the 3D title menu the player often looks downward at the radio.
 					// Face that sightline when opened, then leave the page in place.
-					auto page = sLastPolledPose;
+					auto page = welcome && sFrameRenderPosesValid
+						? sFrameRenderPoses[vr::k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking : sLastPolledPose;
 					for (unsigned axis = 0; axis < 3; ++axis)
 						page.m[axis][3] -= 1.65f * page.m[axis][2];
 					sMenuOverlayRoomFixed = overlay->SetOverlayTransformAbsolute(sMenuOverlay,
@@ -4127,10 +4131,10 @@ namespace VRPose {
 		sNativeBodyTurnIntent.Clear();
 		ReleaseSRWLockExclusive(&sNativeBodyTurnLock);
 	}
-	static float TakeNativeBodyTurnIntent()
+	static float TakeNativeBodyTurnIntent(bool *isSnap)
 	{
 		AcquireSRWLockExclusive(&sNativeBodyTurnLock);
-		const float units = sNativeBodyTurnIntent.Take();
+		const float units = sNativeBodyTurnIntent.Take(isSnap);
 		ReleaseSRWLockExclusive(&sNativeBodyTurnLock);
 		return units;
 	}
@@ -4180,6 +4184,7 @@ namespace VRPose {
 	static volatile LONG sGamepadAiming = 0;
 	// Native support ownership is tied to the equipped weapon and a grip edge.
 	static volatile PVOID sTwoHandGripWeapon = nullptr;
+	static std::atomic<bool> sSupportVisualOnly{false};
 	static volatile LONG sTwoHandGripGeneration = 0;
 	static bool WeaponSupportGripHeld()
 	{
@@ -7234,14 +7239,15 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 
 	static bool NativeVendorMenuInputActive();
 
+#include "NativeMenuInput.inl"
+
 	static bool IsNativeMenuInputActive()
 	{
 		// Gameplay history survives a return to the front end. Its native
 		// menu mode must take precedence when selecting the input mapping.
 		// A confirm or back edge can clear the predicted pause latch while
 		// Metro is still showing a nested dialog inside its pause menu.
-		return IsNativeMainMenuCached() || !IsGameplayModeActive() || IsPauseMenuExpected()
-			|| NativeSimulationPaused() || NativeVendorMenuInputActive();
+		return NativeButtonTarget(false) != NativeInputTarget::Gameplay;
 	}
 	// Disabled: biasing Metro's real camera fixed the visibility band but also
 	// rotated simulation-space locomotion, menu staging, weapons and ballistics.
@@ -7250,9 +7256,10 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 	static volatile LONG sGameplayModeActive = 0;
 	static volatile LONG sHunterOpeningCameraFrame = -1;
 	static volatile LONG sPrologueOutdoorScreenFrame = -1;
+	static std::atomic<DWORD> sPrologueKnockTick{0};
 	bool PrologueOutdoorScreenTrackActive()
 	{
-		if (VRMenu::ActiveScriptedSceneView() != VRMenu::ScriptedSceneView::Screen)
+		if (VRMenu::ActiveScriptedSceneView() == VRMenu::ScriptedSceneView::Current)
 			return false;
 		const LONG frame = InterlockedCompareExchange(&sPrologueOutdoorScreenFrame, -1, -1);
 		return G && frame != -1 && G->frame_no - unsigned(frame) <= 1;
@@ -13100,7 +13107,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		const auto &physicalRight = leftDominant ? left : right;
 		const bool rightMenuIsFace = havePhysicalRight && RightApplicationMenuIsFaceButton(sMenuRightDevice);
 		const bool rightGameplayFaces = leftDominant && rightMenuIsFace;
-		const bool gameMenuNavigation = IsNativeMenuInputActive();
+		const auto inputTarget = NativeButtonTarget(leftDominant);
+		const bool gameMenuNavigation = inputTarget != NativeInputTarget::Gameplay;
 		const bool mod = haveLeft && left.rAxis[1].x > 0.5f
 #if defined(METRO_PHYSICAL_THROWABLES)
 			&&!ThrowableOwnsHand(0)
@@ -13131,6 +13139,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		// Left-dominant menus: the support (physical right) controller's face
 		// buttons confirm and go back, like the right-dominant layout.
 		const bool supportMenuFaces = leftDominant && gameMenuNavigation && haveLeft && !mod;
+		const auto primary = NativePrimaryMapping(inputTarget, leftDominant, mod);
 		const bool supportMenuBack = supportMenuFaces
 			&& (left.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) != 0;
 		const bool cyclePulse = cycleDown && now < cycleUntil && !supportMenuFaces;
@@ -13209,7 +13218,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		if (haveLeft) {
 			const uint64_t b = left.ulButtonPressed;
 			if (gameMenuNavigation && (b & vr::ButtonMaskFromId(vr::k_EButton_A)))
-				out |= supportMenuFaces ? XINPUT_GAMEPAD_A : XINPUT_GAMEPAD_X; // Native menu controls
+				out |= primary.support;
 
 			// Menus behave more predictably with discrete D-pad navigation than
 			// with a continuously changing analog axis. Dominant axis only avoids
@@ -13318,7 +13327,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 				// The equipment wheel stays open only while the modifier is held.
 				// Keep the face buttons live in this branch so Metro can activate
 				// the wheel entries labelled A and B without closing the wheel.
-				if (aDown) out |= XINPUT_GAMEPAD_A;
+				if (aDown) out |= primary.dominant;
 				if (bDown) out |= XINPUT_GAMEPAD_B;
 
 				// Right stick becomes the d-pad. Dominant axis only, so a
@@ -13340,7 +13349,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			} else {
 				const bool jumpDown = separateFaces ? !VRMenu::OwnsConfirm() &&
 					(physicalRight.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_A)) != 0 : aDown;
-				if (jumpDown && !stickActions) out |= XINPUT_GAMEPAD_A; // Jump or native Confirm
+				if (jumpDown && !stickActions) out |= primary.dominant;
 				if (menuBackDown || manualCrouchDown || physicalCrouchPulse)
 					out |= XINPUT_GAMEPAD_B;              // Crouch Toggle
 #if !defined(METRO_MANUAL_RELOAD)
@@ -15536,7 +15545,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					dx = static_cast<float>(static_cast<int>(tx * kTurnUnitsAtFull));
 				} else {
 					const float radians = menu.snapAngle * 3.14159265358979323846f / 180.0f;
-					dx = roundf(radians / 0.00159f);
+					dx = radians;
 					if (tx < 0.0f) dx = -dx;
 					sSnapTurnLatched = true;
 				}
@@ -16961,11 +16970,89 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		}
 	}
 
+	// Only the current thread's local gameplay blend may change a step.
+	// Other managers and nested calls must not inherit its setting.
+	static thread_local int sBlendStepPercent = 100;
+	static void (__fastcall *trampoline_NativeTrackMatrix)(void *, float *) = nullptr;
+
+	static int PlayerStepPercent(void *manager)
+	{
+		const int percent = VRMenu::HeadBobPercent();
+		if (percent == 100 || !manager || !sGameplayModeActive || sNativeMenuModeCached != 0
+			|| sPauseMenuExpected || sCinemaFrameActive || sVideoOverlayVisible
+			|| sObservedAuthoredCamera || sUpstreamCameraYieldingToScript || ScriptedCameraActive())
+			return 100;
+		__try {
+			const auto *input = *reinterpret_cast<const BYTE *const *>(sNativeCameraOwnershipBase + 0xD01E50);
+			if (input && *reinterpret_cast<void *const *>(input + 0x10) == manager)
+				return percent;
+		} __except (EXCEPTION_EXECUTE_HANDLER) {}
+		return 100;
+	}
+
+	static void __fastcall Hooked_NativeTrackMatrix(void *effector, float *out)
+	{
+		trampoline_NativeTrackMatrix(effector, out);
+		if (sBlendStepPercent == 100 || _ReturnAddress() != sNativeCameraOwnershipBase + 0x69C627)
+			return;
+
+		// Metro builds this matrix on the blend caller's stack. Do not edit
+		// the effector, its rotational basis, or the combined player / HMD pose.
+		__try {
+			const auto *object = static_cast<const BYTE *>(effector);
+			if (!object || *reinterpret_cast<const BYTE *const *>(object) != sNativeCameraOwnershipBase + 0x9CF8D0)
+				return;
+			const auto *descriptor = *reinterpret_cast<const BYTE *const *>(object + 8);
+			if (!descriptor) return;
+			const auto flags = *reinterpret_cast<const unsigned short *>(descriptor + 8);
+			// Landing shares these flags. Require the player's exact step slot.
+			if ((flags == 0x0408 || flags == 0x2408)
+				&& IsNativePlayerFootstepTrack(*reinterpret_cast<const void *const *>(descriptor)))
+				HeadBob::ScaleTranslation(out, sBlendStepPercent);
+		} __except (EXCEPTION_EXECUTE_HANDLER) {}
+	}
+
+	static void InstallNativeStepControl(BYTE *base)
+	{
+		static const BYTE matrixEntry[] = {
+			0x48,0x8B,0xC4,0x55,0x53,0x57,0x48,0x8D,0x68,0xA8,0x48,0x81,0xEC,0x40,0x01,0,0
+		};
+		static const BYTE blendCall[] = {
+			0x48,0x8B,0x07,0x48,0x8D,0x55,0xA0,0x48,0x8B,0xCF,0xFF,0x90,0xB8,0,0,0
+		};
+		static const BYTE matrixWrites[] = {
+			0xF3,0x44,0x0F,0x11,0x6F,0x30,0xF3,0x44,0x0F,0x11,0x77,0x34,0xC7,0x47,0x3C,0,0,0x80,0x3F
+		};
+		static const BYTE matrixZ[] = { 0xF3,0x44,0x0F,0x11,0x7F,0x38 };
+		BYTE *entry = base + 0x720AE0;
+		if (!sNativeFootstepTracksSupported
+			|| *reinterpret_cast<BYTE *const *>(base + 0x9CF8D0 + 0xB8) != entry
+			|| memcmp(entry, matrixEntry, sizeof(matrixEntry))
+			|| memcmp(base + 0x69C617, blendCall, sizeof(blendCall))
+			|| memcmp(base + 0x720E02, matrixWrites, sizeof(matrixWrites))
+			|| memcmp(base + 0x720E27, matrixZ, sizeof(matrixZ))) {
+			LogInfo("VRPose step control: unsupported camera layout\n");
+			return;
+		}
+		SIZE_T hookId = 0;
+		const DWORD error = cHookMgr.Hook(&hookId, (LPVOID *)&trampoline_NativeTrackMatrix,
+			entry, Hooked_NativeTrackMatrix);
+		if (error || !trampoline_NativeTrackMatrix)
+			LogInfo("VRPose step control: hook failed (err=0x%x)\n", error);
+	}
+
 	static int __fastcall Hooked_NativeCameraOwnershipObserver(void *manager,
 		int allowBlend)
 	{
-		const int result = trampoline_NativeCameraEffectorBlend
-			? trampoline_NativeCameraEffectorBlend(manager, allowBlend) : 0;
+		const int previous = sBlendStepPercent;
+		sBlendStepPercent = PlayerStepPercent(manager);
+		int result = 0;
+		__try {
+			if (trampoline_NativeCameraEffectorBlend)
+				result = trampoline_NativeCameraEffectorBlend(manager, allowBlend);
+		} __finally {
+			sBlendStepPercent = previous;
+		}
 		if (!manager)
 			return result;
 
@@ -16995,7 +17082,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		float chaseFallTime = -1.f;
 		float defenseFallTime = -1.f;
 		bool chaseRescue = false;
-		const bool screenRequested = VRMenu::ActiveScriptedSceneView() == VRMenu::ScriptedSceneView::Screen;
+		const bool sceneTracking = VRMenu::ActiveScriptedSceneView() != VRMenu::ScriptedSceneView::Current;
 		const BYTE *input = nullptr;
 		__try {
 			void **entries = *(void ***)((BYTE *)manager + 0x18);
@@ -17045,12 +17132,13 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 								&& !HasGhostTrainSource(GetTickCount64()))
 							|| NativeEntityNameEquals(track, "motor_work_anomaly");
 				}
-				if (observedPlayerEffects && (observeVestEffects || screenRequested)
-					&& (flags == 0x0C38 || flags == 0x041C || flags == 0x0C78)
+				if (observedPlayerEffects && (observeVestEffects || sceneTracking)
+					&& (flags == 0x0C38 || flags == 0x041C || flags == 0x0C78 || flags == 0x0408)
 					&& *(const void **)effector == sNativeCameraOwnershipBase + 0x9CF8D0) {
 					const auto *track = *reinterpret_cast<const BYTE* const*>(descriptor);
 					if (flags == 0x0C38) carFlare |= NativeEntityNameEquals(track, "anomaly\\vdnh_lin_4");
 					else if (flags == 0x041C) carMovementLock |= NativeEntityNameEquals(track, "no_move");
+					else if (flags == 0x0408) prologueKnock |= NativeEntityNameEquals(track, "hit\\bibliotekar_hit_left_0");
 					else prologueFinale |= NativeEntityNameEquals(track, "levels_tracks\\l_21_fin_cut_scene");
 				}
 				if (observeVestEffects && descriptor
@@ -17062,7 +17150,6 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					if (flags == 0x0408) {
 						outdoorWind |= NativeEntityNameEquals(track, "wind_forward_not_looped");
 						outdoorWeather |= NativeEntityNameEquals(track, "camera_molniya_0");
-						prologueKnock |= NativeEntityNameEquals(track, "hit\\bibliotekar_hit_left_0");
 						towerVisionFlash |= NativeEntityNameEquals(track, "ethereal_splash");
 					}
 					gateFall |= NativeEntityNameEquals(track, "camera_fall");
@@ -17179,8 +17266,20 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			// no_move track spans the handoff and releases before the fight.
 			static bool outdoorCarSequence = false;
 			const bool outdoorCarTrack = carFlare || (outdoorCarSequence && carMovementLock);
-			const bool outdoorScreen = screenRequested && (outdoorCarTrack || prologueFinale)
+			// The scripted knockdown starts before l_21_fin_cut_scene. The
+			// observed gap from the last hit sample to that track was up to
+			// 422 ms. Bridge the gap on the simulation clock, not wall time.
+			const DWORD knock = sPrologueKnockTick.load(std::memory_order_relaxed);
+			const bool prologue = sceneTracking && (outdoorCarTrack || prologueFinale || prologueKnock || knock)
 				&& IsConnectedCampaignWorld("2033\\l00_intro");
+			bool knockdown = false;
+			if (prologue && !prologueFinale && (prologueKnock || knock)) {
+				const DWORD now = *reinterpret_cast<const DWORD*>(sNativeCameraOwnershipBase + 0xD076A4);
+				knockdown = prologueKnock || now - knock <= 500;
+				if (prologueKnock) sPrologueKnockTick.store(now, std::memory_order_relaxed);
+			}
+			if (!knockdown && knock) sPrologueKnockTick.store(0, std::memory_order_relaxed);
+			const bool outdoorScreen = prologue && (outdoorCarTrack || knockdown || prologueFinale);
 			outdoorCarSequence = outdoorScreen && outdoorCarTrack;
 			const LONG outdoorFrame = outdoorScreen && G ? LONG(G->frame_no) : -1;
 			if (sPrologueOutdoorScreenFrame != outdoorFrame)
@@ -17376,6 +17475,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			return;
 		}
 		InterlockedExchange(&sNativeCameraObserverInstalled, 1);
+		InstallNativeStepControl(base);
 		LogInfo("VRPose native ownership observer: installed at +0x69C370\n");
 	}
 
@@ -17397,6 +17497,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	static tNativeLookUpdate trampoline_NativeLookUpdate = NULL;
 	static tNativeAngularUpdate trampoline_NativeAngularUpdate = NULL;
 	static __declspec(thread) BYTE *sNativeFollowPlayer = NULL;
+	namespace CameraCreditAdapter { static void QueueSnap(float applied); }
+	struct NativeSnapRequest { BYTE *player; float radians; };
+	static __declspec(thread) NativeSnapRequest sNativeSnap = {};
 	static BYTE *sNativeFollowModule = NULL;
 
 	static bool MetroNativeLookInputAllowed(BYTE *player)
@@ -17518,6 +17621,26 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
         ObserveMountedTurretAngular(controller,pending,reference,factor,bounded,hardLimits,softActive,softLimits,multiplier);
 #endif
+		// Apply the snap to the local native yaw only, after genuine input
+		// and before HMD credit. The native setter still owns orientation,
+		// clamps and body transforms. No snap residual enters mouse input.
+		if (sNativeSnap.player && angle && caller == sNativeFollowModule + 0x8FE54A &&
+			pending == (float *)(sNativeSnap.player + 0xF4C)) {
+			const float scale = factor * multiplier;
+			const float radians = sNativeSnap.radians;
+			sNativeSnap = {};
+			if (isfinite(*angle) && isfinite(scale) && scale > 0.000001f && isfinite(radians)) {
+				float target = *angle;
+				float impulse = radians / scale;
+				trampoline_NativeAngularUpdate(controller, &target, &impulse, reference,
+					factor, bounded, hardLimits, softActive, softLimits, multiplier);
+				const float applied = isfinite(target) ? NativeFollowWrap(target - *angle) : 0.0f;
+				if (fabsf(applied) > 0.000001f) {
+					*angle = target;
+					if (yaw) CameraCreditAdapter::QueueSnap(applied);
+				}
+			}
+		}
 		if (!sNativeFollowPlayer || !angle || !pending || !G)
 			return;
 		if (!yaw && !pitch) return;
@@ -17546,13 +17669,16 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	static void __fastcall Hooked_NativeLookUpdate(void *player, float dt)
 	{
 		BYTE *previous = sNativeFollowPlayer;
+		const NativeSnapRequest previousSnap = sNativeSnap;
+		sNativeSnap = {};
 		sNativeFollowPlayer = NULL;
 		void *local = NULL;
 		if (InterlockedCompareExchange(&sNativeStateFollowInstalled, 0, 0) == 1 &&
 			InterlockedCompareExchange(&sUpstreamCameraBasisProbeActive, 0, 0) &&
 			ResolveMetroPlayer(&local) && local == player) {
 			const bool allowed = NativeFollowInputAllowed((BYTE *)player);
-			const float bodyTurnUnits = TakeNativeBodyTurnIntent();
+			bool snap = false;
+			const float bodyTurnUnits = TakeNativeBodyTurnIntent(&snap);
 			const bool settling = sNativeFollowSettleFrames != 0;
 			if (settling) --sNativeFollowSettleFrames;
 			const LONG yielding = allowed && !settling ? 0 : 1;
@@ -17561,17 +17687,21 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 				&& TrolleyDismountUsesTrackedPitch() && MetroNativeLookInputAllowed((BYTE *)player);
 			if (bodyTurnUnits && sNativeBodyLookInput && !VRMenu::IsOpen() &&
 				!VRMenu::GetSettings().gamepadMode && ((allowed && !settling) || canTurnDuringDismount)) {
-				// Send body yaw through the native mouse callback. Market's
-				// dismount retains its authored camera and headset pitch.
-				sNativeBodyLookInput((BYTE *)player + 0xE20, bodyTurnUnits, 0.0f, 0);
-				if (!StereoTwin::gDoubleDraw && VRMenu::GetSettings().turning == VRMenu::TurningMode::Smooth)
-					InterlockedExchange(&sAlternateEyeSmoothTurnFrame, static_cast<LONG>(G->frame_no));
+				if (snap) {
+					sNativeSnap = { (BYTE *)player, bodyTurnUnits };
+				} else {
+					// Smooth turning keeps Metro's original mouse response.
+					sNativeBodyLookInput((BYTE *)player + 0xE20, bodyTurnUnits, 0.0f, 0);
+					if (!StereoTwin::gDoubleDraw && VRMenu::GetSettings().turning == VRMenu::TurningMode::Smooth)
+						InterlockedExchange(&sAlternateEyeSmoothTurnFrame, static_cast<LONG>(G->frame_no));
+				}
 			}
 			if (allowed && !settling)
 				sNativeFollowPlayer = (BYTE *)player;
 		}
 		trampoline_NativeLookUpdate(player, dt);
 		sNativeFollowPlayer = previous;
+		sNativeSnap = previousSnap;
 		ArriveAtPracticeBooth(player);
 		ApplyPracticeAmmo(player);
 	}
@@ -17615,8 +17745,168 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		return cameraOwned;
 	}
 
+	static bool HunterPhotoCameraActive();
 #include "AlternateEyeActorAdapter.inl"
+	// Sample at the existing local camera construction site. A command can
+	// be replayed after the next simulation tick, so carry the exact heading
+	// with it instead of polling the current script from each eye draw.
+	static std::atomic<unsigned> sSceneLoadGeneration{0};
+	enum class FreeLookAction { Ignore, Reset, Gameplay, Scene };
+	static FreeLookAction FreeLookPolicy(const NativeCameraCredits::Credit& value)
+	{
+		if (!VRMenu::TracksSceneView(VRMenu::ActiveScriptedSceneView())
+			|| IsNativeMainMenuCached() || IsCinemaFrame())
+			return FreeLookAction::Reset;
+		if (!G || !value.valid || !G->vrHeadRotationValid || IsNativeMenuInputActive() || VRMenu::IsOpen())
+			return FreeLookAction::Ignore;
+		if (!value.authored) return FreeLookAction::Gameplay;
+		// The source command already has positive camera ownership. Do not
+		// reclassify it using a hand or effect sample from a different tick.
+		return value.addTrackedPitch || NativeVendorCameraOwnerActive() || MountedTurretControllerHandsActive()
+			? FreeLookAction::Reset : FreeLookAction::Scene;
+	}
+
+	// Read only the active scene camera's animated dummy, using the same
+	// manager, managed attachment and model checks as the actor adapter.
+	// Hunter keeps the same joint and zoom effect through the photo/bed cut.
+	// The motion record at +1E0 can also change during continuous animation.
+	static NativeCameraCredits::ShotSample ReadFreeLookShot(const float* position, const float* view)
+	{
+		using MountedTurretNative::Pointer;
+		const BYTE* base = sNativeCameraOwnershipBase;
+		if (!base || !position) return {};
+		__try {
+			const auto root = Pointer(base + 0xD01EA8);
+			const auto player = root ? Pointer(root + 0x38) : nullptr;
+			if (!player || Pointer(player) != base + 0xA28E70) return {};
+			const auto camera = Pointer(player + 0x640);
+			if (!camera || Pointer(camera + 0x30) != player || *reinterpret_cast<const DWORD*>(camera + 0x68))
+				return {};
+			const auto node = Pointer(camera + 0x38);
+			if (!node || Pointer(node) != base + 0xB44E40) return {};
+			const auto joint = *reinterpret_cast<const WORD*>(node + 0xF8);
+			if (joint != 1 && joint != 0) return {};
+			const auto actor = RailRideActor(node + 0xF0);
+			if (!actor) return {};
+			const auto type = Pointer(actor);
+			if (type != base + 0xA102C0 && (joint || type != base + 0xABEFA0)) return {};
+			const auto visual = Pointer(actor + 0x100);
+			if (!visual || Pointer(visual) != base + 0xC0C310
+				|| !NativeEntityNameEquals(Pointer(visual + 0x70), "dynamic\\objects\\box\\dummy_01")) return {};
+			const auto forward = reinterpret_cast<const float*>(actor + 0xE0);
+			if (joint == 0) {
+				// Only these verified attachment roots already point at the
+				// action on entry. Other shots may turn much later or use
+				// a different joint. Never follow the animation continuously.
+				const auto name = Pointer(actor + 0x1B0);
+				const bool entry = type == base + 0xABEFA0
+					? ((NativeEntityNameEquals(name, "end_scene_cam") && IsConnectedCampaignWorld("2033\\l14_cursed"))
+						|| (NativeEntityNameEquals(name, "car_scene_cam") && IsConnectedCampaignWorld("2033\\l00_intro")))
+					: (NativeEntityNameEquals(name, "ent_cam_fin") && IsConnectedCampaignWorld("2033\\l26_depository"));
+				if (!entry) return {};
+				return { 0, 0, 0, 0, {}, { forward[0], forward[1], forward[2] }, true };
+			}
+			const auto motion = Pointer(actor + 0x1E0);
+			if (!motion) return {};
+			// Reject a blended view or a publication from another update.
+			const auto origin = reinterpret_cast<const float*>(actor + 0xF0);
+			for (unsigned i = 0; i < 3; ++i)
+				if (!(fabsf(forward[i] - view[4*i+2]) < 1e-5f && fabsf(origin[i] - position[i]) < 1e-4f))
+					return {};
+			return { uintptr_t(actor), uintptr_t(motion), G->frame_no, actor[0xB7],
+				{ position[0], position[1], position[2] }, { view[2], view[6], view[10] } };
+		} __except (EXCEPTION_EXECUTE_HANDLER) { return {}; }
+	}
+
+	// The native camera controller has detached its managed target but
+	// the outgoing view can still be blended into the current publication.
+	// Read only while releasing an active Free Look scene. No engine calls.
+	static NativeCameraCredits::GameplayBlend ReadGameplayBlend()
+	{
+		using MountedTurretNative::Pointer;
+		const BYTE* base = sNativeCameraOwnershipBase;
+		if (!base) return {};
+		__try {
+			const auto root = Pointer(base + 0xD01EA8);
+			const auto player = root ? Pointer(root + 0x38) : nullptr;
+			if (!player || Pointer(player) != base + 0xA28E70) return {};
+			const auto camera = Pointer(player + 0x640);
+			if (!camera || Pointer(camera + 0x30) != player
+				|| *reinterpret_cast<const DWORD*>(camera + 0x68) != 0) return {};
+			const auto node = Pointer(camera + 0x38);
+			if (!node || Pointer(node) != base + 0xB44E40 || Pointer(node + 0xF0)
+				|| *reinterpret_cast<const WORD*>(node + 0xF8) != 0xFFFF) return {};
+			const auto forward = reinterpret_cast<const float*>(camera + 0x78);
+			return { uintptr_t(camera), *reinterpret_cast<const float*>(camera + 0x8C),
+				*reinterpret_cast<const float*>(camera + 0x90), forward[0], forward[1], forward[2] };
+		} __except (EXCEPTION_EXECUTE_HANDLER) { return {}; }
+	}
+
+	// Called under the existing camera slot lock. No game calls here.
+	static void PrepareFreeLookCredit(NativeCameraCredits::Credit& value, const float* view,
+		FreeLookAction action, const NativeCameraCredits::ShotSample& shot)
+	{
+		static NativeCameraCredits::FreeLookHeading heading;
+		static NativeCameraCredits::ShotHistory shots;
+		static unsigned lastLoad = 0;
+		const unsigned load = sSceneLoadGeneration.load(std::memory_order_relaxed);
+		if (load != lastLoad || action == FreeLookAction::Reset) {
+			heading = {};
+			lastLoad = load;
+		}
+		if (!heading.active || action != FreeLookAction::Scene)
+			shots = {};
+		if (action == FreeLookAction::Reset || action == FreeLookAction::Ignore) return;
+		const float yaw = hypotf(view[2], view[10]) > 1e-5f
+			? atan2f(view[2], view[10]) : atan2f(-view[8], view[0]);
+		if (!isfinite(yaw)) return;
+		if (action == FreeLookAction::Scene) {
+			const bool cut = shots.Update(shot);
+			const bool hunterCut = shots.HunterCut(HunterOpeningTrackActive(), view);
+			value.followScene = VRMenu::ActiveScriptedSceneView() == VRMenu::ScriptedSceneView::FollowCam;
+			if (value.followScene) heading.Enter(yaw, true);
+			else heading.EnterScene(yaw, cut || hunterCut, shot);
+			value.freeLook = true;
+			value.freeLookYaw = heading.body;
+		} else {
+			const bool released = heading.active;
+			const float prior = value.yaw;
+			const bool blend = (released || heading.returning.camera)
+				&& heading.UseGameplayTarget(ReadGameplayBlend(), yaw);
+			const float gameplayYaw = blend ? atan2f(heading.returning.x, heading.returning.z) : yaw;
+			value.yaw = heading.Gameplay(gameplayYaw, prior);
+			if (blend) {
+				// Input and head compensation use the same native target.
+				// Keep the queued eyes and visibility on that basis too.
+				value.freeLook = true;
+				value.freeLookYaw = heading.body;
+			}
+			if (released) {
+				// Rebase only our accounting. The normal native look update
+				// retains its input limits and realigns visibility on release.
+				CreditNativeFollowYaw(value.yaw - prior);
+				SeedNativeFollowHistory();
+			}
+		}
+	}
+
 #include "NativeCameraCreditAdapter.inl"
+	static bool BufferedFreeLookView(const float* view, float* rotation)
+	{
+		if (!VRMenu::TracksSceneView(VRMenu::ActiveScriptedSceneView())
+			|| !G->vrHeadRotationValid) return false;
+		using namespace CameraCreditAdapter;
+		AcquireSRWLockShared(&lock);
+		const Credit& buffered = slots[2];
+		const bool match = buffered.valid && buffered.freeLook && buffered.epoch == uint64_t(Epoch())
+			&& NativeCameraCredits::SameNativeView(buffered.nativeView, view);
+		const float yaw = buffered.freeLookYaw;
+		const bool follow = buffered.followScene;
+		ReleaseSRWLockShared(&lock);
+		if (match && follow) NativeCameraCredits::FollowView(view, G->vrHeadRotation3x3, rotation);
+		else if (match) NativeCameraCredits::FreeLookView(yaw, G->vrHeadRotation3x3, rotation);
+		return match;
+	}
 #include "NativeVisibilityCoverage.inl"
 
 	static void InstallNativeStateFollow()
@@ -27961,6 +28251,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		static bool scriptedLoadResetArmed = false;
 		if (loadingAge <= 1 && !scriptedLoadResetArmed) {
 			scriptedLoadResetArmed = true;
+			sSceneLoadGeneration.fetch_add(1, std::memory_order_relaxed);
+			sPrologueKnockTick.store(0, std::memory_order_relaxed);
 			ResetPhysicalCrouchForLevelTransition();
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 			ResetEquipmentBodyFrame();
@@ -28162,7 +28454,8 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 						sScriptedReleasePitchOffset = enginePitch - headPitch;
 						sScriptedReleaseStartFrame = G->frame_no;
 						sScriptedReleaseEaseActive =
-							fabsf(sScriptedReleasePitchOffset) >= 0.017f;
+							VRMenu::ActiveScriptedSceneView() != VRMenu::ScriptedSceneView::FreeLook
+							&& fabsf(sScriptedReleasePitchOffset) >= 0.017f;
 						sScriptedCamActive = false;
 						sScriptedSustained = false;
 						sScriptedSustain = 0;
@@ -29178,7 +29471,8 @@ static bool ManualReloadHandsBusy(){
 		// the current local direction. This makes the front follow the support
 		// hand without depending on the player's natural grip angle, and moving
 		// both hands together leaves the one-handed pose unchanged.
-		if (WeaponSupportGripHeld()) {
+		if (WeaponSupportGripHeld() && !sSupportVisualOnly.load(std::memory_order_acquire)
+			&& !VRMenu::GetSettings().cosmeticSupportGrip) {
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 			const vr::TrackedDeviceIndex_t leftIdx = sChargerInputLeftIndex;
 #else
@@ -31393,12 +31687,12 @@ static bool ManualReloadHandsBusy(){
 		}
 	}
 
-	void SubmitFrameToCompositor(::IDXGISwapChain *swapChain, ::ID3D11Device *device, ::ID3D11DeviceContext *context)
+	void SubmitFrameToCompositor(::IDXGISwapChain *swapChain, ::ID3D11Device *device, ::ID3D11DeviceContext *context, bool welcome)
 	{
 		sCompositorFramePacingEnabled = false;
 		// The range owns the transition as soon as its chapter load is queued.
 		// Hide Metro's loading image even before our overlay is ready.
-		const bool hidePracticeView = PracticeLoadingViewActive();
+		const bool hidePracticeView = welcome || PracticeLoadingViewActive();
 		const bool practiceLoading = hidePracticeView && sPracticeLoadingOverlayVisible;
 		if (IsOpenXRSelected()) {
 			static bool logged = false;
@@ -31810,10 +32104,16 @@ static bool ManualReloadHandsBusy(){
 			&& pair.brightness == settings.brightness
 			&& pair.brightnessCorrection == settings.brightnessCorrection
 			&& pair.customAA == sSceneCaptureAA;
-		const bool reusePair = pairActive && renderedEye == 0 && pair.ready
+		// A snap reaching the second eye splits the pair across two body
+		// headings. Keep the last complete pair and its original pose until
+		// both eyes have rendered the new heading. Without reusable textures,
+		// take the existing fresh-view fallback used during startup.
+		const bool renderedSnap = CameraCreditAdapter::TakeRenderedSnap();
+		const bool splitSnap = pairActive && renderedEye == 1 && renderedSnap;
+		const bool reusePair = pairActive && (renderedEye == 0 || splitSnap) && pair.ready
 			&& compatiblePair && sLastSubmitAccepted && validEyes[0] && validEyes[1]
 			&& sScaledCompositorTexture[0] && sScaledCompositorTexture[1];
-		const bool completePair = pairActive && renderedEye == 1
+		const bool completePair = pairActive && renderedEye == 1 && !splitSnap
 			&& validEyes[0] && validEyes[1] && pair.eyeFrame[0] != ~0u
 			&& pair.eyeFrame[0] + 1 == pair.eyeFrame[1]
 			&& memcmp(&sEyeTexturePose[0], &sEyeTexturePose[1], sizeof(sEyeTexturePose[0])) == 0;
@@ -31869,7 +32169,7 @@ static bool ManualReloadHandsBusy(){
 				HideVideoOverlay();
 				HideUILayerOverlay();
 				// Keep the desktop mirror on the same transition as the headset.
-				if (blackReady && bbDesc.SampleDesc.Count == 1)
+				if (!welcome && blackReady && bbDesc.SampleDesc.Count == 1)
 					context->CopyResource(backBuffer, sCompositorTexture[1]);
 				sEyeTextureValid[0] = sEyeTextureValid[1] = false;
 				sAlternateEyeHighResolutionValid[0] = sAlternateEyeHighResolutionValid[1] = false;
@@ -31893,6 +32193,18 @@ static bool ManualReloadHandsBusy(){
 			IsGameplayModeActive() && !IsNativeMainMenuCached() &&
 			!IsPauseMenuActive() && !VRMenu::IsOpen() && !ScriptedCameraActive() &&
 			!InterlockedCompareExchange(&sUpstreamCameraYieldingToScript, 0, 0);
+		// Notify only the private Metro layer, immediately before this pair.
+		// A missing layer or an older version needs no change to submission.
+		if (renderedSnap && sOpenXRBridgeActive && doubleDraw &&
+			!monoPresentation && submittedLeft && submittedRight && submittedLeft != submittedRight) {
+			HMODULE layer = nullptr;
+			if (GetModuleHandleExW(0, L"XR_APILAYER_XRFrameBridge_diagnostic.dll", &layer)) {
+				typedef void (__cdecl *NotifySnap)();
+				const auto notify = reinterpret_cast<NotifySnap>(GetProcAddress(layer, "MetroOFXRNotifySnapV1"));
+				if (notify) notify();
+				FreeLibrary(layer);
+			}
+		}
 		vr::EVRCompositorError errL, errR;
 		if (pairActive || submitStereoRenderPose) {
 			const vr::HmdMatrix34_t *sharedPose = submitStereoRenderPose ? &sLastPolledPose
@@ -31994,7 +32306,9 @@ static bool ManualReloadHandsBusy(){
 		}
 	}
 
-	void WaitForCompositorFrame()
+	#include "VRWelcomeRuntime.inl"
+
+    void WaitForCompositorFrame()
 	{
 		if (!sVRSystem || !sCompositorFramePacingEnabled)
 			return;

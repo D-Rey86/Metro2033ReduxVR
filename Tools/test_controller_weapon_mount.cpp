@@ -4,7 +4,12 @@
 static unsigned checks=0;
 static void require(bool value){++checks;if(!value)std::abort();}
 static void close(float a,float b){require(std::isfinite(a)&&std::fabs(a-b)<.00008f);}
-static FILE* temporary(){FILE* f=nullptr;require(!tmpfile_s(&f)&&f);return f;}
+// The runner enters its build directory. Avoid creating files at the drive root.
+static FILE* temporary(){
+    FILE* f=nullptr;
+    require(!fopen_s(&f,"controller-mount-test.tmp","w+bxD")&&f);
+    return f;
+}
 static void turn(unsigned axis,float angle,float out[12]){
     std::memset(out,0,48);out[0]=out[5]=out[10]=1;
     const unsigned a=(axis+1)%3,b=(axis+2)%3;
@@ -17,9 +22,18 @@ int main(int argc,char** argv){
         const float grip[] = {.14f, -.22f, -.51f};
         const float near[] = {.16f, -.20f, -.49f};
         const float sideways[] = {.193f, -.22f, -.51f};
-        const float outside[] = {.215f, -.22f, -.51f};
+        const float expanded[] = {.215f, -.22f, -.51f};
+        const float outside[] = {.225f, -.22f, -.51f};
         const float ahead[] = {.14f, -.22f, -.62f};
         require(SupportContact(near, grip) && SupportContact(sideways, grip));
+        require(SupportContact(expanded, grip));
+        float primary[12]={}, support[12]={};
+        primary[3]=.13f; support[3]=.035f;
+        require(AdjacentPalms(primary,support) && AdjacentPalms(support,primary));
+        support[7]=.09f;
+        require(!AdjacentPalms(primary,support));
+        support[7]=std::numeric_limits<float>::quiet_NaN();
+        require(!AdjacentPalms(primary,support));
         require(!SupportContact(outside, grip) && !SupportContact(ahead, grip));
         float idle[12], next[12];
         turn(1, .6f, idle);
@@ -139,18 +153,25 @@ int main(int argc,char** argv){
         reference[3]+=2.f;
         require(!SharedWeaponCalibration::MatchPose(base.local,reference,matched));
     }
+    // Keep the December 12 factory fit separate from a saved user profile.
+    const float position[]={-.0152374804f,-.038800329f,-.0297656953f};
+    const float rotation[]={-.708862007f,-.0919958502f,.329184681f};
+    require(!std::memcmp(state.preview.position,position,sizeof(position)));
+    require(!std::memcmp(state.preview.rotation,rotation,sizeof(rotation)));
     if(argc==4){
         FILE* approved=nullptr;require(!fopen_s(&approved,argv[3],"r")&&approved);
-        SharedWeaponCalibration::Offset saved;require(SharedWeaponCalibration::Read(approved,saved));fclose(approved);
-        require(!std::memcmp(state.preview.position,saved.position,sizeof(saved.position)));
-        require(!std::memcmp(state.preview.rotation,saved.rotation,sizeof(saved.rotation)));
-        require(!std::memcmp(state.preview.local,saved.local,sizeof(saved.local)));
+        SharedWeaponCalibration::State legacy;require(legacy.Load(approved));fclose(approved);
+        SharedWeaponCalibration::Offset saved;
+        saved.rotation[0]=-.0942477509f;require(saved.Rebuild());
+        require(!std::memcmp(legacy.preview.position,saved.position,sizeof(saved.position)));
+        require(!std::memcmp(legacy.preview.rotation,saved.rotation,sizeof(saved.rotation)));
+        require(!std::memcmp(legacy.preview.local,saved.local,sizeof(saved.local)));
+        require(!std::memcmp(legacy.committed.local,saved.local,sizeof(saved.local)));
     }
-    close(state.preview.rotation[0],-5.40f*(ControllerGripCalibration::Pi/180.f));
     for(unsigned k=0;k<12;++k)close(state.preview.local[k],state.committed.local[k]);
     require(state.preview.Adjust(false,2,.037f)&&state.preview.Adjust(true,2,.29f));
     f=temporary();require(state.Save(f));rewind(f);SharedWeaponCalibration::State read;require(read.Load(f));fclose(f);
-    close(read.preview.position[2],.037f);close(read.preview.rotation[2],.29f);
+    close(read.preview.position[2],position[2]+.037f);close(read.preview.rotation[2],rotation[2]+.29f);
     close(read.preview.rotation[0],state.preview.rotation[0]);
     // An existing absolute saved correction must not receive the default again.
     f=temporary();fputs("METRO_WEAPONAIM 1\n0 0 0 0 0 0\n",f);rewind(f);
@@ -159,7 +180,7 @@ int main(int argc,char** argv){
     const char* invalid[]={"v4 6273 0 0 0 0 0 0 0 0", "METRO_HANDPALM 2\n0 0 0 0 0 0", "METRO_WEAPONPALM 1\n0 0 0 0 0 0", "METRO_WEAPONAIM 2\n0 0 0 0 0 0",
         "METRO_WEAPONAIM 1\n0 0 0 0 0", "METRO_WEAPONAIM 1\n0 0 0 0 0 0\njunk", "METRO_WEAPONAIM 1\n0 nan 0 0 0 0",
         "METRO_WEAPONAIM 1\n.76 0 0 0 0 0", "METRO_WEAPONAIM 1\n0 0 0 0 0 3.2"};
-    for(const auto* bad:invalid){f=temporary();fputs(bad,f);rewind(f);require(!read.Load(f));fclose(f);close(read.preview.position[2],.037f);}
+    for(const auto* bad:invalid){f=temporary();fputs(bad,f);rewind(f);require(!read.Load(f));fclose(f);close(read.preview.position[2],position[2]+.037f);}
     float bad[12]={},out[12];for(float& v:out)v=9.f;
     require(!FromBarrelPose(bad,native[0],nullptr,1.f,1.f,out));for(float v:out)require(v==9.f);
     require(!FromBarrelPose(native[0],native[0],nullptr,1.f,1.f,nullptr));

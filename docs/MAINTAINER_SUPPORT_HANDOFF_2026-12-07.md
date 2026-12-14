@@ -5,7 +5,7 @@ Started on December 7, 2026, after the publication of **0.1.0 Beta 2**. This han
 ## Start here
 
 1. Read [project instructions](../AGENTS.md) and, on Dustin's PC, `C:/Users/Dustin/.codex/AGENTS.md`. The latter holds his cross-project working rules. The summary below helps a maintainer follow them from another environment.
-2. For a player question, start with the [packaged player guide](../Packaging/Tester/README.md) and the [Beta 3 release notes](RELEASE_NOTES_BETA_3.md). Confirm the player's exact beta before giving menu instructions.
+2. For a player question, start with the [packaged player guide](../Packaging/Tester/README.md) and the [Beta 6 release notes](RELEASE_NOTES_BETA_6.md). Confirm the player's exact beta before giving menu instructions.
 3. For a code change, read the [Beta 2 engineering handoff](HANDOFF_BETA_2_2026-12-07.md) and the relevant entry in [Subsystem references](#subsystem-references). Check Git status, the current revision, and actual installed hashes before using any older handoff.
 4. For a build or recovery, start with [Building and packaging](../BUILDING.md), the [launcher and asset recipes](../Tools/VRLauncher/README.md), and the exact artifacts and receipts below.
 5. Before resuming an open issue, read [Current local work](#current-local-work) for the installed candidate, evidence, and next steps. Keep it current as you work.
@@ -15,6 +15,16 @@ Started on December 7, 2026, after the publication of **0.1.0 Beta 2**. This han
 > Help me support Metro 2033 Redux VR. Start with `docs/MAINTAINER_SUPPORT_HANDOFF_2026-12-07.md`, the repository's `AGENTS.md`, and the instructions I give you in this conversation. Verify the reported beta, storefront and Legacy executable, and use the specific checkpoint or log to distinguish player setup from a bug. Identify the last known-good build, preserve saves and rollback files, and tell me which evidence is from a simulator versus a physical headset. Ask before interrupting my desktop or posting externally. Use `D:/Projects` for project-created files on my PC.
 
 ## Current local work
+
+**December 13, 2026 - Beta 6 release preparation, local only.**
+
+Branch codex/beta-6-release descends from Beta 5 at 97ff6b0. See [Beta 6 notes](RELEASE_NOTES_BETA_6.md) and the player guide for changes, controls and known limitations. Dustin reported the installed build working and chose to carry desktop mirror cropping and incomplete ultrawide verification forward. Separate publication approval is required.
+
+The tested Steam DLL is 2D88018F0CDF1051D358ED714CCB7262197D12E71772BBE7AB599F507E2BC37A. The release launcher is FBE1230BBEA74E00B5D043DA55D092BE180294D4DEE866437D1F1EC0D804BAE4. Keep the matching OFXR V439 layer CC5690C5D135CB1FE02DF420EE1E6E36D90650E0813C31181E3A2F0D968135C2 and patched OFXR source 0050D2CD268A30BF7A1B9F0ED9AC6007A68C4AF2434D7892491F4A9DF1250A0A. The layer filename containing diagnostic is required by the loader. Logging and its control panel are off. Keep MetroVRPractice.exe, the existing profile DLL and both native menu indexes with the reviewed practice archives. See Packaging/practice-assets.sha256. Ship no PDB, developer launcher, live settings or profiles.
+
+Local recovery and source evidence live under Builds/beta6-welcome-report-20261213, including installed-steam-2D88018F-rollback/receipt.json and matrix.md. All 358 installed payload hashes matched. The identical renderer passed the Steam and GOG OpenXR and OpenVR simulator matrix with True Stereo and AER, plus Steam OpenXR True Stereo left. The release audit checked 52 embedded resources and 56 diagnostic exclusions. The release folder is Builds/beta-20261213-v0.1.0-beta.6. Its compiled.json records all 425 project inputs from the PDB. All 106 C++ tests, Python source checks, discovery and the full menu verifier passed after bringing stale test fixtures in line with the recorded December 7 calibration, contact depth, control layouts, overlay APIs and scripted-screen guard. No renderer changes during packaging.
+
+Camera evidence is under beta6-freelook, beta6-hunter, beta6-named, beta6-return and beta6-light-sleeve directories dated 20261212. Brief AER lightning mismatch and exposed model edges remain limitations. For input and interaction reports see beta6-vendor and beta6-left dated 20261212, then beta6-overnight, beta6-range-session and beta6-range-restart dated 20261213. For the later rendering, menu and reporting changes see beta6-scope-view, beta6-snap, beta6-menu-tips, beta6-tips-revision, beta6-pump-label, beta6-bob-control and beta6-welcome-report dated 20261213. Each directory is under Builds and includes verification notes. The release folder holds packaging and installation evidence separately from these development runs.
 
 **December 12, 2026 — local Beta 5 candidate on `codex/beta-5-release`.**
 The staged Legacy build is `C3DD5245F11689BE52F9200EFF70CA93DC439849EF37F449AF700B46B0DBA349`.

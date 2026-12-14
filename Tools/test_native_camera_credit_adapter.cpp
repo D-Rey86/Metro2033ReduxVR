@@ -64,7 +64,15 @@ static bool NativeEntityNameEquals(const BYTE *name, const char (&expected)[N])
 struct MockHookManager {
     DWORD Hook(SIZE_T *, LPVOID *, LPVOID, LPVOID) { return 1; }
 } cHookMgr;
+static bool hunterOpening;
+static bool HunterOpeningTrackActive() { return hunterOpening; }
+static bool HunterPhotoCameraActive();
 #include "../ThirdParty/3Dmigoto/DirectX11/AlternateEyeActorAdapter.inl"
+enum class FreeLookAction { Ignore, Scene };
+static FreeLookAction FreeLookPolicy(const NativeCameraCredits::Credit&) { return FreeLookAction::Ignore; }
+static NativeCameraCredits::ShotSample ReadFreeLookShot(const float*, const float*) { return {}; }
+static void PrepareFreeLookCredit(NativeCameraCredits::Credit&, const float*, FreeLookAction,
+    const NativeCameraCredits::ShotSample&) {}
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeCameraCreditAdapter.inl"
 #undef _ReturnAddress
 
@@ -107,7 +115,7 @@ static uintptr_t FakeSet(void *, const float *matrix) {
     bool authored = false;
     Check(consumed < 8);
     validResults[consumed] = GetNativeCameraRenderCredit(view, &y, &p, &authored,
-        &trackedPitchResults[consumed], &trackedPitchOnlyResults[consumed]);
+        &trackedPitchResults[consumed], &trackedPitchOnlyResults[consumed], nullptr, nullptr, nullptr);
     yawResults[consumed++] = y;
     return 456;
 }
@@ -214,6 +222,35 @@ static void TestActorReplayScope()
         drawStack[9] += Packet::kBytes;
         Check(ScriptedHandReplacementForDraw(image + 0x7e294f, drawStack, draw, false,
             &nativeHands) == HandReplacement::None && nativeHands);
+        auto& camera = CameraCreditAdapter::current;
+        const auto saved = camera;
+        camera = {};
+        camera.epoch = CameraCreditAdapter::Epoch();
+        camera.valid = camera.authored = true;
+        camera.nativeView[2] = -1.f;
+        camera.nativeView[6] = -2.98e-8f;
+        camera.nativeView[10] = -1.192e-7f;
+        Check(!HunterPhotoCameraActive());
+        hunterOpening = true;
+        nativeHands = false;
+        Check(ScriptedHandReplacementForDraw(image + 0x7e294f, drawStack, draw, false,
+            &nativeHands) == HandReplacement::Both && !nativeHands);
+        drawStack[9] -= Packet::kBytes;
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::Both);
+        drawStack[9] += Packet::kBytes;
+        ++camera.epoch;
+        Check(!HunterPhotoCameraActive());
+        --camera.epoch;
+        camera.valid = false;
+        Check(!HunterPhotoCameraActive());
+        camera.valid = true;
+        camera.nativeView[2] = .966353f;
+        camera.nativeView[6] = .157316f;
+        camera.nativeView[10] = .203504f;
+        Check(ScriptedHandReplacementForDraw(image + 0x7e294f, drawStack, draw, false,
+            &nativeHands) == HandReplacement::None && nativeHands);
+        camera = saved;
+        hunterOpening = false;
         scriptedHandAssembly = false;
         nativeHands = false;
         Check(ScriptedHandReplacementForDraw(image + 0x7e294f, drawStack, draw, false,
@@ -446,18 +483,24 @@ int main() {
     Recorder rec = {}; rec.buffer = stream;
     Check(CameraCreditAdapter::Record(&rec, Previous()) == 123);
     // Advance both native state and its buffers before replaying old commands.
+    CameraCreditAdapter::QueueSnap(-.5f);
     mockYaw = .4f; Publish(); BufferCamera();
     CameraCreditAdapter::Execute(stream);
     Check(consumed == 1 && validResults[0] && yawResults[0] == .1f);
+    Check(!CameraCreditAdapter::TakeRenderedSnap());
     rec.cursor = 0; consumed = 0;
     CameraCreditAdapter::Record(&rec, Previous());
     CameraCreditAdapter::Execute(stream);
     Check(validResults[0] && yawResults[0] == .4f);
 
-    Init(); Publish(); BufferCamera(); rec.cursor = 0;
+    Check(CameraCreditAdapter::TakeRenderedSnap());
+    Check(!CameraCreditAdapter::TakeRenderedSnap());
+
+    Init(); CameraCreditAdapter::QueueSnap(-.5f); Publish(); BufferCamera(); rec.cursor = 0;
     CameraCreditAdapter::Record(&rec, Previous());
     ResetNativeCameraCreditEpoch();
     CameraCreditAdapter::Execute(stream);
+    Check(!CameraCreditAdapter::TakeRenderedSnap() && !CameraCreditAdapter::pendingSnap);
     Check(!validResults[0]);
 
     Init(); Publish(); BufferCamera(); rec.cursor = 0;
@@ -494,14 +537,29 @@ int main() {
     bool authored = false;
     bool trackedPitch = false;
     bool trackedPitchOnly = false;
+    float snapAngle = 0;
     const auto readCredit = [&]{ return GetNativeCameraRenderCredit(view, &testYaw, &testPitch, &authored,
-        &trackedPitch, &trackedPitchOnly); };
+        &trackedPitch, &trackedPitchOnly, nullptr, nullptr, &snapAngle); };
     view[3] = .00011f;
     Check(!readCredit());
     Check(testYaw == -999 && testPitch == -999);
     view[0] = 1.01f;
     Check(!readCredit());
+    CameraCreditAdapter::QueueSnap(-.5f);
+    Check(!CameraCreditAdapter::TakeRenderedSnap());
+    const auto prior = CameraCreditAdapter::current;
+    Publish();
+    const auto snapped = CameraCreditAdapter::slots[0];
+    Check(snapped.snapSerial != 0);
+    CameraCreditAdapter::current = snapped;
+    Check(!readCredit() && !CameraCreditAdapter::TakeRenderedSnap());
+    CameraCreditAdapter::current = prior;
     view[0] = 1; view[3] = .00009f;
+    Check(readCredit() && !CameraCreditAdapter::TakeRenderedSnap() && snapAngle == 0);
+    CameraCreditAdapter::current = snapped;
+    Check(readCredit() && CameraCreditAdapter::TakeRenderedSnap() && snapAngle == -.5f);
+    Check(readCredit() && !CameraCreditAdapter::TakeRenderedSnap() && snapAngle == 0);
+    CameraCreditAdapter::current = prior;
     Check(readCredit());
     view[3] = .00011f;
     for (unsigned i = 0; i < 80; ++i) {

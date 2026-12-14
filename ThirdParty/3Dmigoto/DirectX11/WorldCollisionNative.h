@@ -273,7 +273,13 @@ inline bool BindGun(const Context& context,const WeaponCollisionGeometry::Catalo
         for(unsigned i=0;i<count;++i){const auto member=attachments[i];if(!member)return false;
             const auto child=*reinterpret_cast<const unsigned char* const*>(member+0x4f8);
             // An attachment without a native HUD has no first-person geometry.
-            mix(member);mix(child);if(!child)continue;
+            mix(member);mix(child);
+            if(!child){
+                // Reload geometry reads this same slot. An earlier model can
+                // have a visible child at a now HUD-less attachment index.
+                if(cache.models[i+1].hud)cache.models[i+1]=ModelBinding{};
+                continue;
+            }
             const float* overrideChild=nullptr;
             for(unsigned j=0;j<attachmentCount;++j)if(child==attachmentSkins[j].hud){overrideChild=attachmentSkins[j].skin;break;}
             Vec low,high;if(!BindHud(context,catalogue,child,member,cache.models[i+1],nativeView,low,high,nullptr,overrideChild,overrideChild?1u:0u))return false;

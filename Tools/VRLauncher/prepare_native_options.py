@@ -25,7 +25,7 @@ CATEGORIES = (
     ("CONTROLS", ("TURNING", "SMOOTH TURN SENSITIVITY", "SNAP ANGLE", "SWAP STICKS", "JUMP / CROUCH")),
     ("UI", ("RETICLE", "RETICLE YAW", "RETICLE PITCH", "RETICLE SIZE",
             "AMMO COUNTER", "RETICLE STYLE", "RESTORE UI DEFAULTS", "PREVIEW UI IN GAME")),
-    ("ADVANCED", ("WEAPON POSITION X", "WEAPON POSITION Y", "WEAPON POSITION Z",
+    ("CALIBRATION", ("WEAPON POSITION X", "WEAPON POSITION Y", "WEAPON POSITION Z",
                   "WEAPON PITCH", "WEAPON YAW", "WEAPON ROLL", "SAVE WEAPON FIT",
                   "SUPPORT HAND POSITION X", "SUPPORT HAND POSITION Y", "SUPPORT HAND POSITION Z",
                   "SUPPORT HAND PITCH", "SUPPORT HAND YAW", "SUPPORT HAND ROLL",
@@ -96,6 +96,14 @@ def native_pages(menu):
             # Keep the native backgrounds and Back button. The Controls
             # template's stock gameplay tip is unrelated to VR settings.
             preserved = elements[:button_index - 1]
+            if start == b"pause" and page == page_name() and len(entries) == 7:
+                # Back sits on the 768-unit canvas outside the scaled row
+                # group. Keep the last entry clear of its centered label.
+                back = bytearray(preserved[-1])
+                if names[word(back, 13)] != b"btn_back" or word(back, 27) != 585:
+                    raise ValueError("Unexpected pause Back button")
+                put(back, 27, 704)
+                preserved[-1] = back
             body = bytearray().join(preserved)
             for order, (key, action, argument) in enumerate(entries):
                 button = bytearray(sample)
@@ -133,6 +141,10 @@ def native_pages(menu):
                 action = "metro_vr" if title_reload else "metro_vrs"
                 page_rows.append((label_key, b"execute_console_cmd_handler", f"{action}_{number}".encode()))
             add_page(page_name(tab), page_rows)
+        # Append without moving any of the native settings page or row IDs.
+        tips_key = b"$metro_vr_category_6"
+        label_entries[tips_key] = "TIPS"
+        category_rows.append((tips_key, b"execute_console_cmd_handler", b"metro_vr_tips"))
         add_page(page_name(), category_rows)
     for name in (RANGE_CHAPTER, RANGE_CHAPTER_LABEL, RANGE_CHAPTER_DESCRIPTION):
         symbol(name)

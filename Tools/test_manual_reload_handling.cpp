@@ -33,6 +33,22 @@ static void StartBolt(Handling& h,Context& c,Session& s,bool strip=false,float o
     Grab(h,c,s);assert(h.State()==Mode::Bolt&&s.State()==Phase::NeedsCycle);
 }
 int main(){
+    for (bool onSupport : {false,true}) for (bool direct : {false,true}) {
+        Context c=Initial(); Handling h; Session s;
+        c.sample.strip=true;c.palmOnSupport=onSupport;
+        s.Observe(c.owner,AmmoValue());
+        Identity(c.sample.contactHandBox);
+        c.sample.contactHandBox[11]=.085f;
+        c.sample.contactHandHalf={.04f,.04f,.04f};
+        // Measured support palm is 98 mm from the strip, despite the
+        // finger box touching it. An intentional direct pickup still wins.
+        c.sample.visibleReference[3]=.0145f;
+        c.sample.visibleReference[7]=direct?0.f:-.0585f;
+        c.sample.visibleReference[11]=direct?.085f:.1885f;
+        std::memcpy(c.sample.rawReference,c.sample.visibleReference,48);
+        h.Update(c,s);++c.now;c.grip=true;
+        assert(h.Update(c,s)==((direct||!onSupport)?Cue::Grab:Cue::None));
+    }
     {
         int gun = 0, replacement = 0;
         FaceGesture face;
@@ -69,28 +85,55 @@ int main(){
         sample(true, 2600);
         assert(sample(false, 2630).dropMagazine == &gun);
     }
-    for (const bool bullpup : {false, true}) {
+    {
+        int a=0,b=0;
+        const auto owner=reinterpret_cast<std::uintptr_t>(&a);
+        assert(ManualReload::ManualButton(false,&a,owner));
+        assert(!ManualReload::ManualButton(false,&b,owner));
+        assert(!ManualReload::ManualButton(false,nullptr,0));
+        assert(ManualReload::ManualButton(true,nullptr,owner));
+    }
+    for (unsigned variant=0;variant<4;++variant) for(bool fresh:{false,true}) {
+        const bool bullpup=variant==1;
         auto c = Initial();
+        c.sample.vsv=variant==2;
+        c.sample.extended=variant==3;
         c.sample.originalWeaponOrientation = true;
         c.sample.bullpup = bullpup;
-        if (bullpup) {
-            const float* bounds = ManualReloadBullpup::ShellBounds();
+        if (variant) {
+            const float* bounds = bullpup?ManualReloadBullpup::ShellBounds():
+                c.sample.vsv?ManualReloadVSV::ShellBounds():ManualReloadExtendedKalash::ShellBounds();
             for (unsigned axis = 0; axis < 3; ++axis)
                 c.sample.rawReference[axis * 4 + 3] = (bounds[axis] + bounds[axis + 3]) * .5f;
         }
         // Keep the support hand reflected while this receiver and magazine
-        // retain stock winding. Both AK families must still seat the unit.
+        // retain stock winding. Pouch orientation must not affect the grip.
         ReflectLocalX(c.sample.rawReference);
         std::memcpy(c.sample.visibleReference,c.sample.rawReference,48);
         Session s;
         Handling h;
-        s.Observe(c.owner,AmmoValue());
+        s.Observe(c.owner,fresh?AmmoValue(0,1,46):AmmoValue());
+        if(fresh){
+            assert(s.RestoreEmptyMagazine());
+            c.pouchContactKnown=c.pouchContact=true;
+            ReflectLocalX(c.sample.supply);
+        }
         Grab(h,c,s);
         assert(h.HandHeld() && ReversesWinding(h.Attachment()));
+        const auto* fit=ManualReloadGrip::ReferenceFromMagazine(false,bullpup,false,c.sample.vsv);
+        const auto* top=c.sample.extended?ManualReloadExtendedKalash::Top():c.sample.vsv?ManualReloadVSV::Top():
+            bullpup?bullpupTop:kalashTop;
+        // Landmark and the authored longitudinal and vertical directions
+        // must exactly follow the mirrored hand, for every supported shape.
+        for(unsigned r=0;r<12;r+=4){
+            const auto* got=h.Attachment()+r;
+            assert(got[0]==-fit[r] && got[1]==fit[r+1] && got[2]==fit[r+2]);
+            assert(std::abs(got[3]+got[0]*top[0]-fit[r+3]-fit[r]*top[0])<1e-6f);
+        }
         ++c.now;
         const auto held = Evaluate(h,c);
         assert(held.valid && ReversesWinding(held.reference) && !ReversesWinding(held.magazine));
-        AckNative(s,AmmoValue(0,1,46));
+        if(!fresh)AckNative(s,AmmoValue(0,1,46));
         float moved[12];
         std::memcpy(moved,c.sample.seat,48);
         moved[7] -= .15f;
@@ -315,7 +358,7 @@ int main(){
         c.sample.tikhar=tikhar;c.sample.beltBox=!tikhar;
         c.sample.receiver[0]=-scale;c.sample.receiver[5]=c.sample.receiver[10]=scale;
         const auto* b=tikhar?ManualReloadTikhar::LeafBounds(true):ManualReloadAbzats::LeafBounds(true);
-        c.sample.visibleReference[3]=-b[3]*scale-.055f;
+        c.sample.visibleReference[3]=-b[3]*scale-.065f;
         c.sample.visibleReference[7]=(b[1]+b[4])*.5f*scale;
         c.sample.visibleReference[11]=(b[2]+b[5])*.5f*scale;
         std::memcpy(c.sample.rawReference,c.sample.visibleReference,48);

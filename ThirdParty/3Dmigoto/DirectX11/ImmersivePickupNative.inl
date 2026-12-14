@@ -1244,6 +1244,14 @@ static float AimDistance(const Candidate& item,const WeaponAim& aim,float limit,
     return first;
 }
 static constexpr float SupplyGripReach=.09f;
+static constexpr float ExhibitionKitReach=.14f;
+static bool OfferedTrainingKit(const Candidate& item,BYTE* player){
+#if defined(METRO_WEAPON_HOLSTER)
+    return item.kind==Supply::Medkit && IsExhibitionArmorySupply(item.entity,item.kind,player);
+#else
+    return false;
+#endif
+}
 
 namespace LooseProp {
 static bool CanSelect(BYTE* entity);
@@ -1280,7 +1288,7 @@ static float LooseGripDistance(const Candidate& item,const Sample& sample,float 
 
 static Candidate Select(BYTE* player,BYTE* otherHeld,const Sample& hand,float scale,
     const WeaponAim& aim,Candidate& aimed,float& aimDistance,Candidate& loose){
-    Candidate best,blocked;
+    Candidate best,blocked,offeredKit;
     const bool allowLoose=ImmersiveWorldItems()&&!hand.wornGearContact;
     float looseDistance=FLT_MAX;
     float bestDistance=SupplyGripReach*scale,blockedDistance=bestDistance;
@@ -1325,6 +1333,10 @@ static Candidate Select(BYTE* player,BYTE* otherHeld,const Sample& hand,float sc
             if(!nearHand)continue;
             const float direct=Contact(item,palm);
             if(direct<bestDistance){bestDistance=direct;best=item;}
+            // Fallback only for the trader's actual offer. Existing palm and
+            // collision-retry targets win, even if encountered later.
+            else if(!best.entity&&!blocked.entity&&direct<ExhibitionKitReach*scale
+                &&OfferedTrainingKit(item,player))offeredKit=item;
             const float raw=Contact(item,hand.requested);
             if(raw<blockedDistance){blockedDistance=raw;blocked=item;}
         }
@@ -1341,6 +1353,7 @@ static Candidate Select(BYTE* player,BYTE* otherHeld,const Sample& hand,float sc
         }
         return best;
     }
+    if(!blocked.entity&&offeredKit.entity)return offeredKit;
     if(blocked.entity&&VRMenu::WorldCollisionActive()){
         blocked.blocker=BlockingBody(blocked);
     }
@@ -1490,8 +1503,10 @@ static bool Reachable(BYTE* player,const Candidate& item,const Sample& hand,floa
     // With the exact box excluded, the closed hand's floor clearance can
     // leave its palm just above the small supply. The sightline is still
     // swept against every other solid between the palm and the item.
-    const float reach=(ignore?.10f:.09f)*scale;
     const float distance=Contact(item,palm,&closest);
+    const float ordinaryReach=(ignore?.10f:SupplyGripReach)*scale;
+    const float reach=distance>ordinaryReach&&OfferedTrainingKit(item,player)
+        ?ExhibitionKitReach*scale:ordinaryReach;
     const bool corpseAmmo=(item.kind==Supply::Ammo||item.kind==Supply::Bolt)&&CorpseLoot::IsBody(item.parent)
         &&Contact(item,hand.requested)<.09f*scale;
     if(distance>(corpseAmmo?.17f*scale:reach))return false;

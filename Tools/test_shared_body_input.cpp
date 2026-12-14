@@ -33,6 +33,8 @@ static bool GetEquipmentSnapshot(EquipmentSnapshot& out){out=sample;return true;
 static float TrackingWorldScale(){return 1;}
 static SRWLOCK sEquipmentLayoutLock=SRWLOCK_INIT;
 static EquipmentLayout::Layout sEquipmentLayout;
+static SRWLOCK sEquipmentGrabLock=SRWLOCK_INIT;
+static EquipmentGrab::Settings sEquipmentGrabSettings;
 static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point,float out[12],
     bool=false,bool* stockStowed=nullptr){
     if(stockStowed)*stockStowed=true;
@@ -42,8 +44,10 @@ static bool BackpackWeaponOwnsDirectGrip(const EquipmentSnapshot&){return false;
 // This fixture exercises body routing with the backpack stowed.
 static bool GetBackpackSample(const EquipmentBody::Frame&,BackpackCarry::Sample&){return false;}
 static bool GetPhysicalThrowableHand(bool,PhysicalThrowables::HandFrame*){return false;}
+// Use the explicit contact fixture when the tracked palm is unavailable.
+static bool useContactFixture=false;
 static bool SharedRightHandBox(const EquipmentSnapshot& s,float box[12],EquipmentBody::Point& half){
-    std::memcpy(box,s.right,sizeof(s.right));half=ChargerHandleGrab::ContactHalfSize(false);return s.rightValid;
+    std::memcpy(box,s.right,sizeof(s.right));half=ChargerHandleGrab::ContactHalfSize(false);return s.rightValid&&!useContactFixture;
 }
 struct HandContactDescriptor { bool prologue=false,valid=false;unsigned frame=1,recenter=1,device=1;unsigned long long epoch=1;float controllerFromModel[12]={};float eyeOffset[3]={}; } sRenderedContact;
 static SRWLOCK sRenderedContactLock=SRWLOCK_INIT;
@@ -56,10 +60,10 @@ static volatile LONG sHealingVisualReady=1;
 static SharedBodyGrab::Pickup SharedBodyRightPickup(){return static_cast<SharedBodyGrab::Pickup>(sSharedBodyRightPickup);}
 static unsigned char playerStorage[4096]={};
 static bool fixtureWorn=true,filterHit=true,maskHit=false;
-static unsigned queries=0,maskActions=0;
+static unsigned queries=0,maskQueries=0,maskActions=0;
 static bool ResolveMetroPlayer(void** out){*out=playerStorage;return true;}
 static bool QueryNativeGasMaskWorn(void*,bool* out,unsigned* state){*out=fixtureWorn;*state=fixtureWorn?1:255;return true;}
-static bool InvokeNativeGasMaskPlayerAction(const char*){++maskActions;fixtureWorn=!fixtureWorn;return true;}
+static bool InvokeNativeGasMaskPlayerAction(const char*,bool=false){++maskActions;fixtureWorn=!fixtureWorn;return true;}
 static bool IsLeftHandNearWeapon(){return false;}
 static bool IsLeftHandNearHead(){return false;}
 static bool IsLeftHandPulledAwayFromHead(){return true;}
@@ -71,8 +75,10 @@ static bool BodyHandNearHead(const EquipmentSnapshot& s,bool,float radius){
     return radius==.32f?q<=radius*radius:q>=radius*radius;
 }
 static bool BodyRightNearChest(const EquipmentSnapshot&){return false;} // reproduce calibrated item / face overlap
-static bool SharedRightBodyContactHit(const EquipmentSnapshot&,unsigned item,EquipmentBody::Point){
-    ++queries;return item==EquipmentLayout::Filter?filterHit:maskHit;
+static bool SharedRightBodyContactHit(const EquipmentSnapshot&,unsigned item,EquipmentBody::Point,float* depth=nullptr){
+    if(depth)*depth=0.f;
+    if(item==EquipmentLayout::Filter){++queries;return filterHit;}
+    ++maskQueries;return maskHit;
 }
 static bool EquipmentGrabHit(unsigned id,const float relative[12],EquipmentBody::Point half){return EquipmentGrab::Hit(id,relative,half,1,EquipmentGrab::Settings());}
 bool GetGasMaskVisualTransform(float*,bool*,bool*,bool*);
@@ -103,7 +109,7 @@ static bool tick(bool grip,bool blocked=false){
     return filter;
 }
 int main(){
-    check(!BackpackFilterTakesGrip(sample,true));
+    check(!FilterTakesGrip(sample,true,true));
     sample.body.valid=true;sample.body.epoch=1;
     const float identity[12]={1,0,0,0,0,1,0,0,0,0,1,0};
     std::memcpy(sample.head,identity,sizeof(identity));std::memcpy(sample.left,identity,sizeof(identity));std::memcpy(sample.right,identity,sizeof(identity));
@@ -123,13 +129,13 @@ int main(){
     check(!tick(true));check(sSharedBodyRightOwns&&SharedBodyRightPickup()==SharedBodyGrab::Pickup::Face);
     sample.right[11]=-.65f;check(!tick(true));check(maskActions==1&&!fixtureWorn);check(!tick(false));
     // The next mask acquisition shares its measured contact without querying twice.
-    maskHit=true;sample.right[7]=-.5f;sample.right[11]=-.2f;const auto before=queries;
-    check(!tick(true));check(sGasMaskVisualHeld&&sGasMaskHandRight);check(queries==before+1);
+    useContactFixture=true;maskHit=true;sample.right[7]=-.5f;sample.right[11]=-.2f;const auto before=queries,beforeMask=maskQueries;
+    check(!tick(true));check(sGasMaskVisualHeld&&sGasMaskHandRight);check(queries==before+1&&maskQueries==beforeMask+1);
     check(!tick(true,true));check(!sSharedBodyRightOwns&&!sGasMaskVisualHeld);
     check(!tick(true));check(!sSharedBodyRightOwns);check(!tick(false));
     // A visible filter remains a physical pickup with the mask stowed. Its
     // press cannot turn into a mask pickup while being carried past the face.
-    maskHit=false;filterHit=true;fixtureWorn=false;
+    useContactFixture=false;maskHit=false;filterHit=true;fixtureWorn=false;
     check(tick(true));check(sFilterVisualHeld&&sFilterHandRight);
     check(SharedBodyRightPickup()==SharedBodyGrab::Pickup::Filter);
     sample.right[7]=-.1f;sample.right[11]=-.2f;

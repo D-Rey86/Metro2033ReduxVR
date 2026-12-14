@@ -35,11 +35,13 @@ if ($LensOnly) {
 
 foreach ($required in @(
     'static const int kTabCount = 5;',
-    'static const int rows[] = { 8, 6, 6, 16, 6, 5 };',
+    'static const int rows[] = { 11, 13, 8, 16, 9, 3 };',
+    'static const int rows[] = { 11, 13, 8, 16, 6, 3 };',
+    'sTipsSelection.store((tip+VRTips::Count+(leftY>0?-1:1))%VRTips::Count',
     'static const int kTabCount = 6;',
     'sSettings.renderMode = RenderMode::TrueStereo;',
     'expanded_visibility=%d',
-	'if (sCurrentTab != 3)',
+	'if (sCurrentTab == 3)',
 	'ammo_counter_enabled=%d',
 	's.hudPosition[2] = 0.0f;',
     'if (sOpen)',
@@ -52,19 +54,20 @@ foreach ($removed in @('"RENDER", "PICTURE", "MOTION", "OFFSETS", "UI"', 'choice
 }
 
 foreach ($required in @(
-	'const bool retiredGamepadModeWasSaved = sSettings.gamepadMode;',
-	'const bool retiredLeftHandedModeWasSaved = sSettings.leftHandedMode;',
-	'sSettings.gamepadMode = false;',
-	'sSettings.disableGamepadRightY = false;',
-	'sSettings.leftHandedMode = false;'
+	'ReadBool(f, "gamepad_head_aim", &sSettings.gamepadModeNextLaunch);',
+	'ReadBool(f, "left_dominant_controls", &sSettings.leftHandedMode);',
+	'sSettings.gamepadMode = sSettings.gamepadModeNextLaunch;',
+	'sAppliedLeftHandedMode = sSettings.leftHandedMode;',
+	'return !sSettings.gamepadMode && sAppliedLeftHandedMode;',
+	'return GetSettings().gamepadMode ? 3 : kTabCount;'
 )) {
 	if (!$menuSource.Contains($required)) {
-		throw "Primary 6DOF build does not retire Gamepad Mode safely: $required"
+		throw "Missing startup control layout guard: $required"
 	}
 }
 
 foreach ($required in @(
-    '"PICTURE", "CONTROLS", "UI", "ADVANCED"',
+    '"PICTURE", "CONTROLS", "UI", "CALIBRATION"',
 	'METRO RENDER',
 	'HEADSET OUTPUT',
 	'1.5 RECOMMENDED FOR IMAGE QUALITY',
@@ -143,7 +146,7 @@ foreach ($required in @(
 	}
 }
 foreach ($required in @(
-	'bool SaveCurrentWeaponMenuAdjust();',
+	'bool SaveCurrentWeaponMenuAdjust(bool weaponFitOnly = false);',
 	'bool SaveCurrentLeftHandMenuAdjust();'
 )) {
 	if (!$poseHeader.Contains($required)) {
@@ -152,7 +155,7 @@ foreach ($required in @(
 }
 
 foreach ($required in @(
-	'bool PresentMenuOverlay(ID3D11Texture2D *texture)',
+	'bool PresentMenuOverlay(ID3D11Texture2D *texture, bool practiceLoading)',
 	'"metro2033reduxvr.settings_menu"',
 	'SetOverlayTransformTrackedDeviceRelative(sMenuOverlay',
 	'SetOverlayTexture(sMenuOverlay',

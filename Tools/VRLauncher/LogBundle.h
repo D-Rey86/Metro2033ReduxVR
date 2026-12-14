@@ -28,6 +28,7 @@ inline constexpr wchar_t logReportFolder[] = L"vr_reports";
 inline constexpr std::size_t logBundleFileLimit = 16u << 20;
 inline constexpr std::size_t logBundleTotalLimit = 48u << 20;
 inline constexpr std::size_t logBundleNameLimit = 64;
+inline constexpr std::size_t logIssueLimit = 2000;
 
 struct LogBundleResult {
     bool ok = false;
@@ -470,7 +471,8 @@ inline std::string CleanLine(std::wstring text, std::size_t limit)
 
 // extraInfo is appended to report-info.txt (runtime choice, store check, ...).
 inline LogBundleResult CreateLogBundle(const std::filesystem::path& gameDirectory,
-    const std::wstring& playerName, const std::string& extraInfo = {})
+    const std::wstring& playerName, const std::string& extraInfo = {},
+    const std::wstring& issue = {})
 {
     namespace D = LogBundleDetail;
     LogBundleResult result;
@@ -565,6 +567,24 @@ inline LogBundleResult CreateLogBundle(const std::filesystem::path& gameDirector
     std::string info = "Metro 2033 Redux VR log report\r\n";
     info += "Player: " + D::CleanLine(playerName, logBundleNameLimit) + "\r\n";
     info += "Created: " + D::Stamp(nowFile) + "\r\n";
+    // Keep the description in the required, allowlisted report entry.
+    // Prefix each line so pasted log text cannot masquerade as report fields.
+    if (issue.find_first_not_of(L" \t\r\n") != std::wstring::npos) {
+        std::string description = D::Utf8(issue.substr(0, logIssueLimit));
+        scrub.Apply(description);
+        info += "\r\nIssue description:\r\n  ";
+        for (std::size_t i = 0; i < description.size(); ++i) {
+            const char c = description[i];
+            if (c == '\r' || c == '\n') {
+                if (c == '\r' && i + 1 < description.size() && description[i + 1] == '\n')
+                    ++i;
+                info += "\r\n  ";
+            } else {
+                info += static_cast<unsigned char>(c) < 32 ? ' ' : c;
+            }
+        }
+        info += "\r\n\r\n";
+    }
     info += "Windows: " + D::WindowsVersion() + "\r\n";
     std::string gamePath = D::Utf8(game.wstring());
     scrub.Apply(gamePath);

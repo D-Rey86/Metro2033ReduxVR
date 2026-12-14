@@ -9,7 +9,8 @@ enum class Model : unsigned {
 };
 constexpr bool AllowsOriginalLeftHandOrientation(Model model)
 {
-    return model == Model::Kalash || model == Model::Kalash2012 || model == Model::Revolver;
+    return model == Model::Kalash || model == Model::Kalash2012
+        || model == Model::AKSU || model == Model::VSV;
 }
 struct Part { unsigned vertices=0, indices=0; };
 struct Visual {

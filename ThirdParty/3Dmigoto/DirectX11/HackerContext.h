@@ -53,6 +53,7 @@ struct DrawContext
 	ID3D11PixelShader *oldPixelShader;
 	ID3D11VertexShader *oldVertexShader;
 	bool flashlightCookieBound = false;
+	bool finalSceneComposite = false;
 	ID3D11Buffer *savedFlashlightCookieBuffer;
 	UINT savedFlashlightCookieFirst;
 	UINT savedFlashlightCookieCount;
@@ -376,9 +377,11 @@ private:
 	void CacheNativeChargerReplayPass(UINT indexCount, UINT instanceCount,
 		UINT startIndex, INT baseVertex, UINT startInstance);
 	void DrawHolsteredNativeChargerReplay();
-	void DrawVRReticle();
+	void DrawVRReticle(const float* trackedDirection = nullptr);
 	void DrawVRLaserDot();
 	void DrawVRMenu();
+    bool mDrawingWelcome = false;
+    bool mWelcomeReady = false;
 	ID3D11VertexShader *mAmmoDisplayVS;
 	ID3D11PixelShader *mAmmoDisplayPS;
 	ID3D11InputLayout *mAmmoDisplayLayout;
@@ -405,6 +408,7 @@ private:
 	bool mVRMenuInitOk;
 	bool mPracticeLoadingPanelDrawn = false;
 	unsigned long long mPracticePanelDrawn = 0;
+	int mDrawnTipPage = -1;
 	const char *mPracticePanelStatus = nullptr;
 	unsigned mDrawnTutorial = 0;
 	unsigned mCalibrationPreviewDrawn = 0;
@@ -577,6 +581,7 @@ public:
 	bool HoldForSecondEye(int kind, UINT p0, UINT p1, UINT p2, UINT p3, UINT p4);
 	void FlushSecondEye();
 	void DrawVRMenuAtFrameEnd();
+    ID3D11Texture2D* DrawWelcome();
 	// Present-thread hand-off of the late-2D UI layer captured this frame.
 	void PresentUILayer();
 	void ActivateHighResolutionOverlays();

@@ -171,7 +171,9 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	// buffer's contents are no longer guaranteed. Safe no-op when
 	// OpenVR isn't initialised or the compositor is unavailable, so
 	// flat-screen play is completely unaffected. See Notes/11.
-	void SubmitFrameToCompositor(IDXGISwapChain *swapChain, ID3D11Device *device, ID3D11DeviceContext *context);
+	void SubmitFrameToCompositor(IDXGISwapChain *swapChain, ID3D11Device *device, ID3D11DeviceContext *context, bool welcome = false);
+    bool WelcomeAvailable();
+    void WaitAtWelcome(IDXGISwapChain*, ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture2D*);
 	bool CanRenderAlternateEye();
 	unsigned PrimaryRenderEye();
 	void ShareAlternateEyeGameCamera(float position[3], float rotation[9]);
@@ -240,9 +242,12 @@ bool PrologueOutdoorScreenTrackActive();
 	bool PracticeChapterAvailable();
 	void EnableNativePracticeChapter();
 	bool PracticeRangeSessionActive();
+	void RequestPracticeRestart();
+	const char* PracticeRestartLabel();
 	bool StartPracticeChapter();
 	bool ExitPracticeRange();
 	bool PracticeRangeAtBooth();
+	bool PracticeLockerReticle(float direction[3]);
 	bool PracticeLoadingViewActive();
 	bool QueuePracticeRangeAmmo(bool empty);
 	const char* PracticeRangeAmmoStatus();
@@ -730,7 +735,8 @@ bool PrologueOutdoorScreenTrackActive();
 	float GetCullingCancellationPitch();
 	// Candidate: credit associated with the replayed native camera generation.
 	bool GetNativeCameraRenderCredit(const float *view3x4, float *yaw, float *pitch, bool *authored,
-		bool *addTrackedPitch, bool *trackPitchOnly);
+		bool *addTrackedPitch, bool *trackPitchOnly, float *freeLookYaw = nullptr, bool *followScene = nullptr,
+		float *snapRadians = nullptr);
 	bool CraneGameplayCameraActive();
 	bool IsFinalTowerWorld();
 

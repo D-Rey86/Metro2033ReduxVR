@@ -116,9 +116,14 @@ static unsigned EquipmentEyeCount()
 #include "StereoBatch.h"
 #include "CollimatedReticle.h"
 #include "PipScope.h"
+#include "ScopeView.h"
 #include "D3D11Wrapper.h"
 #include "IniHandler.h"
 #include "VRMenu.h"
+#include "VRTips.h"
+#include "VRTipsDraw.h"
+#include "VRWelcomeDraw.h"
+#include "VRWelcomeFont.h"
 //#include "ResourceHash.h"
 //#include "Override.h"
 #include "ShaderRegex.h"
@@ -5363,10 +5368,12 @@ const std::array<ReticleBox,9>& ReticleBoxes()
 static unsigned sReflexFrame = ~0u;
 static D3D11_VIEWPORT sReflexViewport = {};
 static DirectX::XMFLOAT4 sReflexCenter;
-static bool ProjectVRReticle(float centers[2][4])
+static bool ProjectVRReticle(float centers[2][4], const float* trackedDirection = nullptr)
 {
 	float d[3] = {};
-	if (!VRPose::GetReticleDirection(d))
+	if (trackedDirection)
+		memcpy(d, trackedDirection, sizeof(d));
+	else if (!VRPose::GetReticleDirection(d))
 		return false;
 	const float len = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
 	if (!isfinite(len) || len < 0.001f)
@@ -5411,7 +5418,7 @@ bool CollimatedReticle::ProjectReflex(DirectX::XMFLOAT4 &centers)
 	return true;
 }
 
-void HackerContext::DrawVRReticle()
+void HackerContext::DrawVRReticle(const float* trackedDirection)
 {
 	const VRMenu::Settings &menu = VRMenu::GetSettings();
 	if (!menu.reticleEnabled)
@@ -5430,7 +5437,7 @@ void HackerContext::DrawVRReticle()
 		centers[0][1] = sReflexCenter.y;
 		centers[1][0] = sReflexCenter.z;
 		centers[1][1] = sReflexCenter.w;
-	} else if (!ProjectVRReticle(centers)) {
+	} else if (!ProjectVRReticle(centers, trackedDirection)) {
 		return;
 	}
 	float angularScale[2][2] = {{1.0f, 1.0f}, {1.0f, 1.0f}};
@@ -5805,15 +5812,26 @@ void HackerContext::DrawVRMenuAtFrameEnd()
 }
 
 
+ID3D11Texture2D* HackerContext::DrawWelcome()
+{
+    mDrawingWelcome = true;
+    mWelcomeReady = false;
+    DrawVRMenu();
+    mDrawingWelcome = false;
+    return mWelcomeReady ? mVRMenuTexture : nullptr;
+}
+
 void HackerContext::DrawVRMenu()
 {
 	const bool practiceLoading = VRPose::PracticeLoadingViewActive();
 	const bool menuOpen = VRMenu::IsOpen();
-	const bool calibration = VRMenu::CalibrationPreviewReady();
+    const int tipsPage = VRMenu::TipsSelection();
+    if (tipsPage<0 || practiceLoading) mDrawnTipPage=-1;
+    const bool calibration = VRMenu::CalibrationPreviewReady();
 	const bool bodyCalibration = VRPose::IsEquipmentCalibrationActive()&&!VRPose::IsPauseMenuActive();
 	if(VRMenu::CalibrationTransitionActive())return;
 	const auto tutorial = VRPose::CurrentTutorial();
-	const bool showingTutorial = !calibration&&!bodyCalibration&&tutorial!=VRTutorials::Tip::None;
+	const bool showingTutorial = tipsPage<0&&!calibration&&!bodyCalibration&&tutorial!=VRTutorials::Tip::None;
 	const bool practicePanel = VRMenu::PracticePanelOpen();
 	const bool practiceBench = !practicePanel && !menuOpen && !showingTutorial
 		&& VRPose::PracticeBenchPromptVisible();
@@ -5821,7 +5839,7 @@ void HackerContext::DrawVRMenu()
 	if (!showingTutorial) mDrawnTutorial = 0;
 	if(!calibration)mCalibrationPreviewDrawn=0;
 	if(!bodyCalibration)mCalibrationBodyStatus=nullptr;
-	if (!practiceLoading && !menuOpen && !showingTutorial && !practiceBench && !bodyCalibration) {
+	if (!mDrawingWelcome && !practiceLoading && !menuOpen && !showingTutorial && !practiceBench && !bodyCalibration) {
 		VRPose::HideTutorialOverlay();
 		return;
 	}
@@ -5833,7 +5851,11 @@ void HackerContext::DrawVRMenu()
 	// Input can still open the menu in that state, so always render an explicitly
 	// open menu; do not fake gameplay active and disturb camera/input ownership.
 	mVRMenuLastFrame = G->frame_no;
-	if (practiceLoading && mPracticeLoadingPanelDrawn) {
+	if (!practiceLoading && tipsPage>=0 && tipsPage==mDrawnTipPage && mVRMenuTexture) {
+        VRPose::PresentMenuOverlay(mVRMenuTexture);
+        return;
+    }
+    if (practiceLoading && mPracticeLoadingPanelDrawn) {
 		VRPose::PresentMenuOverlay(mVRMenuTexture, true);
 		return;
 	}
@@ -5941,6 +5963,15 @@ void HackerContext::DrawVRMenu()
 		mVRMenuTexture = texture.Detach();
 		mVRMenuTextureSize = textureSize;
 	}
+	// The sign is rasterized once. Reuse the normal panel, SpriteBatch
+	// and fallback font without changing later menu or tutorial metrics.
+	std::unique_ptr<DirectX::SpriteFont> signFont;
+	if (mDrawingWelcome) {
+		Microsoft::WRL::ComPtr<ID3D11Device> device;
+		mOrigContext1->GetDevice(device.GetAddressOf());
+		signFont = VRWelcome::SignFont(device.Get());
+	}
+	auto *panelFont = signFont ? signFont.get() : mVRMenuFont;
 	const float texturePixels = static_cast<float>(textureSize);
 	const float halfTexturePixels = texturePixels * .5f;
 
@@ -6013,12 +6044,12 @@ void HackerContext::DrawVRMenu()
 			const RECT panel{0, 256, 2048, 1792};
 			mVRMenuSpriteBatch->Draw(practiceMap.Get(), panel, &source);
 		}
-		const float fontLineSpacing=max(1.0f,mVRMenuFont->GetLineSpacing());
+		const float fontLineSpacing=max(1.0f,panelFont->GetLineSpacing());
 		for (const TextCommand &command : textCommands) {
 			const DirectX::XMFLOAT2 position((command.x+1.0f)*halfTexturePixels,
 				(1.0f-command.y)*halfTexturePixels);
 			const float fontScale=command.height*halfTexturePixels/fontLineSpacing;
-			mVRMenuFont->DrawString(mVRMenuSpriteBatch,command.value.c_str(),position,
+			panelFont->DrawString(mVRMenuSpriteBatch,command.value.c_str(),position,
 				DirectX::XMVectorSet(command.r,command.g,command.b,1.0f),0.0f,
 				DirectX::XMFLOAT2(0,0),fontScale);
 		}
@@ -6046,8 +6077,32 @@ void HackerContext::DrawVRMenu()
 			LogInfo("VRPose menu: drew frame=%u vertices=%u\n", G->frame_no, (unsigned)verts.size());
 		return true;
 	};
-	if(calibration||bodyCalibration){
-		const unsigned revision=VRMenu::CalibrationPreviewRevision();
+	if (mDrawingWelcome || (tipsPage>=0 && !practiceLoading)) {
+        // Draw into the normal 2048-square menu target, once per selection.
+        const float spacing=panelFont->GetLineSpacing();
+        const auto measure=[&](const char* line,float height) {
+            return DirectX::XMVectorGetX(panelFont->MeasureString(line))*height/spacing;
+        };
+        const auto label=[&](const char* line,float x,float y,float height,VRTips::Color c) {
+            textCommands.push_back({line,x/1024.f-1.f,1.f-y/1024.f,height/1024.f,c.r,c.g,c.b});
+        };
+        const auto vertex=[&](float x,float y,VRTips::Color c) {
+            verts.push_back(V{{x/1024.f-1.f,1.f-y/1024.f,0},{c.r,c.g,c.b,1}});
+        };
+        if (mDrawingWelcome) {
+            VRWelcome::Paint(measure,label,vertex);
+            mWelcomeReady = verts.size()<=262144/sizeof(V) && renderPanel();
+            return;
+        }
+        VRTips::Draw(tipsPage,measure,label,vertex);
+        if (verts.size()<=262144/sizeof(V) && renderPanel()) {
+            mDrawnTipPage=tipsPage;
+            VRPose::PresentMenuOverlay(mVRMenuTexture);
+        }
+        return;
+    }
+    if(calibration||bodyCalibration){
+        const unsigned revision=VRMenu::CalibrationPreviewRevision();
 		const char* bodyStatus=bodyCalibration?VRPose::EquipmentCalibrationStatus():nullptr;
 		if((calibration&&revision==mCalibrationPreviewDrawn)
 			||(!calibration&&bodyStatus==mCalibrationBodyStatus)){
@@ -6200,14 +6255,16 @@ void HackerContext::DrawVRMenu()
 	menuQuad(x0,y1-0.105f,x1,y1,ink);
 	menuText("VR SETTINGS", -0.80f, 0.855f, 0.010f, paper);
 	const int tab = VRMenu::CurrentTab();
-	const char *tabName[] = {"PICTURE", "CONTROLS", "UI", "ADVANCED", "BODY", "RELOAD"};
+	const char *tabName[] = {"PICTURE", "CONTROLS", "UI", "CALIBRATION", "BODY", "RELOAD"};
 	const int menuTabs = VRMenu::TabCount();
 	for (int i=0;i<menuTabs;++i) {
         const float stride=1.68f/menuTabs;
 		const float left=-0.84f+i*stride, right=left+stride-.030f;
 		if(i==tab) menuQuad(left,0.64f,right,0.715f,ink);
-		const float scale=0.0062f;
-		const float width=(float)strlen(tabName[i])*6.0f*scale*0.75f;
+		const float spacing=mVRMenuFont->GetLineSpacing();
+        const float measured=DirectX::XMVectorGetX(mVRMenuFont->MeasureString(tabName[i]));
+        const float scale=min(.0062f,(right-left-.014f)*spacing/(5.25f*max(1.f,measured)));
+        const float width=measured*scale*5.25f/spacing;
 		menuText(tabName[i],(left+right-width)*0.5f,0.69f,scale,
 			i == tab ? paper : ink);
 	}
@@ -6251,7 +6308,7 @@ void HackerContext::DrawVRMenu()
 			sprintf_s(current,"HEADSET OUTPUT  %u X %u",headsetWidth,headsetHeight);
 		else sprintf_s(current,"HEADSET OUTPUT  UNKNOWN");
 		menuText(current,-0.72f,0.525f,0.0054f,caption);
-		const float ys[10]={0.45f,0.33f,0.205f,0.065f,-0.055f,-0.17f,-0.285f,-0.415f,-0.51f,-0.60f};
+		const float ys[11]={0.45f,0.345f,0.235f,0.115f,-0.005f,-0.11f,-0.21f,-0.31f,-0.415f,-0.505f,-0.60f};
 		row(-0.76f,ys[0],0.76f,0.040f);
 		menuText("RENDER MODE",-0.66f,ys[0]+0.012f,0.0058f,ink);
 		buttonAt("TRUE STEREO",-0.12f,ys[0],0.32f,ms.renderMode==VRMenu::RenderMode::TrueStereo,true);
@@ -6273,7 +6330,11 @@ void HackerContext::DrawVRMenu()
 		const char *aaNames[] = {"OFF","FXAA","FXAA QUALITY","EDGE BLEND","TEMPORAL AA"};
 		static_assert(ARRAYSIZE(aaNames) == static_cast<int>(VRSceneAA::Mode::Count));
 		buttonAt(aaNames[static_cast<int>(ms.customAA)],-0.12f,ys[8],0.44f,true,true);
-		row(-0.76f,ys[9],0.76f,0.038f); resetAt("RESET PICTURE",ys[9]);
+		row(-0.76f,ys[9],0.76f,0.038f);
+		menuText("SCRIPTED SCENE VIEW",-0.66f,ys[9]+0.012f,0.0058f,ink);
+		buttonAt(ms.scriptedSceneView==VRMenu::ScriptedSceneView::FollowCam ? "FOLLOW CAM" :
+			ms.scriptedSceneView==VRMenu::ScriptedSceneView::FreeLook ? "FREE LOOK" : "ORIGINAL",-0.12f,ys[9],0.44f,true,true);
+		row(-0.76f,ys[10],0.76f,0.038f); resetAt("RESET PICTURE",ys[10]);
 	} else if (tab == 1 && ms.gamepadMode) {
 		row(-0.76f,0.49f,0.76f,0.044f);
 		checkAt("GAMEPAD HEAD AIM",-0.66f,0.49f,ms.gamepadModeNextLaunch,true);
@@ -6425,7 +6486,7 @@ void HackerContext::DrawVRMenu()
 		row(-0.78f,-0.33f,-0.02f,0.040f); buttonAt(rightGripHand?"APPLY RIGHT HAND":(sharedGunCalibration?"APPLY ALL GUNS":"APPLY WEAPON"),-0.58f,-0.33f,(rightGripHand||sharedGunCalibration)?.46f:.38f,false,weaponReady);
 		for(int i=0;i<6;++i){ row(0.02f,ys[i],0.78f,0.052f); const float v=i<3?leftPosition[i]:leftRotation[i-3]; const float limit=i<3?.75f:(leftGripHand?180.f:85.f); sliderAt(axis[i],0.08f,ys[i],0.62f,v,-limit,limit,true); }
 		row(0.02f,-0.33f,0.78f,0.040f); buttonAt("APPLY LEFT HAND",0.17f,-0.33f,0.46f,false,true);
-		row(-0.76f,-0.455f,0.00f,0.040f); buttonAt("RESET ADVANCED",-0.62f,-0.455f,0.48f,false,true);
+		row(-0.76f,-0.455f,0.00f,0.040f); buttonAt("RESET CALIBRATION",-0.62f,-0.455f,0.48f,false,true);
 		row(0.00f,-0.455f,0.76f,0.040f); buttonAt("RESET ALL VALUES",0.10f,-0.455f,0.52f,false,true);
 	}
 	const int selected=VRMenu::SelectedRow();
@@ -7939,6 +8000,7 @@ void HackerContext::BeforeDraw(DrawContext &data)
 		const bool finalComposite = vsHash == 0x0459C30A2E88A586ull &&
 			metroFinalScenePixelShader;
 		if (finalComposite) {
+			data.finalSceneComposite = true;
 			ID3D11ShaderResourceView *sceneView = NULL;
 			mOrigContext1->PSGetShaderResources(0, 1, &sceneView);
 			if (sceneView) {
@@ -8720,6 +8782,12 @@ void HackerContext::AfterDraw(DrawContext &data)
 	EndUniversalUICB();
 	EndWeaponMenuPreviewCB();
 	mBigIconTwinSuppress = false;
+	// Same stereo HUD targets and per-frame guard as the native callback.
+	if (data.finalSceneComposite && !data.call_info.skip) {
+		float direction[3];
+		if (VRPose::PracticeLockerReticle(direction))
+			DrawVRReticle(direction);
+	}
 
 	// Custom 7-segment digits on the weapon, fed by values decoded from
 	// the game's own HUD text draw (CaptureAmmoDigits/PollAmmoDigits) -
@@ -11265,12 +11333,16 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	float aimYaw = VRPose::GetCullingCancellation();
 	float aimPitch = VRPose::GetCullingCancellationPitch();
 	bool nativeAuthoredView, authoredViewTracksPitch, trackedPitchOnly;
+	float freeLookYaw = NAN;
+	bool followScene = false;
+	float snapRadians = 0.0f;
 	VRPose::GetNativeCameraRenderCredit(floats, &aimYaw, &aimPitch, &nativeAuthoredView,
-		&authoredViewTracksPitch, &trackedPitchOnly);
+		&authoredViewTracksPitch, &trackedPitchOnly, &freeLookYaw, &followScene, &snapRadians);
+	const bool freeLook = isfinite(freeLookYaw);
 	const auto sceneView = VRMenu::ActiveScriptedSceneView();
 	const bool prologueScreen = sceneView == VRMenu::ScriptedSceneView::Screen
 		&& VRPose::PrologueOutdoorScreenTrackActive();
-	const bool comfortAllowed = (nativeAuthoredView || prologueScreen)
+	const bool comfortAllowed = !freeLook && (nativeAuthoredView || prologueScreen)
 		&& sceneView != VRMenu::ScriptedSceneView::Current
 		&& VRPose::ScriptedSceneComfortAllowed();
 	const bool scriptedHeadLook = comfortAllowed && sceneView == VRMenu::ScriptedSceneView::HeadLook;
@@ -11309,7 +11381,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		static bool smoothInit = false;
 		static float shakeYaw = 0.0f, shakePitch = 0.0f;
 
-		if (nativeAuthoredView) {
+		if (nativeAuthoredView || freeLook) {
 			// Gameplay recoil damping must not smooth a scripted cut or reuse
 			// the previous shot's yaw/pitch correction during a handoff.
 			lastFrame = G->frame_no;
@@ -11339,6 +11411,9 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 				smoothPitch = camPitch;
 				smoothInit = true;
 			} else {
+				// Move the filter reference by the actual native snap once.
+				// Remaining camera motion and pitch keep their normal damping.
+				smoothYaw += snapRadians;
 				float dy = camYaw - smoothYaw;
 				while (dy > 3.14159265f) dy -= 6.28318531f;
 				while (dy < -3.14159265f) dy += 6.28318531f;
@@ -11427,7 +11502,12 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	// from the game's +Y world-up axis, then add back ONLY the headset's actual
 	// roll around its own forward axis. This does not flatten head pitch or yaw,
 	// and a deliberate sideways head tilt still rolls one-to-one.
-	{
+	if (followScene) {
+		// R already contains the tracked head pose in Metro camera space.
+		// Keep that rigid composition even at vertical scripted angles.
+	} else if (freeLook) {
+		NativeCameraCredits::FreeLookView(freeLookYaw, G->vrHeadRotation3x3, R);
+	} else {
 		float f[3] = { R[6], R[7], R[8] };
 		const float fLen = sqrtf(f[0]*f[0] + f[1]*f[1] + f[2]*f[2]);
 		const float horizontalLen = sqrtf(f[0]*f[0] + f[2]*f[2]);
@@ -11723,7 +11803,10 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	// basis. Normalized matrix blending is stable here because the endpoints
 	// differ only by the bounded headset/cancellation residual, never anywhere
 	// near 180 degrees. Rows are right, up, forward for this view matrix.
-	if (scriptedScreen) {
+	// The 3D front end can render before any gameplay camera has owned a
+	// frame. Use Metro's menu camera on every visit, preserving per-eye IPD.
+	const bool mainMenuView = VRPose::IsNativeMainMenuCached();
+	if (scriptedScreen || mainMenuView) {
 		memcpy(R, engineFollowR, sizeof(R));
 	} else if (kPortalCameraLateLatchBlend < 1.0f) {
 		const float a = kPortalCameraLateLatchBlend < 0.0f ? 0.0f
@@ -11796,14 +11879,14 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		VRPose::CompensatePhysicalCrouchCameraPosition(measuredCameraPos);
 		crouchCorrectionY = measuredCameraPos[1] - cameraPos[1];
 	}
-	if (!scriptedScreen)
+	if (!scriptedScreen && !mainMenuView)
 		renderedCameraPos[1] += crouchCorrectionY;
 	// Publish the same yaw used below so projectile creation can rotate its
 	// tracked origin displacement in the exact rendered-camera frame.
-	const float renderedBodyYaw = originalHeading;
+	const float renderedBodyYaw = freeLook ? freeLookYaw : originalHeading;
 	VRPose::SetRenderedBodyHeading(renderedBodyYaw);
 	VRPose::EnsureStereoParams(&floats[24]);
-	if (kHeadTranslationEnabled && !scriptedScreen) {
+	if (kHeadTranslationEnabled && !scriptedScreen && !mainMenuView) {
 		float headDelta[3] = { 0, 0, 0 };
 		float translationSwim = 0.0f;
 		const bool haveHeadDelta = !nativeAuthoredView && !IsViewmodelPass()
@@ -17710,6 +17793,9 @@ static inline bool ScopeMirrorActive()
 // Decides once per frame whether the scope pass runs, from the previous
 // frame's lens draw. The first raised frame uses the enlarged-image path.
 static float sScopeLensMagnification = 1.0f;
+static unsigned sScopeAlignmentFrame = ~0u;
+static float sScopeMiss = -1.0f;
+static float sScopeWeight = 0.0f;
 static void UpdateScopeArming()
 {
 	if (sScopeArmedFrame == G->frame_no)
@@ -17748,8 +17834,17 @@ static void UpdateScopeArming()
 #endif
 	bool armed = StereoTwin::gHaveTwins
 		&& sScopeLensFrame != ~0u && G->frame_no - sScopeLensFrame <= 1;
+	// The world pass precedes the lens. Consume the same completed draw
+	// as the lens-presence test, once for the entire stereo frame.
 	if (armed)
-		armed = VRPose::IsScopeWithinReach() && VRPose::IsGameplayModeActive() && !VRMenu::IsOpen();
+		armed = VRPose::IsGameplayModeActive() && !VRMenu::IsOpen();
+	if (armed) {
+		const float miss = sScopeAlignmentFrame == sScopeLensFrame ? sScopeMiss : -1.0f;
+		const bool wanted = VRPose::IsScopeWithinReach() && ScopeView::Needed(miss, sScopePassArmed);
+		sScopeWeight = ScopeView::Advance(sScopeWeight, wanted ? ScopeView::Weight(miss) : 0.0f);
+		// Continue the existing pass only while its last contribution fades.
+		armed = wanted || sScopeWeight > 0.0f;
+	}
 	float d[3];
 	if (armed && VRPose::GetReticleDirection(d) && d[2] > 0.1f) {
 		memcpy(sScopeDir, d, sizeof(d));
@@ -17757,6 +17852,7 @@ static void UpdateScopeArming()
 	} else {
 		armed = false;
 	}
+	if (!armed) sScopeWeight = 0.0f;
 	sScopePassArmed = armed;
 	if (!armed && StereoTwin::gThirdBytesMB > 0 && G->frame_no - sScopeUsedFrame > 180)
 		StereoTwin::ReleaseThird();
@@ -29292,7 +29388,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 #endif
 	}
 	PipScope::Guard pipScope(mOrigContext1, pipEyepiece && mHackerDevice ? mHackerDevice->mIniTexture : nullptr,
-		pipEyepiece, pipEyepiece ? pipEyepiece->magnification : 1.0f, sharpSource, sharpAxis);
+		pipEyepiece, pipEyepiece ? pipEyepiece->magnification : 1.0f, sharpSource, sharpAxis, sScopeWeight);
 #if defined(METRO_SIGHT_CAPTURE)
 	if (pipEyepiece) {
 		static ULONGLONG sPipLogNext = 0;
@@ -31184,6 +31280,24 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
                 false;
 #endif
 			if (SubstituteWeaponInstanceBuffer(IndexCountPerInstance, false, false, false, 0, openingWeaponHand)) {
+                // Use the existing CPU shadow and the exact private-instance
+                // dispatch. The 4x objective shares its rear lens decision.
+                if (pipEyepiece && pipEyepiece->ps == PipScope::kEyepiecePS
+                    && sWeaponParamsFrame == G->frame_no && sWeaponFirstEyeCorrectionValid
+                    && G->vrStereoParamsValid && StartInstanceLocation == 0) {
+                    const auto *bytes = ViewDynamicShadowRange(sPendingWeaponVB, sPendingWeaponOffset, 64);
+                    if (bytes) {
+                        float instance[16], eyeFromLens[12];
+                        memcpy(instance, bytes, sizeof(instance));
+                        if (ApplyWeaponParamsCPU(instance, sWeaponParams)) {
+                            NativeVisualReplay::MountMultiply(sWeaponFirstEyeCorrection, instance, eyeFromLens);
+                            sScopeMiss = ScopeView::Miss(eyeFromLens, G->vrEyeOffsetView,
+                                VRPose::PrimaryRenderEye(), pipEyepiece->centreX, pipEyepiece->centreY,
+                                pipEyepiece->radius);
+                            sScopeAlignmentFrame = G->frame_no;
+                        }
+                    }
+                }
 				// The viewmodel is several meshes - gun, hands, watch - each
 				// arriving here in turn. Without this, the twin pass below
 				// leaves the constant buffer holding the RIGHT eye's matrices

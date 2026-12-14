@@ -452,7 +452,7 @@ static bool GunCollision(const void* hud,const void** attachment,std::uint32_t e
     excluded[1]=excluded[2]=excluded[3]=0;return true;
 }
 static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,bool releaseBlocked,
-    DupletGraspContact& dupletGrasp,const EquipmentSnapshot& equipment,bool body,bool shoulderContact){
+    DupletGraspContact& dupletGrasp,const EquipmentSnapshot& equipment,bool body,bool shoulderContact,const void* faceDrop){
     if(InterlockedCompareExchange(&bigunActive,0,0))return UpdateBigunInput(grip,trigger,blocked,
         equipment,body,shoulderContact);
     static bool wasActive=false;
@@ -480,7 +480,7 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
     const bool physical=available&&presentationFresh;
     const bool receiverFresh=current.quiet&&shown.receiverValid&&shown.owner==current.owner&&G->frame_no-shown.receiverFrame<=1;
     const float beforeButton=opening;
-    opening=held.openingButton.Update(releaseButton,
+    opening=held.openingButton.Update(ManualReload::ManualButton(releaseButton,faceDrop,current.owner.weapon),
         qualified&&!releaseBlocked&&receiverFresh&&!trigger&&!held.closingFlick.Closing()&&!current.shambler
         &&!state.Held()&&!state.Pending().Valid()&&!held.barrel,
         current.revolver,GetTickCount64(),opening,ManualReloadLoose::OpenAngle(current.revolver),ManualReloadLoose::UsableAngle(current.revolver));
@@ -488,7 +488,7 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
     const bool buttonMoving=held.openingButton.Running()||opening!=beforeButton;
     const bool buttonClosed=buttonMoving&&opening==0&&state.Open()&&state.SetOpen(false);
     const float beforeFlick=opening;float closingAxis[3]={},receiverRight[3]={},upwardPitch[3]={};
-    // A Duplet wrist stroke can begin while the R3 opening curve is running.
+    // A Duplet wrist stroke can begin while the button opening curve is running.
     // Once the stroke qualifies, it takes over at the current barrel angle.
     const bool tracksFlick=!buttonMoving||(!current.revolver&&!held.openingButton.Closing());
     const bool flickAllowed=qualified&&!releaseBlocked&&receiverFresh&&(!trigger||held.closingFlick.Closing())&&!current.shambler
@@ -559,7 +559,7 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
         if(MountInverse(shown.receiver,inverse)){
             MountMultiply(inverse,shown.reference,relative);
             const float scale=ManualReloadHandling::Scale(shown.receiver),units=GetTrackingWorldScale();
-            const float radius=.028f*units/scale;
+            const float radius=ManualReloadHandling::MechanismGrabMetres*units/scale;
             const bool duplet=!current.revolver&&!current.shambler;
             const auto weapon=reinterpret_cast<const void*>(current.owner.weapon);
             const bool sharedGrasp=duplet&&dupletGrasp.weapon==weapon;
@@ -577,8 +577,8 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
             const bool mechanismContact=current.shambler
                 ?mechanism.needed&&ManualReloadShambler::NearPump(relative,pump,radius)
                 :!woodContact
-                    &&(ManualReloadLoose::Near(current.revolver,contact,opening,.028f*contactScale)
-                    ||(InterlockedCompareExchange(&barrelAttachmentMask,0,0)&&NearBarrelAttachment(current,contact,opening,.028f*contactScale)));
+                    &&(ManualReloadLoose::Near(current.revolver,contact,opening,ManualReloadHandling::PartGrabMetres*contactScale)
+                    ||(InterlockedCompareExchange(&barrelAttachmentMask,0,0)&&NearBarrelAttachment(current,contact,opening,ManualReloadHandling::PartGrabMetres*contactScale)));
             bool supply=shoulderContact;
             if(ManualReloadShoulder::UseWaistPouch){
                 const auto* supplyGrip=ManualReloadLoose::Grip(current.revolver,current.shambler,current.bigun);
@@ -743,7 +743,7 @@ bool GetLooseCollisionSkin(const void* hud,float out[27*12],unsigned* count){
             float inverse[12];const auto* root=skin+23*36+12;if(!MountInverse(root,inverse))return false;
             if(count)*count=24;
             for(unsigned bone=0;bone<24;++bone){auto* matrix=out+12*bone;memcpy(matrix,skin+36*bone+12,48);
-                if((bone==0||(bone>=5&&bone<=8)||(bone>=10&&bone<=15))&&!ManualReloadVisual::Zero(matrix)){float moved[12],delta[12];MountMultiply(root,(bone==0||bone>=10)?pump.cylinder:pump.delta[bone-5],moved);MountMultiply(moved,inverse,delta);MountMultiply(delta,matrix,matrix);}}
+                if(ManualReloadShambler::ManualBone(bone)&&!ManualReloadVisual::Zero(matrix)){float moved[12],delta[12];MountMultiply(root,bone==0?pump.cylinder:pump.delta[bone-5],moved);MountMultiply(moved,inverse,delta);MountMultiply(delta,matrix,matrix);}}
             return MountFinite(out,24*12);
         }
         float hinge[12],inverse[12],moved[12],delta[12];

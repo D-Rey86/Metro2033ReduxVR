@@ -133,6 +133,28 @@ static bool NativePrimarySlotsVacant(const WeaponNativeSnapshot& native){
     }
     return true;
 }
+// Exhibition keeps an inventory layer active at the training counter.
+// The player can switch between the loan and the starting revolver there.
+static bool TrainingAllowsHeldModel(const BYTE* base,const BYTE* player,const BYTE* equipment,unsigned slot){
+    if(!base||!player||!equipment||slot<1||slot>3)return false;
+    const auto* record=equipment+0x100+(slot-1)*0x1e0;
+    if(*reinterpret_cast<const WORD*>(record+0x12)!=3||*reinterpret_cast<const WORD*>(equipment+0x6c2)!=3)
+        return false;
+    const auto count=*reinterpret_cast<const volatile WORD*>(player+0x15d2);
+    const auto capacity=*reinterpret_cast<const volatile WORD*>(player+0x15d0);
+    const auto entries=*reinterpret_cast<const BYTE* volatile const*>(player+0x15c8);
+    if(!entries||!count||count>capacity)return false;
+    const auto* entry=entries+(count-1)*24;
+    const auto owner=*reinterpret_cast<const BYTE* volatile const*>(entry);
+    if(!owner||*reinterpret_cast<const BYTE* const*>(owner)!=base+0xb5c020
+        ||*reinterpret_cast<const volatile DWORD*>(entry+8)!=1||owner[0x81]!=1||owner[0x6a]!=1)
+        return false;
+    MemoryBarrier();
+    return *reinterpret_cast<const volatile LONG*>(player+0x15dc)==0
+        &&count==*reinterpret_cast<const volatile WORD*>(player+0x15d2)
+        &&entries==*reinterpret_cast<const BYTE* volatile const*>(player+0x15c8)
+        &&owner==*reinterpret_cast<const BYTE* volatile const*>(entry);
+}
 static BYTE* ReadPrimaryWeapon(const WeaponNativeSnapshot& native,unsigned kind){
     if(!WeaponHolster::PrimaryWeapon(kind))return nullptr;
     __try {
@@ -140,6 +162,31 @@ static BYTE* ReadPrimaryWeapon(const WeaponNativeSnapshot& native,unsigned kind)
         auto* const payload=*reinterpret_cast<BYTE* const*>(static_cast<BYTE*>(native.equipment)+0x38+8*pool);
         return payload&&payload[0xaa]==pool?payload-0x430:nullptr;
     }__except(EXCEPTION_EXECUTE_HANDLER){return nullptr;}
+}
+
+// Keep the exception local to the two training models. Do not relax the
+// shared inventory checks for pickups, scripts or any other restriction layer.
+static bool ExhibitionTrainingPair(const BYTE* base,const BYTE* player,const WeaponNativeSnapshot& native){
+    if(!base||!native.settled||native.quiet)return false;
+    __try {
+        const auto* e=static_cast<const BYTE*>(native.equipment);
+        if(!TrainingAllowsHeldModel(base,player,e,*reinterpret_cast<const WORD*>(e+0x6a0)))return false;
+        const BYTE* loan=ReadPrimaryWeapon(native,1);
+        const BYTE* sidearm=ReadPrimaryWeapon(native,0);
+        return loan&&sidearm&&*reinterpret_cast<const BYTE* const*>(loan)==base+0xa41b90
+            &&*reinterpret_cast<const WORD*>(loan+0x108)==64777&&loan[0xbe0]
+            &&*reinterpret_cast<const BYTE* const*>(sidearm)==base+0xa7a460&&sidearm[0xbe0]
+            &&!*reinterpret_cast<const void* const*>(e+0xb8);
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+static bool ReadHolsterState(void* player,WeaponNativeSnapshot& native){
+    if(!ReadWeaponNative(player,&native))return false;
+    // Only the holster poll and its dispatch see this local permission. Check
+    // again at dispatch so a queued request cannot cross a script transition.
+    if((native.kind<2||(WeaponHolsterSuppressFire()&&WeaponHolster::EmptyPrimary(native.kind,native.state)))
+        &&ExhibitionTrainingPair(sWeaponHolsterNativeBase,static_cast<const BYTE*>(player),native))
+        native.quiet=true;
+    return true;
 }
 
 using NativeAttachmentEnabled=bool (*)(const BYTE*,int);
@@ -410,7 +457,7 @@ static void DispatchWeaponHolsterLocked(){
     if(!request||!sWeaponEquipmentCommit)return;
     if(VRMenu::IsOpen()||IsPauseMenuExpected()||IsNativeMainMenuActive()||IsJournalPresented())return;
     void* player=NULL;WeaponNativeSnapshot native={};
-    if(!ResolveMetroPlayer(&player)||!ReadWeaponNative(player,&native)||!native.quiet
+    if(!ResolveMetroPlayer(&player)||!ReadHolsterState(player,native)||!native.quiet
         ||native.equipment!=InterlockedCompareExchangePointer(&sWeaponHolsterEquipment,NULL,NULL))return;
     const bool owned=WeaponHolsterSuppressFire();
     const unsigned savedKind=(unsigned)InterlockedCompareExchange(&sWeaponHolsterSavedKind,0,0);
@@ -474,7 +521,7 @@ static bool UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked,boo
     EquipmentSnapshot pose={};void* player=NULL;WeaponNativeSnapshot native={};
     const bool context=!VRMenu::GetSettings().gamepadMode&&IsGameplayModeActive()&&!IsNativeMainMenuActive()
         &&!ScriptedHandPerformanceActive()
-        &&ResolveMetroPlayer(&player)&&ReadWeaponNative(player,&native);
+        &&ResolveMetroPlayer(&player)&&ReadHolsterState(player,native);
     if(!context){ResetWeaponHolster();sWeaponShoulderPress.Update(false,true,~0u,0,grip,{},{});
         sWeaponShoulderFeedback.Update(false,0);return false;}
     if(native.equipment!=InterlockedCompareExchangePointer(&sWeaponHolsterEquipment,NULL,NULL)){

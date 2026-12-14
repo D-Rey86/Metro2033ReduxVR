@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "VRMenu.h"
+#include "VRTips.h"
+#include "HeadBob.h"
 #include "VestHaptics.h"
 
 #include <stdio.h>
@@ -22,6 +24,8 @@ namespace {
 	Settings sSettings;
 	bool sInitialized = false;
 	bool sOpen = false;
+    std::atomic<int> sTipsSelection{-1};
+    std::atomic<bool> sTipsRequested{false};
 	std::atomic<bool> sPracticePanelOpen{false};
 	std::atomic<int> sPracticePanelSelection{0};
 	std::atomic<bool> sPracticePanelParts{false};
@@ -46,12 +50,12 @@ namespace {
     SRWLOCK sNativeOptionTextLock=SRWLOCK_INIT;
     std::atomic<bool> sNativeOptionTextDirty{true};
     constexpr int captureRow = 16, smoothTurnRow = 17, stickJumpRow = 18, autoHolsterRow = 19;
-    constexpr int originalLeftHandGunsRow = 20, nativeRowCapacity = originalLeftHandGunsRow + 1;
+    constexpr int originalLeftHandGunsRow = 20, cosmeticGripRow = 21, headBobRow = 22, nativeRowCapacity = headBobRow + 1;
     constexpr int scriptedSceneViewRow = 10;
     constexpr int minSmoothTurnPercent = 10, maxSmoothTurnPercent = 200;
     // Controls IDs 3 and 4 are retired. Keep all other native command IDs stable.
     constexpr int controlOrder[] = {0, smoothTurnRow, 1, 2, stickJumpRow, autoHolsterRow, 5, 6, 7,
-        originalLeftHandGunsRow, 8,
+        originalLeftHandGunsRow, cosmeticGripRow, headBobRow, 8,
         9, 10, 11, 12, 13, 14, 15};
     wchar_t sNativeOptionText[6][nativeRowCapacity][48]{};
     enum class RestartNotice { None, Required, Pending };
@@ -94,6 +98,7 @@ namespace {
 	bool sAppliedSeatedMode = false;
 	bool sAppliedLeftHandedMode = false;
 	bool sAppliedOriginalLeftHandGuns = false;
+	std::atomic<int> sHeadBobPercent{100};
 	std::atomic<bool> sWorldCollisionActive{true};
 	std::atomic<bool> sImmersivePickupsActive{false};
 	std::atomic<PickupMode> sWeaponAmmoMode{PickupMode::Immersive};
@@ -117,13 +122,13 @@ namespace {
 		if (sCurrentTab == 5 && VRPose::PracticeRangeAtBooth())
 			return 8;
 #endif
-		// Picture, Controls, UI, Advanced, Body. Display-only headings and the current
+		// Picture, Controls, UI, Calibration, Body. Display-only headings and the current
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[] = { 10, 13, 8, 16, 9, 3 };
+		static const int rows[] = { 11, 13, 8, 16, 9, 3 };
 #else
-		static const int rows[] = { 10, 13, 8, 16, 6, 3 };
+		static const int rows[] = { 11, 13, 8, 16, 6, 3 };
 #endif
 		return rows[sCurrentTab];
 	}
@@ -178,8 +183,8 @@ namespace {
 			else if (row == 6) s.brightnessCorrection = !s.brightnessCorrection;
 			else if (row == 7) s.expandedVisibility = !s.expandedVisibility;
 			else if (row == 8) s.customAA = VRSceneAA::NextMenuMode(s.customAA, direction > 0);
-			else if (row == scriptedSceneViewRow)
-				s.scriptedSceneView = static_cast<ScriptedSceneView>((int(s.scriptedSceneView) + (direction > 0 ? 1 : 2)) % 3);
+			else if (row == (nativeOptions ? scriptedSceneViewRow : 9))
+				s.scriptedSceneView = NextSceneView(s.scriptedSceneView, confirm || direction >= 0);
 			else ResetCategory(tab);
 			break;
 		case 1:
@@ -213,6 +218,8 @@ namespace {
 			else if (row == stickJumpRow) s.stickJumpCrouch = !s.stickJumpCrouch;
 			else if (row == autoHolsterRow) s.autoHolster = !s.autoHolster;
 			else if (row == originalLeftHandGunsRow) s.originalLeftHandGuns = !s.originalLeftHandGuns;
+			else if (row == cosmeticGripRow) s.cosmeticSupportGrip = !s.cosmeticSupportGrip;
+			else if (row == headBobRow) s.headBobPercent = HeadBob::Next(s.headBobPercent, direction > 0);
 
 			break;
 		case 2:
@@ -336,7 +343,7 @@ namespace {
             break;
 #endif
 		}
-		// Advanced offsets preview live and persist only through their explicit
+		// Calibration offsets preview live and persist only through their explicit
 		// Apply buttons. Other categories retain immediate persistence.
 		if (tab != 3) {
 			Save();
@@ -367,9 +374,11 @@ namespace {
 		s.turning = TurningMode::Smooth;
 		s.snapAngle = 30;
 	s.smoothTurnPercent = 50;
+	s.headBobPercent = 100;
 		s.stickJumpCrouch = false;
 		s.autoHolster = false;
 		s.originalLeftHandGuns = false;
+		s.cosmeticSupportGrip = false;
 		s.equipmentTurnDegrees = 55.f;
 #if defined(METRO_IK_ARMS)
         s.ikArms = true;
@@ -445,6 +454,7 @@ void Save()
 {
 	sNativeOptionTextDirty.store(true, std::memory_order_release);
 	if (!sInitialized) return;
+	sHeadBobPercent.store(sSettings.headBobPercent, std::memory_order_relaxed);
 	sWorldCollisionActive.store(sSettings.worldCollision, std::memory_order_relaxed);
 	sImmersivePickupsActive.store(sSettings.immersivePickups, std::memory_order_relaxed);
 	sWeaponAmmoMode.store(sSettings.weaponAmmoMode, std::memory_order_relaxed);
@@ -482,6 +492,8 @@ void Save()
 	fprintf(f, "reflex_brightness=%d\n", s.reflexBrightness);
 	fprintf(f, "per_gun_sight_zero=%d\n", s.perGunSightZero ? 1 : 0);
 	fprintf(f, "original_left_hand_guns=%d\n", s.originalLeftHandGuns ? 1 : 0);
+	fprintf(f, "head_bob_percent=%d\n", s.headBobPercent);
+	fprintf(f, "cosmetic_support_grip=%d\n", s.cosmeticSupportGrip ? 1 : 0);
 	fprintf(f, "reticle_style=%d\n", static_cast<int>(s.reticleStyle));
 	fprintf(f, "custom_aa=%d\n", static_cast<int>(s.customAA));
 	fprintf(f, "scripted_scene_view=%d\n", static_cast<int>(s.scriptedSceneView));
@@ -587,8 +599,7 @@ void Initialize()
 		sSettings.customAA = VRSceneAA::MenuMode(VRSceneAA::FromValue(customAA));
 		int scriptedSceneView = 0;
 		ReadInt(f, "scripted_scene_view", &scriptedSceneView);
-		if (scriptedSceneView >= 0 && scriptedSceneView <= int(ScriptedSceneView::Screen))
-			sSettings.scriptedSceneView = static_cast<ScriptedSceneView>(scriptedSceneView);
+		sSettings.scriptedSceneView = SavedSceneView(scriptedSceneView);
 		ReadFloat(f, "brightness", &sSettings.brightness);
 		ReadBool(f, "brightness_correction", &sSettings.brightnessCorrection);
 		ReadBool(f, "expanded_visibility", &sSettings.expandedVisibility);
@@ -620,6 +631,8 @@ void Initialize()
 		ReadBool(f, "stick_jump_crouch", &sSettings.stickJumpCrouch);
 		ReadBool(f, "auto_holster", &sSettings.autoHolster);
 		ReadBool(f, "original_left_hand_guns", &sSettings.originalLeftHandGuns);
+		ReadInt(f, "head_bob_percent", &sSettings.headBobPercent);
+		ReadBool(f, "cosmetic_support_grip", &sSettings.cosmeticSupportGrip);
 		ReadFloat(f, "equipment_turn_degrees", &sSettings.equipmentTurnDegrees);
 		ReadBool(f, "ik_arms", &sSettings.ikArms);
 		ReadBool(f, "show_grab_areas", &sSettings.showGrabAreas);
@@ -661,6 +674,7 @@ void Initialize()
 	sSettings.gamepadMode = sSettings.gamepadModeNextLaunch;
 	sSettings.resolutionScale = max(0.5f, min(2.0f, sSettings.resolutionScale));
 	sSettings.resolutionPreset = max(0, min(4, sSettings.resolutionPreset));
+	sSettings.headBobPercent = HeadBob::Validated(sSettings.headBobPercent);
 	sSettings.smoothTurnPercent = max(minSmoothTurnPercent, min(maxSmoothTurnPercent, sSettings.smoothTurnPercent));
 	sSettings.equipmentTurnDegrees = std::isfinite(sSettings.equipmentTurnDegrees)
 		? max(25.f, min(80.f, sSettings.equipmentTurnDegrees)) : 55.f;
@@ -672,6 +686,7 @@ void Initialize()
 	sAppliedSeatedMode = sSettings.seatedMode;
 	sAppliedLeftHandedMode = sSettings.leftHandedMode;
 	sAppliedOriginalLeftHandGuns = sSettings.originalLeftHandGuns;
+	sHeadBobPercent.store(sSettings.headBobPercent, std::memory_order_relaxed);
 	sWorldCollisionActive.store(sSettings.worldCollision, std::memory_order_relaxed);
 	sImmersivePickupsActive.store(sSettings.immersivePickups, std::memory_order_relaxed);
 	sWeaponAmmoMode.store(sSettings.weaponAmmoMode, std::memory_order_relaxed);
@@ -703,6 +718,7 @@ bool OriginalLeftHandGunsActive() { return LeftHandedActive() && sAppliedOrigina
 bool SeatedModeChangePending() { return GetSettings().seatedMode != SeatedModeActive(); }
 bool GamepadModeChangePending() { return GetSettings().gamepadModeNextLaunch != sSettings.gamepadMode; }
 int TabCount() { return GetSettings().gamepadMode ? 3 : kTabCount; }
+int HeadBobPercent() { return sHeadBobPercent.load(std::memory_order_relaxed); }
 bool WorldCollisionActive() { Initialize(); return sWorldCollisionActive.load(std::memory_order_relaxed); }
 bool ImmersivePickupsActive() { Initialize(); return sImmersivePickupsActive.load(std::memory_order_relaxed); }
 Settings &MutableSettings() { Initialize(); return sSettings; }
@@ -941,6 +957,8 @@ static void ResetCategory(int tab)
 		sSettings.stickJumpCrouch = defaults.stickJumpCrouch;
 		sSettings.autoHolster = defaults.autoHolster;
 		sSettings.originalLeftHandGuns = defaults.originalLeftHandGuns;
+		sSettings.cosmeticSupportGrip = defaults.cosmeticSupportGrip;
+		sSettings.headBobPercent = defaults.headBobPercent;
 		break;
 	case 2:
 		sSettings.reticleEnabled = defaults.reticleEnabled;
@@ -1097,8 +1115,9 @@ bool CalibrationTransitionActive() {
     return sCalibration.load(std::memory_order_acquire)!=Calibration::None&&!CalibrationPreviewReady();
 }
 unsigned CalibrationPreviewRevision() { return sCalibrationRevision.load(std::memory_order_acquire); }
+int TipsSelection() { return sTipsSelection.load(std::memory_order_relaxed); }
 bool IsOpen() {
-    return sOpen||PracticePanelOpen()||sCalibration.load(std::memory_order_acquire)!=Calibration::None;
+    return sOpen||TipsSelection()>=0||PracticePanelOpen()||sCalibration.load(std::memory_order_acquire)!=Calibration::None;
 }
 void OpenPracticePanel() {
     if (IsOpen() || !VRPose::PracticeRangeAtBooth()) return;
@@ -1131,6 +1150,8 @@ PracticePanelCell PracticePanelEntry(int cell) {
 
 bool OwnsConfirm() { return sConfirmOwned.load(std::memory_order_relaxed); }
 void SetOpen(bool open) {
+    sTipsRequested.store(false,std::memory_order_relaxed);
+    sTipsSelection.store(-1,std::memory_order_relaxed);
     sOpen = open;
     if (!open) {
         sOpenedFromOptions = false;
@@ -1148,7 +1169,8 @@ static constexpr const char* kNativeTitles[6][nativeRowCapacity] = {
     {"TURNING", "SNAP ANGLE", "SWAP STICKS", "", "", "SEATED MODE",
      "WORLD COLLISION", "LEFT DOMINANT", "IMMERSIVE PICKUPS", "DROPPED WEAPON AMMO", "WORLD ITEMS",
      "BHAPTICS VEST", "VEST STRENGTH", "RESTORE CONTROL DEFAULTS", "GAMEPAD MODE", "RECENTER", "CAPTURE NOW",
-     "SMOOTH TURN SENSITIVITY", "JUMP / CROUCH", "AUTO HOLSTER", "ORIGINAL LEFT-HAND GUN MODELS"},
+     "SMOOTH TURN SENSITIVITY", "JUMP / CROUCH", "AUTO HOLSTER", "ORIGINAL LEFT-HAND GUN MODELS",
+     "COSMETIC TWO-HAND GRIP", "HEAD BOB"},
     {"RETICLE", "RETICLE YAW", "RETICLE PITCH", "RETICLE SIZE", "AMMO COUNTER", "RETICLE STYLE", "REFLEX BRIGHTNESS",
      "RESTORE UI DEFAULTS", "PREVIEW UI IN GAME"},
     {"WEAPON POSITION X", "WEAPON POSITION Y", "WEAPON POSITION Z", "WEAPON PITCH", "WEAPON YAW", "WEAPON ROLL",
@@ -1160,7 +1182,7 @@ static constexpr const char* kNativeTitles[6][nativeRowCapacity] = {
     {"MANUAL RELOAD", "RELOAD HELP", "RESTORE RELOAD DEFAULTS", "RANGE WEAPON", "RANGE ATTACHMENT", "REFILL RESERVE",
      "EMPTY WEAPON", "FIRING RANGE"}
 };
-static constexpr int kNativeOptionCounts[] = {10 + ScriptedSceneComfortEnabled, nativeRowCapacity, 9, 18, 10, 8};
+static constexpr int kNativeOptionCounts[] = {11, nativeRowCapacity, 9, 18, 10, 8};
 static std::atomic<int> sNativeScrollStart[ARRAYSIZE(kNativeOptionCounts)]{};
 
 static int NativeOptionCount(int tab) {
@@ -1179,7 +1201,7 @@ static int NativeOptionCount(int tab) {
 }
 
 static int NativeOptionRowAt(int tab,int index) {
-    if (ScriptedSceneComfortEnabled && tab == 0 && index >= 9)
+    if (tab == 0 && index >= 9)
         return index == 9 ? scriptedSceneViewRow : 9;
     if (tab == 1) {
         if (!VRPose::IsNativeMainMenuActive() && VRDiagnostics::CaptureAvailable()) {
@@ -1264,9 +1286,9 @@ static bool ParseNativeOptionLabel(const char *label,int &tab,int &row) {
 bool AdjustNativeOption(const char *label,int direction) {
     int tab=0,row=0;
     if (!ParseNativeOptionLabel(label,tab,row)) return false;
-    constexpr unsigned pictureRows = 0x1ff | (ScriptedSceneComfortEnabled ? 1u << scriptedSceneViewRow : 0u);
+    constexpr unsigned pictureRows = 0x1ff | (1u << scriptedSceneViewRow);
     constexpr unsigned adjustable[]={pictureRows,0x5fe7 | (1u << smoothTurnRow) | (1u << stickJumpRow)
-        | (1u << autoHolsterRow) | (1u << originalLeftHandGunsRow),0x27f,0x1fbf,0xf0,0x1b};
+        | (1u << autoHolsterRow) | (1u << originalLeftHandGunsRow) | (1u << cosmeticGripRow) | (1u << headBobRow),0x27f,0x1fbf,0xf0,0x1b};
     if (!(adjustable[tab]&(1u<<row))) return false;
     Initialize();
     Adjust(tab,row,direction,false,true);
@@ -1300,6 +1322,10 @@ bool CalibrationBackInput(bool& down) {
 }
 
 bool ActivateNativeOption(const char *command) {
+    if (command && !strcmp(command,"metro_vr_tips")) {
+        sTipsRequested.store(true,std::memory_order_release);
+        return true;
+    }
     int tab=0, row=0;
     constexpr char prefix[]="metro_vr_";
     constexpr char scroll[]="metro_vrs_";
@@ -1314,6 +1340,12 @@ bool ActivateNativeOption(const char *command) {
     } else if (strncmp(command,prefix,sizeof(prefix)-1) ||
         !ParseDirectOption(command+sizeof(prefix)-1,tab,row)) return false;
     Initialize();
+    // The title book has a direct action. The pause book uses scrolling
+    // rows and keeps the original booth exit in Adjust.
+    if (tab==5 && row==7 && !VRPose::PracticeRangeAtBooth()) {
+        if (!strcmp(command,"metro_vr_507")) VRPose::RequestPracticeRestart();
+        return true;
+    }
     if (tab==1&&row==captureRow) {
         VRDiagnostics::RequestCapture();
         return true;
@@ -1357,10 +1389,8 @@ static void RefreshNativeOptionText() {
     toggle(0,6,s.brightnessCorrection);
     toggle(0,7,s.expandedVisibility);
     restart(0,7,ExpandedVisibilityChangePending());
-    if (ScriptedSceneComfortEnabled) {
-        constexpr const wchar_t* scriptedSceneViews[] = {L"CURRENT", L"HEAD LOOK", L"2D SCREEN"};
-        label(0,scriptedSceneViewRow,scriptedSceneViews[int(s.scriptedSceneView)]);
-    }
+    label(0,scriptedSceneViewRow,s.scriptedSceneView == ScriptedSceneView::FollowCam ? L"FOLLOW CAM" :
+        s.scriptedSceneView == ScriptedSceneView::FreeLook ? L"FREE LOOK" : L"ORIGINAL");
     switch (s.customAA) {
         case VRSceneAA::Mode::FXAAQuality: label(0,8,L"FXAA QUALITY"); break;
         case VRSceneAA::Mode::Temporal: label(0,8,L"TEMPORAL AA"); break;
@@ -1386,6 +1416,9 @@ static void RefreshNativeOptionText() {
         : s.swapAnalogSticks ? L"LEFT STICK UP / DOWN" : L"RIGHT STICK UP / DOWN");
     toggle(1,autoHolsterRow,s.autoHolster);
     toggle(1,originalLeftHandGunsRow,s.originalLeftHandGuns);
+    toggle(1,cosmeticGripRow,s.cosmeticSupportGrip);
+    if (s.headBobPercent) format(1,headBobRow,L"%d%%",s.headBobPercent);
+    else label(1,headBobRow,L"OFF");
     restart(1,originalLeftHandGunsRow,s.originalLeftHandGuns!=sAppliedOriginalLeftHandGuns);
     toggle(2,0,s.reticleEnabled);
     format(2,1,L"%.2f DEG",s.hudPosition[0]);
@@ -1434,6 +1467,10 @@ bool CopyNativeOptionValue(const char *label,char (&value)[64],const char **rest
     if (restartNotice) *restartNotice=nullptr;
     int tab=0,row=0;
     if (!ParseNativeOptionLabel(label,tab,row)) return false;
+    if (tab==5 && row==7 && !VRPose::PracticeRangeAtBooth()) {
+        strcpy_s(value,VRPose::PracticeRestartLabel());
+        return true;
+    }
     if (tab==1&&row==captureRow) {
         strcpy_s(value,VRDiagnostics::CaptureStatus());
         return true;
@@ -1705,7 +1742,7 @@ static bool UpdateCalibrationPreview(float leftY,float rightX,bool confirm,bool 
 }
 
 void EnableNativeOptionsEntry() { sNativeOptionsAvailable = true; }
-bool OpenedFromNativeOptions() { return sOpenedFromOptions.load(std::memory_order_relaxed); }
+bool OpenedFromNativeOptions() { return TipsSelection()>=0 || sOpenedFromOptions.load(std::memory_order_relaxed); }
 bool OwnsNativeOptionsCancel() { return sNativeOptionsCancelOwned.load(std::memory_order_relaxed); }
 int CurrentTab() { return sCurrentTab; }
 int SelectedRow() { return sSelectedRow; }
@@ -1724,6 +1761,35 @@ void UpdateNavigation(float leftX, float leftY, float rightX,
     }
     SaveSettledFits();
     SyncGameGamma();
+    // Consume once on the input thread. Keep the native category highlighted
+    // underneath. No selection here runs Adjust(), writes settings or sets
+    // a seen-tutorial bit. Require the entry stick to return to centre.
+    static ULONGLONG repeatAt=0;
+    if (sTipsRequested.load(std::memory_order_relaxed) && sTipsRequested.exchange(false,std::memory_order_acquire) && !IsOpen()) {
+        repeatAt=0;
+        sTipsSelection.store(0,std::memory_order_relaxed);
+        sLeftYLatched=fabsf(leftY)>=.55f;
+        sCancelLatched=cancel;
+        sConfirmOwned.store(confirm,std::memory_order_relaxed);
+        return;
+    }
+    const int tip=TipsSelection();
+    if (tip>=0) {
+        if (confirm) sConfirmOwned.store(true,std::memory_order_relaxed);
+        if ((cancel&&!sCancelLatched) || (!VRPose::IsNativeMainMenuActive()&&!VRPose::IsPauseMenuActive())) {
+            sCancelLatched=cancel;
+            sNativeOptionsCancelOwned.store(cancel,std::memory_order_relaxed);
+            sTipsSelection.store(-1,std::memory_order_relaxed);
+        } else if (fabsf(leftY)<.40f) {
+            sLeftYLatched=false;
+            repeatAt=0;
+        } else if (fabsf(leftY)>=.55f && (!sLeftYLatched || (repeatAt && GetTickCount64()>=repeatAt))) {
+            repeatAt=GetTickCount64()+(sLeftYLatched?180:510);
+            sLeftYLatched=true;
+            sTipsSelection.store((tip+VRTips::Count+(leftY>0?-1:1))%VRTips::Count,std::memory_order_relaxed);
+        }
+        return;
+    }
     if(UpdateCalibrationPreview(leftY,rightX,confirm,cancel))return;
     if(cancel&&!sCancelLatched&&VRPose::IsEquipmentCalibrationActive()&&!VRPose::IsPauseMenuActive()){
         sCancelLatched=true;

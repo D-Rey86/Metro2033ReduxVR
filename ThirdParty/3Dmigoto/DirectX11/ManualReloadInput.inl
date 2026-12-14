@@ -18,7 +18,7 @@ static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bo
         &&!WeaponSupportGripHeld()&&ManualReloadShoulder::Contains(equipment.body,
             {equipment.left[3],equipment.left[7],equipment.left[11]},VRMenu::LeftHandedActive());
     if(ManualReloadLooseRuntime::UpdateInput(grip,trigger,blocked,releaseButton,releaseBlocked,
-        dupletGrasp,equipment,body,shoulderContact))return true;
+        dupletGrasp,equipment,body,shoulderContact,faceDrop))return true;
     using namespace ManualReloadRuntime;
     static bool wasActive=false;
     if(!installed||!VRMenu::ManualReloadActive()){
@@ -38,10 +38,8 @@ static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bo
     sampleOwner=ManualReloadRenderRuntime::handlingSampleOwner;
     visualOwner=ManualReloadRenderRuntime::profile.owner;
     ReleaseSRWLockShared(&ManualReloadRenderRuntime::lock);
-    // The face tap only ejects detachable magazines. Keep the thumbstick
-    // click for the cylinder and breech operations handled above.
     ManualReloadHandling::Context context;context.owner=native.owner;context.now=GetTickCount64();context.grip=grip;context.trigger=trigger;context.sample=sample;
-    context.releaseButton=releaseButton||(faceDrop&&reinterpret_cast<std::uintptr_t>(faceDrop)==native.owner.weapon);
+    context.releaseButton=ManualReload::ManualButton(releaseButton,faceDrop,native.owner.weapon);
     AcquireSRWLockShared(&lock);if(shared.carriedOwner==handler.Identity())context.retainedUnit=shared.carriedUnit;ReleaseSRWLockShared(&lock);
     context.carryEnabled=handler.Identity().lifetime==CurrentManualReloadEngineLifetime()&&!IsNativeMainMenuCached();
     context.carrySuspended=(!liveHeldPose&&G->frame_no-sampled>1)||!body||!equipment.leftValid||VRMenu::IsOpen()||IsPauseMenuExpected()||IsInventoryMenuHeld()||IsJournalPresented();
@@ -59,6 +57,12 @@ static bool UpdateManualReloadInteraction(bool grip,bool trigger,bool blocked,bo
     const bool qualified=available&&sample.valid&&visualOwner==native.owner
         &&ManualReloadRenderRuntime::ContentsReady(native.owner)&&(native.quiet||chamberShot);
     context.enabled=qualified&&!blocked;
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+    if(context.enabled&&context.presentationReady&&sample.strip&&phase==ManualReload::Phase::Ready
+        &&handler.Pressed(grip)&&!trigger)
+        context.palmOnSupport=NativeSupportGripRuntime::PalmOnSupport(equipment,
+            reinterpret_cast<const void*>(native.owner.weapon));
+#endif
     context.releaseEnabled=qualified&&!releaseBlocked;
     const float scale=ManualReloadHandling::Scale(sample.seat);
     context.unitsPerMetre=GetTrackingWorldScale();

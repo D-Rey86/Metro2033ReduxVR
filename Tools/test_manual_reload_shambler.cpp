@@ -32,9 +32,21 @@ int main(){
     for(unsigned indices:{10875u,5292u,4176u,48u}){
         assert(ManualReloadLoose::ShamblerPart(indices));const unsigned bones=Bones(indices);
         float palette[256]={},original[256]={};for(unsigned i=0;i<bones;++i)std::memcpy(palette+4+i*12,identity,48);
-        std::memcpy(original,palette,sizeof(palette));assert(Patch(indices,palette,256,identity,pose)==(indices!=5292));
-        for(unsigned i=0;i<bones;++i){const auto global=Global(indices,i);assert(bool(std::memcmp(original+4+i*12,palette+4+i*12,48))==(global==0||(global>=5&&global<=8)||(global>=10&&global<=15)));}
+        std::memcpy(original,palette,sizeof(palette));assert(Patch(indices,palette,256,identity,pose)==(indices==10875));
+        for(unsigned i=0;i<bones;++i){const auto global=Global(indices,i);assert(bool(std::memcmp(original+4+i*12,palette+4+i*12,48))==(global==0||(global>=5&&global<=8)));}
     }
+    // Every native slot can be the advanced one, depending on shot history.
+    // Preserve it, hidden slots and both helper rows through all six turns.
+    for(unsigned cycle=0;cycle<6;++cycle) for(unsigned slot=0;slot<6;++slot)
+        for(unsigned indices:{4176u,48u}){
+            float rows[100]={}, saved[100]={};
+            auto* advanced=rows+4+slot*12;
+            std::memcpy(advanced,identity,48);advanced[11]=.0756f;
+            std::memcpy(saved,rows,sizeof(rows));
+            Pose held;assert(PumpPose(0,false,held,cycle));
+            assert(!Patch(indices,rows,100,identity,held));
+            assert(!std::memcmp(rows,saved,sizeof(rows))&&!ManualBone(slot+10));
+        }
     assert(!PumpPose(-.01f,false,pose)&&!PumpPose(NAN,false,pose));
     Pose complete,next;assert(PumpPose(0,true,complete)&&PumpPose(0,false,next,1));
     for(unsigned i=0;i<12;++i)assert(std::abs(complete.cylinder[i]-next.cylinder[i])<.000001f);
@@ -44,6 +56,12 @@ int main(){
     const auto* p=PumpBounds();const float centre[]={(p[0]+p[3])*.5f,(p[1]+p[4])*.5f,(p[2]+p[5])*.5f};
     for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)hand[r*4+3]+=hand[r*4+c]*centre[c];
     assert(NearPump(hand,pose,.028f));hand[3]+=1;assert(!NearPump(hand,pose,.028f));
+    for(float z:{p[2],centre[2],p[5]}) for(float x:{p[0]-.05f,p[3]+.05f}){
+        const float local[]={x,centre[1],z};
+        std::memcpy(hand,pose.delta[0],48);
+        for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)hand[r*4+3]+=hand[r*4+c]*local[c];
+        assert(!NearPump(hand,pose,.028f)&&NearPump(hand,pose,.06f));
+    }
     for(float scale:{.5f,1.f,1.5f}){
         float receiver[12],shell[12];std::memcpy(receiver,identity,48);for(unsigned r=0;r<3;++r)receiver[r*4+r]*=scale;
         NativeVisualReplay::MountMultiply(receiver,Port(),shell);assert(SeatNear(receiver,shell));

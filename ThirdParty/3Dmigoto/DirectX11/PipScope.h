@@ -18,7 +18,7 @@
 //
 // Rows while active (zero otherwise):
 //   row 13: x = 1 enable, y = magnification, z = 1 if slice 1 holds the
-//           other eye (True Stereo), w = vignette strength
+//           other eye (True Stereo), w = sharp view blend
 //   row 14: x, y = eyepiece centre (mesh-local XY), z = eyepiece radius (m)
 //   row 15: x, y = 1 / target width, height; z, w = width, height
 
@@ -40,7 +40,6 @@ namespace PipScope {
 	static const int kSharpRow = 16;
 	static const UINT kSlot = 118;      // PS resource slot of the eye copy
 	static const UINT kSamplerSlot = 15;
-	static const float kVignette = 0.55f;
 
 	static const UINT64 kGlassVS = 0x61DA6143D63DCAD3ull;
 	static const UINT64 kEyepiecePS = 0xA30B9A0F0AB34132ull;
@@ -170,12 +169,12 @@ float4 main(float4 pos : SV_Position, float4 uv : TEXCOORD0, float4 view : TEXCO
 		// Beyond the clear aperture the glass shows what it always did (the
 		// enlarged eye image of the scope's own ring), not the scope camera.
 		float rhoS = length(local.xy - lens.xy) / max(lens.z, 1e-5);
-		colour = lerp(colour, after, smoothstep(0.93, 1.0, rhoS));
+		colour = lerp(after, colour, pip.w * (1 - smoothstep(0.93, 1.0, rhoS)));
 	} else {
 		colour = CatmullRom(sampleUV, slice, target.zw, target.xy);
 	}
 	float rho = length(local.xy - lens.xy) / max(lens.z, 1e-5);
-	colour *= 1 - pip.w * smoothstep(0.7, 1.0, rho);
+	colour *= 1 - 0.55 * smoothstep(0.7, 1.0, rho);
 	return float4(colour, 1);
 }
 )";
@@ -391,7 +390,7 @@ float4 main(float4 pos : SV_Position, float4 uv : TEXCOORD0, float4 view : TEXCO
 		// target of the bound colour target) and its axis in each eye's UV;
 		// null to show the enlarged eye image.
 		Guard(ID3D11DeviceContext1 *context, ID3D11Resource *iniTexture, const Eyepiece *eyepiece,
-			float magnification, ID3D11Resource *sharpSource = nullptr, const float *sharpAxis = nullptr)
+			float magnification, ID3D11Resource *sharpSource = nullptr, const float *sharpAxis = nullptr, float sharpWeight = 1.0f)
 		{
 			if (!eyepiece || !context || !iniTexture || magnification <= 1.01f
 				|| G->iniParams.size() <= (size_t)kSharpRow)
@@ -471,7 +470,7 @@ float4 main(float4 pos : SV_Position, float4 uv : TEXCOORD0, float4 view : TEXCO
 				else
 					sourceMode = r.beforeFrame == G->frame_no ? 2.0f : 1.0f;
 			}
-			G->iniParams[kEnableRow] = DirectX::XMFLOAT4(1.0f, magnification, twin ? 1.0f : 0.0f, kVignette);
+			G->iniParams[kEnableRow] = DirectX::XMFLOAT4(1.0f, magnification, twin ? 1.0f : 0.0f, sharpWeight);
 			G->iniParams[kLensRow] = DirectX::XMFLOAT4(eyepiece->centreX, eyepiece->centreY, eyepiece->radius, sourceMode);
 			G->iniParams[kSharpRow] = sharp
 				? DirectX::XMFLOAT4(sharpAxis[0], sharpAxis[1], sharpAxis[2], sharpAxis[3])

@@ -18,9 +18,12 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_head_bob.cpp'; Extra = @() },
+    @{ Source = 'test_scope_view.cpp'; Extra = @() },
     @{ Source = 'test_legacy_launch.cpp'; Extra = @() },
     @{ Source = 'test_legacy_graphics_compatibility.cpp'; Extra = @() },
     @{ Source = 'test_native_movement_axes.cpp'; Extra = @() },
+    @{ Source = 'test_vr_tips.cpp'; Extra = @() },
     @{ Source = 'test_gamepad_vr_input.cpp'; Extra = @() },
     @{ Source = 'test_vr_gameplay_prompt.cpp'; Extra = @() },
     @{ Source = 'test_gameplay_haptics.cpp'; Extra = @() },

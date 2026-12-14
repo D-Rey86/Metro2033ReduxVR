@@ -70,7 +70,7 @@ release 34 and preserves the 16-bit eye output at higher render scales.
 
 ## Manual installation
 
-1. Download this beta ZIP and prepare Steam or GOG **Legacy 1.0.0.3** and
+1. Download the Metro2033ReduxVR-v0.1.0-beta.6.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
    your headset runtime as described above. Close Metro and remove any
    previous mod installation. For a fresh game installation, run Legacy once
    to create its profile and close it again.
@@ -85,8 +85,7 @@ release 34 and preserves the 16-bit eye output at higher render scales.
    keeping every included subfolder and its files together. Open
    **Metro 2033 Redux VR.exe** there and click **Play** for the first launch.
    The launcher prepares the VR Menu and Firing Range for your copy of Legacy.
-   In Metro's
-   video options, use **Medium** quality, **Very High** tessellation,
+   In Metro's video options, use **Medium** quality, **Very High** tessellation,
    and **VSync Off**. SSAA and texture filtering are up to you; higher SSAA
    costs more GPU time.
 5. To undo a manual install, close Metro. Use the extracted `Payload` as
@@ -115,6 +114,20 @@ or change **Controls → Left Dominant** and restart. By default, the left stick
 moves and the right stick turns. **Swap Sticks** exchanges those roles and their
 clicks. Click the movement stick to sprint. Use **Seated Mode** for a seated setup.
 
+Enable **Controls → Cosmetic Two-Hand Grip** to keep the support hand visible
+while the dominant controller alone sets the direction. The option is off by
+default. The Revolver always uses the cosmetic grip. You can bring your hands
+side by side to engage it.
+
+Choose **Picture → Scripted Scene View** for story sequences.
+
+- **Original** keeps the previous scripted camera behavior.
+- **Free Look** keeps the horizon level when you face forward. Turn your
+  head to follow the action. Some scenes set your forward direction once
+  as they start or cut to another shot.
+- **Follow Cam** follows Metro’s scripted turns and tilts. You can still
+  look around. Choose Free Look if automatic camera motion feels uncomfortable.
+
 **Picture → Brightness** and Metro’s Gamma slider adjust the same setting.
 Use **UI → Reflex Brightness** to adjust the red marker. The marker can
 disappear when it moves outside the visible glass.
@@ -123,13 +136,18 @@ Set **Smooth Turn Sensitivity** under **Controls**. It ranges from 10% to
 200% and defaults to 50%.
 **Snap Angle** sets the size of each snap turn.
 
+**Controls → Head Bob** adjusts the movement Metro adds to each footstep.
+Choose Off, 25%, 50%, 75% or 100% (default). Try 50% for gentler movement.
+Your own head movements still track at full scale.
+
 Enable **Auto Holster** under **Controls** to stow a gun when you release the
 weapon hand's Grip. Hold Grip when drawing from the shoulder or hip and
 release it to stow. Releasing the support hand ends bracing. Auto Holster is
 off by default.
 
 In left-dominant mode, **Controls → Original Left-Hand Gun Models** keeps
-the Kalash, Kalash 2012, and Revolver in their original model orientation.
+the Kalash, Kalash 2012, AKSU and VSV in their original model orientation.
+The Revolver stays mirrored with either setting.
 The left controller still aims and fires. The option is off by default and
 takes effect after restarting Metro.
 
@@ -139,20 +157,36 @@ right stick to turn, and use Metro's gamepad controls for movement, aiming down
 sights, reloads, and interactions. Use **Controls → Recenter** to set a new
 headset reference.
 
+### Welcome screen
+
+Press **A** on the right controller to continue to the intro. Gamepad **A**
+and **Enter** in the game window also work. The automatic Firing Range
+restarts skip this screen.
+
+### In-game tips
+
+Open **Options → VR Menu → Tips** at the main menu or while paused.
+Move the left stick up or down to browse. The page on the right changes
+as you move. Press **B** to return. The first two pages show motion controller
+bindings for right-hand and left-hand play. Reading them never changes your
+settings. The other pages cover gestures, equipment, movement and setup.
+
 ### Motion controllers
 
 - Tap **Grip** with an empty hand to use an interaction prompt. Physical
   grabs and equipment gestures get first use of the input.
+- At a vendor, select an item and press **X** on the left controller to sell
+  or **A** on the right controller to buy. Both layouts use the same buttons.
 - To pause, hold the support-hand **Trigger** and click the turning stick.
   In left-dominant mode, hold the right **Trigger** and click the left
   stick instead. Use the weapon hand's secondary face button to go back in
   menus. On OpenXR, the physical left **Menu** button also toggles pause
   when the runtime passes it through. Use the trigger and stick shortcut
   if SteamVR reserves that button.
-- With Touch controllers, use the physical right **A** to jump and **B** to
+- With A/B face buttons, use the physical right **A** to jump and **B** to
   toggle crouch with either dominant hand. In left-dominant gameplay with
-  **Manual Reload** on, tap **X** to drop a detachable magazine or hold it
-  to reload. **Y** cycles weapons. You can also crouch physically.
+  **Manual Reload** on, tap **X** to drop a detachable magazine or toggle the
+  Revolver or Duplet open or closed. Hold **X** to reload. **Y** cycles weapons. You can also crouch physically.
 - Under **Controls → Jump / Crouch**, select **Right Stick Up / Down** to
   use up to jump and down to toggle crouch with the standard stick layout.
   With **Swap Sticks** enabled, jump and crouch follow the turning stick to
@@ -221,14 +255,14 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
   enable **Move Body Items**. Return to gameplay, grip the item with either
   hand, move or rotate it into place, then click the same grip again to save.
   Arm mounts use **IK Arms**, enabled by default. Use **Resize Body Grab
-  Areas** to adjust reach and **Advanced** to preview and adjust weapon or
+  Areas** to adjust reach and **Calibration** to preview and adjust weapon or
   support-hand fit.
 - **Body → Show Grab Areas** (off by default, saved, no restart) outlines in
   play the exact areas the game tests for each worn item, including the gas
   mask, filter, grenades and journal on a held backpack, plus white boxes for
   your hands. An item is grabbed where your hand's box overlaps its outline.
 - Weapon and support-hand fit changes save automatically about a second after
-  you make them, from **Advanced** or the pause-menu fit rows, and are kept
+  you make them, from **Calibration** or the pause-menu fit rows, and are kept
   after restart. **Save Weapon Fit** still saves at once and reports whether
   the save succeeded. **Reset Weapon and Hand Fit** returns to the defaults. For a
   pose-based adjustment, choose **Align Gun to Controller** with a gun drawn.
@@ -251,18 +285,19 @@ The vest is off by default.
 **Manual Reload** is on by default. Enable **Reload Help** under **Reload** to
 see the next physical step when a reload action is available. Press **X** for
 a button reload in right-dominant gameplay. In left-dominant gameplay on
-Touch controllers, tap the left **X** and release it to drop a detachable
-magazine, or hold **X** for about 0.4 seconds to reload. For automatic reload
-on empty, switch off **Manual Reload** and restart Metro.
+controllers with X/Y buttons, tap the left **X** and release it to drop a detachable
+magazine or toggle the Revolver or Duplet open or closed. Hold **X** for
+about 0.4 seconds to reload. For automatic reload on empty, switch off
+**Manual Reload** and restart Metro.
 
-- Pull the magazine free or click the turning stick where the gun
-  supports it. For a fresh magazine or round, hold **Grip** over your free
-  hand's shoulder.
+- Pull the magazine free or click the turning stick. The stick click works
+  in both layouts. On left-dominant layouts with X/Y you can also tap **X**.
+  For a fresh magazine or round, hold **Grip** at the ammo pouch.
 - On the Bastard, Kalash, Kalash 2012, and VSV, hold the free hand's **Trigger**
-  as you grip over that shoulder to select military-grade ammo.
-- Click the turning stick to open or close the Revolver cylinder or
-  Duplet barrels. The Revolver and Duplet also support flick closing. Insert
-  each shell separately in the quad-barrel Duplet.
+  as you grip at the pouch to select military-grade ammo.
+- Use the turning stick click or the same left-dominant **X** tap to open
+  or close the Revolver cylinder or Duplet barrels. Both also support flick
+  closing. Insert each shell separately in the quad-barrel Duplet.
 - On the Tikhar, Helsing, or Flamethrower, hold the support-hand **Trigger**
   at the pump handle and move it through a stroke. On the Hellbreath, hold
   the support-hand **Trigger** at the charging bars and press and release that
@@ -271,7 +306,12 @@ on empty, switch off **Manual Reload** and restart Metro.
 ## Firing Range
 
 With motion controllers active, choose **Chapters → Firing Range** from the
-title screen. Tap **Grip** with an empty hand at **Loadout** on the bench.
+title screen. This keeps Metro running. If that route fails, use
+**Options → VR Menu → Reload → Firing Range** at the title screen.
+The row marked **Restart** closes Metro and opens practice with a temporary
+profile. Exiting this way restarts Metro again at the regular title screen.
+
+Tap **Grip** with an empty hand at **Loadout** on the bench.
 Choose a weapon, compatible attachments, and ammo actions. **Refill Reserve**
 and **Empty Weapon** are useful for practicing reloads. To return to the title
 screen, open **Options → VR Menu → Reload** and select the **Firing Range**

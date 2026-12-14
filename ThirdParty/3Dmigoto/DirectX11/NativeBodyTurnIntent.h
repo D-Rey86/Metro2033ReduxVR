@@ -17,6 +17,13 @@ public:
         if (!isSnap || !snap || value != 0) units = value;
         snap = isSnap;
     }
-    float Take() { const float result = units; units = 0; return result; }
+    // A latched snap carries radians. Smooth turn still carries mouse units.
+    // Consume kind and value together, even if the menu changed meanwhile.
+    float Take(bool* isSnap = nullptr) {
+        if (isSnap) *isSnap = snap && units != 0;
+        const float result = units;
+        units = 0;
+        return result;
+    }
 };
 } // namespace NativeBodyTurn

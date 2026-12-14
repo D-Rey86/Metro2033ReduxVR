@@ -3,6 +3,12 @@
 #include <cstdint>
 
 namespace ManualReload {
+// Match the release to the native owner sampled by each manual handler.
+inline bool ManualButton(bool stick, const void* tap, std::uintptr_t owner)
+{
+    return stick || (tap && reinterpret_cast<std::uintptr_t>(tap) == owner);
+}
+
 class FaceGesture {
 public:
     static constexpr std::uint64_t HoldMilliseconds = 400;

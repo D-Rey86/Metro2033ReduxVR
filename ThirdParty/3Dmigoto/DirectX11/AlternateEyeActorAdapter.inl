@@ -540,6 +540,11 @@ AlternateEyeActors::HandReplacement ScriptedHandReplacementForDraw(const void *c
     const auto &replay = *ActorCommandAdapter::currentReplay;
     if (!replay.Find(packet, draw, &owner))
         return HandReplacement::None;
+    // Suppress the local sleeves and hands together, including the player
+    // copy if the animated pair is outside the headset's field of view.
+    if ((owner.replacesPlayerHands == HandSuit::Basic || owner.playerHands == HandSuit::Basic)
+        && HunterPhotoCameraActive())
+        return HandReplacement::Both;
     if (owner.preserveNativeHandPose) {
         *nativeHands = true;
         return HandReplacement::None;

@@ -90,7 +90,8 @@ static void SelectMetroOptionsIndex()
 	if (!attributes(L"content_vr_options.vfs0", archive) || archive.nFileSizeHigh
 		|| (archive.nFileSizeLow != 12101439 && archive.nFileSizeLow != 12085584
 			&& archive.nFileSizeLow != 12092939 && archive.nFileSizeLow != 12093834
-			&& archive.nFileSizeLow != 12094497 && archive.nFileSizeLow != 12094573))
+			&& archive.nFileSizeLow != 12094497 && archive.nFileSizeLow != 12094573
+			&& archive.nFileSizeLow != 12094543))
 		return;
 	auto *image = reinterpret_cast<BYTE *>(GetModuleHandleW(nullptr));
 	const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(image

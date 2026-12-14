@@ -48,6 +48,11 @@ Reports stay on your computer until you choose to share them.
 
 ## Send Logs
 
+Players can describe the problem in up to 2,000 characters. This field is
+optional. The launcher puts the description under **Issue description** near
+the top of `report-info.txt` in the same ZIP for both local and sent reports.
+It applies the log privacy filters first. Leave out personal information.
+
 **Send Logs…** in the top-right corner asks for your name, then collects the VR mod's logs into one ZIP in the game's
 `vr_reports` folder and shows it in Explorer. The ZIP holds
 `vr_compatibility_log.txt`, `vr_compatibility_previous.txt`, the VR settings
@@ -66,19 +71,24 @@ With no address the button only saves the ZIP.
 
 ## Market firing range
 
-Build `MetroVRPracticeProfile` with `METRO_VR_BUILD_PRACTICE_PROFILE=ON`.
+Build both `MetroVRPracticeProfile` and `MetroVRPractice` with
+`METRO_VR_BUILD_PRACTICE_PROFILE=ON`.
 Use `prepare_practice_assets.py` with
 Python, lz4, Pillow and texture2ddecoder to generate `content_vr_market_arsenal.vfx`,
 `content_vr_market_arsenal.vfs0`, and `metrovr-firing-range.dds` in a separate
 folder from your Legacy installation. Stage the archive and loading artwork with
-`MetroVRPracticeProfile.dll` beside `metro.exe`. The generator verifies the
+`MetroVRPracticeProfile.dll` and `MetroVRPractice.exe` beside `metro.exe`. The generator verifies the
 local stock archive and reads it without editing it.
 
 For builds with the native **Options → VR Menu** entry, run the
 `prepare_native_options.py` asset generator against the same Legacy
-installation. Its optional `--practice-index` input is the index generated
+installation. For a release, supply `--practice-index` with the index generated
 for the firing range. Stage `content_vr_options.vfs0`, `optsvr.vfx` and the
-combined practice index beside the executable. Preserve the installed
+combined practice index beside the executable. Regenerate this index after
+every menu archive change. After verifying the new set, update the SHA-256,
+byte count and file name in `Packaging/practice-assets.sha256` and rebuild
+`MetroVRPractice`. Stale compressed offsets can hang Metro at startup.
+Preserve the installed
 `content.vfx` timestamp on `optsvr.vfx` so Metro can detect a later game update.
 
 To enable the in-process chapter, run `prepare_practice_chapter.py` with the
@@ -91,6 +101,11 @@ With motion controls active, select **Chapters → Firing Range** from the
 title screen. Firing Range is unavailable in Gamepad Head Aim. The range uses
 a separate map and blocks campaign save requests until you return to the title
 screen. VR settings adjusted in the range last for that session.
+
+For a separate launch, choose **Options → VR Menu → Reload → Firing Range**
+at the title screen. **Restart** uses the Market archive and a temporary
+profile. The helper checks its files and creates the profile before Metro
+quits. The **Exit** action in practice restarts Metro at the regular title.
 
 Tap Grip at **Loadout** on the bench with an empty hand. Use the left stick
 and A to choose weapons, attachments, and ammo actions. A second attachment
@@ -150,7 +165,7 @@ share the edits. To reset the list, close the launcher and move
 
 ## Optional Metro OFXR package
 
-Apply `MetroOFXR/FP16-V439.patch` to ElliottTate's
+Apply `MetroOFXR/FP16-V439.patch` and `MetroOFXR/Snap-V439.patch` to ElliottTate's
 `0.2.13.34-dlssg-V439` release source before building the layer.
 Stage `MetroOFXR/ofxr.json` and `MetroOFXR/ofxr_bridge.ini` from this
 directory together with the patched `XR_APILAYER_XRFrameBridge_diagnostic.dll`

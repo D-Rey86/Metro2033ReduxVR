@@ -406,26 +406,26 @@ int main(){
         Check(EquipmentLayout::Pose(radio,Filter,context.body,Anchor(Filter),chest));
         const auto chestCenter=EquipmentTransfer::Translation(chest);
         for(bool left:{false,true}){
-            float expected[12];std::memcpy(expected,savedFit,sizeof(expected));
-            if(left)MirrorBodyMount(expected);
+            float expectedFilter[12];std::memcpy(expectedFilter,savedFit,sizeof(expectedFilter));
+            if(left)MirrorBodyMount(expectedFilter);
             for(float depth:{formerStock[11],.10f}){
                 Layout oldFilter=radio;
-                auto& mount=oldFilter.mounts[Filter];
-                std::memcpy(mount,formerStock,sizeof(mount));
-                if(left)MirrorBodyMount(mount);
-                mount[11]=depth;
+                auto& filterMount=oldFilter.mounts[Filter];
+                std::memcpy(filterMount,formerStock,sizeof(filterMount));
+                if(left)MirrorBodyMount(filterMount);
+                filterMount[11]=depth;
                 ApplyRadioBackpackDefaults(oldFilter,left);
-                Near(mount,expected);
+                Near(filterMount,expectedFilter);
                 Check(oldFilter.targets[Filter]==Backpack);
             }
             Layout customFilter=radio;
-            auto& mount=customFilter.mounts[Filter];
-            std::memcpy(mount,formerStock,sizeof(mount));
-            if(left)MirrorBodyMount(mount);
-            mount[3]+=.01f;
-            float customPose[12];std::memcpy(customPose,mount,sizeof(customPose));
+            auto& filterMount=customFilter.mounts[Filter];
+            std::memcpy(filterMount,formerStock,sizeof(filterMount));
+            if(left)MirrorBodyMount(filterMount);
+            filterMount[3]+=.01f;
+            float customPose[12];std::memcpy(customPose,filterMount,sizeof(customPose));
             ApplyRadioBackpackDefaults(customFilter,left);
-            Near(mount,customPose);
+            Near(filterMount,customPose);
         }
         Check(EquipmentTransfer::Find(radio,Filter,context,chestCenter).target==Body);
         for(unsigned item:{Charger,Mask,Filter,Grenade,StickyGrenade,Incendiary}){
@@ -514,14 +514,14 @@ int main(){
         mask.targets[Mask]=Body;
         float body[12];
         Check(EquipmentLayout::Pose(mask,Mask,transferContext.body,Anchor(Mask),body));
-        const auto hip=EquipmentTransfer::Translation(body);
+        const auto maskHip=EquipmentTransfer::Translation(body);
         auto nearPack=transferContext;
         const auto seam=RadioBackpackGeometry::Mask;
-        const float besideHip[12]={1,0,0,hip.x+.10f-seam.x,0,1,0,hip.y-seam.y,0,0,1,hip.z-seam.z};
+        const float besideHip[12]={1,0,0,maskHip.x+.10f-seam.x,0,1,0,maskHip.y-seam.y,0,0,1,maskHip.z-seam.z};
         std::memcpy(nearPack.backpack,besideHip,sizeof(besideHip));
-        const EquipmentBody::Point handAtPack{hip.x+.10f,hip.y,hip.z};
+        const EquipmentBody::Point handAtPack{maskHip.x+.10f,maskHip.y,maskHip.z};
         Check(EquipmentTransfer::Find(mask,Mask,nearPack,handAtPack).target==Backpack);
-        Check(!EquipmentTransfer::Find(mask,Mask,nearPack,hip));
+        Check(!EquipmentTransfer::Find(mask,Mask,nearPack,maskHip));
     }
     Layout occupied;
     occupied.targets[Mask]=Backpack;
