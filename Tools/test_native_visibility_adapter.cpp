@@ -2,6 +2,7 @@
 #include <intrin.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <initializer_list>
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeVisibilityCoverage.h"
 struct Globals { bool vrStereoParamsValid; float vrEyeProjection4x4[2][16]; } globals = {};
 static Globals *G = &globals;
@@ -19,6 +20,12 @@ struct HookManager { DWORD Hook(SIZE_T *,LPVOID *,LPVOID,LPVOID) { return 1; } }
 static void *caller;
 static void *TestReturnAddress() { return caller; }
 #define _ReturnAddress TestReturnAddress
+static bool fixtureFreeLook;
+static bool BufferedFreeLookView(const float*, float* rotation) {
+    const float right[9] = {0,0,-1, 0,1,0, 1,0,0};
+    if (fixtureFreeLook) memcpy(rotation,right,sizeof(right));
+    return fixtureFreeLook;
+}
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeVisibilityCoverage.inl"
 #undef _ReturnAddress
 static __declspec(align(16)) BYTE image[0xE00000];
@@ -51,5 +58,17 @@ int main() {
     globals.vrStereoParamsValid=false;Build(NULL,vp,0x1F);Check(observedPointer==vp);globals.vrStereoParamsValid=true;
     vp[5]=3;Build(NULL,vp,0x1F);Check(observedPointer==vp);vp[5]=p[5];
     float unrelated[16];memcpy(unrelated,vp,64);Build(NULL,unrelated,0x1F);Check(observedPointer==unrelated);
+    fixtureFreeLook=true; sUpstreamCameraYieldingToScript=1;
+    v[12]=-3;v[14]=-5;
+    vp[12]=-3*p[0];vp[14]=-5*p[10]+p[14];vp[15]=-5;
+    for (bool expanded : {false,true}) {
+        VRMenu::appliedExpandedVisibility=expanded;
+        Build(NULL,vp,0x1F);
+        Check(observedPointer!=vp);
+        Check(observed[3]==1 && observed[11]==0 && observed[15]==-3);
+        Check(fabsf(observed[12]+5*observed[8])<1e-5f);
+        Check(observed[8]<0 && (expanded ? -observed[8]<p[0] : -observed[8]==p[0]));
+        Check(vp[15]==-5 && v[12]==-3);
+    }
     printf("PASS: %u visibility adapter checks (mocked engine)\n",checks);
 }

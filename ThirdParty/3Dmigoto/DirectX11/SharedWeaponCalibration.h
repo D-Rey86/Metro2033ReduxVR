@@ -8,10 +8,14 @@ namespace SharedWeaponCalibration {
 using Offset=ControllerGripCalibration::Offset;
 inline Offset Defaults() {
     Offset value;
-    // Accepted common gun fit, in the named aim frame. Saved values replace
-    // this complete correction rather than adding a second pitch adjustment.
-    // Exact saved float32 angle for the accepted -5.40-degree fit.
-    value.rotation[0]=-.0942477509f;
+    // Dustin's December 12 headset fit in the named aim frame.
+    // A player's saved vr_weapon_aim_v1.txt replaces the entire fit.
+    value.position[0] = -0.0152374804f;
+    value.position[1] = -0.038800329f;
+    value.position[2] = -0.0297656953f;
+    value.rotation[0] = -0.708862007f;
+    value.rotation[1] = -0.0919958502f;
+    value.rotation[2] = 0.329184681f;
     value.Rebuild();return value;
 }
 inline bool MatchPose(const float tracked[12],const float reference[12],Offset& out) {

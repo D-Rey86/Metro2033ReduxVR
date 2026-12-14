@@ -62,6 +62,14 @@ int main(int argc,char** argv){
     Layout accepted;
     assert(Read(recorded,accepted));
     fclose(recorded);
+    const Layout recordedLayout=accepted;
+    // Only the chest filter was superseded on December 7. Use the same
+    // independent calibration as test_embedded_body_defaults.py.
+    const float approvedFilter[12]={
+        .876204133f,.419760376f,-.236782253f,-.18628113f,
+        -.429922462f,.902814627f,.00957620144f,-.340395808f,
+        .217789724f,.0934081003f,.971514463f,.0130661093f};
+    memcpy(accepted.mounts[Filter],approvedFilter,sizeof(approvedFilter));
     auto shipped=DefaultEquipmentLayout();
     ApplyRadioBackpackDefaults(shipped);
     for(unsigned i=0;i<Count;++i){
@@ -111,7 +119,12 @@ int main(int argc,char** argv){
     const auto armUnified=LoadEquipmentLayout();
     assert(armUnified.targets[Knife]==RightArm&&armUnified.targets[Filter]==LeftArm);
     same(armUnified.arms[Knife].local.m,armLegacy.arms[Knife].local.m);
-    same(armUnified.mounts[0],saved.mounts[0],Count*12);
+    // This isolated storage fixture reads the original poses. Apply the
+    // shared-body migration explicitly, as the release loader does.
+    same(armUnified.mounts[0],recordedLayout.mounts[0],Count*12);
+    auto migrated=armUnified;
+    ApplyRadioBackpackDefaults(migrated);
+    same(migrated.mounts[0],saved.mounts[0],Count*12);
     assert(DeleteFileA("vr_knife_arm_mount.txt")&&DeleteFileA("vr_equipment_layout.txt"));
     preview.mounts[0][3]+=.1f;preview.Reset();same(saved.mounts[0],preview.mounts[0],Count*12);
     for(unsigned k=0;k<100;++k){const auto f=body(k*.071f);
@@ -225,7 +238,7 @@ int main(int argc,char** argv){
     for(unsigned i=0;i<Count;++i){
         assert(std::abs(left.mounts[i][3]+defaults.mounts[i][3])<1e-6f);
         assert(left.mounts[i][7]==defaults.mounts[i][7]);
-        const float depth=i==Filter||i==Lighter?Anchor(i).z:defaults.mounts[i][11];
+        const float depth=i==Lighter?Anchor(i).z:defaults.mounts[i][11];
         assert(left.mounts[i][11]==depth);
     }
     left.mounts[MeleeKnife][3]-=.05f;

@@ -1,4 +1,4 @@
-// Included in VRPose. The desktop shortcut opens the existing private profile.
+// Included in VRPose. The title Reload page can restart into a private profile.
 // Chapters can also enter the separately registered practice map in this process.
 #include "PracticeRangeWeapons.h"
 #include "PracticeRangeParts.h"
@@ -274,12 +274,116 @@ bool LocatePracticeBooth()
     }
 }
 
+enum class RestartState { Idle, Requested, Checking, Quitting, Failed };
+std::atomic<RestartState> sRestart{RestartState::Idle};
+
+bool CanRestartPractice()
+{
+    return !VRMenu::GetSettings().gamepadMode && IsNativeMainMenuActive() &&
+        !PracticeRangeSessionActive();
+}
+
+// Owned by UpdatePracticeStartup. The menu only posts an atomic request.
+struct PracticeRestart {
+    HANDLE ready = nullptr, quit = nullptr, helper = nullptr;
+    ULONGLONG deadline = 0;
+
+    void Finish(RestartState state)
+    {
+        if (ready) CloseHandle(ready);
+        if (quit) CloseHandle(quit);
+        if (helper) CloseHandle(helper);
+        ready = quit = helper = nullptr;
+        sRestart.store(state, std::memory_order_release);
+    }
+
+    bool Start()
+    {
+        wchar_t directory[MAX_PATH], path[MAX_PATH], command[MAX_PATH + 48], name[96];
+        const DWORD length = GetModuleFileNameW(nullptr, directory, MAX_PATH);
+        if (!length || length >= MAX_PATH) return false;
+        auto* file = wcsrchr(directory, L'\\');
+        if (!file || _wcsicmp(file + 1, L"metro.exe")) return false;
+        *file = 0;
+        const DWORD pid = GetCurrentProcessId();
+        if (_snwprintf_s(path, _TRUNCATE, L"%s\\%s", directory, MetroVR::practiceProcessName) < 0)
+            return false;
+        const DWORD attributes = GetFileAttributesW(path);
+        if (attributes == INVALID_FILE_ATTRIBUTES ||
+                (attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) return false;
+        swprintf_s(name, MetroVR::practiceReadyEvent, pid);
+        ready = CreateEventW(nullptr, TRUE, FALSE, name);
+        if (!ready || GetLastError() == ERROR_ALREADY_EXISTS) return false;
+        swprintf_s(name, MetroVR::practiceQuitEvent, pid);
+        quit = CreateEventW(nullptr, TRUE, FALSE, name);
+        if (!quit || GetLastError() == ERROR_ALREADY_EXISTS) return false;
+        swprintf_s(command, L"\"%s\" --restart %lu", path, pid);
+        STARTUPINFOW startup{sizeof(startup)};
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(path, command, nullptr, nullptr, FALSE, 0, nullptr, directory, &startup, &process))
+            return false;
+        CloseHandle(process.hThread);
+        helper = process.hProcess;
+        deadline = GetTickCount64() + 12000;
+        return true;
+    }
+
+    void Update(RestartState state)
+    {
+        if (state == RestartState::Requested) {
+            if (CanRestartPractice() && Start()) {
+                sRestart.store(RestartState::Checking, std::memory_order_release);
+                CompatibilityLog("practice=restart-checking\n");
+            } else {
+                CompatibilityLog("practice=restart-helper-unavailable error=%lu\n", GetLastError());
+                Finish(RestartState::Failed);
+            }
+            return;
+        }
+        if (WaitForSingleObject(helper, 0) != WAIT_TIMEOUT || GetTickCount64() >= deadline) {
+            CompatibilityLog("practice=restart-preflight-failed\n");
+            Finish(RestartState::Failed);
+        } else if (!CanRestartPractice()) {
+            CompatibilityLog("practice=restart-cancelled\n");
+            Finish(RestartState::Idle);
+        } else if (WaitForSingleObject(ready, 0) == WAIT_OBJECT_0) {
+            if (QueuePracticeCommand("quit") && SetEvent(quit)) {
+                CompatibilityLog("practice=restart-quit-queued\n");
+                Finish(RestartState::Quitting);
+            } else {
+                CompatibilityLog("practice=restart-quit-unavailable\n");
+                Finish(RestartState::Failed);
+            }
+        }
+    }
+};
+
 void UpdatePracticeStartup()
 {
+    const auto restart = sRestart.load(std::memory_order_acquire);
+    if (restart == RestartState::Requested || restart == RestartState::Checking) {
+        static PracticeRestart pending;
+        pending.Update(restart);
+    }
     static const bool privateProfile = PracticeProfileReady();
     const auto session = sPracticeChapterSession.load(std::memory_order_acquire);
-    if (!privateProfile && session == PracticeChapterSession::Idle)
+    if (!privateProfile && session == PracticeChapterSession::Idle) {
+        // The range world loading without its session means the Chapters
+        // row bypassed StartPracticeChapter. Report it once per load.
+        static ULONGLONG nextCheck = 0;
+        static bool reported = false;
+        const auto now = GetTickCount64();
+        if (now >= nextCheck) {
+            nextCheck = now + 1000;
+            const auto* base = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+            const bool rangeWorld = base &&
+                PracticeWorldIs(base, kPracticeChapterWorld, sizeof(kPracticeChapterWorld) - 1);
+            if (rangeWorld && !reported)
+                CompatibilityLog("practice=range-world-without-session\n");
+            reported = rangeWorld;
+        }
         return;
+    }
     if (session == PracticeChapterSession::Returning) {
         constexpr char title[] = "2033\\000";
         const auto* base = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
@@ -349,19 +453,6 @@ void UpdatePracticeStartup()
     }
 }
 
-bool HidePracticeOpeningView()
-{
-    static const bool privateProfile = PracticeProfileReady();
-    if (!privateProfile && !PracticeChapterActive())
-        return false;
-    const auto phase = sPracticePhase.load(std::memory_order_acquire);
-    return phase == PracticePhase::Starting ||
-        (phase == PracticePhase::Loading && StampAge(&sFullscreenVideoFrame) <= 3) ||
-        ((phase == PracticePhase::Arming || phase == PracticePhase::Arriving) &&
-            StampAge(&sLoadingScreenFrame) > 3) ||
-        (phase == PracticePhase::AtRange && !IsGameplayModeActive());
-}
-
 }  // namespace
 
 void EnableNativePracticeChapter()
@@ -385,11 +476,28 @@ namespace {
 WORD PracticeLoadingConfirmation()
 {
     const auto phase = sPracticePhase.load(std::memory_order_acquire);
-    if ((phase != PracticePhase::Loading && phase != PracticePhase::Arming && phase != PracticePhase::Arriving) ||
-            StampAge(&sLoadingScreenFrame) > 3 || !NativeSimulationPaused())
+    const bool loadingPhase = phase == PracticePhase::Loading || phase == PracticePhase::Arming;
+    if (!loadingPhase && phase != PracticePhase::Arriving)
         return 0;
     static const auto* base = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
-    if (!base || !PracticeWorldIsMarket(base))
+    const bool panel = StampAge(&sLoadingScreenFrame) <= 3;
+    const bool paused = NativeSimulationPaused();
+    const bool market = base && PracticeWorldIsMarket(base);
+    // The loading panel's shader stamp is only a hint. While the range is
+    // still loading, Metro's paused Market loader is itself the signal, so
+    // the confirmation does not depend on recognising that one draw. A pause
+    // the player opened is excluded; Arriving still needs the panel.
+    const bool confirm = paused && market && !IsPauseMenuExpected() && (panel || loadingPhase);
+    // Record each change of the inputs once, for player reports.
+    const unsigned gates = static_cast<unsigned>(phase) | (panel ? 0x10u : 0u) | (paused ? 0x20u : 0u)
+        | (market ? 0x40u : 0u) | (trampoline_XInputGetState ? 0x80u : 0u);
+    static std::atomic<unsigned> sLoggedGates{~0u};
+    static std::atomic<int> sGateLogs{0};
+    if (sLoggedGates.exchange(gates, std::memory_order_relaxed) != gates && sGateLogs.fetch_add(1) < 48)
+        CompatibilityLog("practice=confirm-gates phase=%d panel=%d paused=%d market=%d hook=%d confirm=%d\n",
+            static_cast<int>(phase), panel ? 1 : 0, paused ? 1 : 0, market ? 1 : 0,
+            trampoline_XInputGetState ? 1 : 0, confirm ? 1 : 0);
+    if (!confirm)
         return 0;
     // Match the stock controller confirmation only while the isolated
     // Market loading panel is accepting input.
@@ -498,6 +606,33 @@ bool PracticeRangeAtBooth()
     return base && PracticeWorldIsMarket(base);
 }
 
+// Metro omits the HUD crosshair when this locker has interaction focus.
+// Read the existing focus reference without changing it or tracing another ray.
+bool PracticeLockerReticle(float direction[3])
+{
+    if (!PracticeRangeAtBooth() || !VRMenu::GetSettings().reticleEnabled ||
+            VRMenu::IsOpen() || VRMenu::PracticePanelOpen() || IsInventoryMenuHeld() ||
+            IsPauseMenuExpected() || IsCinemaFrame() || !IsGameplayModeActive() ||
+            !IsWeaponBodyRecentlySeen(1))
+        return false;
+    void* local = nullptr;
+    if (!ResolveMetroPlayer(&local))
+        return false;
+    __try {
+        const auto* ref = *reinterpret_cast<const BYTE* const*>(static_cast<const BYTE*>(local) + 0x10a8);
+        const auto* object = ref ? *reinterpret_cast<const BYTE* const*>(ref) : nullptr;
+        if (!object)
+            return false;
+        const auto* entity = object - 0xa0;
+        if (*reinterpret_cast<const WORD*>(entity + 0x108) != 9218 ||
+                !NativeEntityNameEquals(*reinterpret_cast<const BYTE* const*>(entity + 0x1b0), "metal_locker_0016"))
+            return false;
+        return GetCanonicalBarrelViewDirection(direction);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 const char* PracticeRangeAmmoStatus()
 {
     return sPracticeAmmoStatus.load(std::memory_order_acquire);
@@ -601,6 +736,25 @@ bool QueuePracticeRangeAttachment(int index)
     sPracticeSelectedPart.store(index, std::memory_order_release);
     sPracticeAmmoStatus.store(nullptr, std::memory_order_release);
     return true;
+}
+
+void RequestPracticeRestart()
+{
+    if (!CanRestartPractice()) return;
+    auto state = sRestart.load(std::memory_order_acquire);
+    if (state == RestartState::Idle || state == RestartState::Failed)
+        sRestart.compare_exchange_strong(state, RestartState::Requested);
+}
+
+const char* PracticeRestartLabel()
+{
+    if (!IsNativeMainMenuActive() || PracticeRangeSessionActive()) return "";
+    if (VRMenu::GetSettings().gamepadMode) return "MOTION CONTROLLERS ONLY";
+    switch (sRestart.load(std::memory_order_acquire)) {
+    case RestartState::Idle: return "RESTART";
+    case RestartState::Failed: return "RESTART FAILED - RETRY";
+    default: return "RESTARTING...";
+    }
 }
 
 bool PracticeChapterAvailable()

@@ -2,7 +2,6 @@ namespace NativeWeaponPalmRender {
 static ID3D11DeviceContext1* owner=nullptr;
 static unsigned frame=~0u;
 static unsigned long long generation=0;
-static float scopedPalmDelta[3];
 static float journalPalm[12];
 static unsigned journalFrame=~0u;
 static unsigned long long journalGeneration=0;
@@ -62,7 +61,6 @@ static void Note(ID3D11DeviceContext1* context,HandArmFamily::Kind family) {
     if(!ControllerHandMount::ModelFromGrip(reinterpret_cast<const float*>(raw->second.data.data()),
         964,HandArmFamily::Get(family).palms[1],false,modelPalm))return;
     NativeVisualReplay::MountMultiply(reinterpret_cast<const float*>(parent),modelPalm,nativePalm);
-    memset(scopedPalmDelta,0,sizeof(scopedPalmDelta));
     if(journal){
         memcpy(journalPalm,nativePalm,sizeof(journalPalm));
         journalOwner=context;journalGeneration=gen;journalFrame=G->frame_no;
@@ -73,24 +71,11 @@ static void Note(ID3D11DeviceContext1* context,HandArmFamily::Kind family) {
     const bool bounded=VRPose::GetWorldHandBounds(unsigned(family),false,
         reinterpret_cast<const float*>(raw->second.data.data()),964,reinterpret_cast<const float*>(parent),nativeBounds);
 #if defined(METRO_WEAPON_HOLSTER)
-    const float livePalm[]={nativePalm[3],nativePalm[7],nativePalm[11]};
     VRPose::ObserveNativeSupportHand(unsigned(family), reinterpret_cast<const float*>(parent),
-        reinterpret_cast<const float*>(raw->second.data.data()),nativePalm);
-    for(unsigned i=0;i<3;++i){
-        const float delta=nativePalm[i*4+3]-livePalm[i];
-        scopedPalmDelta[i]=delta;
-        if(bounded){
-            nativeBounds[i]+=delta;
-            nativeBounds[i+3]+=delta;
-        }
-    }
+        reinterpret_cast<const float*>(raw->second.data.data()));
 #endif
     VRPose::NoteNativeWeaponPalm(nativePalm,gen,bounded?nativeBounds:nullptr);
     owner=context;generation=gen;frame=G->frame_no;
 }
 
-static void KeepScopedHandOnGrip(ID3D11DeviceContext1* context,float instance[16]) {
-    if(owner!=context||frame!=G->frame_no||generation!=StereoTwin::gViewGeneration)return;
-    for(unsigned i=0;i<3;++i)instance[i*4+3]+=scopedPalmDelta[i];
-}
 }

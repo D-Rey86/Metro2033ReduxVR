@@ -47,21 +47,32 @@ inline bool SlotFree(const Layout& layout, unsigned item, Point slot) {
     return true;
 }
 
+// Diagnostics only: where Find stopped and the measured distances (metres).
+struct FindTrace { int stage=0; float toBody=-1.f, toSource=-1.f, radius=0.f; };
+
 inline Destination Find(const Layout& layout, unsigned item, const Context& context, Point hand,
-    int retainedSlot=-1, bool journalOnPack=false)
+    int retainedSlot=-1, bool journalOnPack=false, FindTrace* trace=nullptr)
 {
     Destination result;
+    if(trace)*trace=FindTrace{};
     if(!BackpackItem(item)||!context.body.valid||!EquipmentBody::Finite(hand)
         ||!EquipmentAttachment::Ready(context,Backpack,true))return result;
     const bool fromPack=layout.targets[item]==Backpack;
     float source[12];
+    if(trace)trace->stage=1;
     if (!EquipmentAttachment::Pose(layout,item,context,Anchor(item),context.armsEnabled,source)) return result;
+    if(trace)trace->stage=2;
     if(fromPack){
         float body[12];
         if(!EquipmentLayout::Pose(layout,item,context.body,Anchor(item),body))return result;
+        // The hand at the body mount stores the item there wherever the pack
+        // is, unless the hand is nearer the item's own pack mount (a pack
+        // held at the hip keeps a press at its mount on the pack).
         const float radius=retainedSlot==0?.145f:.115f;
-        if(DistanceSquared(hand,Translation(body))<=radius*radius
-            && DistanceSquared(Translation(source),Translation(body))>.20f*.20f){
+        const float toBody=DistanceSquared(hand,Translation(body));
+        if(trace){trace->stage=3;trace->toBody=std::sqrt(toBody);
+            trace->toSource=std::sqrt(DistanceSquared(hand,Translation(source)));trace->radius=radius;}
+        if(toBody<=radius*radius&&toBody<DistanceSquared(hand,Translation(source))){
             result.index=0; result.target=Body;
             std::memcpy(result.pose,body,sizeof(body));
         }
@@ -94,7 +105,12 @@ inline Destination Find(const Layout& layout, unsigned item, const Context& cont
         float mount[12],tracking[12];
         EquipmentAttachment::PackLocalPose(item,layout.backpackMounts[item],slot,mount);
         NativeVisualReplay::MountMultiply(context.backpack,mount,tracking);
-        if(DistanceSquared(Translation(source),Translation(tracking))<=.20f*.20f)continue;
+        // The mask can be returned while the pack is held beside the hip.
+        // Resolve overlapping mounts by the hand's distance to the actual
+        // pack suspension point and the current body mount.
+        if(item==Mask){
+            if(DistanceSquared(hand,Translation(source))<=distance)continue;
+        }else if(DistanceSquared(Translation(source),Translation(tracking))<=.20f*.20f)continue;
         std::memcpy(result.pose,tracking,sizeof(tracking));
         result.index=int(i); result.target=Backpack; result.fittedSlot=fitted?&Slots[i]:nullptr; best=distance;
         if(keep)break;

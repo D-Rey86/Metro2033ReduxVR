@@ -421,10 +421,11 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
                 return false;
 #if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_CONTROLLER_GRIP_HANDS)
             const bool dominantHand=VRPose::IsChargerHeldInDominantHand();
+            const bool pumpHand=VRPose::IsChargerHeldByPumpHand();
             float palm[12],captureFromAnchor[12];
-            if(!GetHeldChargerPalm(dominantHand,palm)
+            if(!(pumpHand ? GetHeldChargerPumpPalm(dominantHand,palm) : GetHeldChargerPalm(dominantHand,palm))
                 ||!MountInverse(anchorFromCapture,captureFromAnchor))return false;
-            if(dominantHand){
+            if(pumpHand){
                 float captureFromRoot[12];
                 MountMultiply(captureFromAnchor,ChargerHandleGrab::AnchorFromRoot(),captureFromRoot);
                 // Compose the native root directly from the submitted hand.
@@ -434,7 +435,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
                 VRPose::RecordRightHeldChargerMount(parent,captureFromAnchor);
                 if(VRPose::ApplyTwoHandChargerParent(parent,captureFromAnchor)){
                     float support[12];
-                    if(GetHeldChargerPalm(false,support))RecordCarriedCharger(parent,captureFromRoot,support);
+                    if(GetHeldChargerPalm(!dominantHand,support))RecordCarriedCharger(parent,captureFromRoot,support);
                 }
 #endif
             } else {

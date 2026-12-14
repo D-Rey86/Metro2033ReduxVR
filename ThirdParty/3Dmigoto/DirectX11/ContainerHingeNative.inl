@@ -89,7 +89,7 @@ static float NativeAngle(const BYTE* skin,const Panel& panel){
 static bool NativeOpen(const BYTE* entity,const Panel& panel,float travel){
     // The single-bone VDNKh panel has no cabinet open state.
     return panel.arc==ContainerArc::SlideZ&&panel.bones==1
-        ?travel>.5f:OpenSupplyBox(Pointer(entity+0x100));
+        ?travel>.5f:OpenSupplyBox(Pointer(entity+0x100),.8660254f);
 }
 static Affine Turn(Affine bone,float radians,const Panel& panel){
     if(panel.arc==ContainerArc::SlideZ){
@@ -156,12 +156,16 @@ static BYTE* FindTargetObserver(BYTE* player,const BYTE* entity){
 }
 // The same held case supplies both stock focus paths. No idle scan or raycast
 // is added; the native action still decides whether the case is interactive.
+// Lockers and wall boxes have no target listener, but they still need stock
+// Use on the held door: a neighbour's open door can hold the player's focus
+// (prologue lockers 0001 then 0000), so the use ray and the focus choice
+// follow the held door too.
 static const Door* PendingCase(){
     const auto cases=caseGrips.load(std::memory_order_relaxed);
     for(unsigned i=0;i<ARRAYSIZE(grips);++i){
         if(!(cases&(1u<<i)))continue;
         const auto* door=grips[i].door;
-        if(door&&door->waiting&&door->observer&&door->angle-door->gripAngle>=OpenIntent
+        if(door&&door->waiting&&door->angle-door->gripAngle>=OpenIntent
             &&(!door->requested||GetTickCount()-door->requested<PhysicalUseTimeout))return door;
     }
     return nullptr;
@@ -227,7 +231,10 @@ static void ReleaseLocked(unsigned index,bool finishLid=false){
         const DWORD now=GetTickCount();
         const bool authorized=door->active||(door->waiting&&door->requested
             &&now-door->requested<PhysicalUseTimeout);
-        door->finishingOpen=finishLid&&door->panel.lid&&authorized
+        // Hinged wall boxes and lockers finish like lids: a door released after
+        // a real pull swings fully open instead of resting part way, where
+        // it can still cover the shelf. Sliding covers keep their position.
+        door->finishingOpen=finishLid&&(door->panel.lid||door->panel.arc!=ContainerArc::SlideZ)&&authorized
             &&door->angle<door->panel.limit&&door->angle-door->gripAngle>=OpenIntent;
         if(door->finishingOpen){
             door->openingSince=now;
@@ -350,7 +357,7 @@ static bool Follow(unsigned index,const Sample& sample,float scale){
             if(valid&&(sliding||radius>.045f*.045f)){
                 Advance(*door,Travel(door->panel,grip.radial,radial));
                 grip.radial=radial;
-                if(door->observer&&door->waiting){
+                if(caseTargeting&&door->waiting){
                     const auto bit=1u<<index;
                     if(door->angle-door->gripAngle>=OpenIntent)caseGrips.fetch_or(bit,std::memory_order_relaxed);
                     else caseGrips.fetch_and(~bit,std::memory_order_relaxed);
@@ -444,7 +451,7 @@ static bool Grab(unsigned index,const Sample& sample,float scale,const Candidate
     const bool nativeOpen=NativeOpen(target,spec,angle);
     void* player=nullptr;
     BYTE* observer=nullptr;
-    if(caseTargeting&&!nativeOpen&&HandTargetCase(spec)&&ResolveMetroPlayer(&player))
+    if(caseTargeting&&!nativeOpen&&ResolveMetroPlayer(&player)&&HandTargetCase(spec))
         observer=FindTargetObserver(static_cast<BYTE*>(player),target);
     bool claimed=false;
     AcquireSRWLockExclusive(&lock);

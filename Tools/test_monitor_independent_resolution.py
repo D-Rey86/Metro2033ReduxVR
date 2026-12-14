@@ -63,7 +63,7 @@ capture_end = POSE.index("bool GetHighResolutionOverlayTarget", capture_start)
 capture = POSE[capture_start:capture_end]
 require(
     capture,
-    "const bool highResolution = VRMenu::EffectiveSceneResolutionScale() > 1.0001f;",
+    "const bool highResolution = !scriptedScreen && VRMenu::EffectiveSceneResolutionScale() > 1.0001f;",
     "scene capture must check the effective scene scale",
 )
 require(
@@ -73,7 +73,7 @@ require(
 )
 require(
     capture,
-    "const auto requestedAA = IsGameplayModeActive() && !IsCinemaFrame() &&\n"
+    "const auto requestedAA = !scriptedScreen && IsGameplayModeActive() && !IsCinemaFrame() &&\n"
     "\t\t\t!IsNativeMainMenuCached() && !IsPauseMenuExpected() && !IsInventoryMenuHeld()",
     "custom antialiasing must be limited to gameplay",
 )

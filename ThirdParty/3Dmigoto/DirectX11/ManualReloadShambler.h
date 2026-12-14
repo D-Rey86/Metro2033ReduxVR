@@ -107,12 +107,16 @@ inline unsigned Global(unsigned indices,unsigned local){
     static constexpr unsigned body[]={0,3,4,5,6,7,8,20,21,22,23},detail[]={22,23};
     return indices==10875&&local<11?body[local]:indices==5292&&local<2?detail[local]:(indices==4176||indices==48)&&local<8?local+10:~0u;
 }
+// The native visibility transfer already places the advanced shell in
+// its final slot. Reapplying the manual cylinder turn moves it sideways.
+// Keep both shell draws (including tips) and collision in the native pose.
+inline bool ManualBone(unsigned bone){return bone==0||(bone>=5&&bone<=8);}
 inline bool Patch(unsigned indices,float* palette,unsigned count,const float root[12],const Pose& pose){
-    const unsigned bones=Bones(indices);if(!bones||!palette||count<4+12*bones)return false;
+    const unsigned bones=Bones(indices);if(indices!=10875||!palette||count<4+12*bones)return false;
     float inverse[12];if(!MountInverse(root,inverse))return false;bool modified=false;
-    for(unsigned i=0;i<bones;++i){const unsigned bone=Global(indices,i);const bool cylinder=bone==0||(bone>=10&&bone<=15);if(!cylinder&&(bone<5||bone>8))continue;
+    for(unsigned i=0;i<bones;++i){const unsigned bone=Global(indices,i);if(!ManualBone(bone))continue;
         auto* matrix=palette+4+12*i;bool zero=true;for(unsigned j=0;j<12;++j)zero=zero&&matrix[j]==0;if(zero)continue;
-        float moved[12],delta[12];MountMultiply(root,cylinder?pose.cylinder:pose.delta[bone-5],moved);MountMultiply(moved,inverse,delta);MountMultiply(delta,matrix,matrix);modified=true;}
+        float moved[12],delta[12];MountMultiply(root,bone==0?pose.cylinder:pose.delta[bone-5],moved);MountMultiply(moved,inverse,delta);MountMultiply(delta,matrix,matrix);modified=true;}
     return modified;
 }
 inline bool NearPump(const float reference[12],const Pose& pose,float radius){

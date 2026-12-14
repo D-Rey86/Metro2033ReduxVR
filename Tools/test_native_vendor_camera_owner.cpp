@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <Xinput.h>
 #include <stdio.h>
 #include <stdlib.h>
 static BYTE image[0xD02000];
@@ -24,6 +25,43 @@ struct HookManager {
 #define GetModuleHandleA TestGetModuleHandleA
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeVendorCameraOwner.inl"
 #undef GetModuleHandleA
+
+static bool mainMenu, pauseExpected, paused, mockGameplayActive = true;
+static bool IsNativeMainMenuCached() { return mainMenu; }
+static bool IsPauseMenuExpected() { return pauseExpected; }
+static bool NativeSimulationPaused() { return paused; }
+static bool IsGameplayModeActive() { return mockGameplayActive; }
+#include "../ThirdParty/3Dmigoto/DirectX11/NativeMenuInput.inl"
+
+static void CheckVendorButtons()
+{
+	for (int state = 0; state < 16; ++state) {
+		mainMenu = (state & 1) != 0;
+		pauseExpected = (state & 2) != 0;
+		paused = (state & 4) != 0;
+		mockGameplayActive = (state & 8) == 0;
+		const bool trading = !mainMenu && !pauseExpected && !paused;
+		for (int hand = 0; hand < 2; ++hand) {
+			const bool left = hand != 0;
+			const auto target = NativeButtonTarget(left);
+			Check(target != NativeInputTarget::Gameplay);
+			for (int trigger = 0; trigger < 2; ++trigger) {
+				const auto buttons = NativePrimaryMapping(target, left, trigger != 0);
+				const WORD x = left ? buttons.dominant : buttons.support;
+				const WORD a = left ? buttons.support : buttons.dominant;
+				if (trading) {
+					Check(x == XINPUT_GAMEPAD_X);
+					Check(a == XINPUT_GAMEPAD_A);
+				} else {
+					Check(x == (left ? XINPUT_GAMEPAD_A : XINPUT_GAMEPAD_X));
+					Check(a == (left && trigger ? XINPUT_GAMEPAD_X : XINPUT_GAMEPAD_A));
+				}
+			}
+		}
+	}
+	mainMenu = pauseExpected = paused = false;
+	mockGameplayActive = true;
+}
 
 struct FakeVendorOwner { BYTE bytes[0x1590]; };
 static void SetSelection(FakeVendorOwner *owner, LONG selected, WORD count)
@@ -70,15 +108,24 @@ int main()
 	normal[8 + 0xB4] = 1;
 	*(void **)(normal + 8 + 0xB8) = b.bytes + 0x68;
 	Check(!NativeVendorMenuInputActive());
+	Check(NativeButtonTarget() == NativeInputTarget::Gameplay);
 	*(void **)(normal + 8 + 0xB8) = a.bytes + 0x68;
 	Check(NativeVendorMenuInputActive());
+	CheckVendorButtons();
 	a.bytes[0x1570] = 1;
 	Check(!NativeVendorMenuInputActive());
 	alternate[0xB4] = 1;
 	*(void **)(alternate + 0xB8) = a.bytes + 0x68;
 	Check(NativeVendorMenuInputActive());
+	CheckVendorButtons();
 	alternate[0xB4] = 0;
 	Check(!NativeVendorMenuInputActive());
+	Check(NativeButtonTarget() == NativeInputTarget::Gameplay);
+	Check(NativePrimaryMapping(NativeButtonTarget(), true, false).dominant == XINPUT_GAMEPAD_A);
+	mockGameplayActive = false;
+	Check(NativeButtonTarget() == NativeInputTarget::Menu);
+	Check(NativePrimaryMapping(NativeButtonTarget(), true, false).dominant == XINPUT_GAMEPAD_A);
+	mockGameplayActive = true;
 	a.bytes[0x1570] = 0;
 	SetSelection(&a, 1, 1); Check(!NativeVendorCameraOwnerActive());
 	SetEquippedWeaponTrack(&a, true); Check(NativeVendorCameraOwnerActive());

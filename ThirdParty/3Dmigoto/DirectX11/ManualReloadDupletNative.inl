@@ -124,7 +124,10 @@ static bool Read(void* hud,Native& result){
         if((next.bigun&&!bigunInstalled)||(shambler&&table[0x10d8/8]!=base+0x2ed720))return false;
         // The stock transfer drops A50 before loading. Its unlimited branch
         // leaves A50 empty and credits only the native loaded-shell count.
-        next.ammo.unlimited=shambler&&cylinderUnlimited&&table[0x13d8/8]==base+0x1ced94
+        // The Exhibition revolver still has a finite stock reference on
+        // entry, but Metro drops it on the first training transfer.
+        const bool training=revolver&&equipment.kind==0&&ExhibitionTrainingPair(base,player,equipment);
+        next.ammo.unlimited=(shambler||training)&&cylinderUnlimited&&table[0x13d8/8]==base+0x1ced94
             &&!(weapon[0xa88+0x7c]&8)&&cylinderUnlimited(weapon);
         if(next.ammo.unlimited){
             next.ammo.stock=next.owner.weapon;
@@ -146,10 +149,17 @@ static bool Read(void* hud,Native& result){
             if(next.ammo.rounds>6||weapon[0xb38])return false;next.ammo.present=weapon[0xbf0];
         }else if(revolver){
             if(next.ammo.rounds>6||weapon[0xb38])return false;
-            next.ammo.present=weapon[0xbf1];next.ammo.spent=next.ammo.present&~((1u<<next.ammo.rounds)-1u);
+            const unsigned live=(1u<<next.ammo.rounds)-1u;
+            next.ammo.present=weapon[0xbf1];
+            // Re-entering Exhibition restores the campaign count but can
+            // leave the previous training display mask. Complete only this
+            // snapshot's missing live slots. Keep spent slots and native data.
+            if(training&&next.ammo.unlimited&&weapon[0x708]==0)
+                next.ammo.present|=live;
+            next.ammo.spent=next.ammo.present&~live;
         }else for(unsigned side=0;side<(next.quad?4u:2u);++side){if(weapon[0xbf0+side])next.ammo.present|=1u<<side;if(weapon[0xbf4+side])next.ammo.spent|=1u<<side;}
         next.state=weapon[0x708];
-        next.allowed=(equipment.quiet||PracticeAllowsHeldWeapon(equipment))&&equipment.pendingKind==equipment.kind
+        next.allowed=(equipment.quiet||PracticeAllowsHeldWeapon(equipment)||(training&&next.ammo.unlimited))&&equipment.pendingKind==equipment.kind
             &&equipment.state==1&&equipment.pendingState==1;
         next.quiet=next.allowed&&next.state==0&&(weapon[0x70a]&127)==0&&(weapon[0x70b]&127)==0;
         if(!next.owner.Valid()||!next.owner.lifetime||!next.ammo.Valid())return false;
@@ -189,7 +199,11 @@ static bool HookRevolverInput(void* machine,int action,int flags,int argument){
             if(!*reinterpret_cast<const unsigned*>(weapon+0x448)&&ManualReloadRuntime::SuppressAutomatic(weapon)){
                 const auto reference=*reinterpret_cast<const BYTE* const*>(weapon+0xa50);
                 const auto item=reference?*reinterpret_cast<const BYTE* const*>(reference):nullptr;
-                if(item&&*reinterpret_cast<const unsigned*>(item-0xa0+0x4f4)){
+                AcquireSRWLockShared(&lock);
+                const bool training=valid&&native.revolver&&native.ammo.unlimited
+                    &&native.owner.weapon==reinterpret_cast<std::uintptr_t>(weapon);
+                ReleaseSRWLockShared(&lock);
+                if(training||(item&&*reinterpret_cast<const unsigned*>(item-0xa0+0x4f4))){
                     QueueDryFireHaptic();
                     return true;
                 }

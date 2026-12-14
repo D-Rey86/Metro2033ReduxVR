@@ -12,6 +12,21 @@ static const DWORD_PTR slotRvas[3] = { 0xD076F0, 0xD23230, 0xD22EE0 };
 static BYTE *module = NULL;
 static volatile LONG ready = 0, epoch = 1;
 static uint64_t generation = 0;
+// Only the matching buffered gameplay camera may report a snap. A new
+// native update can precede replay of an older camera by several frames.
+static volatile LONG snapSerial = 0, pendingSnap = 0, renderedSnap = 0;
+static float pendingSnapRadians = 0;
+static void QueueSnap(float applied)
+{
+    AcquireSRWLockExclusive(&lock);
+    pendingSnapRadians = applied;
+    InterlockedExchange(&pendingSnap, InterlockedIncrement(&snapSerial));
+    ReleaseSRWLockExclusive(&lock);
+}
+static bool TakeRenderedSnap()
+{
+    return renderedSnap && InterlockedExchange(&renderedSnap, 0) != 0;
+}
 static __declspec(thread) Replay *replay = NULL;
 static __declspec(thread) Replay replayStack[8];
 static __declspec(thread) Credit current = {};
@@ -59,9 +74,20 @@ static void *__fastcall Build(float *out, const float *position,
         value.pitch = GetCullingCancellationPitch();
     }
     void *result = build(out, position, forward, up);
+    // The local camera migrates between worker threads. Resolve game
+    // ownership outside the lock, then publish its heading with the slot.
+    const auto scene = localView ? FreeLookPolicy(value) : FreeLookAction::Ignore;
+    const auto shot = scene == FreeLookAction::Scene
+        ? ReadFreeLookShot(position, out) : NativeCameraCredits::ShotSample{};
     if (slot >= 0) {
         memcpy(value.nativeView, out, sizeof(value.nativeView));
         AcquireSRWLockExclusive(&lock);
+        if (value.valid && !value.authored) {
+            value.snapSerial = pendingSnap;
+            value.snapRadians = pendingSnapRadians;
+        }
+        if (localView && value.epoch == uint64_t(Epoch()))
+            PrepareFreeLookCredit(value, out, scene, shot);
         value.generation = ++generation;
         if (value.epoch != (uint64_t)Epoch()) value.valid = false;
         slots[slot] = value;
@@ -162,22 +188,37 @@ static uintptr_t __fastcall SetCamera(void *camera, const float *matrix)
 }
 } // namespace CameraCreditAdapter
 
+// Only the wall pan of l01_stand_up_zoom looks level along world -X.
+// Check the camera being replayed, before headset rotation. The same track
+// and both hand meshes continue into the bed shot.
+static bool HunterPhotoCameraActive()
+{
+    using namespace CameraCreditAdapter;
+    if (!current.valid || !current.authored || !HunterOpeningTrackActive()
+        || current.epoch != uint64_t(Epoch())) return false;
+    return NativeCameraCredits::HunterPhotoView(current.nativeView);
+}
+
 static void ResetNativeCameraCreditEpoch()
 {
     using namespace CameraCreditAdapter;
     AcquireSRWLockExclusive(&lock);
     // Keep queued opcode order; old epochs cannot supply cancellation.
     InterlockedIncrement(&epoch);
+    InterlockedExchange(&pendingSnap, 0);
+    InterlockedExchange(&renderedSnap, 0);
     ReleaseSRWLockExclusive(&lock);
 }
 
 bool GetNativeCameraRenderCredit(const float *view, float *yaw, float *pitch, bool *authored,
-    bool *addTrackedPitch, bool *trackPitchOnly)
+    bool *addTrackedPitch, bool *trackPitchOnly, float *freeLookYaw, bool *followScene, float *snapRadians)
 {
+    if (snapRadians) *snapRadians = 0;
     using namespace CameraCreditAdapter;
     *authored = false;
     *addTrackedPitch = false;
     *trackPitchOnly = false;
+    if (followScene) *followScene = false;
     if (!InterlockedCompareExchange(&ready, 0, 0) || !NativeStateFollowSelected()) return false;
     bool valid = current.valid && current.epoch == (uint64_t)Epoch();
     for (unsigned row = 0; row < 3 && valid; ++row)
@@ -186,11 +227,18 @@ bool GetNativeCameraRenderCredit(const float *view, float *yaw, float *pitch, bo
                 fabsf(view[row * 4 + col] - current.nativeView[col * 4 + row]) > 0.0001f)
                 valid = false;
     if (valid) {
+        if (current.snapSerial && pendingSnap == current.snapSerial &&
+            InterlockedCompareExchange(&pendingSnap, 0, current.snapSerial) == current.snapSerial) {
+            if (snapRadians) *snapRadians = current.snapRadians;
+            InterlockedExchange(&renderedSnap, 1);
+        }
         *yaw = current.yaw;
         *pitch = current.pitch;
         *authored = current.authored;
         *addTrackedPitch = current.addTrackedPitch;
         *trackPitchOnly = current.trackPitchOnly;
+        if (current.freeLook && freeLookYaw) *freeLookYaw = current.freeLookYaw;
+        if (followScene) *followScene = current.followScene;
         return true;
     }
     if (!InterlockedCompareExchange(&sUpstreamCameraYieldingToScript, 0, 0)
@@ -199,6 +247,10 @@ bool GetNativeCameraRenderCredit(const float *view, float *yaw, float *pitch, bo
     // The positive native owner can still supply the authored view on entry.
     *yaw = *pitch = 0.0f;
     *authored = true;
+    if (freeLookYaw && current.valid && current.epoch == (uint64_t)Epoch() && current.freeLook) {
+        *freeLookYaw = current.freeLookYaw;
+        if (followScene) *followScene = current.followScene;
+    }
     *trackPitchOnly = TrolleyDismountUsesTrackedPitch();
     *addTrackedPitch = *trackPitchOnly || CraneGameplayCameraActive();
     return true;

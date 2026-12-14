@@ -297,28 +297,6 @@ static Stock AlternateRifleStock(const Owner& owner,BYTE* weapon,unsigned type,b
         ||stockTable[0xe78/8]!=base+0x1ce444||stockTable[0xe70/8]!=base+0x2b2720)return {};
     return {reinterpret_cast<std::uintptr_t>(stock),*reinterpret_cast<const unsigned*>(stock+0x4f4)};
 }
-// Exhibition's training setup forces the Bastard into the active slot while
-// expressly allowing that primary slot. Reloading can use the held weapon
-// without taking over the authored equipment selection.
-static bool TrainingAllowsHeldReload(const BYTE* player,const BYTE* equipment,unsigned slot){
-    const auto* record=equipment+0x100+(slot-1)*0x1e0;
-    if(*reinterpret_cast<const WORD*>(record+0x12)!=3||*reinterpret_cast<const WORD*>(equipment+0x6c2)!=3)
-        return false;
-    const auto count=*reinterpret_cast<const volatile WORD*>(player+0x15d2);
-    const auto capacity=*reinterpret_cast<const volatile WORD*>(player+0x15d0);
-    const auto entries=*reinterpret_cast<const BYTE* volatile const*>(player+0x15c8);
-    if(!entries||!count||count>capacity)return false;
-    const auto* entry=entries+(count-1)*24;
-    const auto owner=*reinterpret_cast<const BYTE* volatile const*>(entry);
-    if(!owner||*reinterpret_cast<const BYTE* const*>(owner)!=base+0xb5c020
-        ||*reinterpret_cast<const volatile DWORD*>(entry+8)!=1||owner[0x81]!=1||owner[0x6a]!=1)
-        return false;
-    MemoryBarrier();
-    return *reinterpret_cast<const volatile LONG*>(player+0x15dc)==0
-        &&count==*reinterpret_cast<const volatile WORD*>(player+0x15d2)
-        &&entries==*reinterpret_cast<const BYTE* volatile const*>(player+0x15c8)
-        &&owner==*reinterpret_cast<const BYTE* volatile const*>(entry);
-}
 static ReadResult Read(void* hud,NativeState& out){
     if(!base||!hud)return ReadResult::Ignore;
     __try {
@@ -375,7 +353,7 @@ static ReadResult Read(void* hud,NativeState& out){
         const bool allowed=equipment.kind==spec.kind&&equipment.pendingKind==spec.kind
             &&equipment.state==1&&equipment.pendingState==1
             &&(equipment.quiet||PracticeAllowsHeldWeapon(equipment)||
-                (unlimited&&equipment.settled&&TrainingAllowsHeldReload(player,e,slot)));
+                (unlimited&&equipment.settled&&TrainingAllowsHeldModel(base,player,e,slot)));
         BYTE* stock=nullptr;
         if(helsing){
             // Only bind a new item for the local gun once the firing state is

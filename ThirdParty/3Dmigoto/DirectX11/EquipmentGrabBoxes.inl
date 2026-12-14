@@ -1,5 +1,9 @@
 unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity){
-    if(!boxes||capacity<EquipmentGrab::MaxBoxes||!IsEquipmentGrabCalibrationActive()||VRMenu::IsOpen()||IsPauseMenuExpected()||!IsGameplayModeActive())return 0;
+    // Resizing always shows the areas; the Body option shows them during play.
+    // Both read the option flag before any pose or layout work.
+    const bool sizing=IsEquipmentGrabCalibrationActive();
+    if(!boxes||capacity<EquipmentGrab::MaxBoxes||(!sizing&&!VRMenu::GetSettings().showGrabAreas)
+        ||VRMenu::GetSettings().gamepadMode||VRMenu::IsOpen()||IsPauseMenuExpected()||!IsGameplayModeActive())return 0;
     EquipmentSnapshot snapshot;if(!GetEquipmentSnapshot(snapshot))return 0;
     AcquireSRWLockShared(&sEquipmentGrabLock);const auto settings=sEquipmentGrabSettings;ReleaseSRWLockShared(&sEquipmentGrabLock);
     const int selected=int(InterlockedCompareExchange(&sEquipmentGrabSelected,0,0));
@@ -16,15 +20,49 @@ unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity){
 #if !defined(METRO_SHARED_BODY_GRAB)
         if(id>=EquipmentLayout::Knife)continue;
 #endif
-        const auto bounds=EquipmentGrab::Bounds(id,scale,settings);
+        const auto bounds=EquipmentGrab::ContactBounds(id,scale,settings);
         const unsigned slots=id==EquipmentLayout::Syringes?5:1;
         for(unsigned slot=0;slot<slots;++slot){float item[12];auto& b=boxes[count];
             const auto anchor=id==EquipmentLayout::Syringes?HealingVisual::Anchor(slot):EquipmentLayout::Anchor(id);
-            const bool mounted=EquipmentMount(id,snapshot.body,anchor,item,true);
+            bool onBackpack=false;
+            const bool mounted=EquipmentMount(id,snapshot.body,anchor,item,true,nullptr,&onBackpack);
             if(!mounted
                 ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,b.mount))continue;
-            memcpy(b.low,bounds.low,sizeof(b.low));memcpy(b.high,bounds.high,sizeof(b.high));
-            b.item=id;b.selected=selected==int(id);++count;
+            // The filter on the pack is tested as its whole canister against
+            // the hand volume (EquipmentGrab::BackpackFilterHit).
+            const auto shown=id==EquipmentLayout::Filter&&onBackpack?EquipmentGrab::Base(EquipmentLayout::Filter,0.f):bounds;
+            memcpy(b.low,shown.low,sizeof(b.low));memcpy(b.high,shown.high,sizeof(b.high));
+            b.item=id;b.selected=sizing&&selected==int(id);++count;
+        }
+    }
+#if defined(METRO_SHARED_BODY_GRAB)
+    // The journal on a held pack: BackpackJournal::Touch accepts a palm centre
+    // within 7.5 cm of the folded journal, in its pitched frame.
+    BackpackCarry::Sample pack;
+    if(count<capacity&&sBackpackJournalVisualReady.load(std::memory_order_relaxed)&&BackpackJournalHand()<0
+        &&GetBackpackSample(snapshot.body,pack)&&pack.owner>=0){
+        using namespace BackpackJournal;
+        const float local[12]={1,0,0,Center.x, 0,PitchCos,-PitchSin,Center.y, 0,PitchSin,PitchCos,Center.z};
+        float journal[12];NativeVisualReplay::MountMultiply(pack.pose.m,local,journal);
+        auto& b=boxes[count];
+        if(NativeVisualReplay::TrackingItemToHead(snapshot.head,journal,scale,b.mount)){
+            constexpr float reach=.075f;
+            b.low[0]=-HalfSize.x-reach;b.low[1]=-HalfSize.y-reach;b.low[2]=-HalfSize.z-reach;
+            b.high[0]=HalfSize.x+reach;b.high[1]=HalfSize.y+reach;b.high[2]=HalfSize.z+reach;
+            b.item=EquipmentGrab::HandBoxItem+1;b.selected=false;++count;
+        }
+    }
+#endif
+    // The charger draw zone at the front waist (InChargerStowArea, body-local,
+    // x mirrored left-handed). The charger has no body mount of its own here, so
+    // without this box Show Grab Areas never showed where to grab it.
+    if(count<capacity&&snapshot.body.valid){
+        const float side=VRMenu::LeftHandedActive()?-1.f:1.f;
+        auto& b=boxes[count];float zone[12];
+        if(snapshot.body.ItemTransform({side*.05f,-.66f,.275f},zone)
+            &&NativeVisualReplay::TrackingItemToHead(snapshot.head,zone,scale,b.mount)){
+            b.low[0]=-.17f;b.low[1]=-.34f;b.low[2]=-.275f;b.high[0]=.17f;b.high[1]=.34f;b.high[2]=.275f;
+            b.item=EquipmentLayout::Charger;b.selected=false;++count;
         }
     }
     HandContactDescriptor contact;

@@ -1,0 +1,47 @@
+--- a/src/layer/openxr_layer.cpp
++++ b/src/layer/openxr_layer.cpp
+@@ -56,6 +56,11 @@
+ }
+
+ namespace {
++
++// Metro submits both eyes through one private OpenXR session. The renderer
++// signals the next submission only after replaying the snapped camera.
++// The bridge may finish the frame on another thread.
++std::atomic<bool> metro_snap_pending{false};
+
+ [[nodiscard]] std::filesystem::path current_layer_directory() noexcept;
+
+@@ -14699,6 +14704,8 @@
+     if (!state || state->dispatch->end_frame == nullptr) {
+         return XR_ERROR_HANDLE_INVALID;
+     }
++    const bool metro_snap = metro_snap_pending.load(std::memory_order_relaxed) &&
++        metro_snap_pending.exchange(false, std::memory_order_relaxed);
+     PrivateDepthStrip private_depth_strip;
+     if (end_info && end_info->layers) {
+         for (uint32_t l=0;l<end_info->layerCount;++l) {
+@@ -15089,8 +15096,11 @@
+             *previous_snapshot,
+             current_snapshot,
+             !state->deep_pipeline);
++    // A stick snap changes the world while the headset pose can be static.
++    // Use the ordinary prime path for the entire projection. This retires
++    // the old history and makes the turned frame the next pair's anchor.
+     const bool metadata_pairable =
+-        latest_application_frame && previous_snapshot && snapshots_compatible;
++        !metro_snap && latest_application_frame && previous_snapshot && snapshots_compatible;
+     if (previous_snapshot && !snapshots_compatible) {
+         if (!projection_resource_layout_compatible(
+                 *previous_snapshot,
+@@ -16724,6 +16734,10 @@
+
+ }  // namespace
+
++extern "C" __declspec(dllexport) void __cdecl MetroOFXRNotifySnapV1() noexcept {
++    metro_snap_pending.store(true, std::memory_order_relaxed);
++}
++
+ extern "C" __declspec(dllexport) XRAPI_ATTR XrResult XRAPI_CALL xrNegotiateLoaderApiLayerInterface(
+     const XrNegotiateLoaderInfo* loader_info,
+     const char* layer_name,

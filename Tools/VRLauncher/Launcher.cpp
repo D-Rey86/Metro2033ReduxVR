@@ -1,6 +1,8 @@
 #include "LaunchSettings.h"
 #include "LauncherResource.h"
 #include "LegacyLaunch.h"
+#include "LogBundle.h"
+#include "LogUpload.h"
 #include "OfxrSettings.h"
 #include "PracticeProfile.h"
 #include "../../ThirdParty/3Dmigoto/DirectX11/DiagnosticsRequest.h"
@@ -10,9 +12,13 @@
 #endif
 
 #include <array>
+#include <memory>
 #include <shellapi.h>
+#include <commctrl.h>
+#pragma comment(lib, "comctl32.lib")
 #include "RunningProcess.h"
 #include <string>
+#include <thread>
 
 #pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
@@ -52,6 +58,7 @@ bool PrepareNativeMenuIndexes(const std::filesystem::path& directory)
 
 constexpr UINT_PTR startupTimer = 1;
 constexpr int designWidth = 692;
+constexpr int supportLinksId = 203;
 #ifdef METRO_VR_DEV_SAVE_PICKER
 constexpr int savePickerId = 200;
 constexpr int renameSaveId = 201;
@@ -66,7 +73,7 @@ enum ButtonId {
     steamButton = 100, openXRButton, stereoButton, aerButton,
     lowButton, mediumButton, defaultButton, qualityButton, maxButton,
     rightHandButton, leftHandButton, swapButton, seatedButton, reloadButton, ofxrButton, ofxrSettingsButton,
-    visibilityButton, gamepadButton, diagnosticsButton, reportIssuesButton, playButton, pastLastButton
+    visibilityButton, gamepadButton, diagnosticsButton, reportIssuesButton, sendLogsButton, playButton, pastLastButton
 };
 
 constexpr COLORREF background = RGB(22, 24, 24);
@@ -99,6 +106,7 @@ struct Launcher {
     bool resolutionSelected = false;
     bool highContrast = false;
     bool handoffFocus = false;
+    bool uploadingLogs = false;
     ULONGLONG launchStarted = 0;
 
     HWND Button(int id) const { return buttons[id - steamButton]; }
@@ -149,6 +157,158 @@ INT_PTR CALLBACK DiagnosticsDialog(HWND dialog, UINT message, WPARAM wparam, LPA
     default:
         return FALSE;
     }
+}
+
+std::filesystem::path ActiveOpenXRManifest();
+std::wstring RuntimeLabel(const std::filesystem::path& manifest);
+void RefreshControls(Launcher& ui);
+
+std::string LogReportSummary(const Launcher& ui)
+{
+    const auto& options = ui.options;
+    const auto legacy = MetroVR::CheckLegacyInstall(ui.directory.wstring());
+    const char* status = "ready";
+    switch (legacy.status) {
+    case MetroVR::LegacyLaunchStatus::Ready: break;
+    case MetroVR::LegacyLaunchStatus::SteamInstallMissing: status = "Steam install not found"; break;
+    case MetroVR::LegacyLaunchStatus::SelectLegacy: status = "Legacy branch not selected"; break;
+    case MetroVR::LegacyLaunchStatus::AwaitLegacy: status = "Legacy branch selected, download pending"; break;
+    case MetroVR::LegacyLaunchStatus::UnsupportedExecutable: status = "metro.exe is not Legacy 1.0.0.3"; break;
+    }
+    const auto manifest = ActiveOpenXRManifest();
+    std::string text;
+    text += "Launcher build: " __DATE__ " " __TIME__ "\r\n";
+    text += std::string("Store: ") + (legacy.store == MetroVR::LegacyStore::Gog ? "GOG" : "Steam") +
+        " (" + status + ")\r\n";
+    text += std::string("Launcher runtime: ") + (options.backend == MetroVR::Backend::OpenXR ? "OpenXR" : "SteamVR") + "\r\n";
+    text += "Active OpenXR runtime: " + (manifest.empty() ? std::string("none")
+        : MetroVR::LogBundleDetail::Utf8(RuntimeLabel(manifest))) + "\r\n";
+    text += std::string("Render mode: ") + (options.alternateEye ? "AER" : "True Stereo") + "\r\n";
+    text += std::string("Dominant hand: ") + (options.leftDominant ? "left" : "right") + "\r\n";
+    text += std::string("Gamepad head aim: ") + (options.gamepadHeadAim ? "on" : "off") + "\r\n";
+    text += std::string("OFXR: ") + (options.ofxr ? "on" : "off") + "\r\n";
+    return text;
+}
+
+struct SendLogsRequest {
+    bool upload = false;
+    std::wstring name, issue;
+};
+
+constexpr UINT logUploadDone = WM_APP + 41;
+struct LogUploadJob {
+    std::filesystem::path zip;
+    MetroVR::LogUploadResult result;
+};
+
+std::wstring DialogText(HWND dialog, int id)
+{
+    const int length = GetWindowTextLengthW(GetDlgItem(dialog, id));
+    std::wstring text(static_cast<std::size_t>(length) + 1, L'\0');
+    text.resize(static_cast<std::size_t>(GetDlgItemTextW(dialog, id, text.data(), length + 1)));
+    const auto first = text.find_first_not_of(L" \t\r\n");
+    if (first == std::wstring::npos)
+        return {};
+    return text.substr(first, text.find_last_not_of(L" \t\r\n") - first + 1);
+}
+
+INT_PTR CALLBACK SendLogsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    if (message == WM_INITDIALOG) {
+        SetWindowLongPtrW(dialog, DWLP_USER, lparam);
+        if (reinterpret_cast<const SendLogsRequest*>(lparam)->upload) {
+            SetDlgItemTextW(dialog, IDOK, L"Send");
+            SetDlgItemTextW(dialog, IDC_SEND_LOGS_INFO, L"Send shares your name, description, VR logs, settings and "
+                L"diagnostics with the mod author. Your Windows user name, profile folder and PC name are removed "
+                L"from the logs and description. A ZIP stays in the game's vr_reports folder.");
+        }
+        SendDlgItemMessageW(dialog, IDC_SEND_LOGS_ISSUE, EM_SETLIMITTEXT, MetroVR::logIssueLimit, 0);
+        SendDlgItemMessageW(dialog, IDC_SEND_LOGS_NAME, EM_SETLIMITTEXT, MetroVR::logBundleNameLimit, 0);
+        return TRUE;
+    }
+    if (message != WM_COMMAND)
+        return FALSE;
+    auto* request = reinterpret_cast<SendLogsRequest*>(GetWindowLongPtrW(dialog, DWLP_USER));
+    switch (LOWORD(wparam)) {
+    case IDOK:
+        request->name = DialogText(dialog, IDC_SEND_LOGS_NAME);
+        request->issue = DialogText(dialog, IDC_SEND_LOGS_ISSUE);
+        if (request->name.empty()) {
+            MessageBoxW(dialog, L"Enter your name so the report can be matched to you.",
+                L"Send Logs", MB_OK | MB_ICONINFORMATION);
+            SetFocus(GetDlgItem(dialog, IDC_SEND_LOGS_NAME));
+            return TRUE;
+        }
+        EndDialog(dialog, IDOK);
+        return TRUE;
+    case IDCANCEL:
+        EndDialog(dialog, IDCANCEL);
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
+void ShowLogReport(HWND window, const std::filesystem::path& zip)
+{
+    const auto select = L"/select,\"" + zip.wstring() + L"\"";
+    ShellExecuteW(window, L"open", L"explorer.exe", select.c_str(), nullptr, SW_SHOWNORMAL);
+}
+
+void SendLogs(HWND window, Launcher& ui)
+{
+    if (ui.uploadingLogs)
+        return;
+    const auto url = MetroVR::LogUploadUrl(ui.directory / MetroVR::settingsName);
+    SendLogsRequest request;
+    request.upload = !url.empty();
+    if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SEND_LOGS), window,
+            SendLogsDialog, reinterpret_cast<LPARAM>(&request)) != IDOK)
+        return;
+    SetWindowTextW(ui.status, L"Collecting logs…");
+    UpdateWindow(ui.status);
+    const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    const auto report = MetroVR::CreateLogBundle(ui.directory, request.name, LogReportSummary(ui), request.issue);
+    SetCursor(previous);
+    if (!report.ok) {
+        SetWindowTextW(ui.status, L"Couldn't collect the logs.");
+        MessageBoxW(window, report.error.c_str(), L"Send Logs", MB_OK | MB_ICONERROR);
+        return;
+    }
+    if (!request.upload) {
+        SetWindowTextW(ui.status, L"Log report saved in the vr_reports folder.");
+        ShowLogReport(window, report.zip);
+        return;
+    }
+    ui.uploadingLogs = true;
+    RefreshControls(ui);
+    SetWindowTextW(ui.status, L"Sending logs…");
+    auto job = std::make_unique<LogUploadJob>();
+    job->zip = report.zip;
+    std::thread([window, url, name = MetroVR::LogBundleDetail::Utf8(request.name), job = job.release()] {
+        job->result = MetroVR::UploadLogBundle(url, job->zip, name);
+        if (!PostMessageW(window, logUploadDone, 0, reinterpret_cast<LPARAM>(job)))
+            delete job;
+    }).detach();
+}
+
+void FinishLogUpload(HWND window, Launcher& ui, std::unique_ptr<LogUploadJob> job)
+{
+    ui.uploadingLogs = false;
+    RefreshControls(ui);
+    if (job->result.ok) {
+        const auto reference = job->result.reference.empty() ? std::wstring(L"(none)") : job->result.reference;
+        SetWindowTextW(ui.status, (L"Logs sent. Reference " + reference + L".").c_str());
+        const auto text = L"Your logs were sent to the mod author.\n\nReference code: " + reference +
+            L"\n\nMention this code when you describe the problem.";
+        MessageBoxW(window, text.c_str(), L"Send Logs", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    SetWindowTextW(ui.status, L"Couldn't send the logs. The report is saved in vr_reports.");
+    const auto text = job->result.error + L"\n\nThe report is saved here:\n" + job->zip.wstring() +
+        L"\n\nYou can attach it to your issue report instead.";
+    MessageBoxW(window, text.c_str(), L"Send Logs", MB_OK | MB_ICONWARNING);
+    ShowLogReport(window, job->zip);
 }
 
 std::filesystem::path ActiveOpenXRManifest()
@@ -332,7 +492,8 @@ void RefreshControls(Launcher& ui)
         EnableWindow(ui.Button(id), !ui.launchStarted &&
             (!motionOption || !ui.options.gamepadHeadAim) &&
             (id != ofxrButton || (hasOfxr && ui.options.OfxrCompatible())) &&
-            (id != ofxrSettingsButton || hasOfxr));
+            (id != ofxrSettingsButton || hasOfxr) &&
+            (id != sendLogsButton || !ui.uploadingLogs));
         InvalidateRect(ui.Button(id), nullptr, FALSE);
     }
 #ifdef METRO_VR_DEV_SAVE_PICKER
@@ -669,7 +830,16 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         };
 
         label(L"METRO 2033 REDUX", 40, 22, 446, 43, ui->titleFont);
-        label(L"VR Launcher", 41, 67, 240, 23);
+        label(L"VR Launcher", 41, 67, 130, 23);
+        const HWND links = control(WC_LINK, L"<a>Support Me</a>     <a>Patreon</a>",
+            WS_TABSTOP, supportLinksId, 184, 67, 290, 24, ui->font);
+        for (int index = 0; index < 2; ++index) {
+            LITEM item{};
+            item.mask = LIF_ITEMINDEX | LIF_STATE;
+            item.iLink = index;
+            item.state = item.stateMask = LIS_DEFAULTCOLORS;
+            SendMessageW(links, LM_SETITEM, 0, reinterpret_cast<LPARAM>(&item));
+        }
         label(L"Display", 40, 132, 280, 25, ui->headingFont);
         label(L"VR runtime", 40, 169, 280, 22);
         button(steamButton, L"SteamVR", 40, 191, 134);
@@ -700,7 +870,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         button(visibilityButton, L"Expanded visibility", 188, 460, 184);
         label(L"Can lower FPS.", 380, 466, 116, 24);
         button(diagnosticsButton, L"Diagnostics…", 508, 460, 143);
-        button(reportIssuesButton, L"Report Issues", 508, 36, 143);
+        button(reportIssuesButton, L"Report Issues", 508, 16, 143);
+        button(sendLogsButton, L"Send Logs…", 508, 56, 143);
 #ifdef METRO_VR_DEV_SAVE_PICKER
         label(L"Continue from", 40, 524, 142, 24, ui->headingFont);
         ui->savePicker = control(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
@@ -734,13 +905,29 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         const bool secondary = point.y == ui->Scale(67) ||
             reinterpret_cast<HWND>(lparam) == ui->activeRuntime ||
             reinterpret_cast<HWND>(lparam) == ui->ofxrHint || reinterpret_cast<HWND>(lparam) == ui->stickRoles;
-        SetTextColor(dc, ui->Color(secondary ? muted : ivory, COLOR_WINDOWTEXT));
+        const bool link = GetDlgCtrlID(reinterpret_cast<HWND>(lparam)) == supportLinksId;
+        if (link) SetBkColor(dc, ui->Color(surface, COLOR_WINDOW));
+        SetTextColor(dc, link ? ui->Color(amber, COLOR_HOTLIGHT)
+                              : ui->Color(secondary ? muted : ivory, COLOR_WINDOWTEXT));
         return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
     }
     case WM_ACTIVATE:
         if (LOWORD(wparam) != WA_INACTIVE && ui->activeRuntime)
             RefreshControls(*ui);
         return 0;
+    case WM_NOTIFY: {
+        const auto* notice = reinterpret_cast<const NMHDR*>(lparam);
+        if (notice && notice->idFrom == supportLinksId &&
+            (notice->code == NM_CLICK || notice->code == NM_RETURN)) {
+            const int index = reinterpret_cast<const NMLINK*>(lparam)->item.iLink;
+            if (index != 0 && index != 1) return 0;
+            const auto url = index == 0 ? L"https://ko-fi.com/drey813107" : L"https://www.patreon.com/D_Rey";
+            if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", url, nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+                MessageBoxW(window, L"Couldn't open the support page.", L"Metro 2033 Redux VR", MB_OK | MB_ICONERROR);
+            return 0;
+        }
+        break;
+    }
     case WM_COMMAND:
 #ifdef METRO_VR_DEV_SAVE_PICKER
         if (LOWORD(wparam) == savePickerId && HIWORD(wparam) == CBN_SELCHANGE) {
@@ -766,6 +953,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
                             L"https://tinyurl.com/D-Rey-VR-Mods-Issues", nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
                         MessageBoxW(window, L"Couldn't open the issue reporting page.", L"Metro 2033 Redux VR", MB_OK | MB_ICONERROR);
                 }
+                else if (id == sendLogsButton)
+                    SendLogs(window, *ui);
                 else if (id == diagnosticsButton) {
                     DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_VR_DIAGNOSTICS),
                         window, DiagnosticsDialog, reinterpret_cast<LPARAM>(ui));
@@ -775,6 +964,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
                     UpdateChoice(*ui, id);
             }
         }
+        return 0;
+    case logUploadDone:
+        FinishLogUpload(window, *ui, std::unique_ptr<LogUploadJob>(reinterpret_cast<LogUploadJob*>(lparam)));
         return 0;
     case DM_GETDEFID:
         return MAKELONG(playButton, DC_HASDEFID);
@@ -829,6 +1021,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show)
         return 1;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_LINK_CLASS};
+    InitCommonControlsEx(&controls);
     Launcher ui{MetroVR::ModuleDirectory(nullptr)};
 #ifdef METRO_VR_DEV_SAVE_PICKER
     if (ui.devSaves.game.is_absolute())

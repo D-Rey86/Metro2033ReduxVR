@@ -39,6 +39,7 @@ struct Context {
     // Draw completion can briefly lag while native ownership and tracking are
     // valid. Suspend physical progress; never discard a carried unit for it.
     bool presentationReady=true;
+    bool palmOnSupport=false;
     float contactRadius=.028f;
     float unitsPerMetre=1;
     bool (*pouchAssistClear)()=nullptr;
@@ -60,7 +61,14 @@ inline float AssistTurn(float start,float fraction){
 }
 // Acquisition allowance around a small reload mechanism in tracking metres.
 // The original grasp offset and the receiver still define the pull stroke.
-constexpr float MechanismGrabMetres=.05f;
+constexpr float MechanismGrabMetres=.06f;
+// Keep body storage and seating independent of the on-model grab allowance.
+constexpr float PartGrabMetres=.045f;
+inline float PartReach(const Context& c) {
+    const float scale=Scale(c.sample.seat);
+    return std::isfinite(scale)&&scale>.001f
+        ?(std::max)(c.contactRadius,PartGrabMetres*c.unitsPerMetre/scale):c.contactRadius;
+}
 inline bool PouchContact(const Context& c){
     const auto& s=c.sample;
     if(s.supplyValid&&s.pouch.Contains(s.visibleReference,.025f*c.unitsPerMetre))return true;
@@ -105,6 +113,9 @@ inline bool NearPose(const float a[12],const float b[12],float positionTolerance
     auto x=Affine(a),y=Affine(b);for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){x.m[r*4+c]/=sa;y.m[r*4+c]/=sb;}
     return RotationAngle(x,y)<=angleTolerance;
 }
+constexpr float kalashTop[]={-.00018310546875f,-.0018310546875f,.00933837890625f};
+constexpr float bullpupTop[]={-.0003662109375f,.02984619140625f,-.046142578125f};
+
 // Dustin approved a 6 cm / 60 degree automatic snap. Compare the measured
 // feed-lip top in one shared chart, independent of the palm acquisition radius.
 // Moving outside this area never constrains or cancels a held magazine.
@@ -112,11 +123,9 @@ inline bool SocketDistance(const float seat[12],const float magazine[12],float u
     float sa=0,sb=0;
     if(!RigidScale(seat,sa)||!RigidScale(magazine,sb)||std::abs(sa-sb)>.0001f
         ||!std::isfinite(unitsPerMetre)||unitsPerMetre<.25f||unitsPerMetre>4)return false;
-    constexpr float kalashTop[]={-.00018310546875f,-.0018310546875f,.00933837890625f};
     // Authored Bastard strip joint in its native bind-mesh chart. Seating is
     // tested at the insertion end, rather than at the remote strip centre.
     constexpr float stripEnd[]={.01353521617f,.004726844687f,.08664201399f};
-    constexpr float bullpupTop[]={-.0003662109375f,.02984619140625f,-.046142578125f};
     const auto* box=ManualReloadAbzats::BoxBounds();const float boxTop[]={(box[0]+box[3])*.5f,box[4],(box[2]+box[5])*.5f};
     // The Tikhar tube drops sideways into a channel. Use its centre so a
     // slight wrist angle does not put the remote tip outside the snap radius.
@@ -176,11 +185,16 @@ class Handling {
             sample.strip,sample.bullpup,sample.beltBox,sample.vsv,sample.tikhar,sample.helsing,sample.hellbreath,sample.flame),48);
         strip_=sample.strip;bullpup_=sample.bullpup;beltBox_=sample.beltBox;vsv_=sample.vsv;tikhar_=sample.tikhar;
         helsing_=sample.helsing;hellbreath_=sample.hellbreath;flame_=sample.flame;extended_=sample.extended;
-        // Keep the magazine in the receiver's parity while the anatomically
-        // mirrored support hand carries it. Reflect in the grasp frame about
-        // the grasp origin so capture, insertion and release share one pose.
-        if (sample.originalWeaponOrientation && ReversesWinding(reference) != ReversesWinding(magazine))
-            for (unsigned column = 0; column < 4; ++column) attachment[column] = -attachment[column];
+        // The support hand already mirrors the entire fitted grasp. If the
+        // receiver keeps its authored orientation, undo just the model's
+        // lateral reflection through its measured docking landmark. A
+        // reflection in hand space also moves the grip and turns the item.
+        // Fresh units use the same receiver as extracted ones, not pouch parity.
+        if(sample.originalWeaponOrientation && ReversesWinding(reference)!=ReversesWinding(sample.seat)){
+            const float* top=extended_?ManualReloadExtendedKalash::Top():vsv_?ManualReloadVSV::Top():
+                bullpup_?bullpupTop:kalashTop;
+            ReflectLocalX(attachment,top[0]);
+        }
         for(float& v:attachment)v*=relativeScale;
         const auto identity=HandFingerPose::Identity();return grab_.Capture(identity.m,attachment);
     }
@@ -200,6 +214,7 @@ class Handling {
     }
 public:
     Mode State()const{return mode_;}
+    bool Pressed(bool grip)const{return grip&&!previousGrip_;}
     const ManualReload::Owner& Identity()const{return owner_;}
     const float* Attachment()const{return grab_.Attachment();}
     const float* ReleaseWorld()const{return releasedWorld_;}
@@ -284,7 +299,7 @@ public:
         const bool changed=c.owner!=owner_;
         if(changed){Reset();previousRelease_=c.releaseButton;owner_=c.owner;}
         if(c.nativeInterrupted){coverAngle_=latchAngle_=0;if(mode_==Mode::Cover||mode_==Mode::Latch)mode_=Mode::None;}
-        const bool edge=c.grip&&!previousGrip_;previousGrip_=c.grip;
+        const bool edge=Pressed(c.grip);previousGrip_=c.grip;
         const bool buttonEligible=c.releaseEnabled&&mode_==Mode::None&&session.State()==Phase::Ready;
         if((!c.enabled&&!buttonEligible)||!c.sample.valid||!c.owner.Valid()||session.Identity()!=c.owner){
             session.Abort();mode_=Mode::None;grab_.Reset();cycle_.Reset();armed_=false;
@@ -393,9 +408,10 @@ public:
         // touching the tube must acquire it rather than reclaim that enclosing
         // mechanism. A seated unit awaiting closure still gives the breech
         // priority, because that phase cannot extract another magazine.
+        const float partReach=PartReach(c);
         const bool tubePickup=tikhar_&&phase==Phase::Ready
             &&coverAngle_>=LeafUsable(false)&&latchAngle_>=LeafUsable(true)
-            &&(ManualReloadGuide::Touches(c.sample.seat,c.sample.visibleReference,c.contactRadius,false,false,false,false,true)
+            &&(ManualReloadGuide::Touches(c.sample.seat,c.sample.visibleReference,partReach,false,false,false,false,true)
                 ||ManualReloadGuide::TubeTouchesHand(c.sample.seat,c.sample.contactHandBox,c.sample.contactHandHalf));
         if((beltBox_||tikhar_)&&!c.trigger&&!tubePickup){
             float inverse[12],local[12];if(MountInverse(c.sample.receiver,inverse)){
@@ -406,7 +422,7 @@ public:
                 const float receiverScale=Scale(c.sample.receiver);
                 const float latchRadius=MechanismGrabMetres*units_;
                 const bool touchesLatch=latchDistance*receiverScale*receiverScale<=latchRadius*latchRadius;
-                const bool touchesCover=coverDistance<=c.contactRadius*c.contactRadius;
+                const bool touchesCover=coverDistance<=partReach*partReach;
                 if(touchesLatch||touchesCover){
                     const bool latch=touchesLatch&&(!touchesCover||latchDistance<=coverDistance);
                     float hinge[12],inverseHinge[12];const float angle=latch?latchAngle_:coverAngle_;
@@ -427,8 +443,10 @@ public:
         }
         const bool magazineAccessible=!(beltBox_||tikhar_)||(coverAngle_>=LeafUsable(false)&&latchAngle_>=LeafUsable(true));
         if(phase==Phase::Ready&&magazineAccessible&&!c.trigger
-            &&(ManualReloadGuide::Touches(c.sample.seat,c.sample.visibleReference,c.contactRadius,c.sample.strip,c.sample.bullpup,c.sample.beltBox,c.sample.vsv,c.sample.tikhar,c.sample.helsing,c.sample.hellbreath,c.sample.flame,c.sample.extended)
-                ||(strip_&&ManualReloadGuide::StripTouchesHand(c.sample.seat,c.sample.contactHandBox,c.sample.contactHandHalf))
+            &&(ManualReloadGuide::Touches(c.sample.seat,c.sample.visibleReference,partReach,c.sample.strip,c.sample.bullpup,c.sample.beltBox,c.sample.vsv,c.sample.tikhar,c.sample.helsing,c.sample.hellbreath,c.sample.flame,c.sample.extended)
+                // The Bastard's strip overlaps the fingers at the authored
+                // support pose. Direct palm contact above still wins.
+                ||(strip_&&!c.palmOnSupport&&ManualReloadGuide::StripTouchesHand(c.sample.seat,c.sample.contactHandBox,c.sample.contactHandHalf))
                 ||tubePickup)){
             if(CaptureMagazine(c.sample.visibleReference,c.sample.seat,c.sample)&&session.BeginExtraction(false)
                 &&session.FinishExtraction()){

@@ -219,13 +219,14 @@ static bool ReadHellbreathScopeEye(const BYTE* optic, float sensitivity, bool& a
 }
 
 static LONG TrackedScopeMagnification() {
-    if (!IsScopeNearEye() && !sGripCanReachScopeEye) return 1000;
+    const bool withinReach = IsScopeWithinReach();
+    if (!IsScopeNearEye() && !withinReach) return 1000;
     const BYTE* hellbreath = nullptr;
     const LONG scale = ReadActiveScopeScaleMilli(&hellbreath, !IsScopeNearEye());
-    if (hellbreath && sGripCanReachScopeEye) {
+    if (hellbreath && withinReach) {
         const float margin = GetRequestedScopeMagnification() > 3.f ? kAimReleaseHysteresisMeters : 0.f;
         bool aligned = false;
-        if (ReadHellbreathScopeEye(hellbreath, VRMenu::GetSettings().scopeSensitivityMeters + margin, aligned))
+        if (ReadHellbreathScopeEye(hellbreath, kAimToleranceMeters + margin, aligned))
             return aligned ? scale : 1000;
     }
     return IsScopeNearEye() ? scale : 1000;

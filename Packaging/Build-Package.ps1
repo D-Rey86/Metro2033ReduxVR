@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$RuntimeDirectory,
@@ -78,7 +78,10 @@ $requiredFiles = @(
     'ShaderFixes\cc6b75435b2c136e-ps_replace.bin',
     'ShaderFixes\f0485ad68b8f0ae3-ps_replace.bin',
     'ShaderFixes\f40a4f7a8d939cb8-ps_replace.bin',
-    'ShaderFixes\fbb33c62c13b8556-ps_replace.bin'
+    'ShaderFixes\fbb33c62c13b8556-ps_replace.bin',
+    'ShaderFixes\255a848e4649b9db-vs_replace.bin',
+    'ShaderFixes\ae8ee3fafc5a1c9e-vs_replace.bin',
+    'ShaderFixes\61da6143d63dcad3-vs_replace.bin'
 )
 
 if ($IncludeVRLauncher) {
@@ -88,6 +91,7 @@ if ($IncludeVRLauncher) {
         'metrovr_openxr.dll',
         'vulkan-1.dll',
         'MetroVRPracticeProfile.dll',
+        'MetroVRPractice.exe',
         'optsvr.vfx',
         'content_vr_options.vfs0',
         'range.vfx',
@@ -151,6 +155,17 @@ foreach ($relativePath in $requiredFiles) {
     $sourcePath = Join-Path $runtimeRoot $relativePath
     if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
         throw "Required runtime file is missing: $relativePath"
+    }
+}
+
+if ($IncludeVRLauncher) {
+    $pins = Get-Content -LiteralPath (Join-Path $scriptRoot 'practice-assets.sha256')
+    foreach ($pin in $pins) {
+        if ($pin -notmatch '^([0-9a-f]{64}) ([0-9]+) ([a-z0-9_.]+)$') { throw "Invalid practice asset record: $pin" }
+        $file = Get-Item -LiteralPath (Join-Path $runtimeRoot $Matches[3])
+        if ($file.Length -ne [long]$Matches[2] -or (Get-FileHash -LiteralPath $file.FullName).Hash -ne $Matches[1]) {
+            throw "Mismatched Firing Range asset: $($file.Name). Regenerate the combined index with --practice-index."
+        }
     }
 }
 

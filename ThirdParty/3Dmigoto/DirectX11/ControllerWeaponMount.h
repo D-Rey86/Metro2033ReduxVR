@@ -4,12 +4,21 @@
 #include "HandFingerPose.h"
 
 namespace ControllerWeaponMount {
-constexpr float SupportReach = .060f; // Palm-to-palm reach in tracked metres.
-constexpr float DupletSupportReach = .045f; // Shared by its fore-end and reload routing.
+constexpr float SupportReach = .080f; // Palm-to-palm reach in tracked metres.
+constexpr float DupletSupportReach = .055f; // Shared by its fore-end and reload routing.
 inline bool SupportContact(const float hand[3],const float grip[3])
 {
     const float x = hand[0] - grip[0], y = hand[1] - grip[1], z = hand[2] - grip[2];
     return x*x + y*y + z*z <= SupportReach*SupportReach;
+}
+
+// An alternative to reaching under the authored wrist. Use tracked metres
+// independent of world scale, handedness and the selected hand mesh.
+inline bool AdjacentPalms(const float support[12],const float dominant[12])
+{
+    const float x = support[3]-dominant[3], y = support[7]-dominant[7], z = support[11]-dominant[11];
+    constexpr float reach = .12f;
+    return x*x + y*y + z*z <= reach*reach;
 }
 
 inline bool SupportPoseSettled(const float first[12],const float second[12])

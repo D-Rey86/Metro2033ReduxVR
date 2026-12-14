@@ -3,6 +3,26 @@
 #include <string.h>
 
 namespace NativeVisibilityCoverage {
+// Rotate the buffered world-list frustum about the native camera position.
+// Reuse the validated projection, including any stereo widening. Native view
+// uses row vectors, while the late render basis stores right/up/forward rows.
+inline void Reorient(const float* view, const float* rotation, float* vp)
+{
+    float position[3];
+    for (unsigned i = 0; i < 3; ++i)
+        position[i] = -(view[4*i]*view[12] + view[4*i+1]*view[13] + view[4*i+2]*view[14]);
+    for (unsigned col = 0; col < 4; ++col) {
+        float lens[3];
+        for (unsigned k = 0; k < 3; ++k)
+            lens[k] = view[k]*vp[col] + view[4+k]*vp[4+col] + view[8+k]*vp[8+col];
+        for (unsigned i = 0; i < 3; ++i) {
+            const float next = rotation[i]*lens[0] + rotation[3+i]*lens[1] + rotation[6+i]*lens[2];
+            vp[12+col] += position[i]*(vp[4*i+col] - next);
+            vp[4*i+col] = next;
+        }
+    }
+}
+
 // Row-vector native matrices; headset projections are row-major column-vector.
 // Retain the native depth columns and only widen the lateral clip inequalities.
 // A roll-independent envelope includes both eyes without a stale roll sample.

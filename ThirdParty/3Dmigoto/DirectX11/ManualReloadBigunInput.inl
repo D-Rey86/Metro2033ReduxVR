@@ -84,7 +84,7 @@ static bool UpdateBigunInput(bool grip,bool trigger,bool blocked,
         float inverse[12],relative[12];if(MountInverse(shown.receiver,inverse)){
             MountMultiply(inverse,shown.reference,relative);
             const float scale=ManualReloadHandling::Scale(shown.receiver),units=GetTrackingWorldScale();
-            const float radius=.028f*units/scale;
+            const float radius=ManualReloadHandling::PartGrabMetres*units/scale;
             const bool hammer=mechanism.CanCock()&&ManualReloadBigun::NearPart(parts[1],shown.reference,ManualReloadBigun::HammerBounds(),radius);
             const bool loop=!hammer&&(mechanism.opening>0||!mechanism.needsCock)&&!mechanism.returning
                 &&ManualReloadBigun::NearPart(parts[0],shown.reference,ManualReloadBigun::LoopBounds(),radius);

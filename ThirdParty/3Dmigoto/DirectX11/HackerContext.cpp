@@ -114,9 +114,16 @@ static unsigned EquipmentEyeCount()
 #include "VRPerf.h"
 #include "StereoSinglePass.h"
 #include "StereoBatch.h"
+#include "CollimatedReticle.h"
+#include "PipScope.h"
+#include "ScopeView.h"
 #include "D3D11Wrapper.h"
 #include "IniHandler.h"
 #include "VRMenu.h"
+#include "VRTips.h"
+#include "VRTipsDraw.h"
+#include "VRWelcomeDraw.h"
+#include "VRWelcomeFont.h"
 //#include "ResourceHash.h"
 //#include "Override.h"
 #include "ShaderRegex.h"
@@ -1452,6 +1459,8 @@ static bool IsLaserDotParticleBatch(ID3D11VertexShader *vs,
 
 // The viewport the game last set. Declared up here rather than beside the
 // other rasteriser state, because the offscreen-effect test below needs it.
+static UINT sCurrentRTWidth = 0;
+static UINT sCurrentRTHeight = 0;
 static D3D11_VIEWPORT sRSViewport = { 0, 0, 0, 0, 0, 1 };
 
 // The widest viewport seen, which is the scene's own render resolution.
@@ -2903,6 +2912,11 @@ static const bool kUniversalUIDiagnosticsEnabled = false;
 static const float kReticlePlaneDistance = 1.0f;
 static float sEye1Projection4x4[16];
 static float sEye1View3x4[12];
+// SHARP SCOPE VIEW: the scope camera, captured like the right eye's.
+static float sEye2Projection4x4[16];
+static float sEye2View3x4[12];
+static float sEye2ViewCorrection3x4[12];
+static bool sScopePassArmed = false;     // this frame mirrors the world into the third set
 static void BuildViewLockedScreenMatrix(const float F[16], float *cb);
 static void BuildUIPlaneAffine(const float eyeOff[3], float out[12]);
 
@@ -5350,7 +5364,61 @@ const std::array<ReticleBox,9>& ReticleBoxes()
 }
 }
 
-void HackerContext::DrawVRReticle()
+// Both render submissions consume the same sample, even when the HUD is hidden.
+static unsigned sReflexFrame = ~0u;
+static D3D11_VIEWPORT sReflexViewport = {};
+static DirectX::XMFLOAT4 sReflexCenter;
+static bool ProjectVRReticle(float centers[2][4], const float* trackedDirection = nullptr)
+{
+	float d[3] = {};
+	if (trackedDirection)
+		memcpy(d, trackedDirection, sizeof(d));
+	else if (!VRPose::GetReticleDirection(d))
+		return false;
+	const float len = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
+	if (!isfinite(len) || len < 0.001f)
+		return false;
+	for (int i = 0; i < 3; ++i) d[i] /= len;
+	// A rear-facing barrel points away from the display. Projecting its
+	// opposite direction would place a false aiming cue in front of the player.
+	if (d[2] < 0.001f)
+		return false;
+
+	// Project the same infinite-distance ray through each eye's actual
+	// asymmetric projection. Identical texture coordinates are *not* identical
+	// optical directions in an HMD: the runtime's lens-centre offsets differ
+	// between eyes. Keeping w=0 also ensures head translation/walking cannot
+	// add parallax or make the reticle drift.
+	for (int eye = 0; eye < 2; ++eye) {
+		const float *P = G->vrEyeProjection4x4[eye];
+		const float cx = P[0]*d[0] + P[1]*d[1] + P[2]*d[2];
+		const float cy = P[4]*d[0] + P[5]*d[1] + P[6]*d[2];
+		const float cw = P[12]*d[0] + P[13]*d[1] + P[14]*d[2];
+		if (!isfinite(cw) || fabsf(cw) < 1e-5f)
+			return false;
+		centers[eye][0] = cx / cw;
+		centers[eye][1] = cy / cw;
+		if (!isfinite(centers[eye][0]) || !isfinite(centers[eye][1]))
+			return false;
+	}
+	return true;
+}
+
+bool CollimatedReticle::ProjectReflex(DirectX::XMFLOAT4 &centers)
+{
+	if (!G->vrStereoParamsValid || VRMenu::GetSettings().gamepadMode)
+		return false;
+	float xy[2][4] = {};
+	if (!ProjectVRReticle(xy))
+		return false;
+	centers = DirectX::XMFLOAT4(xy[0][0], xy[0][1], xy[1][0], xy[1][1]);
+	sReflexCenter = centers;
+	sReflexViewport = sRSViewport;
+	sReflexFrame = G->frame_no;
+	return true;
+}
+
+void HackerContext::DrawVRReticle(const float* trackedDirection)
 {
 	const VRMenu::Settings &menu = VRMenu::GetSettings();
 	if (!menu.reticleEnabled)
@@ -5362,34 +5430,19 @@ void HackerContext::DrawVRReticle()
 	if (!G->vrStereoParamsValid)
 		return;
 
-	float d[3] = {};
-	if (!VRPose::GetReticleDirection(d))
-		return;
-	const float len = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
-	if (!isfinite(len) || len < 0.001f)
-		return;
-	for (int i = 0; i < 3; ++i) d[i] /= len;
-	// A rear-facing barrel points away from the display. Projecting its
-	// opposite direction would place a false aiming cue in front of the player.
-	if (d[2] < 0.001f)
-		return;
-
-	// Project the same infinite-distance ray through each eye's actual
-	// asymmetric projection. Identical texture coordinates are *not* identical
-	// optical directions in an HMD: the runtime's lens-centre offsets differ
-	// between eyes. Keeping w=0 also ensures head translation/walking cannot
-	// add parallax or make the reticle drift.
 	float centers[2][4] = {};
+	const bool reflex = sReflexFrame == G->frame_no;
+	if (reflex) {
+		centers[0][0] = sReflexCenter.x;
+		centers[0][1] = sReflexCenter.y;
+		centers[1][0] = sReflexCenter.z;
+		centers[1][1] = sReflexCenter.w;
+	} else if (!ProjectVRReticle(centers, trackedDirection)) {
+		return;
+	}
 	float angularScale[2][2] = {{1.0f, 1.0f}, {1.0f, 1.0f}};
 	for (int eye = 0; eye < 2; ++eye) {
 		const float *P = G->vrEyeProjection4x4[eye];
-		const float cx = P[0]*d[0] + P[1]*d[1] + P[2]*d[2];
-		const float cy = P[4]*d[0] + P[5]*d[1] + P[6]*d[2];
-		const float cw = P[12]*d[0] + P[13]*d[1] + P[14]*d[2];
-		if (!isfinite(cw) || fabsf(cw) < 1e-5f)
-			return;
-		centers[eye][0] = cx / cw;
-		centers[eye][1] = cy / cw;
 		// Reticle X/Y calibration is already part of the canonical barrel ray
 		// above, so projectile and reticle placement cannot diverge here.
 		// Convert Metro's native expansion beyond its resting 34.356-pixel
@@ -5517,6 +5570,17 @@ void HackerContext::DrawVRReticle()
 			centers[eye][0], centers[eye][1], centers[eye][2], centers[eye][3],
 			size * angularScale[eye][0], size * angularScale[eye][1], 0.0f, 0.0f,
 		};
+		// Metro resolves the scene at presentation width, but switches
+		// between the scene and full presentation heights for the HUD.
+		// Preserve the same point on the scene across either HUD viewport.
+		if (reflex && !sHighResolutionOverlayTargetBound && sCurrentRTWidth && sCurrentRTHeight &&
+			sReflexViewport.Width > 0 && sReflexViewport.Height > 0 && sRSViewport.Width > 0 &&
+			sRSViewport.Height > 0 && sReflexViewport.TopLeftX == 0 && sReflexViewport.TopLeftY == 0) {
+			const float sceneHeight = sCurrentRTWidth * (sReflexViewport.Height / sReflexViewport.Width);
+			const auto &vp = sRSViewport;
+			constants[0] = ((1 + constants[0]) * sCurrentRTWidth - 2 * vp.TopLeftX) / vp.Width - 1;
+			constants[1] = 1 - ((1 - constants[1]) * sceneHeight - 2 * vp.TopLeftY) / vp.Height;
+		}
 		draw(constants);
 	};
 	// True stereo authors eye 0 into Metro's targets and eye 1 into the twin
@@ -5748,15 +5812,26 @@ void HackerContext::DrawVRMenuAtFrameEnd()
 }
 
 
+ID3D11Texture2D* HackerContext::DrawWelcome()
+{
+    mDrawingWelcome = true;
+    mWelcomeReady = false;
+    DrawVRMenu();
+    mDrawingWelcome = false;
+    return mWelcomeReady ? mVRMenuTexture : nullptr;
+}
+
 void HackerContext::DrawVRMenu()
 {
 	const bool practiceLoading = VRPose::PracticeLoadingViewActive();
 	const bool menuOpen = VRMenu::IsOpen();
-	const bool calibration = VRMenu::CalibrationPreviewReady();
+    const int tipsPage = VRMenu::TipsSelection();
+    if (tipsPage<0 || practiceLoading) mDrawnTipPage=-1;
+    const bool calibration = VRMenu::CalibrationPreviewReady();
 	const bool bodyCalibration = VRPose::IsEquipmentCalibrationActive()&&!VRPose::IsPauseMenuActive();
 	if(VRMenu::CalibrationTransitionActive())return;
 	const auto tutorial = VRPose::CurrentTutorial();
-	const bool showingTutorial = !calibration&&!bodyCalibration&&tutorial!=VRTutorials::Tip::None;
+	const bool showingTutorial = tipsPage<0&&!calibration&&!bodyCalibration&&tutorial!=VRTutorials::Tip::None;
 	const bool practicePanel = VRMenu::PracticePanelOpen();
 	const bool practiceBench = !practicePanel && !menuOpen && !showingTutorial
 		&& VRPose::PracticeBenchPromptVisible();
@@ -5764,7 +5839,7 @@ void HackerContext::DrawVRMenu()
 	if (!showingTutorial) mDrawnTutorial = 0;
 	if(!calibration)mCalibrationPreviewDrawn=0;
 	if(!bodyCalibration)mCalibrationBodyStatus=nullptr;
-	if (!practiceLoading && !menuOpen && !showingTutorial && !practiceBench && !bodyCalibration) {
+	if (!mDrawingWelcome && !practiceLoading && !menuOpen && !showingTutorial && !practiceBench && !bodyCalibration) {
 		VRPose::HideTutorialOverlay();
 		return;
 	}
@@ -5776,7 +5851,11 @@ void HackerContext::DrawVRMenu()
 	// Input can still open the menu in that state, so always render an explicitly
 	// open menu; do not fake gameplay active and disturb camera/input ownership.
 	mVRMenuLastFrame = G->frame_no;
-	if (practiceLoading && mPracticeLoadingPanelDrawn) {
+	if (!practiceLoading && tipsPage>=0 && tipsPage==mDrawnTipPage && mVRMenuTexture) {
+        VRPose::PresentMenuOverlay(mVRMenuTexture);
+        return;
+    }
+    if (practiceLoading && mPracticeLoadingPanelDrawn) {
 		VRPose::PresentMenuOverlay(mVRMenuTexture, true);
 		return;
 	}
@@ -5884,6 +5963,15 @@ void HackerContext::DrawVRMenu()
 		mVRMenuTexture = texture.Detach();
 		mVRMenuTextureSize = textureSize;
 	}
+	// The sign is rasterized once. Reuse the normal panel, SpriteBatch
+	// and fallback font without changing later menu or tutorial metrics.
+	std::unique_ptr<DirectX::SpriteFont> signFont;
+	if (mDrawingWelcome) {
+		Microsoft::WRL::ComPtr<ID3D11Device> device;
+		mOrigContext1->GetDevice(device.GetAddressOf());
+		signFont = VRWelcome::SignFont(device.Get());
+	}
+	auto *panelFont = signFont ? signFont.get() : mVRMenuFont;
 	const float texturePixels = static_cast<float>(textureSize);
 	const float halfTexturePixels = texturePixels * .5f;
 
@@ -5956,12 +6044,12 @@ void HackerContext::DrawVRMenu()
 			const RECT panel{0, 256, 2048, 1792};
 			mVRMenuSpriteBatch->Draw(practiceMap.Get(), panel, &source);
 		}
-		const float fontLineSpacing=max(1.0f,mVRMenuFont->GetLineSpacing());
+		const float fontLineSpacing=max(1.0f,panelFont->GetLineSpacing());
 		for (const TextCommand &command : textCommands) {
 			const DirectX::XMFLOAT2 position((command.x+1.0f)*halfTexturePixels,
 				(1.0f-command.y)*halfTexturePixels);
 			const float fontScale=command.height*halfTexturePixels/fontLineSpacing;
-			mVRMenuFont->DrawString(mVRMenuSpriteBatch,command.value.c_str(),position,
+			panelFont->DrawString(mVRMenuSpriteBatch,command.value.c_str(),position,
 				DirectX::XMVectorSet(command.r,command.g,command.b,1.0f),0.0f,
 				DirectX::XMFLOAT2(0,0),fontScale);
 		}
@@ -5989,8 +6077,32 @@ void HackerContext::DrawVRMenu()
 			LogInfo("VRPose menu: drew frame=%u vertices=%u\n", G->frame_no, (unsigned)verts.size());
 		return true;
 	};
-	if(calibration||bodyCalibration){
-		const unsigned revision=VRMenu::CalibrationPreviewRevision();
+	if (mDrawingWelcome || (tipsPage>=0 && !practiceLoading)) {
+        // Draw into the normal 2048-square menu target, once per selection.
+        const float spacing=panelFont->GetLineSpacing();
+        const auto measure=[&](const char* line,float height) {
+            return DirectX::XMVectorGetX(panelFont->MeasureString(line))*height/spacing;
+        };
+        const auto label=[&](const char* line,float x,float y,float height,VRTips::Color c) {
+            textCommands.push_back({line,x/1024.f-1.f,1.f-y/1024.f,height/1024.f,c.r,c.g,c.b});
+        };
+        const auto vertex=[&](float x,float y,VRTips::Color c) {
+            verts.push_back(V{{x/1024.f-1.f,1.f-y/1024.f,0},{c.r,c.g,c.b,1}});
+        };
+        if (mDrawingWelcome) {
+            VRWelcome::Paint(measure,label,vertex);
+            mWelcomeReady = verts.size()<=262144/sizeof(V) && renderPanel();
+            return;
+        }
+        VRTips::Draw(tipsPage,measure,label,vertex);
+        if (verts.size()<=262144/sizeof(V) && renderPanel()) {
+            mDrawnTipPage=tipsPage;
+            VRPose::PresentMenuOverlay(mVRMenuTexture);
+        }
+        return;
+    }
+    if(calibration||bodyCalibration){
+        const unsigned revision=VRMenu::CalibrationPreviewRevision();
 		const char* bodyStatus=bodyCalibration?VRPose::EquipmentCalibrationStatus():nullptr;
 		if((calibration&&revision==mCalibrationPreviewDrawn)
 			||(!calibration&&bodyStatus==mCalibrationBodyStatus)){
@@ -6143,14 +6255,16 @@ void HackerContext::DrawVRMenu()
 	menuQuad(x0,y1-0.105f,x1,y1,ink);
 	menuText("VR SETTINGS", -0.80f, 0.855f, 0.010f, paper);
 	const int tab = VRMenu::CurrentTab();
-	const char *tabName[] = {"PICTURE", "CONTROLS", "UI", "ADVANCED", "BODY", "RELOAD"};
+	const char *tabName[] = {"PICTURE", "CONTROLS", "UI", "CALIBRATION", "BODY", "RELOAD"};
 	const int menuTabs = VRMenu::TabCount();
 	for (int i=0;i<menuTabs;++i) {
         const float stride=1.68f/menuTabs;
 		const float left=-0.84f+i*stride, right=left+stride-.030f;
 		if(i==tab) menuQuad(left,0.64f,right,0.715f,ink);
-		const float scale=0.0062f;
-		const float width=(float)strlen(tabName[i])*6.0f*scale*0.75f;
+		const float spacing=mVRMenuFont->GetLineSpacing();
+        const float measured=DirectX::XMVectorGetX(mVRMenuFont->MeasureString(tabName[i]));
+        const float scale=min(.0062f,(right-left-.014f)*spacing/(5.25f*max(1.f,measured)));
+        const float width=measured*scale*5.25f/spacing;
 		menuText(tabName[i],(left+right-width)*0.5f,0.69f,scale,
 			i == tab ? paper : ink);
 	}
@@ -6194,7 +6308,7 @@ void HackerContext::DrawVRMenu()
 			sprintf_s(current,"HEADSET OUTPUT  %u X %u",headsetWidth,headsetHeight);
 		else sprintf_s(current,"HEADSET OUTPUT  UNKNOWN");
 		menuText(current,-0.72f,0.525f,0.0054f,caption);
-		const float ys[10]={0.45f,0.33f,0.205f,0.065f,-0.055f,-0.17f,-0.285f,-0.415f,-0.51f,-0.60f};
+		const float ys[11]={0.45f,0.345f,0.235f,0.115f,-0.005f,-0.11f,-0.21f,-0.31f,-0.415f,-0.505f,-0.60f};
 		row(-0.76f,ys[0],0.76f,0.040f);
 		menuText("RENDER MODE",-0.66f,ys[0]+0.012f,0.0058f,ink);
 		buttonAt("TRUE STEREO",-0.12f,ys[0],0.32f,ms.renderMode==VRMenu::RenderMode::TrueStereo,true);
@@ -6216,7 +6330,11 @@ void HackerContext::DrawVRMenu()
 		const char *aaNames[] = {"OFF","FXAA","FXAA QUALITY","EDGE BLEND","TEMPORAL AA"};
 		static_assert(ARRAYSIZE(aaNames) == static_cast<int>(VRSceneAA::Mode::Count));
 		buttonAt(aaNames[static_cast<int>(ms.customAA)],-0.12f,ys[8],0.44f,true,true);
-		row(-0.76f,ys[9],0.76f,0.038f); resetAt("RESET PICTURE",ys[9]);
+		row(-0.76f,ys[9],0.76f,0.038f);
+		menuText("SCRIPTED SCENE VIEW",-0.66f,ys[9]+0.012f,0.0058f,ink);
+		buttonAt(ms.scriptedSceneView==VRMenu::ScriptedSceneView::FollowCam ? "FOLLOW CAM" :
+			ms.scriptedSceneView==VRMenu::ScriptedSceneView::FreeLook ? "FREE LOOK" : "ORIGINAL",-0.12f,ys[9],0.44f,true,true);
+		row(-0.76f,ys[10],0.76f,0.038f); resetAt("RESET PICTURE",ys[10]);
 	} else if (tab == 1 && ms.gamepadMode) {
 		row(-0.76f,0.49f,0.76f,0.044f);
 		checkAt("GAMEPAD HEAD AIM",-0.66f,0.49f,ms.gamepadModeNextLaunch,true);
@@ -6229,39 +6347,37 @@ void HackerContext::DrawVRMenu()
 		row(-0.76f,-0.08f,0.76f,0.050f);
 		sliderAt("VEST STRENGTH",-0.66f,-0.08f,1.22f,float(ms.vestStrength),0,100,true);
 	} else if(tab==1) {
-		float ys[15];
+		float ys[13];
 		for (unsigned i = 0; i < ARRAYSIZE(ys); ++i) ys[i] = 0.50f - 0.077f * i;
 		row(-0.76f,ys[0],0.76f,0.042f); menuText("TURNING",-0.66f,ys[0]+0.012f,0.0058f,ink); buttonAt("SMOOTH",-0.12f,ys[0],0.25f,ms.turning==VRMenu::TurningMode::Smooth,true); buttonAt("SNAP",0.18f,ys[0],0.22f,ms.turning==VRMenu::TurningMode::Snap,true);
 		row(-0.76f,ys[1],0.76f,0.042f); menuText("SNAP ANGLE",-0.66f,ys[1]+0.012f,0.0058f,ink); const int angles[4]={15,30,45,90}; for(int i=0;i<4;++i){char a[12];sprintf_s(a,"%d DEG",angles[i]);buttonAt(a,-0.08f+i*0.25f,ys[1],0.22f,ms.snapAngle==angles[i],true);}
 		row(-0.76f,ys[2],0.76f,0.038f); checkAt("SWAP ANALOG STICKS",-0.66f,ys[2],ms.swapAnalogSticks,true);
-		row(-0.76f,ys[3],0.76f,0.038f); checkAt("SCOPE FORCED ADS",-0.66f,ys[3],ms.scopeForcedADS,true); menuText("2X AND 4X SCOPES ONLY",0.20f,ys[3]+0.010f,0.0042f,caption);
-		row(-0.76f,ys[4],0.76f,0.050f); sliderAt("SCOPE SENSITIVITY METERS",-0.66f,ys[4],1.22f,ms.scopeSensitivityMeters,0.01f,0.30f,true);
-		row(-0.76f,ys[5],0.76f,0.038f); checkAt("SEATED MODE",-0.66f,ys[5],ms.seatedMode,true);
+		row(-0.76f,ys[3],0.76f,0.038f); checkAt("SEATED MODE",-0.66f,ys[3],ms.seatedMode,true);
 		menuText(VRMenu::SeatedModeChangePending() ? "RESTART METRO TO APPLY" : "BUTTON CROUCH  STICK MOVEMENT",
-			-0.03f,ys[5]+0.01f,0.0042f,caption);
-		row(-0.76f,ys[6],0.76f,0.038f); checkAt("HAND AND WEAPON COLLISION",-0.66f,ys[6],ms.worldCollision,true);
-		row(-0.76f,ys[7],0.76f,0.038f); checkAt("LEFT-HANDED MODE",-0.66f,ys[7],ms.leftHandedMode,true);
+			-0.03f,ys[3]+0.01f,0.0042f,caption);
+		row(-0.76f,ys[4],0.76f,0.038f); checkAt("HAND AND WEAPON COLLISION",-0.66f,ys[4],ms.worldCollision,true);
+		row(-0.76f,ys[5],0.76f,0.038f); checkAt("LEFT-HANDED MODE",-0.66f,ys[5],ms.leftHandedMode,true);
 		menuText(VRMenu::LeftHandedActive() ? "ACTIVE  LEFT HAND" : "ACTIVE  RIGHT HAND",
-			-0.03f,ys[7]+0.01f,0.0042f,caption);
+			-0.03f,ys[5]+0.01f,0.0042f,caption);
 		if (VRMenu::LeftHandedChangePending())
-			menuText("RESTART METRO TO SWITCH",-0.03f,ys[7]-0.025f,0.0042f,caption);
-		row(-0.76f,ys[8],0.76f,0.038f); checkAt("IMMERSIVE PICKUPS",-0.66f,ys[8],ms.immersivePickups,true);
+			menuText("RESTART METRO TO SWITCH",-0.03f,ys[5]-0.025f,0.0042f,caption);
+		row(-0.76f,ys[6],0.76f,0.038f); checkAt("IMMERSIVE PICKUPS",-0.66f,ys[6],ms.immersivePickups,true);
 		const auto pickupModeRow=[&](const char* title,float y,VRMenu::PickupMode mode){
 			row(-0.76f,y,0.76f,0.038f);
 			menuText(title,-0.66f,y+0.012f,0.0058f,ink);
 			buttonAt("IMMERSIVE",-0.28f,y,0.26f,mode==VRMenu::PickupMode::Immersive,true);
 			buttonAt("CLICK GRIP",0.01f,y,0.30f,mode==VRMenu::PickupMode::Grip,true);
 		};
-		pickupModeRow("WEAPON AMMO",ys[9],ms.weaponAmmoMode);
-		pickupModeRow("WORLD ITEMS",ys[10],ms.worldItemsMode);
-		row(-0.76f,ys[11],0.76f,0.038f); checkAt("BHAPTICS TACTSUIT",-0.66f,ys[11],ms.vestHaptics,true);
-		row(-0.76f,ys[12],0.76f,0.038f); sliderAt("VEST STRENGTH",-0.66f,ys[12],1.22f,float(ms.vestStrength),0,100,true);
-		row(-0.76f,ys[13],0.76f,0.038f); resetAt("RESET CONTROLS",ys[13]);
-		row(-0.76f,ys[14],0.76f,0.038f); checkAt("GAMEPAD HEAD AIM",-0.66f,ys[14],ms.gamepadModeNextLaunch,true);
+		pickupModeRow("WEAPON AMMO",ys[7],ms.weaponAmmoMode);
+		pickupModeRow("WORLD ITEMS",ys[8],ms.worldItemsMode);
+		row(-0.76f,ys[9],0.76f,0.038f); checkAt("BHAPTICS TACTSUIT",-0.66f,ys[9],ms.vestHaptics,true);
+		row(-0.76f,ys[10],0.76f,0.038f); sliderAt("VEST STRENGTH",-0.66f,ys[10],1.22f,float(ms.vestStrength),0,100,true);
+		row(-0.76f,ys[11],0.76f,0.038f); resetAt("RESET CONTROLS",ys[11]);
+		row(-0.76f,ys[12],0.76f,0.038f); checkAt("GAMEPAD HEAD AIM",-0.66f,ys[12],ms.gamepadModeNextLaunch,true);
 		if (VRMenu::GamepadModeChangePending())
-			menuText("RESTART METRO TO SWITCH",-0.10f,ys[14]+0.012f,0.0042f,caption);
+			menuText("RESTART METRO TO SWITCH",-0.10f,ys[12]+0.012f,0.0042f,caption);
 	} else if(tab==2) {
-		const float ys[7]={0.48f,0.33f,0.17f,0.01f,-0.15f,-0.29f,-0.45f};
+		const float ys[8]={0.50f,0.37f,0.23f,0.09f,-0.05f,-0.18f,-0.32f,-0.47f};
 		row(-0.76f,ys[0],0.76f,0.045f); checkAt("RETICLE",-0.66f,ys[0],ms.reticleEnabled,true);
 		row(-0.76f,ys[1],0.76f,0.050f); sliderAt("HORIZONTAL AIM",-0.66f,ys[1],1.22f,ms.hudPosition[0],-1,1,true);
 		row(-0.76f,ys[2],0.76f,0.050f); sliderAt("VERTICAL AIM",-0.66f,ys[2],1.22f,ms.hudPosition[1],-1,1,true);
@@ -6271,7 +6387,8 @@ void HackerContext::DrawVRMenu()
 		menuText("RETICLE STYLE",-0.66f,ys[5]+0.012f,0.0058f,ink);
 		buttonAt("CLASSIC",-0.12f,ys[5],0.25f,ms.reticleStyle==VRMenu::ReticleStyle::Classic,true);
 		buttonAt("CROSS",0.18f,ys[5],0.22f,ms.reticleStyle==VRMenu::ReticleStyle::Cross,true);
-		row(-0.76f,ys[6],0.76f,0.038f); resetAt("RESET UI",ys[6]);
+		row(-0.76f,ys[6],0.76f,0.050f); sliderAt("REFLEX BRIGHTNESS",-0.66f,ys[6],1.22f,float(ms.reflexBrightness),0,200,true);
+		row(-0.76f,ys[7],0.76f,0.038f); resetAt("RESET UI",ys[7]);
 	} else if(tab==4) {
 #if defined(METRO_IK_ARMS)
 		const float ys[9]={0.54f,0.36f,0.25f,0.13f,0.02f,-0.12f,-0.235f,-0.415f,-0.565f};
@@ -6369,7 +6486,7 @@ void HackerContext::DrawVRMenu()
 		row(-0.78f,-0.33f,-0.02f,0.040f); buttonAt(rightGripHand?"APPLY RIGHT HAND":(sharedGunCalibration?"APPLY ALL GUNS":"APPLY WEAPON"),-0.58f,-0.33f,(rightGripHand||sharedGunCalibration)?.46f:.38f,false,weaponReady);
 		for(int i=0;i<6;++i){ row(0.02f,ys[i],0.78f,0.052f); const float v=i<3?leftPosition[i]:leftRotation[i-3]; const float limit=i<3?.75f:(leftGripHand?180.f:85.f); sliderAt(axis[i],0.08f,ys[i],0.62f,v,-limit,limit,true); }
 		row(0.02f,-0.33f,0.78f,0.040f); buttonAt("APPLY LEFT HAND",0.17f,-0.33f,0.46f,false,true);
-		row(-0.76f,-0.455f,0.00f,0.040f); buttonAt("RESET ADVANCED",-0.62f,-0.455f,0.48f,false,true);
+		row(-0.76f,-0.455f,0.00f,0.040f); buttonAt("RESET CALIBRATION",-0.62f,-0.455f,0.48f,false,true);
 		row(0.00f,-0.455f,0.76f,0.040f); buttonAt("RESET ALL VALUES",0.10f,-0.455f,0.52f,false,true);
 	}
 	const int selected=VRMenu::SelectedRow();
@@ -7206,8 +7323,6 @@ void HackerContext::EndMuzzleFlashCB()
 
 static void RegisterDeferredLightCB();
 static ID3D11Resource *sDeferredPositionResource = NULL;
-static UINT sCurrentRTWidth = 0;
-static UINT sCurrentRTHeight = 0;
 // Size of Metro's scene canvas, from the last G-buffer bind (three colour
 // targets plus depth); used to recognise the final composite by its source.
 static UINT sSceneCanvasWidth = 0;
@@ -7885,6 +8000,7 @@ void HackerContext::BeforeDraw(DrawContext &data)
 		const bool finalComposite = vsHash == 0x0459C30A2E88A586ull &&
 			metroFinalScenePixelShader;
 		if (finalComposite) {
+			data.finalSceneComposite = true;
 			ID3D11ShaderResourceView *sceneView = NULL;
 			mOrigContext1->PSGetShaderResources(0, 1, &sceneView);
 			if (sceneView) {
@@ -8367,15 +8483,17 @@ void HackerContext::BeforeDraw(DrawContext &data)
 	// One classification, reused by the late-2D block below.
 	const bool universalUIDraw = IsUniversalUIDraw(mCurrentVertexShaderHandle,
 		mCurrentPixelShaderHandle, mOrigContext1, data.call_info.IndexCount);
+	// The flat chapter preview this once hid is now matched in world space
+	// (kChapterPreviewPS with a non-flat matrix) and the chapter pages hide
+	// nothing here any more. What it still caught were the Gamma page's
+	// calibration images and slider, which left that page blank. Only
+	// record the counts now; nothing is skipped.
 	if (!data.call_info.skip && !isReticleDraw && !isLeftWatchSurface
 		&& sUILastValid && sUILastFlat && VRPose::IsNativeMainMenuCached()
 		&& universalUIDraw) {
 		const UINT count = data.call_info.IndexCount
 			? data.call_info.IndexCount : data.call_info.VertexCount;
-		const bool hide = count == 6;
-		NoteMainMenuFlatDraw(count, hide);
-		if (hide)
-			data.call_info.skip = true;
+		NoteMainMenuFlatDraw(count, false);
 	}
 	// UI layer: labels placed on 3D objects keep their per-eye stereo path in
 	// the real back buffer; every other late 2D draw goes into the layer with
@@ -8664,6 +8782,12 @@ void HackerContext::AfterDraw(DrawContext &data)
 	EndUniversalUICB();
 	EndWeaponMenuPreviewCB();
 	mBigIconTwinSuppress = false;
+	// Same stereo HUD targets and per-frame guard as the native callback.
+	if (data.finalSceneComposite && !data.call_info.skip) {
+		float direction[3];
+		if (VRPose::PracticeLockerReticle(direction))
+			DrawVRReticle(direction);
+	}
 
 	// Custom 7-segment digits on the weapon, fed by values decoded from
 	// the game's own HUD text draw (CaptureAmmoDigits/PollAmmoDigits) -
@@ -9520,6 +9644,12 @@ struct TrackedVRSlot {
 	// another hands the right eye zeros or the previous object's matrices.
 	UINT eye1CBBytes;
 	unsigned primaryFrame = ~0u;
+	// SHARP SCOPE VIEW: the scope camera's bytes and a private buffer for
+	// them, bound on every stage during the scope pass.
+	std::vector<unsigned char> eye2Bytes;
+	ID3D11Buffer *eye2CB = nullptr;
+	UINT eye2CBBytes = 0;
+	bool eye2Dirty = false;
 	ID3D11Buffer *primaryBuffer = nullptr;
 
 	bool HasCurrentPrimary() const {
@@ -10916,14 +11046,6 @@ static float sLastRawFar = 0.0f;
 static float sGameProjXX = 0.0f;
 static float sGameProjYY = 0.0f;
 
-// Metro implements optical magnification by narrowing its main-camera
-// projection during native ADS. The VR camera patch replaces that projection
-// with the headset's eye frustum, so retain Metro's relative projection scale
-// and apply it to the eye frustum instead. The unzoomed baseline is refreshed
-// whenever the gun-at-eye gesture is inactive and frozen throughout ADS.
-static float sUnzoomedGameProjXX = 0.0f;
-static float sUnzoomedGameProjYY = 0.0f;
-static float sNativeADSProjectionScale = 1.0f;
 static bool sLastNativeViewmodelCamera = false;
 static float sGamepadWorldProjectionY = 0.0f;
 static unsigned sGamepadWorldProjectionFrame = ~0u;
@@ -10939,6 +11061,97 @@ static unsigned sGamepadWorldProjectionFrame = ~0u;
 // passes do not have the [0,0,1,0] perspective row. Keep this deliberately
 // structural so zoom/near/far changes remain valid main-camera writes.
 static bool sLastCameraWriteWasMainPerspective = false;
+
+// SHARP SCOPE VIEW. While set, PatchMappedVRCameraData builds the scope
+// camera instead of an eye: the eye's view turned about the eye so that the
+// bore (sScopeDir, eye view space) is straight ahead, with a symmetric
+// projection narrowed by sScopeMagnification. Everything the engine derives
+// from the camera buffer (inverses, view-projection, the object patch)
+// follows from the same R|T and projection.
+static bool sScopeEyePass = false;
+static void UpdateScopeArming();
+
+#if defined(METRO_SIGHT_CAPTURE)
+// Diagnostic GPU time from the frame's first camera write to its first PiP
+// lens draw (the world, plus the scope pass when armed). Logged per state.
+namespace ScopeGpuTimer {
+	struct Slot { ID3D11Query *disjoint = nullptr, *start = nullptr, *lens = nullptr; bool begun = false, ended = false, armed = false; };
+	static Slot sSlots[6];
+	static unsigned sFrameOfSlot[6] = {};
+	static double sSum[2] = {}; static unsigned sCount[2] = {}; static unsigned sLogged = 0;
+	static void Collect(ID3D11DeviceContext *ctx, Slot &q)
+	{
+		if (!q.begun || !q.ended) { q.begun = q.ended = false; return; }
+		D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj; UINT64 a = 0, b = 0;
+		if (ctx->GetData(q.disjoint, &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK && !dj.Disjoint
+			&& ctx->GetData(q.start, &a, sizeof(a), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK
+			&& ctx->GetData(q.lens, &b, sizeof(b), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK && b > a) {
+			const int k = q.armed ? 1 : 0;
+			sSum[k] += 1000.0 * double(b - a) / double(dj.Frequency); sCount[k]++;
+		}
+		q.begun = q.ended = false;
+	}
+	static void FrameStart(ID3D11Device *dev, ID3D11DeviceContext *ctx, unsigned frame, bool armed)
+	{
+		Slot &q = sSlots[frame % 6];
+		Collect(ctx, q);
+		if (!q.disjoint && dev) {
+			D3D11_QUERY_DESC d = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
+			dev->CreateQuery(&d, &q.disjoint);
+			d.Query = D3D11_QUERY_TIMESTAMP;
+			dev->CreateQuery(&d, &q.start);
+			dev->CreateQuery(&d, &q.lens);
+		}
+		if (!q.disjoint || !q.start || !q.lens) return;
+		ctx->Begin(q.disjoint);
+		ctx->End(q.start);
+		q.begun = true; q.armed = armed;
+		sFrameOfSlot[frame % 6] = frame;
+		if (++sLogged >= 240) {
+			sLogged = 0;
+			FILE *f = nullptr;
+			if (!fopen_s(&f, "vr_sight_pip.txt", "a") && f) {
+				fprintf(f, "gpu-to-lens frame=%u plain: n=%u avg=%.3fms | armed: n=%u avg=%.3fms | thirdMB=%d\n", frame,
+					sCount[0], sCount[0] ? sSum[0] / sCount[0] : 0.0, sCount[1], sCount[1] ? sSum[1] / sCount[1] : 0.0,
+					StereoTwin::gThirdBytesMB);
+				fclose(f);
+			}
+			sSum[0] = sSum[1] = 0; sCount[0] = sCount[1] = 0;
+		}
+	}
+	static void Lens(ID3D11DeviceContext *ctx, unsigned frame)
+	{
+		Slot &q = sSlots[frame % 6];
+		if (!q.begun || q.ended || sFrameOfSlot[frame % 6] != frame) return;
+		ctx->End(q.lens);
+		ctx->End(q.disjoint);
+		q.ended = true;
+	}
+}
+#endif
+static float sScopeDir[3] = { 0.0f, 0.0f, 1.0f };
+static float sScopeMagnification = 1.0f;
+
+// Rows of the rotation that takes the bore onto +Z while keeping the eye's
+// up direction (a scope shows the world upright).
+static bool BuildScopeRotation(const float d[3], float rot[9])
+{
+	const float len = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
+	if (!isfinite(len) || len < 1e-4f)
+		return false;
+	const float z[3] = { d[0]/len, d[1]/len, d[2]/len };
+	// x = up x z, up = (0,1,0)
+	float x[3] = { z[2], 0.0f, -z[0] };
+	const float xl = sqrtf(x[0]*x[0] + x[2]*x[2]);
+	if (xl < 1e-4f)
+		return false;
+	x[0] /= xl; x[2] /= xl;
+	const float y[3] = { z[1]*x[2] - z[2]*x[1], z[2]*x[0] - z[0]*x[2], z[0]*x[1] - z[1]*x[0] };
+	rot[0] = x[0]; rot[1] = x[1]; rot[2] = x[2];
+	rot[3] = y[0]; rot[4] = y[1]; rot[5] = y[2];
+	rot[6] = z[0]; rot[7] = z[1]; rot[8] = z[2];
+	return true;
+}
 
 static bool IsMainSceneCameraProjection(const float *p)
 {
@@ -11120,12 +11333,16 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	float aimYaw = VRPose::GetCullingCancellation();
 	float aimPitch = VRPose::GetCullingCancellationPitch();
 	bool nativeAuthoredView, authoredViewTracksPitch, trackedPitchOnly;
+	float freeLookYaw = NAN;
+	bool followScene = false;
+	float snapRadians = 0.0f;
 	VRPose::GetNativeCameraRenderCredit(floats, &aimYaw, &aimPitch, &nativeAuthoredView,
-		&authoredViewTracksPitch, &trackedPitchOnly);
+		&authoredViewTracksPitch, &trackedPitchOnly, &freeLookYaw, &followScene, &snapRadians);
+	const bool freeLook = isfinite(freeLookYaw);
 	const auto sceneView = VRMenu::ActiveScriptedSceneView();
 	const bool prologueScreen = sceneView == VRMenu::ScriptedSceneView::Screen
 		&& VRPose::PrologueOutdoorScreenTrackActive();
-	const bool comfortAllowed = (nativeAuthoredView || prologueScreen)
+	const bool comfortAllowed = !freeLook && (nativeAuthoredView || prologueScreen)
 		&& sceneView != VRMenu::ScriptedSceneView::Current
 		&& VRPose::ScriptedSceneComfortAllowed();
 	const bool scriptedHeadLook = comfortAllowed && sceneView == VRMenu::ScriptedSceneView::HeadLook;
@@ -11164,7 +11381,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		static bool smoothInit = false;
 		static float shakeYaw = 0.0f, shakePitch = 0.0f;
 
-		if (nativeAuthoredView) {
+		if (nativeAuthoredView || freeLook) {
 			// Gameplay recoil damping must not smooth a scripted cut or reuse
 			// the previous shot's yaw/pitch correction during a handoff.
 			lastFrame = G->frame_no;
@@ -11194,6 +11411,9 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 				smoothPitch = camPitch;
 				smoothInit = true;
 			} else {
+				// Move the filter reference by the actual native snap once.
+				// Remaining camera motion and pitch keep their normal damping.
+				smoothYaw += snapRadians;
 				float dy = camYaw - smoothYaw;
 				while (dy > 3.14159265f) dy -= 6.28318531f;
 				while (dy < -3.14159265f) dy += 6.28318531f;
@@ -11282,7 +11502,12 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	// from the game's +Y world-up axis, then add back ONLY the headset's actual
 	// roll around its own forward axis. This does not flatten head pitch or yaw,
 	// and a deliberate sideways head tilt still rolls one-to-one.
-	{
+	if (followScene) {
+		// R already contains the tracked head pose in Metro camera space.
+		// Keep that rigid composition even at vertical scripted angles.
+	} else if (freeLook) {
+		NativeCameraCredits::FreeLookView(freeLookYaw, G->vrHeadRotation3x3, R);
+	} else {
 		float f[3] = { R[6], R[7], R[8] };
 		const float fLen = sqrtf(f[0]*f[0] + f[1]*f[1] + f[2]*f[2]);
 		const float horizontalLen = sqrtf(f[0]*f[0] + f[2]*f[2]);
@@ -11578,7 +11803,10 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	// basis. Normalized matrix blending is stable here because the endpoints
 	// differ only by the bounded headset/cancellation residual, never anywhere
 	// near 180 degrees. Rows are right, up, forward for this view matrix.
-	if (scriptedScreen) {
+	// The 3D front end can render before any gameplay camera has owned a
+	// frame. Use Metro's menu camera on every visit, preserving per-eye IPD.
+	const bool mainMenuView = VRPose::IsNativeMainMenuCached();
+	if (scriptedScreen || mainMenuView) {
 		memcpy(R, engineFollowR, sizeof(R));
 	} else if (kPortalCameraLateLatchBlend < 1.0f) {
 		const float a = kPortalCameraLateLatchBlend < 0.0f ? 0.0f
@@ -11651,14 +11879,14 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		VRPose::CompensatePhysicalCrouchCameraPosition(measuredCameraPos);
 		crouchCorrectionY = measuredCameraPos[1] - cameraPos[1];
 	}
-	if (!scriptedScreen)
+	if (!scriptedScreen && !mainMenuView)
 		renderedCameraPos[1] += crouchCorrectionY;
 	// Publish the same yaw used below so projectile creation can rotate its
 	// tracked origin displacement in the exact rendered-camera frame.
-	const float renderedBodyYaw = originalHeading;
+	const float renderedBodyYaw = freeLook ? freeLookYaw : originalHeading;
 	VRPose::SetRenderedBodyHeading(renderedBodyYaw);
 	VRPose::EnsureStereoParams(&floats[24]);
-	if (kHeadTranslationEnabled && !scriptedScreen) {
+	if (kHeadTranslationEnabled && !scriptedScreen && !mainMenuView) {
 		float headDelta[3] = { 0, 0, 0 };
 		float translationSwim = 0.0f;
 		const bool haveHeadDelta = !nativeAuthoredView && !IsViewmodelPass()
@@ -11725,6 +11953,19 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 			eyeOffset[row] = G->vrEyeOffsetView[G->vrCurrentEye][row];
 		T[row] = scriptedScreen ? origT[row] : -(R[row * 3 + 0] * viewPosition[0] + R[row * 3 + 1] * viewPosition[1]
 			+ R[row * 3 + 2] * viewPosition[2]) - eyeOffset[row];
+	}
+	if (sScopeEyePass && !scriptedScreen) {
+		float rot[9];
+		if (BuildScopeRotation(sScopeDir, rot)) {
+			float R2[9], T2[3];
+			for (int r = 0; r < 3; r++) {
+				for (int c = 0; c < 3; c++)
+					R2[r*3+c] = rot[r*3+0]*R[0*3+c] + rot[r*3+1]*R[1*3+c] + rot[r*3+2]*R[2*3+c];
+				T2[r] = rot[r*3+0]*T[0] + rot[r*3+1]*T[1] + rot[r*3+2]*T[2];
+			}
+			memcpy(R, R2, sizeof(R2));
+			memcpy(T, T2, sizeof(T2));
+		}
 	}
 
 	float iR[9], iT[3];
@@ -11883,31 +12124,6 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		if (projectionLooksLikeMainCamera && floats[24] > 0.0f && floats[29] > 0.0f) {
 			sGameProjXX = floats[24];
 			sGameProjYY = floats[29];
-
-			if (!VRPose::IsAiming()) {
-				sUnzoomedGameProjXX = floats[24];
-				sUnzoomedGameProjYY = floats[29];
-			}
-			// Never derive the submitted VR projection from Metro's alternating
-			// world/viewmodel ADS matrices. Doing that gave the two AER eyes
-			// different frusta and made geometry pulse or disappear. A positively
-			// identified optic supplies one fixed scale to every draw and both eyes.
-			sNativeADSProjectionScale = VRPose::GetRequestedScopeMagnification();
-
-			static float sLastLoggedNativeZoom = -1.0f;
-			static unsigned sNativeZoomLogCount = 0;
-			if (!nativeGamepad && sNativeZoomLogCount < 160
-				&& fabsf(sNativeADSProjectionScale - sLastLoggedNativeZoom) > 0.02f) {
-				sLastLoggedNativeZoom = sNativeADSProjectionScale;
-				++sNativeZoomLogCount;
-				LogInfo("VRPose scope: requested projection scale %.3fx "
-					"(game P00=%.4f P11=%.4f baseline=%.4f %.4f "
-					"near=%.4f far=%.2f aiming=%d)\n",
-					sNativeADSProjectionScale, floats[24], floats[29],
-					sUnzoomedGameProjXX, sUnzoomedGameProjYY,
-					sLastRawNear, sLastRawFar,
-					VRPose::IsAiming() ? 1 : 0);
-			}
 		}
 	}
 
@@ -11959,7 +12175,8 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	}
 
 	if (G->vrStereoParamsValid && projectionLooksLikeMainCamera && !scriptedScreen) {
-		float projectionScale = sNativeADSProjectionScale;
+		// Only the separate lens pass magnifies the scene. Preserve native gamepad framing.
+		float projectionScale = 1.0f;
 		if (nativeGamepad && !nativeAuthoredView) {
 			if (!sLastNativeViewmodelCamera) {
 				sGamepadWorldProjectionY = VRPose::NativeGamepadViewmodelProjectionY(floats[29]);
@@ -11975,11 +12192,15 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		float zoomedEyeInvProjection[16];
 		memcpy(zoomedEyeProjection, G->vrEyeProjection4x4[G->vrCurrentEye],
 			sizeof(zoomedEyeProjection));
-		// Narrow both eye frusta about their own optical axes. The asymmetric
-		// centre terms P[2]/P[6] stay unchanged; scaling only P[0]/P[5] is
-		// equivalent to dividing each frustum tangent by the magnification.
 		zoomedEyeProjection[0] *= projectionScale;
 		zoomedEyeProjection[5] *= projectionScale;
+		if (sScopeEyePass) {
+			// Symmetric about the bore, narrowed by the scope's power.
+			zoomedEyeProjection[2] = 0.0f;
+			zoomedEyeProjection[6] = 0.0f;
+			zoomedEyeProjection[0] *= sScopeMagnification / max(projectionScale, 1e-3f);
+			zoomedEyeProjection[5] *= sScopeMagnification / max(projectionScale, 1e-3f);
+		}
 		const float *eyeProjection = zoomedEyeProjection;
 		const float *eyeInvProjection = G->vrEyeInvProjection4x4[G->vrCurrentEye];
 		if (VRPose::Invert4x4(zoomedEyeProjection, zoomedEyeInvProjection))
@@ -14196,14 +14417,14 @@ static const float kWeaponScaleSteps[] = {
 };
 
 #if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_CONTROLLER_GRIP_HANDS)
-static bool TrackedChargerPalmInHead(bool dominant,float headGrip[12])
+static bool TrackedChargerPalmInHead(bool dominant,float headGrip[12],bool canonicalPump=false)
 {
     const float identity[12] = {1,0,0,0,0,1,0,0,0,0,1,0};
     float tracked[12];
     const float scale = kWeaponScaleSteps[VRPose::GetWeaponScaleStep() % ARRAYSIZE(kWeaponScaleSteps)];
     return VRPose::GetControllerHandModelPoseHeadRelative(!dominant, tracked)
         && ControllerHandMount::HeadParent(tracked, identity, VRPose::GetTrackingWorldScale(),
-            scale, headGrip, VRMenu::LeftHandedActive());
+            scale, headGrip, !canonicalPump && VRMenu::LeftHandedActive());
 }
 static bool GetHeldChargerPalm(bool dominant,float palm[12])
 {
@@ -14213,6 +14434,23 @@ static bool GetHeldChargerPalm(bool dominant,float palm[12])
     return G->vrCachedViewValid&&G->vrStereoParamsValid&&TrackedChargerPalmInHead(dominant,headGrip)
         && NativeVisualReplay::ComposeHeadCenteredMount(headGrip, G->vrViewCorrection3x4,
             G->vrEyeOffsetView[VRPose::PrimaryRenderEye()], identity, palm);
+}
+
+static bool GetHeldChargerPumpPalm(bool dominant,float palm[12])
+{
+    if (!GetHeldChargerPalm(dominant,palm)) return false;
+    if (dominant || !VRMenu::LeftHandedActive()) return true;
+    // The logical support renderer mirrors its palm basis in left-dominant
+    // mode. Keep its submitted palm position and use the physical right
+    // controller's unmirrored basis for the original charger grip.
+    const float identity[12] = {1,0,0,0,0,1,0,0,0,0,1,0};
+    float headGrip[12], unmirrored[12];
+    if (!TrackedChargerPalmInHead(false,headGrip,true)
+        || !NativeVisualReplay::ComposeHeadCenteredMount(headGrip,G->vrViewCorrection3x4,
+            G->vrEyeOffsetView[VRPose::PrimaryRenderEye()],identity,unmirrored)) return false;
+    for (unsigned row = 0; row < 3; ++row)
+        memcpy(palm + row * 4, unmirrored + row * 4, 3 * sizeof(float));
+    return true;
 }
 // Keep the actual rendered housing relative to its carrying hand. Reading it
 // in the current hand chart also works when Metro submits the pump hand first.
@@ -14233,7 +14471,7 @@ static void RecordCarriedCharger(const float parent[12],const float captureFromR
     // The submitted hand can include collision/IK offsets. Measure where the
     // visible housing lies relative to the raw carrying palm for input polling.
     float support[12],controllerFromHead[12],headFromRoot[12],controllerFromRoot[12];
-    const bool measured=TrackedChargerPalmInHead(false,support)&&MountInverse(support,controllerFromHead)
+    const bool measured=TrackedChargerPalmInHead(VRMenu::LeftHandedActive(),support)&&MountInverse(support,controllerFromHead)
         &&G->vrCachedViewValid&&G->vrStereoParamsValid;
     if(measured){
         MountMultiply(G->vrViewCorrection3x4,root,headFromRoot);
@@ -14256,11 +14494,12 @@ static bool CarriedChargerRoot(unsigned session,const float carryPalm[12],float 
     return valid;
 }
 #if defined(METRO_PHYSICAL_THROWABLES)
-bool VRPose::RightTouchesCarriedCharger(unsigned session){
+bool VRPose::PumpHandTouchesCarriedCharger(unsigned session){
     // Evaluate the new Grip press against the visible levers, even when the
     // hand hasn't been drawn this frame. Both palms use the same head chart.
     float support[12],tracked[12],root[12],fitted[12];
-    return TrackedChargerPalmInHead(false,support)&&TrackedChargerPalmInHead(true,tracked)
+    const bool carryDominant = VRMenu::LeftHandedActive();
+    return TrackedChargerPalmInHead(carryDominant,support)&&TrackedChargerPalmInHead(!carryDominant,tracked)
         &&CarriedChargerRoot(session,support,root,true)
         &&ChargerHandleGrab::AtPumpGrip(root,tracked,false,fitted);
 }
@@ -14269,9 +14508,20 @@ static bool CarriedChargerPumpTarget(float target[12]){
     if(!session)return false;
     using namespace NativeVisualReplay;
     float support[12],tracked[12],root[12];
-    if(!GetHeldChargerPalm(false,support)||!GetHeldChargerPalm(true,tracked)
+    const bool carryDominant = VRMenu::LeftHandedActive();
+    if(!GetHeldChargerPalm(carryDominant,support)||!GetHeldChargerPalm(!carryDominant,tracked)
         ||!CarriedChargerRoot(session,support,root,false))return false;
     ChargerHandleGrab::PumpGripFromRoot(root,ReversesWinding(root)!=ReversesWinding(tracked),target);
+    return true;
+}
+
+static bool ConstrainRenderedChargerPumpHand(float hand[12],const float modelGrip[12])
+{
+    float target[12];
+    if (!CarriedChargerPumpTarget(target)) return VRPose::ConstrainChargerPumpHand(hand);
+    float gripFromModel[12];
+    if (!NativeVisualReplay::MountInverse(modelGrip,gripFromModel)) return false;
+    NativeVisualReplay::MountMultiply(target,gripFromModel,hand);
     return true;
 }
 #endif
@@ -15318,6 +15568,16 @@ void HackerContext::SynchronizeEarlyNativeCamera(const void *objectData, UINT by
 
 void HackerContext::PatchForBothEyes(TrackedVRSlot &tracked)
 {
+#if defined(METRO_SIGHT_CAPTURE)
+	static unsigned sTimerFrame = ~0u;
+	const bool newFrame = sTimerFrame != G->frame_no;
+	sTimerFrame = G->frame_no;
+#endif
+	UpdateScopeArming();
+#if defined(METRO_SIGHT_CAPTURE)
+	if (newFrame && mHackerDevice)
+		ScopeGpuTimer::FrameStart(mHackerDevice->GetPassThroughOrigDevice1(), mOrigContext1, G->frame_no, sScopePassArmed);
+#endif
 	if (!tracked.mappedData) {
 		return;
 	}
@@ -15341,7 +15601,47 @@ void HackerContext::PatchForBothEyes(TrackedVRSlot &tracked)
         if (capturePrimary)
             memcpy(nativeView, tracked.mappedData, sizeof(nativeView));
 #endif
+		// SHARP SCOPE VIEW in ALTERNATE-EYE: keep the game's bytes for the
+		// scope camera's run below.
+		const bool aerScope = sScopePassArmed && !StereoTwin::gDoubleDraw
+			&& StereoTwin::gHaveTwins && tracked.byteWidth;
+		static std::vector<unsigned char> aerRaw;
+		if (aerScope) {
+			if (aerRaw.size() < tracked.byteWidth)
+				aerRaw.resize(tracked.byteWidth);
+			memcpy(aerRaw.data(), tracked.mappedData, tracked.byteWidth);
+		}
 		(this->*tracked.patch)(tracked.mappedData);
+		if (aerScope) {
+			// The scope camera from this frame's eye: patched like the eye
+			// with the scope's turn and narrowing (camera), or with the
+			// scope camera standing in for the eye's (objects). Every global
+			// the patch writes is put back afterwards.
+			float keepView[12], keepProj[16], keepCorr[12], keepOffset[3];
+			memcpy(keepView, G->vrCachedView3x4, sizeof(keepView));
+			memcpy(keepProj, G->vrCachedProjection4x4, sizeof(keepProj));
+			memcpy(keepCorr, G->vrViewCorrection3x4, sizeof(keepCorr));
+			memcpy(keepOffset, G->vrCachedViewEyeOffset, sizeof(keepOffset));
+			if (tracked.slot == 0) {
+				memcpy(G->vrCachedView3x4, sEye2View3x4, sizeof(keepView));
+				memcpy(G->vrCachedProjection4x4, sEye2Projection4x4, sizeof(keepProj));
+				memcpy(G->vrViewCorrection3x4, sEye2ViewCorrection3x4, sizeof(keepCorr));
+			}
+			sScopeEyePass = true;
+			(this->*tracked.patch)(aerRaw.data());
+			sScopeEyePass = false;
+			if (tracked.slot == 1 && sLastCameraWriteWasMainPerspective) {
+				memcpy(sEye2View3x4, G->vrCachedView3x4, sizeof(keepView));
+				memcpy(sEye2Projection4x4, G->vrCachedProjection4x4, sizeof(keepProj));
+				memcpy(sEye2ViewCorrection3x4, G->vrViewCorrection3x4, sizeof(keepCorr));
+			}
+			memcpy(G->vrCachedView3x4, keepView, sizeof(keepView));
+			memcpy(G->vrCachedProjection4x4, keepProj, sizeof(keepProj));
+			memcpy(G->vrViewCorrection3x4, keepCorr, sizeof(keepCorr));
+			memcpy(G->vrCachedViewEyeOffset, keepOffset, sizeof(keepOffset));
+			tracked.eye2Bytes.assign(aerRaw.data(), aerRaw.data() + tracked.byteWidth);
+			tracked.eye2Dirty = true;
+		}
 		if (!StereoTwin::gDoubleDraw && tracked.byteWidth >= tracked.minByteWidth) {
 			if (tracked.slot == 1 && sLastCameraWriteWasMainPerspective &&
 				tracked.byteWidth >= 72 * sizeof(float) &&
@@ -15434,6 +15734,40 @@ void HackerContext::PatchForBothEyes(TrackedVRSlot &tracked)
 
 	// Back to the left eye for everything downstream - the weapon
 	// transform, aiming and culling all assume it.
+	if (sScopePassArmed) {
+		// Third run: the scope camera, patched as the right eye with the
+		// scope's turn and narrowing applied (sScopeEyePass) and, for the
+		// object buffer, the scope camera standing in for the right eye.
+		static std::vector<unsigned char> scope;
+		if (scope.size() < tracked.byteWidth)
+			scope.resize(tracked.byteWidth);
+		memcpy(scope.data(), raw.data(), tracked.byteWidth);
+		float keepView[12], keepProj[16], keepCorr[12];
+		memcpy(keepView, sEye1View3x4, sizeof(keepView));
+		memcpy(keepProj, sEye1Projection4x4, sizeof(keepProj));
+		memcpy(keepCorr, sEye1ViewCorrection3x4, sizeof(keepCorr));
+		G->vrCurrentEye = 1;
+		if (tracked.slot == 0) {
+			memcpy(sEye1View3x4, sEye2View3x4, sizeof(keepView));
+			memcpy(sEye1Projection4x4, sEye2Projection4x4, sizeof(keepProj));
+			memcpy(sEye1ViewCorrection3x4, sEye2ViewCorrection3x4, sizeof(keepCorr));
+			memcpy(G->vrCachedView3x4, sEye2View3x4, sizeof(keepView));
+			memcpy(G->vrCachedProjection4x4, sEye2Projection4x4, sizeof(keepProj));
+		}
+		sScopeEyePass = true;
+		(this->*tracked.patch)(scope.data());
+		sScopeEyePass = false;
+		if (tracked.slot == 1 && sLastCameraWriteWasMainPerspective) {
+			memcpy(sEye2View3x4, G->vrCachedView3x4, sizeof(keepView));
+			memcpy(sEye2Projection4x4, G->vrCachedProjection4x4, sizeof(keepProj));
+			memcpy(sEye2ViewCorrection3x4, G->vrViewCorrection3x4, sizeof(keepCorr));
+		}
+		memcpy(sEye1View3x4, keepView, sizeof(keepView));
+		memcpy(sEye1Projection4x4, keepProj, sizeof(keepProj));
+		memcpy(sEye1ViewCorrection3x4, keepCorr, sizeof(keepCorr));
+		tracked.eye2Bytes.assign(scope.data(), scope.data() + tracked.byteWidth);
+		tracked.eye2Dirty = true;
+	}
 	G->vrCurrentEye = 0;
 	memcpy(G->vrCachedView3x4, savedView, sizeof(savedView));
 	memcpy(G->vrCachedProjection4x4, savedProj, sizeof(savedProj));
@@ -17429,6 +17763,213 @@ void HackerContext::EndTwinPass()
 		mOrigContext1->OMSetRenderTargets(sBoundRTVCount, sBoundRTVs, sBoundDSV);
 		if (sTwinnedPSSRVSlots)
 			mOrigContext1->PSSetShaderResources(0, sBoundPSSRVCount, sBoundPSSRVs);
+	}
+}
+
+// ---- SHARP SCOPE VIEW scope pass -------------------------------------------
+// Mirrors a world draw into the third target set with the scope camera's
+// constant buffers. Only between frame start and the scope lens draw: the
+// lens copies the scene from the third set before post-processing, exactly
+// as the enlarged-image path copies the eye's.
+static bool sScopeWorldDone = false;     // the lens has taken the scope image this frame
+static unsigned sScopeLensFrame = ~0u;   // last frame a PiP lens drew
+static unsigned sScopeArmedFrame = ~0u;  // frame the scope pass was armed for
+static unsigned sScopeReadyFrame = ~0u;  // frame the third set holds a full scene for
+static unsigned sScopeUsedFrame = 0;     // last frame the third set was touched
+static UINT sScopeBoundStages[2] = { 0, 0 };
+static UINT sScopePaletteSlots = 0;
+static bool sScopePSBound[2] = { false, false };
+
+static unsigned sScopeWork = 0;   // diag: scope-pass draws, clears and copies issued
+static inline bool ScopeMirrorActive()
+{
+	const bool on = sScopePassArmed && !sScopeWorldDone;
+#if defined(METRO_SIGHT_CAPTURE)
+	if (on) sScopeWork++;
+#endif
+	return on;
+}
+
+// Decides once per frame whether the scope pass runs, from the previous
+// frame's lens draw. The first raised frame uses the enlarged-image path.
+static float sScopeLensMagnification = 1.0f;
+static unsigned sScopeAlignmentFrame = ~0u;
+static float sScopeMiss = -1.0f;
+static float sScopeWeight = 0.0f;
+static void UpdateScopeArming()
+{
+	if (sScopeArmedFrame == G->frame_no)
+		return;
+	sScopeArmedFrame = G->frame_no;
+	sScopeWorldDone = false;
+#if defined(METRO_SIGHT_CAPTURE)
+	{
+		// Frame interval while armed vs not, for the cost comparison.
+		static LARGE_INTEGER sLast = {}, sFreq = {};
+		static double sSum[2] = {}, sMax[2] = {};
+		static unsigned sCount[2] = {}, sFrames = 0;
+		LARGE_INTEGER now;
+		QueryPerformanceCounter(&now);
+		if (!sFreq.QuadPart)
+			QueryPerformanceFrequency(&sFreq);
+		if (sLast.QuadPart) {
+			const double ms = 1000.0 * double(now.QuadPart - sLast.QuadPart) / double(sFreq.QuadPart);
+			const int k = sScopePassArmed ? 1 : 0;
+			sSum[k] += ms; sCount[k]++; if (ms > sMax[k]) sMax[k] = ms;
+		}
+		sLast = now;
+		if (++sFrames >= 120) {
+			FILE *f = nullptr;
+			if (!fopen_s(&f, "vr_sight_pip.txt", "a") && f) {
+				fprintf(f, "frametime frame=%u off: n=%u avg=%.2f max=%.2f | armed: n=%u avg=%.2f max=%.2f | thirdMB=%d scopeWork=%u\n",
+					G->frame_no, sCount[0], sCount[0] ? sSum[0] / sCount[0] : 0.0, sMax[0],
+					sCount[1], sCount[1] ? sSum[1] / sCount[1] : 0.0, sMax[1], StereoTwin::gThirdBytesMB,
+					sScopeWork);
+				sScopeWork = 0;
+				fclose(f);
+			}
+			sFrames = 0; sSum[0] = sSum[1] = sMax[0] = sMax[1] = 0; sCount[0] = sCount[1] = 0;
+		}
+	}
+#endif
+	bool armed = StereoTwin::gHaveTwins
+		&& sScopeLensFrame != ~0u && G->frame_no - sScopeLensFrame <= 1;
+	// The world pass precedes the lens. Consume the same completed draw
+	// as the lens-presence test, once for the entire stereo frame.
+	if (armed)
+		armed = VRPose::IsGameplayModeActive() && !VRMenu::IsOpen();
+	if (armed) {
+		const float miss = sScopeAlignmentFrame == sScopeLensFrame ? sScopeMiss : -1.0f;
+		const bool wanted = VRPose::IsScopeWithinReach() && ScopeView::Needed(miss, sScopePassArmed);
+		sScopeWeight = ScopeView::Advance(sScopeWeight, wanted ? ScopeView::Weight(miss) : 0.0f);
+		// Continue the existing pass only while its last contribution fades.
+		armed = wanted || sScopeWeight > 0.0f;
+	}
+	float d[3];
+	if (armed && VRPose::GetReticleDirection(d) && d[2] > 0.1f) {
+		memcpy(sScopeDir, d, sizeof(d));
+		sScopeMagnification = sScopeLensMagnification;
+	} else {
+		armed = false;
+	}
+	if (!armed) sScopeWeight = 0.0f;
+	sScopePassArmed = armed;
+	if (!armed && StereoTwin::gThirdBytesMB > 0 && G->frame_no - sScopeUsedFrame > 180)
+		StereoTwin::ReleaseThird();
+}
+
+bool HackerContext::BeginScopePass()
+{
+	if (!ScopeMirrorActive() || IsViewmodelPass())
+		return false;
+	ID3D11RenderTargetView *rtvs[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+	bool any = false;
+	for (UINT i = 0; i < sBoundRTVCount && i < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; i++) {
+		ID3D11RenderTargetView *t = sBoundRTVs[i] && StereoTwin::TwinRTV(sBoundRTVs[i])
+			? StereoTwin::ThirdRTV(sBoundRTVs[i]) : NULL;
+		if (sBoundRTVs[i] && StereoTwin::TwinRTV(sBoundRTVs[i]) && !t)
+			return false;   // a target could not be made: leave this draw out
+		rtvs[i] = t ? t : sBoundRTVs[i];
+		any = any || t;
+	}
+	ID3D11DepthStencilView *dsv = sBoundDSV;
+	if (sBoundDSV && StereoTwin::TwinDSV(sBoundDSV)) {
+		dsv = StereoTwin::ThirdDSV(sBoundDSV);
+		if (!dsv)
+			return false;
+		any = true;
+	}
+	if (!any)
+		return false;
+	mOrigContext1->OMSetRenderTargets(sBoundRTVCount, rtvs, dsv);
+	ID3D11ShaderResourceView *srvs[kTrackedPSSRVs] = {};
+	bool anySRV = false;
+	for (UINT i = 0; i < sBoundPSSRVCount; i++) {
+		ID3D11ShaderResourceView *t = sBoundPSSRVs[i] && StereoTwin::TwinSRV(sBoundPSSRVs[i])
+			? StereoTwin::ThirdSRV(sBoundPSSRVs[i]) : NULL;
+		srvs[i] = t ? t : sBoundPSSRVs[i];
+		anySRV = anySRV || t;
+	}
+	if (anySRV)
+		mOrigContext1->PSSetShaderResources(0, sBoundPSSRVCount, srvs);
+
+	ID3D11Device1 *dev = mHackerDevice ? mHackerDevice->GetPassThroughOrigDevice1() : NULL;
+	for (int k = 0; k < 2; k++) {
+		TrackedVRSlot &tracked = sTrackedVRSlots[k];
+		sScopeBoundStages[k] = 0;
+		sScopePSBound[k] = false;
+		if (!tracked.buffer || tracked.eye2Bytes.empty())
+			continue;
+		const UINT bytes = (UINT)tracked.eye2Bytes.size();
+		if (tracked.eye2CB && tracked.eye2CBBytes != bytes) {
+			tracked.eye2CB->Release();
+			tracked.eye2CB = nullptr;
+		}
+		if (!tracked.eye2CB && dev) {
+			D3D11_BUFFER_DESC bd = {};
+			bd.ByteWidth = bytes;
+			bd.Usage = D3D11_USAGE_DEFAULT;
+			bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+			if (FAILED(dev->CreateBuffer(&bd, NULL, &tracked.eye2CB)))
+				tracked.eye2CB = nullptr;
+			tracked.eye2CBBytes = bytes;
+			tracked.eye2Dirty = true;
+		}
+		if (!tracked.eye2CB)
+			continue;
+		if (tracked.eye2Dirty) {
+			mOrigContext1->UpdateSubresource(tracked.eye2CB, 0, NULL, tracked.eye2Bytes.data(), 0, 0);
+			tracked.eye2Dirty = false;
+		}
+		const UINT slot = tracked.slot;
+		UINT stages = 0;
+		if (sBoundVSCB[slot] == tracked.buffer) { mOrigContext1->VSSetConstantBuffers(slot, 1, &tracked.eye2CB); stages |= kStageVS; }
+		if (sBoundHSCB[slot] == tracked.buffer) { mOrigContext1->HSSetConstantBuffers(slot, 1, &tracked.eye2CB); stages |= kStageHS; }
+		if (sBoundDSCB[slot] == tracked.buffer) { mOrigContext1->DSSetConstantBuffers(slot, 1, &tracked.eye2CB); stages |= kStageDS; }
+		if (sBoundGSCB[slot] == tracked.buffer) { mOrigContext1->GSSetConstantBuffers(slot, 1, &tracked.eye2CB); stages |= kStageGS; }
+		if (sBoundPSCB[slot] == tracked.buffer) { mOrigContext1->PSSetConstantBuffers(slot, 1, &tracked.eye2CB); sScopePSBound[k] = true; }
+		sScopeBoundStages[k] = stages;
+	}
+	// Skinned characters: their bones arrive in the game camera's space and
+	// only need the eye's offset, which the scope camera shares with the
+	// right eye; its turn reaches them through the projection's correction.
+	sScopePaletteSlots = 0;
+	if (!sPalettes.empty()) {
+		for (UINT slot = 2; slot < kTrackedCBSlots; slot++) {
+			if (ID3D11Buffer *twin = CachedPaletteTwin(slot, sBoundVSCB[slot])) {
+				mOrigContext1->VSSetConstantBuffers(slot, 1, &twin);
+				sScopePaletteSlots |= 1u << slot;
+			}
+		}
+	}
+	sScopeUsedFrame = G->frame_no;
+	return true;
+}
+
+void HackerContext::EndScopePass()
+{
+	for (UINT slot = 2; slot < kTrackedCBSlots && sScopePaletteSlots; slot++)
+		if (sScopePaletteSlots & (1u << slot))
+			mOrigContext1->VSSetConstantBuffers(slot, 1, &sBoundVSCB[slot]);
+	sScopePaletteSlots = 0;
+	mOrigContext1->OMSetRenderTargets(sBoundRTVCount, sBoundRTVs, sBoundDSV);
+	if (sBoundPSSRVCount)
+		mOrigContext1->PSSetShaderResources(0, sBoundPSSRVCount, sBoundPSSRVs);
+	for (int k = 0; k < 2; k++) {
+		TrackedVRSlot &tracked = sTrackedVRSlots[k];
+		const UINT slot = tracked.slot;
+		const UINT stages = sScopeBoundStages[k];
+		sScopeBoundStages[k] = 0;
+		if (stages & kStageVS) mOrigContext1->VSSetConstantBuffers(slot, 1, &tracked.buffer);
+		if (stages & kStageHS) mOrigContext1->HSSetConstantBuffers(slot, 1, &tracked.buffer);
+		if (stages & kStageDS) mOrigContext1->DSSetConstantBuffers(slot, 1, &tracked.buffer);
+		if (stages & kStageGS) mOrigContext1->GSSetConstantBuffers(slot, 1, &tracked.buffer);
+		if (sScopePSBound[k]) {
+			// Put back whichever buffer the twin path left on the pixel stage.
+			ID3D11Buffer *ps = tracked.eye1BoundPS && tracked.eye1CB ? tracked.eye1CB : tracked.buffer;
+			mOrigContext1->PSSetConstantBuffers(slot, 1, &ps);
+			sScopePSBound[k] = false;
+		}
 	}
 }
 
@@ -19751,11 +20292,6 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 					mOrigContext1->Unmap(staging, 0);
 					VRPerf::NoteReadback(__LINE__, __rdtsc() - readStart);
 				}
-#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_IK_ARMS)
-				if (!leftHand && !rightHandOnly && (indexCount == 12132 || indexCount == 21762
-						|| indexCount == 21252 || indexCount == 17784 || (indexCount == 7161 && ArmCombined::openingRight)))
-					NativeWeaponPalmRender::KeepScopedHandOnGrip(mOrigContext1, modernInst);
-#endif
 				if (rightHandOnly) {
 					// The right hand is a skinned mesh. Build its final rigid parent
 					// directly around the frozen skinned centre instead of asking the
@@ -19899,12 +20435,10 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                         sBodyEquipmentSubmittedGrip[1].Store(grip,zero,G->frame_no);
                     }
 #if defined(METRO_PHYSICAL_THROWABLES)
-                    float target[12];
-                    if(CarriedChargerPumpTarget(target)){
-                        float gripFromModel[12];
-                        if(NativeVisualReplay::MountInverse(controllerHandModelGrip,gripFromModel))
-                            NativeVisualReplay::MountMultiply(target,gripFromModel,modernInst);
-                    }else VRPose::ConstrainChargerPumpHand(modernInst);
+                    if (VRMenu::LeftHandedActive())
+                        VRPose::ConstrainChargerSupportHand(modernInst,nullptr,controllerHandModelGrip,true);
+                    else
+                        ConstrainRenderedChargerPumpHand(modernInst,controllerHandModelGrip);
 #endif
                 }
 #endif
@@ -21839,6 +22373,21 @@ STDMETHODIMP_(void) HackerContext::CopyResource(THIS_
 			}
 		}
 	}
+	// SHARP SCOPE VIEW: the same copy within the scope camera's set, mip by
+	// mip (its textures are single-slice, so descriptions can differ).
+	if (ScopeMirrorActive()) {
+		if (ID3D11Resource *thirdDst = StereoTwin::ThirdResource(pDstResource)) {
+			ID3D11Resource *thirdSrc = StereoTwin::ThirdResource(pSrcResource);
+			D3D11_TEXTURE2D_DESC dd = {};
+			static_cast<ID3D11Texture2D *>(thirdDst)->GetDesc(&dd);
+			const bool srcSliced = !thirdSrc && StereoTwin::IsSliced(pSrcResource);
+			for (UINT mip = 0; mip < dd.MipLevels; ++mip) {
+				const UINT srcSub = thirdSrc ? mip : srcSliced ? D3D11CalcSubresource(mip, 0, dd.MipLevels) : mip;
+				mOrigContext1->CopySubresourceRegion(thirdDst, mip, 0, 0, 0,
+					thirdSrc ? thirdSrc : pSrcResource, srcSub, NULL);
+			}
+		}
+	}
 
 	if (G->track_texture_updates == 1)
 		PropagateResourceHash(pDstResource, pSrcResource);
@@ -21952,6 +22501,9 @@ STDMETHODIMP_(void) HackerContext::ClearDepthStencilView(THIS_
 					mOrigContext1->ClearDepthStencilView(twin, ClearFlags, Depth, Stencil);
 		}
 	}
+	if (ScopeMirrorActive())
+		if (ID3D11DepthStencilView *third = StereoTwin::ThirdDSV(pDepthStencilView))
+			mOrigContext1->ClearDepthStencilView(third, ClearFlags, Depth, Stencil);
 	RunViewCommandList(mHackerDevice, this, &G->post_clear_dsv_command_list, pDepthStencilView, true);
 }
 
@@ -24897,6 +25449,12 @@ STDMETHODIMP_(void) HackerContext::DrawIndexed(THIS_
 				mOrigContext1->DrawIndexed(IndexCount, StartIndexLocation, BaseVertexLocation);
 			EndTwinPass();
 		}
+		if (drawTwin && !vrBatched && ScopeMirrorActive() && BeginScopePass()) {
+			if (!wallMaterial || !DrawGhostsWallMaterial(mOrigContext1, wallMaterial, mCurrentPixelShaderHandle,
+					IndexCount, StartIndexLocation, BaseVertexLocation, 1))
+				mOrigContext1->DrawIndexed(IndexCount, StartIndexLocation, BaseVertexLocation);
+			EndScopePass();
+		}
 		if (bindDecalState) {
 			if (decalDepthVS)
 				mOrigContext1->VSSetShader(nativeDecalVS.Get(), nullptr, 0);
@@ -24973,6 +25531,10 @@ STDMETHODIMP_(void) HackerContext::Draw(THIS_
 		if (!vrBatched && BeginTwinPass(false)) {
 			mOrigContext1->Draw(VertexCount, StartVertexLocation);
 			EndTwinPass();
+		}
+		if (!vrBatched && ScopeMirrorActive() && BeginScopePass()) {
+			mOrigContext1->Draw(VertexCount, StartVertexLocation);
+			EndScopePass();
 		}
 	}
 	AfterDraw(c);
@@ -26045,6 +26607,17 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
                 controllerGripHandSolved=true;
             }
         }
+        if (!StereoTwin::gDoubleDraw && !controllerGripHandSolved && G->vrCachedViewValid
+            && G->vrStereoParamsValid) {
+            // The legacy hand and watch fit is calibrated in the primary eye.
+            // In AER the cached view and weapon socket alternate every frame.
+            // Move the fit into that same eye's chart before publishing contact.
+            for (unsigned row = 0; row < 3; ++row) {
+                const float eyeShift = G->vrEyeOffsetView[0][row] - G->vrCachedViewEyeOffset[row];
+                desiredInstance[row * 4 + 3] += eyeShift;
+                desiredWatchInstance[row * 4 + 3] += eyeShift;
+            }
+        }
 #endif
 		// Measurement-only: compare Metro's animated anatomical landmarks after
 		// the exact desired transform against the live controller pose. This
@@ -26245,8 +26818,9 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
                 if(!pumpHandleLocked&&VRPose::HasTwoHandEquipmentCarry()
                     &&ControllerHandMount::ModelFromGrip(palette.data(),unsigned(palette.size()),
                         prologueSkeleton?54u:lateVisibleSkeleton?57u:51u,true,carryModelGrip)){
-                    const bool held=VRPose::ConstrainBackpackCarryHand(false,desiredInstance,desiredWatchInstance,carryModelGrip,false)
-                        ||VRPose::ConstrainChargerSupportHand(desiredInstance,desiredWatchInstance,carryModelGrip);
+                    bool held=VRPose::ConstrainBackpackCarryHand(false,desiredInstance,desiredWatchInstance,carryModelGrip,false);
+                    if (!held && !VRMenu::LeftHandedActive())
+                        held=VRPose::ConstrainChargerSupportHand(desiredInstance,desiredWatchInstance,carryModelGrip,false);
                     if(held)manualReloadGuided=pumpHandleLocked=true;
                 }
 #endif
@@ -26338,6 +26912,26 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 						}
 					}
 				}
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_CONTROLLER_GRIP_HANDS)
+                float equipmentGrip[12],modelGrip[12];const float zero[3]={};
+                if(ControllerHandMount::ModelFromGrip(palette.data(),unsigned(palette.size()),
+                    prologueSkeleton?54u:lateVisibleSkeleton?57u:51u,true,modelGrip)){
+                    NativeVisualReplay::MountMultiply(rigidInstance,modelGrip,equipmentGrip);
+                    sBodyEquipmentSubmittedGrip[0].Store(equipmentGrip,zero,G->frame_no);
+#if defined(METRO_PHYSICAL_THROWABLES)
+                    if (VRMenu::LeftHandedActive() && VRPose::HasTwoHandEquipmentCarry()) {
+                        float adjustedHand[12], inverse[12], delta[12];
+                        memcpy(adjustedHand,rigidInstance,sizeof(adjustedHand));
+                        if (ConstrainRenderedChargerPumpHand(adjustedHand,modelGrip)
+                            && NativeVisualReplay::MountInverse(rigidInstance,inverse)) {
+                            NativeVisualReplay::MountMultiply(adjustedHand,inverse,delta);
+                            NativeVisualReplay::MountMultiply(delta,rigidWatchInstance,rigidWatchInstance);
+                            memcpy(rigidInstance,adjustedHand,sizeof(adjustedHand));
+                        }
+                    }
+#endif
+                }
+#endif
 				// Publish the exact wrist/controller point in the same submitted
 				// instance space consumed by rigid viewmodel children. The completed
 				// hand's matrix origin is deliberately remote because its translation
@@ -26440,14 +27034,6 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 					sizeof(sLeftHandNativeInstance));
 				sLeftHandCompletedInstanceFrame = G->frame_no;
 				sLeftHandCompletedInstanceIsPrologue = prologueSkeleton;
-#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_CONTROLLER_GRIP_HANDS)
-                float equipmentGrip[12],modelGrip[12];const float zero[3]={};
-                if(ControllerHandMount::ModelFromGrip(palette.data(),unsigned(palette.size()),
-                    prologueSkeleton?54u:lateVisibleSkeleton?57u:51u,true,modelGrip)){
-                    NativeVisualReplay::MountMultiply(sLeftHandCompletedInstance,modelGrip,equipmentGrip);
-                    sBodyEquipmentSubmittedGrip[0].Store(equipmentGrip,zero,G->frame_no);
-                }
-#endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
                 if(controllerGripHandSolved)VRPose::NoteControllerGripHandApplied(true);
 #endif
@@ -26990,11 +27576,12 @@ bool HackerContext::SubstituteLeftHandChargerInstance(bool primaryBody,
 {
 	if (primaryBody)
 		VRPose::MarkChargerBodyActive();
-    bool pumpHand = false;
+    bool dominantHand = false, pumpHand = false;
 #if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_CONTROLLER_GRIP_HANDS)
-    pumpHand = VRPose::IsChargerHeldInDominantHand();
+    dominantHand = VRPose::IsChargerHeldInDominantHand();
+    pumpHand = VRPose::IsChargerHeldByPumpHand();
 #endif
-    const bool needLeftHand = primaryBody && !pumpHand;
+    const bool needLeftHand = primaryBody && !pumpHand && !dominantHand;
     if (!sPendingWeaponVB || (needLeftHand && (sLeftHandCompletedInstanceFrame == ~0u
         || G->frame_no - sLeftHandCompletedInstanceFrame > 1)))
         return false;
@@ -27114,18 +27701,17 @@ bool HackerContext::SubstituteLeftHandChargerInstance(bool primaryBody,
         }
         free(boneBytes);
 #if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_CONTROLLER_GRIP_HANDS)
-        const bool dominantHand = pumpHand;
         float palm[12],rootFromAnchor[12],bodyFromAnchor[12];
-        if(!GetHeldChargerPalm(dominantHand,palm)
+        if(!(pumpHand ? GetHeldChargerPumpPalm(dominantHand,palm) : GetHeldChargerPalm(dominantHand,palm))
             ||!NativeVisualReplay::MountInverse(ChargerHandleGrab::AnchorFromRoot(),rootFromAnchor))return false;
         NativeVisualReplay::MountMultiply(bodyFromRoot,rootFromAnchor,bodyFromAnchor);
-        if(dominantHand){
+        if(pumpHand){
             if(!ChargerHandleGrab::FitPumpGrip(bodyFromRoot,palm,finalCharger))return false;
 #if defined(METRO_PHYSICAL_THROWABLES)
             VRPose::RecordRightHeldChargerMount(finalCharger,bodyFromAnchor);
             if(VRPose::ApplyTwoHandChargerParent(finalCharger,bodyFromAnchor)){
                     float support[12];
-                    if(GetHeldChargerPalm(false,support))RecordCarriedCharger(finalCharger,bodyFromRoot,support);
+                    if(GetHeldChargerPalm(!dominantHand,support))RecordCarriedCharger(finalCharger,bodyFromRoot,support);
                 }
 #endif
         } else {
@@ -28720,6 +29306,8 @@ ID3D11ShaderResourceView *HackerContext::GetHurtOverlayAtlas(bool lit,
 
 #include "AlternateEyeActorDraw.inl"
 
+#include "SightCapture.inl"
+
 STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	/* [annotation] */
 	__in  UINT IndexCountPerInstance,
@@ -28733,6 +29321,100 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	__in  UINT StartInstanceLocation)
 {
 	VRPERF_HOOK(kHookDraw);
+	// Collimated reflex reticle: describe the measured sight to the replacement
+	// VS for this call only. Covers every eye submission below, including the
+	// private weapon paths that return before BeforeDraw. See CollimatedReticle.h.
+	const CollimatedReticle::Sight *collimatedSight =
+		CollimatedReticle::Find(mCurrentVertexShader, mCurrentPixelShader, IndexCountPerInstance, InstanceCount);
+	if (collimatedSight && !IsViewmodelPass())
+		collimatedSight = nullptr;
+	// The reflex front glass and NV rear glass share the two 60-index
+	// signatures of the 4x. Metro submits the identifying reticle before
+	// the glass. Require the current frame's match, including after a swap.
+	static unsigned fourPowerReticleFrame = ~0u;
+	if (collimatedSight)
+		fourPowerReticleFrame = collimatedSight == &CollimatedReticle::kSights[4] ? G->frame_no : ~0u;
+	// SHARP SCOPE VIEW: keep the eye image from just before the scope's
+	// reticle, so the lens can lift the reticle onto the scope camera's image.
+	if (collimatedSight && collimatedSight->scope && sScopePassArmed
+		&& sScopeArmedFrame == G->frame_no)
+		PipScope::CaptureBeforeReticle(mOrigContext1);
+	CollimatedReticle::Guard collimatedReticle(mOrigContext1,
+		collimatedSight && mHackerDevice ? mHackerDevice->mIniTexture : nullptr, collimatedSight,
+		mCurrentPixelShader, collimatedSight ? VRMenu::GetSettings().reflexBrightness : 0,
+		collimatedSight && collimatedSight->scope
+			? PipScope::SightMagnification(int(collimatedSight - CollimatedReticle::kSights)) : 1.0f);
+	const PipScope::Eyepiece *pipEyepiece =
+		PipScope::Find(mCurrentVertexShader, mCurrentPixelShader, IndexCountPerInstance, InstanceCount);
+	if (pipEyepiece && !IsViewmodelPass())
+		pipEyepiece = nullptr;
+	if (pipEyepiece && pipEyepiece->magnification == PipScope::k4x
+		&& fourPowerReticleFrame != G->frame_no)
+		pipEyepiece = nullptr;
+	// SHARP SCOPE VIEW: when this frame's world was mirrored into the third
+	// set, the lens takes the scope camera's image instead.
+	ID3D11Resource *sharpSource = nullptr;
+	float sharpAxis[4] = {};
+	if (pipEyepiece) {
+		const bool mirrored = sScopePassArmed && sScopeUsedFrame == G->frame_no
+			&& sScopeArmedFrame == G->frame_no;
+		sScopeLensFrame = G->frame_no;
+		sScopeLensMagnification = pipEyepiece->magnification;
+		if (mirrored && sBoundRTVs[0]) {
+			ID3D11Resource *res = nullptr;
+			sBoundRTVs[0]->GetResource(&res);
+			if (res) {
+				sharpSource = StereoTwin::ThirdResource(res);
+				res->Release();
+			}
+			for (int eye = 0; eye < 2 && sharpSource; ++eye) {
+				const float *P = G->vrEyeProjection4x4[eye];
+				const float *d = sScopeDir;
+				const float cx = P[0]*d[0] + P[1]*d[1] + P[2]*d[2];
+				const float cy = P[4]*d[0] + P[5]*d[1] + P[6]*d[2];
+				const float cw = P[12]*d[0] + P[13]*d[1] + P[14]*d[2];
+				if (!isfinite(cw) || fabsf(cw) < 1e-5f)
+					sharpSource = nullptr;
+				else {
+					sharpAxis[eye * 2 + 0] = 0.5f + 0.5f * cx / cw;
+					sharpAxis[eye * 2 + 1] = 0.5f - 0.5f * cy / cw;
+				}
+			}
+		}
+		// Nothing after the lens needs the scope camera this frame.
+		sScopeWorldDone = true;
+#if defined(METRO_SIGHT_CAPTURE)
+		ScopeGpuTimer::Lens(mOrigContext1, G->frame_no);
+#endif
+	}
+	PipScope::Guard pipScope(mOrigContext1, pipEyepiece && mHackerDevice ? mHackerDevice->mIniTexture : nullptr,
+		pipEyepiece, pipEyepiece ? pipEyepiece->magnification : 1.0f, sharpSource, sharpAxis, sScopeWeight);
+#if defined(METRO_SIGHT_CAPTURE)
+	if (pipEyepiece) {
+		static ULONGLONG sPipLogNext = 0;
+		const ULONGLONG now = GetTickCount64();
+		if (now >= sPipLogNext) {
+			sPipLogNext = now + 200;
+			FILE *pipLog = nullptr;
+			if (!fopen_s(&pipLog, "vr_sight_pip.txt", "a") && pipLog) {
+				fprintf(pipLog, "frame=%u ps=%016llx instances=%u matched=%d eyepiece=%u magnification=%.3f active=%d twin=%.0f\n", G->frame_no,
+					(unsigned long long)mCurrentPixelShader, InstanceCount, pipEyepiece ? 1 : 0,
+					IndexCountPerInstance, VRPose::GetRequestedScopeMagnification(), pipScope.Active() ? 1 : 0,
+					G->iniParams[PipScope::kEnableRow].z);
+				fclose(pipLog);
+			}
+		}
+	}
+#endif
+#if defined(METRO_SIGHT_CAPTURE)
+	if (collimatedSight)
+		sSightGateDraws[collimatedSight - CollimatedReticle::kSights]
+			+= collimatedReticle.Active() ? 1 : 0x10000;
+	SightLoadoutPoll();
+	if (InstanceCount == 1 && IsViewmodelPass())
+		SightCaptureDraw(mOrigContext1, mCurrentVertexShader, mCurrentPixelShader,
+			IndexCountPerInstance, StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
+#endif
 	// Metro already animated the complete native viewmodel against the game
 	// camera. Keep its palette, instances and depth range in both eyes.
 	if (IsViewmodelPass() && VRMenu::GetSettings().gamepadMode) {
@@ -28769,6 +29451,11 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 				mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
 					StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
 				EndTwinPass();
+			}
+			if (!journalBook && ScopeMirrorActive() && BeginScopePass()) {
+				mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
+					StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
+				EndScopePass();
 			}
 		}
 		AfterDraw(draw);
@@ -30593,6 +31280,24 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
                 false;
 #endif
 			if (SubstituteWeaponInstanceBuffer(IndexCountPerInstance, false, false, false, 0, openingWeaponHand)) {
+                // Use the existing CPU shadow and the exact private-instance
+                // dispatch. The 4x objective shares its rear lens decision.
+                if (pipEyepiece && pipEyepiece->ps == PipScope::kEyepiecePS
+                    && sWeaponParamsFrame == G->frame_no && sWeaponFirstEyeCorrectionValid
+                    && G->vrStereoParamsValid && StartInstanceLocation == 0) {
+                    const auto *bytes = ViewDynamicShadowRange(sPendingWeaponVB, sPendingWeaponOffset, 64);
+                    if (bytes) {
+                        float instance[16], eyeFromLens[12];
+                        memcpy(instance, bytes, sizeof(instance));
+                        if (ApplyWeaponParamsCPU(instance, sWeaponParams)) {
+                            NativeVisualReplay::MountMultiply(sWeaponFirstEyeCorrection, instance, eyeFromLens);
+                            sScopeMiss = ScopeView::Miss(eyeFromLens, G->vrEyeOffsetView,
+                                VRPose::PrimaryRenderEye(), pipEyepiece->centreX, pipEyepiece->centreY,
+                                pipEyepiece->radius);
+                            sScopeAlignmentFrame = G->frame_no;
+                        }
+                    }
+                }
 				// The viewmodel is several meshes - gun, hands, watch - each
 				// arriving here in turn. Without this, the twin pass below
 				// leaves the constant buffer holding the RIGHT eye's matrices
@@ -30839,6 +31544,11 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 			drawEye();
 			EndTwinPass();
 		}
+		// Instanced world geometry also contributes to the scope's depth and color.
+		if (!vrBatched && !hurtAtlas && ScopeMirrorActive() && BeginScopePass()) {
+			drawEye();
+			EndScopePass();
+		}
 		if (hurtAtlas)
 			hurtAtlas->Release();
 	}
@@ -30893,6 +31603,10 @@ STDMETHODIMP_(void) HackerContext::DrawInstanced(THIS_
 		if (!vrBatched && BeginTwinPass(true)) {
 			mOrigContext1->DrawInstanced(VertexCountPerInstance, InstanceCount, StartVertexLocation, StartInstanceLocation);
 			EndTwinPass();
+		}
+		if (!vrBatched && ScopeMirrorActive() && BeginScopePass()) {
+			mOrigContext1->DrawInstanced(VertexCountPerInstance, InstanceCount, StartVertexLocation, StartInstanceLocation);
+			EndScopePass();
 		}
 	}
 	AfterDraw(c);
@@ -31236,6 +31950,9 @@ STDMETHODIMP_(void) HackerContext::ClearRenderTargetView(THIS_
 					mOrigContext1->ClearRenderTargetView(twin, ColorRGBA);
 		}
 	}
+	if (ScopeMirrorActive())
+		if (ID3D11RenderTargetView *third = StereoTwin::ThirdRTV(pRenderTargetView))
+			mOrigContext1->ClearRenderTargetView(third, ColorRGBA);
 	RunViewCommandList(mHackerDevice, this, &G->post_clear_rtv_command_list, pRenderTargetView, true);
 }
 

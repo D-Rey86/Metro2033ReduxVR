@@ -55,7 +55,7 @@ static bool SharedRightBodyVolumeHit(const EquipmentSnapshot& snapshot,unsigned 
     for(float& value:relative)value*=scale;
     return EquipmentGrabHit(item,relative,half);
 }
-static bool SharedRightBodyContactHit(const EquipmentSnapshot& snapshot,unsigned item,EquipmentBody::Point anchor){
+static bool SharedRightBodyContactHit(const EquipmentSnapshot& snapshot,unsigned item,EquipmentBody::Point anchor,float* depth=nullptr){
     if(!snapshot.rightValid)return false;
     SharedBodyGrab::Contact contact;
     AcquireSRWLockShared(&sSharedRightContactLock);contact=sSharedRightContact;ReleaseSRWLockShared(&sSharedRightContactLock);
@@ -70,6 +70,10 @@ static bool SharedRightBodyContactHit(const EquipmentSnapshot& snapshot,unsigned
         +inverse[r*4+2]*trackingPoint[2]+inverse[r*4+3]);
     // Mask, filter and lighter all use the centre of the measured hand.
     if(item!=EquipmentLayout::Mask&&item!=EquipmentLayout::Filter&&item!=EquipmentLayout::Lighter)return false;
+    if(depth){
+        AcquireSRWLockShared(&sEquipmentGrabLock);const auto settings=sEquipmentGrabSettings;ReleaseSRWLockShared(&sEquipmentGrabLock);
+        *depth=EquipmentGrab::PalmDepth(EquipmentGrab::ContactBounds(item,scale,settings),relative);
+    }
     return EquipmentGrabHit(item,relative,{});
 }
 static bool SharedBodyRightOwns(){return InterlockedCompareExchange(&sSharedBodyRightOwns,0,0)!=0;}

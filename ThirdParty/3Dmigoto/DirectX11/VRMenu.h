@@ -19,10 +19,26 @@ enum class AERPhase {
 	AutoCapSync = 2,
 };
 
-enum class ScriptedSceneView { Current, HeadLook, Screen };
+// Values 1 and 2 belong to the suspended Head Look and 2D Screen trials.
+enum class ScriptedSceneView { Current = 0, HeadLook = 1, Screen = 2, FreeLook = 3, FollowCam = 4 };
 
-// Keep the saved preference while the scripted-scene views are suspended.
-constexpr bool ScriptedSceneComfortEnabled = false;
+inline ScriptedSceneView SavedSceneView(int value)
+{
+	return value == int(ScriptedSceneView::FreeLook) || value == int(ScriptedSceneView::FollowCam)
+        ? ScriptedSceneView(value) : ScriptedSceneView::Current;
+}
+
+inline bool TracksSceneView(ScriptedSceneView view)
+{
+    return view == ScriptedSceneView::FreeLook || view == ScriptedSceneView::FollowCam;
+}
+
+inline ScriptedSceneView NextSceneView(ScriptedSceneView view, bool forward)
+{
+    if (view == ScriptedSceneView::FreeLook) return forward ? ScriptedSceneView::FollowCam : ScriptedSceneView::Current;
+    if (view == ScriptedSceneView::FollowCam) return forward ? ScriptedSceneView::Current : ScriptedSceneView::FreeLook;
+    return forward ? ScriptedSceneView::FreeLook : ScriptedSceneView::FollowCam;
+}
 
 enum class TurningMode {
 	Smooth = 0,
@@ -68,8 +84,6 @@ struct Settings {
 	bool manualReload;
 	bool reloadHelp;
     float reloadPouch[3];
-	bool scopeForcedADS;
-	float scopeSensitivityMeters;
 	bool leftHandedMode;
 	bool swapAnalogSticks;
 	TurningMode turning;
@@ -78,8 +92,11 @@ struct Settings {
 	bool stickJumpCrouch;
 	bool autoHolster;
 	bool originalLeftHandGuns;
+	bool cosmeticSupportGrip;
 	float equipmentTurnDegrees;
 	bool ikArms;
+	// Draw the tested grab volumes of body and backpack items during play.
+	bool showGrabAreas;
 	float ikShoulderHeightCm;
 	float weaponPosition[3];
 	float weaponRotation[3];
@@ -87,6 +104,12 @@ struct Settings {
 	bool ammoCounterEnabled;
 	float hudPosition[3];
 	float hudSize;
+	// Self-lit reflex/holographic reticle brightness, percent. 0 = the game's
+	// own (scene-lit) reticle; 100 = default self-lit dot.
+	int reflexBrightness;
+	// TEMPORARY A/B switch for the per-gun iron-sight zero (2026-12-10).
+	// Off restores the single global barrel trim. Remove after headset sign-off.
+	bool perGunSightZero;
 	bool seatedMode;
 	bool worldCollision;
 	bool immersivePickups;
@@ -97,6 +120,7 @@ struct Settings {
 	ReticleStyle reticleStyle;
 	VRSceneAA::Mode customAA;
 	int seenTutorials;
+	int headBobPercent;
 };
 
 void Initialize();
@@ -104,7 +128,7 @@ const Settings &GetSettings();
 Settings &MutableSettings();
 inline ScriptedSceneView ActiveScriptedSceneView()
 {
-	return ScriptedSceneComfortEnabled ? GetSettings().scriptedSceneView : ScriptedSceneView::Current;
+	return SavedSceneView(int(GetSettings().scriptedSceneView));
 }
 void ToggleRenderMode();
 // ResolutionScale is the scale latched from disk during Initialize(). Menu
@@ -124,6 +148,7 @@ bool LeftHandedActive();
 bool LeftHandedChangePending();
 bool OriginalLeftHandGunsActive();
 bool WorldCollisionActive();
+int HeadBobPercent();
 bool ImmersivePickupsActive();
 PickupMode ActiveWeaponAmmoMode();
 PickupMode ActiveWorldItemsMode();
@@ -183,6 +208,8 @@ void UpdateToggleInput(bool leftStickClick, bool rightStickClick,
 	bool leftGrip, bool rightGrip);
 void UpdateTabNavigation(bool previous, bool next);
 bool IsOpen();
+// -1 when closed. The guide has its own cursor, independent of settings.
+int TipsSelection();
 bool PracticePanelOpen();
 void OpenPracticePanel();
 struct PracticePanelCell {

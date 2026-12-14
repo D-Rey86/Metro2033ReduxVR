@@ -742,6 +742,16 @@ STDMETHODIMP HackerSwapChain::Present(THIS_
 
 		if (profiling)
 			Profiling::end(&profiling_state, &Profiling::present_overhead);
+
+		// The first desktop Present initializes VR. Stay outside Metro's next
+		// frame (and the movie player) until the startup panel is dismissed.
+		static bool welcomeChecked = false;
+		if (!welcomeChecked && mHackerContext && mHackerDevice) {
+			welcomeChecked = true;
+			if (SUCCEEDED(hr) && VRPose::WelcomeAvailable())
+				VRPose::WaitAtWelcome(mOrigSwapChain1, mHackerDevice->GetPassThroughOrigDevice1(),
+					mHackerDevice->GetPassThroughOrigContext1(), mHackerContext->DrawWelcome());
+		}
 	}
 
 	LogDebug("  returns %x\n", hr);

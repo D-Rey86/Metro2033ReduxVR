@@ -1,3 +1,4 @@
+param([switch]$LensOnly)
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -9,17 +10,40 @@ $poseSource = [IO.File]::ReadAllText((Join-Path $root 'ThirdParty\3Dmigoto\Direc
 $visibilitySource = [IO.File]::ReadAllText((Join-Path $root 'ThirdParty\3Dmigoto\DirectX11\NativeVisibilityCoverage.inl'))
 $singlePassSource = [IO.File]::ReadAllText((Join-Path $root 'ThirdParty\3Dmigoto\DirectX11\StereoSinglePass.cpp'))
 
+foreach ($retired in @('scope_forced_ads', 'scope_picture_in_picture', 'sharp_scope_view',
+    'scope_sensitivity_meters', 'scopeForcedADS', 'scopePictureInPicture', 'sharpScopeView',
+    'scopeSensitivityMeters', 'SetVisualScopeADS', 'sNativeADSProjectionScale',
+    'FORCE SCOPE ADS', 'SCOPE FORCED ADS', 'SCOPE MODE', 'SCOPE SENSITIVITY', '"SHARP SCOPE VIEW"')) {
+    foreach ($source in @($menuHeader, $menuSource, $drawSource, $poseSource)) {
+        if ($source.Contains($retired)) { throw "Retired scope option remains: $retired" }
+    }
+}
+foreach ($required in @('float projectionScale = 1.0f;', 'bool armed = StereoTwin::gHaveTwins',
+    'VRPose::IsScopeWithinReach()', 'PipScope::Find(', 'PipScope::CaptureBeforeReticle(',
+    'sScopeMagnification = sScopeLensMagnification;')) {
+    if (!$drawSource.Contains($required)) { throw "Missing lens rendering behavior: $required" }
+}
+foreach ($required in @('kAimToleranceMeters = 0.05f;', 'const float engageHeight = kAimToleranceMeters;',
+    'kAimReleaseHysteresisMeters = 0.02f;', 'const bool wantScopeZoom = scopeScale != 1000;',
+    'UpdateGameplayADSFlag(wantAim);')) {
+    if (!$poseSource.Contains($required)) { throw "Missing gameplay pose behavior: $required" }
+}
+if ($LensOnly) {
+    Write-Host 'Lens-only zoom checks passed.'
+    return
+}
+
 foreach ($required in @(
     'static const int kTabCount = 5;',
-    'static const int rows[] = { 8, 6, 6, 16, 6, 5 };',
+    'static const int rows[] = { 11, 13, 8, 16, 9, 3 };',
+    'static const int rows[] = { 11, 13, 8, 16, 6, 3 };',
+    'sTipsSelection.store((tip+VRTips::Count+(leftY>0?-1:1))%VRTips::Count',
     'static const int kTabCount = 6;',
     'sSettings.renderMode = RenderMode::TrueStereo;',
     'expanded_visibility=%d',
-	'if (sCurrentTab != 3)',
+	'if (sCurrentTab == 3)',
 	'ammo_counter_enabled=%d',
 	's.hudPosition[2] = 0.0f;',
-	'scope_forced_ads=%d',
-	'scope_sensitivity_meters=%.4f',
     'if (sOpen)',
     'return 1.0f;'
 )) {
@@ -30,19 +54,20 @@ foreach ($removed in @('"RENDER", "PICTURE", "MOTION", "OFFSETS", "UI"', 'choice
 }
 
 foreach ($required in @(
-	'const bool retiredGamepadModeWasSaved = sSettings.gamepadMode;',
-	'const bool retiredLeftHandedModeWasSaved = sSettings.leftHandedMode;',
-	'sSettings.gamepadMode = false;',
-	'sSettings.disableGamepadRightY = false;',
-	'sSettings.leftHandedMode = false;'
+	'ReadBool(f, "gamepad_head_aim", &sSettings.gamepadModeNextLaunch);',
+	'ReadBool(f, "left_dominant_controls", &sSettings.leftHandedMode);',
+	'sSettings.gamepadMode = sSettings.gamepadModeNextLaunch;',
+	'sAppliedLeftHandedMode = sSettings.leftHandedMode;',
+	'return !sSettings.gamepadMode && sAppliedLeftHandedMode;',
+	'return GetSettings().gamepadMode ? 3 : kTabCount;'
 )) {
 	if (!$menuSource.Contains($required)) {
-		throw "Primary 6DOF build does not retire Gamepad Mode safely: $required"
+		throw "Missing startup control layout guard: $required"
 	}
 }
 
 foreach ($required in @(
-    '"PICTURE", "CONTROLS", "UI", "ADVANCED"',
+    '"PICTURE", "CONTROLS", "UI", "CALIBRATION"',
 	'METRO RENDER',
 	'HEADSET OUTPUT',
 	'1.5 RECOMMENDED FOR IMAGE QUALITY',
@@ -53,7 +78,6 @@ foreach ($required in @(
 	'sliderAt("VERTICAL AIM"',
     'EXPANDED VISIBILITY',
     'FIXES EDGE POP IN  MAY LOWER FRAMERATE',
-    'sliderAt("SCOPE SENSITIVITY METERS"',
     'RESET ALL VALUES',
     'std::vector<RowBounds> rows'
 )) {
@@ -122,7 +146,7 @@ foreach ($required in @(
 	}
 }
 foreach ($required in @(
-	'bool SaveCurrentWeaponMenuAdjust();',
+	'bool SaveCurrentWeaponMenuAdjust(bool weaponFitOnly = false);',
 	'bool SaveCurrentLeftHandMenuAdjust();'
 )) {
 	if (!$poseHeader.Contains($required)) {
@@ -131,71 +155,7 @@ foreach ($required in @(
 }
 
 foreach ($required in @(
-	'checkAt("SCOPE FORCED ADS",-0.66f,ys[3],ms.scopeForcedADS,true)'
-)) {
-    if (!$drawSource.Contains($required)) {
-        throw "Missing Scope Forced ADS menu behavior: $required"
-    }
-}
-foreach ($required in @(
-	'return sSelectedRow == 4;',
-	'sSelectedRow == 2 || sSelectedRow == 3 ||',
-	's.resolutionPreset = max(0, min(4, s.resolutionPreset + (direction > 0 ? 1 : -1)));',
-    's.scopeSensitivityMeters + direction * 0.01f',
-    's.scopeSensitivityMeters = 0.05f',
-    'ReadFloat(f, "scope_sensitivity_meters", &sSettings.scopeSensitivityMeters)',
-    'sSettings.scopeSensitivityMeters = defaults.scopeSensitivityMeters'
-)) {
-    if (!$menuSource.Contains($required)) {
-        throw "Missing Scope Sensitivity menu behavior: $required"
-    }
-}
-if (!$menuHeader.Contains('float scopeSensitivityMeters;')) {
-    throw 'Scope Sensitivity setting is missing.'
-}
-if (!$drawSource.Contains('ms.scopeSensitivityMeters,0.01f,0.30f,true')) {
-    throw 'Scope Sensitivity slider is not rendering its live value.'
-}
-foreach ($required in @(
-    'const float engageHeight = VRMenu::GetSettings().scopeSensitivityMeters;',
-    'const float releaseHeight = engageHeight + kAimReleaseHysteresisMeters;',
-	'kAimGripBelowEyeMeters = 0.08f;',
-	'kAimReleaseHysteresisMeters = 0.02f;',
-	'kScopeGripToEyeBaseMeters = 0.25f;',
-	'fabsf(dy + kAimGripBelowEyeMeters)',
-	'sqrtf(dx * dx + height * height + dz * dz)',
-	'engageScopeDistance = kScopeGripToEyeBaseMeters + engageHeight;',
-	'sWeaponNearFace = (height < releaseHeight);',
-	'sWeaponNearFace = (height < engageHeight);',
-	'sScopeNearEye = (height < releaseHeight',
-	'scopeDistance < releaseScopeDistance && gripInFront',
-	'sScopeNearEye = (height < engageHeight',
-	'scopeDistance < engageScopeDistance && gripInFront'
-)) {
-    if (!$poseSource.Contains($required)) {
-        throw "Missing Scope Sensitivity runtime behavior: $required"
-    }
-}
-foreach ($removedDiagnostic in @(
-	'kADSHandHeightTrace',
-	'VRPose ads: alignment-error'
-)) {
-	if ($poseSource.Contains($removedDiagnostic)) {
-		throw "Scope tuning diagnostic remains in release source: $removedDiagnostic"
-	}
-}
-foreach ($required in @(
-	'const bool wantScopeZoom = IsScopeNearEye() && (known2x || known4x);',
-    'wantScopeZoom ? (known4x ? 3488 : 1744) : 1000',
-    'VRMenu::GetSettings().scopeForcedADS'
-)) {
-    if (!$poseSource.Contains($required)) {
-        throw "Missing Scope Forced ADS runtime behavior: $required"
-    }
-}
-
-foreach ($required in @(
-	'bool PresentMenuOverlay(ID3D11Texture2D *texture)',
+	'bool PresentMenuOverlay(ID3D11Texture2D *texture, bool practiceLoading)',
 	'"metro2033reduxvr.settings_menu"',
 	'SetOverlayTransformTrackedDeviceRelative(sMenuOverlay',
 	'SetOverlayTexture(sMenuOverlay',

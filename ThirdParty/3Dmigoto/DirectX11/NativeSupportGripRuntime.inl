@@ -33,15 +33,13 @@ struct Contact {
     unsigned kind = ~0u;
     std::uint64_t epoch = 0;
     float trackingPoint[3] = {};
+    bool revolver = false;
     bool duplet = false;
     float dupletFromHead[12] = {};
 };
 
 static Receiver receiver;
 static Pose pose;
-static Receiver scopedGripOwner;
-static float scopedReceiverGrip[3];
-static bool scopedRecovering = false;
 static constexpr unsigned palmRows[] = {51, 51, 57, 54};
 static SRWLOCK contactLock = SRWLOCK_INIT;
 static Contact contact;
@@ -67,17 +65,25 @@ static unsigned Root(std::uintptr_t table, unsigned bones)
     }
 }
 
-static const BYTE* EquippedWeapon(const WeaponNativeSnapshot& native)
+static const BYTE* EquippedWeapon(const WeaponNativeSnapshot& native, const BYTE* player)
 {
     if (native.kind > 2 || native.kind != native.pendingKind ||
-        native.state != 1 || native.pendingState != 1 ||
-        (!native.quiet && !PracticeAllowsHeldWeapon(native)))
+        native.state != 1 || native.pendingState != 1 || !native.settled)
         return nullptr;
     const unsigned pools[] = {1, 2, 16};
     const auto equipment = static_cast<const BYTE*>(native.equipment);
     const unsigned pool = pools[native.kind];
     const auto item = *reinterpret_cast<const BYTE* const*>(equipment + 0x38 + 8 * pool);
-    return item && item[0xaa] == pool ? item - 0x430 : nullptr;
+    if (!item || item[0xaa] != pool) return nullptr;
+    const auto weapon = item - 0x430;
+    if (native.quiet || PracticeAllowsHeldWeapon(native)) return weapon;
+    const auto base = WeaponLocomotionNative::base;
+    if (native.kind == 0 && ExhibitionTrainingPair(base, player, native)) return weapon;
+    // The original training loan also works before the pair is complete.
+    return native.kind == 1 && base && *reinterpret_cast<const BYTE* const*>(weapon) == base + 0xa41b90
+        && *reinterpret_cast<const WORD*>(weapon + 0x108) == 64777 && weapon[0xbe0]
+        && TrainingAllowsHeldModel(base, player, equipment, *reinterpret_cast<const WORD*>(equipment + 0x6a0))
+        ? weapon : nullptr;
 }
 
 static bool ReadReceiver(Receiver& out)
@@ -89,7 +95,7 @@ static bool ReadReceiver(Receiver& out)
         || !ReadWeaponNative(player, &native, base))
         return false;
     __try {
-        const auto weapon = EquippedWeapon(native);
+        const auto weapon = EquippedWeapon(native, static_cast<const BYTE*>(player));
         if (!weapon) return false;
         const auto hud = static_cast<const BYTE*>(WeaponLocomotionNative::cache[1].hud);
         if (!hud || *reinterpret_cast<const BYTE* const*>(hud + 0x110) != weapon + 8
@@ -143,7 +149,7 @@ static bool StillEquipped(const Contact& sample)
     if (!ResolveMetroPlayer(&player) || !ReadWeaponNative(player, &native, WeaponLocomotionNative::base))
         return false;
     __try {
-        return native.kind == sample.kind && EquippedWeapon(native) == sample.weapon;
+        return native.kind == sample.kind && EquippedWeapon(native, static_cast<const BYTE*>(player)) == sample.weapon;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
@@ -152,6 +158,34 @@ static void TrackingPoint(const float head[12], const float local[3], float poin
     for (unsigned r = 0; r < 3; ++r)
         point[r] = head[r * 4] * local[0] + head[r * 4 + 1] * local[1]
             + head[r * 4 + 2] * local[2] + head[r * 4 + 3];
+}
+
+static bool ControllerGrip(bool left, float grip[12])
+{
+    return GetControllerAttachmentPoseHeadRelative(left, ControllerGripPose::Space::OpenXRGrip, grip)
+        || GetControllerAttachmentPoseHeadRelative(left, ControllerGripPose::Space::HandGrip, grip);
+}
+
+static bool SupportPoint(const Contact& sample, const EquipmentSnapshot& snapshot, const float grip[12])
+{
+    const float local[] = {grip[3], grip[7], grip[11]};
+    float point[3];
+    TrackingPoint(snapshot.head, local, point);
+    return ControllerWeaponMount::SupportContact(point, sample.trackingPoint);
+}
+
+static bool PalmOnSupport(const EquipmentSnapshot& snapshot, const void* weapon)
+{
+    Contact sample;
+    AcquireSRWLockShared(&contactLock);
+    sample = contact;
+    ReleaseSRWLockShared(&contactLock);
+    if (!weapon || sample.weapon != weapon || sample.duplet || G->frame_no - sample.frame > 1
+        || sample.epoch != snapshot.body.epoch || sample.recenter != snapshot.recenter
+        || sample.left != sChargerInputLeftIndex || sample.right != sHealingInputRightIndex)
+        return false;
+    float grip[12];
+    return ReadWeaponGraspPose(true, grip) && SupportPoint(sample, snapshot, grip);
 }
 
 static DupletGraspContact DupletPoint(const Contact& sample, const float grip[12])
@@ -172,54 +206,11 @@ static DupletGraspContact DupletPoint(const Contact& sample, const float grip[12
 }
 }
 
-void ObserveNativeSupportHand(unsigned family, const float hand[12], const float* palette,
-    float primaryPalm[12])
+void ObserveNativeSupportHand(unsigned family, const float hand[12], const float* palette)
 {
     using namespace NativeSupportGripRuntime;
     receiver = {};
-    if (!ReadReceiver(receiver)) {
-        scopedGripOwner = {};
-        scopedRecovering = false;
-        return;
-    }
-    // Metro's scope firing clip can send the right palm to its hip-fire
-    // location while the scoped receiver stays in place. Anchor the mount
-    // to the grip relative to the receiver, keeping its live recoil and pose.
-    constexpr BYTE scopedIdle = 3, scopedFire = 7;
-    const bool scoped = InterlockedCompareExchange(&sVisualScopeADSActive, 0, 0) != 0;
-    const bool sameGrip = SameWeapon(scopedGripOwner, receiver)
-        && receiver.frame - scopedGripOwner.frame <= 1;
-    if (scoped && (receiver.action == scopedIdle || receiver.action == scopedFire)) {
-        scopedRecovering = sameGrip && (scopedRecovering || receiver.action == scopedFire);
-        float inverse[12], grip[12];
-        const bool haveGrip = MountInverse(receiver.root, inverse);
-        if (haveGrip) {
-            MountMultiply(inverse, primaryPalm, grip);
-            // A return to the idle state precedes the palm blending back
-            // onto the grip. Keep the established point across that blend.
-            if (scopedRecovering && receiver.action == scopedIdle) {
-                float error = 0.f;
-                for (unsigned i = 0; i < 3; ++i) {
-                    const float delta = grip[4*i+3] - scopedReceiverGrip[i];
-                    error += delta*delta;
-                }
-                scopedRecovering = error > .006f*.006f;
-            }
-        }
-        if (scopedRecovering) {
-            for (unsigned i = 0; i < 3; ++i)
-                primaryPalm[4*i+3] = receiver.root[4*i+3] + receiver.root[4*i]*scopedReceiverGrip[0]
-                    + receiver.root[4*i+1]*scopedReceiverGrip[1] + receiver.root[4*i+2]*scopedReceiverGrip[2];
-            scopedGripOwner.frame = receiver.frame;
-        } else if (receiver.action == scopedIdle && haveGrip) {
-            for (unsigned i = 0; i < 3; ++i)
-                scopedReceiverGrip[i] = grip[4*i+3];
-            scopedGripOwner = receiver;
-        }
-    } else {
-        scopedGripOwner = {};
-        scopedRecovering = false;
-    }
+    if (!ReadReceiver(receiver)) return;
     if (!SameWeapon(pose.owner, receiver) || pose.family != family) pose = {};
     if (receiver.duplet || pose.ready || !receiver.idle || !ControllerGripPose::Rigid(hand)) return;
     const unsigned leftRows[] = {54, 60, 69, 63};
@@ -263,6 +254,7 @@ bool ApplyNativeSupportHand(unsigned family, const float weaponAffine[12], float
     const auto* eye = G->vrEyeOffsetView[VRPose::PrimaryRenderEye()];
     Contact next;
     next.weapon = receiver.weapon;
+    next.revolver = !receiver.longGun;
     next.kind = receiver.kind;
     next.frame = receiver.frame;
     next.recenter = snapshot.recenter;
@@ -366,10 +358,17 @@ static void UpdateNativeSupportGrip(bool held, bool pressed, bool blocked, const
                         && ManualReloadDuplet::NearForeEndGrip(grasp.point,
                             ControllerWeaponMount::DupletSupportReach * grasp.unitsPerMetre);
                 } else if (ReadWeaponGraspPose(true, grip)) {
-                    const float local[] = {grip[3], grip[7], grip[11]};
-                    float point[3];
-                    TrackingPoint(snapshot.head, local, point);
-                    touching = ControllerWeaponMount::SupportContact(point, sample.trackingPoint);
+                    touching = SupportPoint(sample, snapshot, grip);
+                    // Rotating a controller offsets its rendered palm from its
+                    // grip centre. Accept either, comparing like spaces only.
+                    float dominant[12];
+                    if (!touching && sample.revolver && ReadWeaponGraspPose(false, dominant))
+                        touching = ControllerWeaponMount::AdjacentPalms(grip, dominant);
+                    if (!touching && ControllerGrip(true, grip)) {
+                        touching = SupportPoint(sample, snapshot, grip)
+                            || (sample.revolver && ControllerGrip(false, dominant)
+                                && ControllerWeaponMount::AdjacentPalms(grip, dominant));
+                    }
                 }
             }
             if (touching && StillEquipped(sample)
@@ -378,6 +377,7 @@ static void UpdateNativeSupportGrip(bool held, bool pressed, bool blocked, const
 #endif
                 ) {
                 if (active != sample.weapon) {
+                    sSupportVisualOnly.store(sample.revolver, std::memory_order_release);
                     InterlockedExchangePointer(&sTwoHandGripWeapon, const_cast<BYTE*>(sample.weapon));
                     InterlockedIncrement(&sTwoHandGripGeneration);
                 }

@@ -12,6 +12,66 @@ HINSTANCE migoto_handle;
 // Metro mounts its archive before creating the graphics device. Select the
 // generated Options index at process startup. The executable and the stock
 // index on disk are also used by the flat game and must stay intact.
+// Every VR setting and calibration file is opened by a relative name. Steam,
+// GOG, the VR launcher and the Firing Range all start Metro in its own folder,
+// but another launcher or a shortcut can start it elsewhere; the files then
+// load from and save into that folder and the calibration seems lost on the
+// next normal launch. Anchor the working directory to metro.exe's folder, the
+// same folder every supported launch already uses, after copying any of these
+// files that exist only in the original folder so nothing saved there is lost.
+static wchar_t sOriginalWorkingDirectory[MAX_PATH] = {};
+bool MetroLaunchedOutsideGameFolder() { return sOriginalWorkingDirectory[0] != L'\0'; }
+static void AnchorWorkingDirectoryToGame()
+{
+	wchar_t game[MAX_PATH]{};
+	const DWORD length = GetModuleFileNameW(nullptr, game, MAX_PATH);
+	if (!length || length >= MAX_PATH)
+		return;
+	wchar_t *file = wcsrchr(game, L'\\');
+	if (!file || _wcsicmp(file + 1, L"metro.exe"))
+		return;
+	*file = L'\0';
+	wchar_t current[MAX_PATH]{};
+	const DWORD currentLength = GetCurrentDirectoryW(MAX_PATH, current);
+	if (!currentLength || currentLength >= MAX_PATH)
+		return;
+	wchar_t currentFull[MAX_PATH]{}, gameFull[MAX_PATH]{};
+	if (!GetFullPathNameW(current, MAX_PATH, currentFull, nullptr) ||
+			!GetFullPathNameW(game, MAX_PATH, gameFull, nullptr))
+		return;
+	size_t n = wcslen(currentFull);
+	if (n > 3 && currentFull[n - 1] == L'\\') currentFull[n - 1] = L'\0';
+	if (!_wcsicmp(currentFull, gameFull))
+		return;
+	static const wchar_t *const kPersisted[] = {
+		L"vr_menu_settings.txt", L"vr_weapon_aim_v1.txt",
+		L"vr_controller_hand_palm_v2.txt", L"vr_equipment_layout.txt", L"vr_equipment_layout_left.txt",
+		L"vr_equipment_grab_sizes.txt", L"vr_throwable_layout.txt", L"vr_knife_arm_mount.txt",
+		L"vr_journal_surface_calibration.txt", L"vr_left_hand_offset.txt", L"vr_right_hand_offset.txt",
+		L"vr_charger_offset.txt", L"vr_charger_right_hand_offset.txt",
+		L"vr_charger_right_hand_clothing_offset.txt", L"vr_charger_right_hand_late_offset.txt",
+		L"vr_watch_offset.txt", L"vr_watch_time_offset.txt", L"vr_watch_assembly_offset.txt",
+		L"vr_prologue_watch_assembly_offset.txt", L"vr_prologue_left_hand_offset.txt",
+		L"vr_lighter_offset.txt", L"vr_lighter_flame_offset.txt", L"vr_journal_lighter_offset.txt",
+		L"vr_journal_lighter_flame_offset.txt", L"vr_prologue_lighter_offset.txt",
+		L"vr_prologue_lighter_flame_offset.txt", L"vr_prologue_journal_lighter_offset.txt",
+		L"vr_prologue_journal_lighter_flame_offset.txt", L"vr_left_hand_pose.bin",
+		L"vr_right_hand_pose.bin", L"vr_range_tutorial_seen" };
+	for (const wchar_t *name : kPersisted) {
+		wchar_t from[MAX_PATH], to[MAX_PATH];
+		if (swprintf_s(from, L"%s\\%s", currentFull, name) < 0 ||
+				swprintf_s(to, L"%s\\%s", gameFull, name) < 0)
+			continue;
+		const DWORD attributes = GetFileAttributesW(from);
+		if (attributes == INVALID_FILE_ATTRIBUTES ||
+				(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+			continue;
+		CopyFileW(from, to, TRUE);   // never replaces a copy already beside metro.exe
+	}
+	if (SetCurrentDirectoryW(gameFull))
+		wcscpy_s(sOriginalWorkingDirectory, currentFull);
+}
+
 static void SelectMetroOptionsIndex()
 {
 	wchar_t path[MAX_PATH]{};
@@ -30,7 +90,8 @@ static void SelectMetroOptionsIndex()
 	if (!attributes(L"content_vr_options.vfs0", archive) || archive.nFileSizeHigh
 		|| (archive.nFileSizeLow != 12101439 && archive.nFileSizeLow != 12085584
 			&& archive.nFileSizeLow != 12092939 && archive.nFileSizeLow != 12093834
-			&& archive.nFileSizeLow != 12094497))
+			&& archive.nFileSizeLow != 12094497 && archive.nFileSizeLow != 12094573
+			&& archive.nFileSizeLow != 12094543))
 		return;
 	auto *image = reinterpret_cast<BYTE *>(GetModuleHandleW(nullptr));
 	const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(image
@@ -396,6 +457,7 @@ BOOL WINAPI DllMain(
 			// so bail early if this is not the intended target
 			if (!verify_intended_target(hinstDLL))
 				return false;
+			AnchorWorkingDirectoryToGame();
 			SelectMetroOptionsIndex();
 
 			// Hook d3d11.dll if we are loaded via injection either

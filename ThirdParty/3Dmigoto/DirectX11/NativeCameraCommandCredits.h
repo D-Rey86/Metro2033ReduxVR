@@ -20,12 +20,172 @@ struct Credit {
     bool authored;
     bool addTrackedPitch;
     bool trackPitchOnly;
+    bool freeLook;
+    bool followScene;
+    float freeLookYaw;
+    int32_t snapSerial;
+    float snapRadians;
 };
 
 struct Command {
     unsigned payloadOffset;
     Credit credit;
 };
+
+// Only compare opaque motion records. No game pointer is retained for dereference.
+struct ShotSample {
+    uintptr_t actor, motion;
+    unsigned frame;
+    unsigned char state;
+    float position[3], forward[3];
+    bool entryDirection;
+};
+
+inline bool HunterPhotoView(const float* v)
+{
+    return fabsf(v[2] + 1.f) < 1e-5f && fabsf(v[6]) < 1e-5f && fabsf(v[10]) < 1e-5f;
+}
+
+// A pan may travel a long way. A scripted turn may face backwards. Neither
+// alone is a cut. Require a locked outgoing shot, the same camera attachment,
+// a native motion and state change, and a simultaneous teleport and reversal.
+struct ShotHistory {
+    ShotSample previous = {};
+    unsigned locked = 0;
+    bool hunterPhoto = false;
+
+    // Metro sometimes recycles the motion record in place. Only the named
+    // Hunter opening has a verified pair of native directions in this case.
+    bool HunterCut(bool opening, const float* v)
+    {
+        const bool fromPhoto = hunterPhoto;
+        hunterPhoto = opening && HunterPhotoView(v);
+        return fromPhoto && opening && fabsf(v[2] - .96635294f) < 1e-5f
+            && fabsf(v[6] - .15731585f) < 1e-5f && fabsf(v[10] - .20350361f) < 1e-5f;
+    }
+
+    bool Update(const ShotSample& next)
+    {
+        const bool adjacent = next.actor && next.motion && previous.motion
+            && next.actor == previous.actor && next.frame - previous.frame <= 1;
+        bool cut = false;
+        if (adjacent && locked >= 3 && !previous.state && next.state == 1
+            && next.motion != previous.motion) {
+            const float* a = previous.forward;
+            const float* b = next.forward;
+            const float horizontal = a[0]*b[0] + a[2]*b[2];
+            const float dx = next.position[0] - previous.position[0];
+            const float dy = next.position[1] - previous.position[1];
+            const float dz = next.position[2] - previous.position[2];
+            cut = dx*dx + dy*dy + dz*dz > 1.f && horizontal < 0.f
+                && horizontal + a[1]*b[1] < 0.f;
+        }
+        if (!adjacent || previous.motion != next.motion || previous.state != next.state
+            || memcmp(previous.forward, next.forward, sizeof(next.forward)) != 0)
+            locked = 0;
+        else if (next.frame != previous.frame && locked < 3)
+            ++locked;
+        previous = next;
+        return cut;
+    }
+};
+
+// At detach Metro updates the gameplay forward vector before blending it
+// into the published view. Keep only the identity and timing of that blend.
+struct GameplayBlend {
+    uintptr_t camera;
+    float elapsed, duration;
+    float x, y, z;
+
+    bool Valid() const
+    {
+        const float norm = x*x + y*y + z*z;
+        return camera && elapsed >= 0 && isfinite(elapsed) && duration > 0 && isfinite(duration)
+            && fabsf(norm - 1.f) < .001f && x*x + z*z > 1e-10f;
+    }
+};
+
+// Hold the gameplay basis through continuous animation and on release.
+// A confirmed shot boundary supplies its own level heading exactly once.
+struct FreeLookHeading {
+    float body = 0;
+    bool ready = false;
+    bool active = false;
+    GameplayBlend returning = {};
+
+    void Enter(float sourceYaw, bool cut = false)
+    {
+        returning = {};
+        if (!ready || cut) body = sourceYaw;
+        ready = active = true;
+    }
+
+    // The attachment can already face the action while the camera is
+    // blending from gameplay. Use its heading once, never its pitch.
+    void EnterScene(float sourceYaw, bool cut, const ShotSample& shot)
+    {
+        if (!active && shot.entryDirection) {
+            const float x = shot.forward[0], z = shot.forward[2];
+            if (isfinite(x) && isfinite(z) && x*x + z*z > 1e-10f) {
+                Enter(atan2f(x, z), true);
+                return;
+            }
+        }
+        Enter(sourceYaw, cut);
+    }
+
+    // Start only on the first gameplay publication following Free Look.
+    // Duplicate publications can share a timestamp. Never resume a lost blend.
+    bool UseGameplayTarget(const GameplayBlend& next, float publishedYaw)
+    {
+        // Armory can still be integrating head motion at the nominal end.
+        // While the same native blend is present, allow its output to
+        // converge to the target before handing back to the regular view.
+        const bool continuing = returning.camera && next.camera == returning.camera
+            && next.duration == returning.duration && next.elapsed >= returning.elapsed;
+        if (next.Valid() && (active || continuing) && (next.elapsed < next.duration
+            || (continuing && fabsf(remainderf(atan2f(next.x,next.z)-publishedYaw,6.28318530718f)) > 1e-4f))) {
+            returning = next;
+            return true;
+        }
+        returning = {};
+        return false;
+    }
+
+    float Gameplay(float sourceYaw, float credit)
+    {
+        if (active) {
+            const float delta = sourceYaw - body;
+            credit = atan2f(sinf(delta), cosf(delta));
+        }
+        body = sourceYaw - credit;
+        active = false;
+        ready = true;
+        return credit;
+    }
+};
+
+// Transpose the headset's camera-to-world pose, then rotate its rows
+// about world up. No Euler decomposition, including at vertical pitch.
+inline void FreeLookView(float yaw, const float* head, float* view)
+{
+    const float c = cosf(yaw), s = sinf(yaw);
+    for (unsigned i = 0; i < 3; ++i) {
+        view[3*i]   = c*head[i] + s*head[i+6];
+        view[3*i+1] = head[i+3];
+        view[3*i+2] = c*head[i+6] - s*head[i];
+    }
+}
+
+// The culling view is column-major. Match the existing eye composition
+// transpose(head) * nativeView, including straight up and down.
+inline void FollowView(const float* native, const float* head, float* view)
+{
+    for (unsigned row = 0; row < 3; ++row)
+        for (unsigned col = 0; col < 3; ++col)
+            view[3*row+col] = head[row]*native[4*col] + head[3+row]*native[4*col+1]
+                + head[6+row]*native[4*col+2];
+}
 
 struct AuthoredHeading {
     unsigned lastFrame = ~0u;

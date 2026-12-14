@@ -11,6 +11,10 @@
 static const BYTE* const sGasMaskDamageModule=nullptr;
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentGrabGeometry.h"
 static EquipmentLayout::Layout sEquipmentLayout;
+static SRWLOCK sEquipmentGrabLock=SRWLOCK_INIT;
+static EquipmentGrab::Settings sEquipmentGrabSettings;
+static LONG sGasMaskVisualReady=1;
+static bool sGasMaskVisualHeld=false;
 static SRWLOCK sEquipmentLayoutLock=SRWLOCK_INIT;
 static bool IsEquipmentCalibrationActive(){return false;}
 static bool EquipmentMount(unsigned id,const EquipmentBody::Frame& body,EquipmentBody::Point anchor,float out[12]){
@@ -41,7 +45,11 @@ static bool ContactInHandle(const float*,const float*,const float*,const float*,
 static bool EquipmentGrabHit(unsigned id,const float relative[12],EquipmentBody::Point half){return EquipmentGrab::Hit(id,relative,half,TrackingWorldScale(),EquipmentGrab::Settings());}
 // Input-state fixture supplies a contact result. Submitted-palm conversion and
 // provenance are tested independently in test_shared_body_grab.cpp.
-static bool SharedRightBodyContactHit(const EquipmentSnapshot&,unsigned,EquipmentBody::Point){return contactHit;}
+static bool SharedRightBodyContactHit(const EquipmentSnapshot&,unsigned,EquipmentBody::Point,float* depth=nullptr){
+    if(depth)*depth=contactDepth;
+    return contactHit;
+}
+static bool TouchesVisibleGasMask(const EquipmentSnapshot&,bool,float*){return false;}
 static bool SharedRightHandBox(const EquipmentSnapshot& s,float box[12],EquipmentBody::Point& half){
     std::memcpy(box,s.right,sizeof(s.right));half=ChargerHandleGrab::ContactHalfSize(false);return s.rightValid;
 }
@@ -60,6 +68,9 @@ int main(int argc,char** argv){
  const float h[12]={1,0,0,0,0,1,0,1.7f,0,0,1,0};memcpy(sample.head,h,sizeof(h));chest();SetFilterVisualReady(true);
  check(!tick(false));
  check(FilterTakesGrip(sample,true,false)&&!FilterTakesGrip(sample,true,true));
+ // The mask wins a tie and loses when the filter lies deeper.
+ check(MaskWinsFilterContact(sample,true,contactDepth));
+ check(!MaskWinsFilterContact(sample,true,contactDepth+.01f));
  check(tick(true));bool held=false;float pose[12];check(GetFilterVisualTransform(pose,&held)&&held);
  check(sPendingNativeFilterAction==0);check(tick(true));check(sPendingNativeFilterAction==0);
  sample.left[7]=1.6f;sample.left[11]=-.2f;check(tick(true));check(sPendingNativeFilterAction==0);

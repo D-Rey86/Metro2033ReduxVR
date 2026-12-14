@@ -66,6 +66,17 @@ int main() {
     for (unsigned i = 0; i < 10000; ++i) intent.Publish(30, true, false);
     Check(intent.Take() == 30); // producer-only stall remains bounded
     Check(intent.Take() == 0);
+    bool snap = true;
+    intent.Publish(0.5235988f, true, true);
+    intent.Publish(0, true, true);
+    Check(intent.Take(&snap) == 0.5235988f && snap);
+    Check(intent.Take(&snap) == 0 && !snap);
+    intent.Publish(-0.5235988f, true, true);
+    intent.Publish(-5, true, false);
+    Check(intent.Take(&snap) == -5 && !snap);
+    intent.Publish(-0.5235988f, true, true);
+    intent.Clear();
+    Check(intent.Take(&snap) == 0 && !snap);
     TestAlternateEyeTurn();
     printf("PASS: %u native body-turn intent checks\n", checks);
     return 0;
