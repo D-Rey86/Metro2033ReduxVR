@@ -838,7 +838,9 @@ static void FitOpenContainer(CapsuleBox& box,const void* shape){
     if(!reference)return;
     const auto* entity=Resolve(reference);
     const auto* visual=SupplyBoxVisual(entity);
-    if(!visual||!Allowed()||!ImmersiveWorldItems()||!VRMenu::WorldCollisionActive())return;
+    // Metro still sweeps the player capsule when hand collision is disabled.
+    // Keep the open container's measured aperture in both modes.
+    if(!visual||!Allowed()||!ImmersiveWorldItems())return;
     const auto* model=Pointer(visual+0x70);
     const auto* matrix=reinterpret_cast<const float*>(entity+0xc0);
     const Vec rear={matrix[8],matrix[9],matrix[10]};
@@ -1117,7 +1119,7 @@ static bool FitOpenLowLocker(const TouchedCapsuleBox& touched,const CapsuleSweep
     const auto* entity=reference?Resolve(reference):nullptr;
     const auto* visual=entity?SupplyBoxVisual(entity):nullptr;
     if(!visual||!NativeEntityNameEquals(Pointer(visual+0x70),"dynamic\\objects\\misc\\locker_01")
-        ||!OpenSupplyBox(visual)||!ImmersiveWorldItems()||!VRMenu::WorldCollisionActive())return false;
+        ||!OpenSupplyBox(visual)||!ImmersiveWorldItems())return false;
     const auto* matrix=reinterpret_cast<const float*>(entity+0xc0);
     const Vec right={matrix[0],matrix[1],matrix[2]},rear={matrix[8],matrix[9],matrix[10]};
     const Vec fromCase=Sub(sweep.center,center);

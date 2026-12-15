@@ -69,8 +69,9 @@ inline Card Describe(Tip tip, bool leftDominant, bool immersiveWeaponAmmo = true
         return {"Steady a long gun", "Place your free hand under the front of the gun.",
                 "Hold Grip there to steady it while aiming."};
     case Tip::BackpackJournal:
-        return {"Read the journal", "Read your current objective while the journal is on the pack.",
-                "Grip the journal with either free hand to take it off."};
+        return {"Read the journal", "Read your current objective on the pack.",
+                "Grip the journal with either free hand to lift it.",
+                "Press Trigger to switch to ammo on page 2 and back."};
     case Tip::FiringRange:
         return {"Firing Range", "Tap Grip at LOADOUT on the bench with an empty hand.",
                 "Choose a weapon, then select ATTACHMENTS to customize it.",

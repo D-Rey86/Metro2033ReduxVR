@@ -25,6 +25,7 @@ inline constexpr wchar_t logUploadUrlKey[] = L"LogUploadUrl";
 
 struct LogUploadResult {
     bool ok = false;
+    bool dumpSent = false;
     std::wstring reference;
     std::wstring error;
 };
@@ -122,32 +123,9 @@ inline std::wstring Wide(const std::string& text)
     return result;
 }
 
-} // namespace LogUploadDetail
-
-// Blocking: run it off the UI thread.
-inline LogUploadResult UploadLogBundle(const std::wstring& url, const std::filesystem::path& zip,
-    const std::string& playerNameUtf8)
+inline LogUploadResult Request(const std::wstring& url, const std::string& body, std::string& reply)
 {
-    namespace D = LogUploadDetail;
     LogUploadResult result;
-    std::string bytes;
-    {
-        std::ifstream file(zip, std::ios::binary);
-        bytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-        if (!file.good() && !file.eof()) {
-            result.error = L"Couldn't read the log report.";
-            return result;
-        }
-    }
-    std::string encoded;
-    if (bytes.empty() || !D::Base64(bytes, encoded)) {
-        result.error = L"Couldn't prepare the log report.";
-        return result;
-    }
-    const std::string body = std::string("{\"key\":\"") + logUploadKey + "\",\"name\":\"" +
-        D::JsonEscape(playerNameUtf8) + "\",\"file\":\"" + D::JsonEscape(D::Utf8FileName(zip)) +
-        "\",\"zip\":\"" + encoded + "\"}";
-
     URL_COMPONENTS parts{sizeof(parts)};
     wchar_t host[256]{}, path[2048]{};
     parts.lpszHostName = host;
@@ -161,11 +139,10 @@ inline LogUploadResult UploadLogBundle(const std::wstring& url, const std::files
     const HINTERNET session = WinHttpOpen(L"MetroVRLauncher/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     const HINTERNET connection = session ? WinHttpConnect(session, host, parts.nPort, 0) : nullptr;
-    const HINTERNET request = connection ? WinHttpOpenRequest(connection, L"POST", path, nullptr,
+    const HINTERNET request = connection ? WinHttpOpenRequest(connection, body.empty() ? L"GET" : L"POST", path, nullptr,
         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
     if (session)
         WinHttpSetTimeouts(session, 15000, 15000, 120000, 120000);
-    std::string reply;
     DWORD status = 0;
     bool sent = request && WinHttpSendRequest(request, L"Content-Type: text/plain; charset=utf-8\r\n",
             static_cast<DWORD>(-1L), const_cast<char*>(body.data()), static_cast<DWORD>(body.size()),
@@ -176,6 +153,7 @@ inline LogUploadResult UploadLogBundle(const std::wstring& url, const std::files
         WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
             WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX);
         for (DWORD available = 0; WinHttpQueryDataAvailable(request, &available) && available;) {
+            if (available > 65536 || reply.size() + available > 65536) { sent = false; break; }
             std::string chunk(available, '\0');
             DWORD read = 0;
             if (!WinHttpReadData(request, chunk.data(), available, &read) || !read)
@@ -195,14 +173,45 @@ inline LogUploadResult UploadLogBundle(const std::wstring& url, const std::files
             : L"Couldn't reach the upload server. Check your internet connection.";
         return result;
     }
-    if (status == 200 && D::JsonTrue(reply, "ok")) {
-        result.ok = true;
-        result.reference = D::Wide(D::JsonString(reply, "ref"));
+    result.ok = status == 200 && JsonTrue(reply, "ok");
+    if (!result.ok) {
+        const auto message = Wide(JsonString(reply, "error"));
+        result.error = message.empty() ? L"The upload server rejected the report (HTTP " + std::to_wstring(status) + L")."
+            : L"The upload server rejected the report: " + message;
+    }
+    return result;
+}
+
+} // namespace LogUploadDetail
+
+// Only contact the receiver after Send. Older receivers reject binary files.
+// Probe without any player data, and post exactly one report.
+template<class Transport = decltype(&LogUploadDetail::Request)>
+inline LogUploadResult UploadLogBundle(const std::wstring& url, const std::filesystem::path& zip,
+    const std::string& playerNameUtf8, const std::string& full, const std::string& textOnly,
+    Transport request = LogUploadDetail::Request)
+{
+    namespace D = LogUploadDetail;
+    LogUploadResult result;
+    std::string reply;
+    const bool attachDump = !textOnly.empty() && request(url, {}, reply).ok &&
+        D::JsonTrue(reply, "metroMinidumpV1");
+    const auto& bytes = attachDump || textOnly.empty() ? full : textOnly;
+    std::string encoded;
+    if (bytes.empty() || !D::Base64(bytes, encoded)) {
+        result.error = L"Couldn't prepare the log report.";
         return result;
     }
-    const auto message = D::Wide(D::JsonString(reply, "error"));
-    result.error = message.empty() ? L"The upload server rejected the report (HTTP " + std::to_wstring(status) + L")."
-        : L"The upload server rejected the report: " + message;
+    const std::string body = std::string("{\"key\":\"") + logUploadKey + "\",\"name\":\"" +
+        D::JsonEscape(playerNameUtf8) + "\",\"file\":\"" + D::JsonEscape(D::Utf8FileName(zip)) +
+        "\",\"includeDump\":" + (attachDump ? "true" : "false") + ",\"zip\":\"" + encoded + "\"}";
+
+    reply.clear();
+    result = request(url, body, reply);
+    if (result.ok) {
+        result.dumpSent = attachDump;
+        result.reference = D::Wide(D::JsonString(reply, "ref"));
+    }
     return result;
 }
 

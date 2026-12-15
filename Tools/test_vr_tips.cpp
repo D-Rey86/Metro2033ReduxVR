@@ -17,6 +17,16 @@ static void CheckPage(int page, const VRTips::Preferences& p)
             assert(block.heading && *block.heading && block.body && *block.body);
         }
     }
+    if (page == 12) {
+        assert(strstr(topic.a.body, "Page 2") && strstr(topic.a.body, "reserve ammo"));
+        assert(strstr(topic.b.body, "Trigger") && strstr(topic.c.body, "Trigger"));
+    }
+    if (page == 31) {
+        assert(strstr(topic.a.body, "Controller Calibration"));
+        assert(strstr(topic.a.body, "autosave") && strstr(topic.a.body, "A to retry"));
+        assert(strstr(topic.c.body, "A again to save") && strstr(topic.c.body, "B to cancel"));
+        assert(strstr(topic.b.body, "left stick") && strstr(topic.b.body, "support hand"));
+    }
     int vertices = 0, selected = 0, labels = 0;
     std::set<std::string> text;
     std::set<std::string> bindings[2];
@@ -101,15 +111,20 @@ static void CheckWelcome()
     assert(vertices > 0 && vertices % 3 == 0 && vertices * 7 * sizeof(float) <= 262144);
     assert(copy == "Metro 2033 Redux VR Mod By D-Rey Thank you for playing my mod for this amazing game! "
         "Please go through the VR Menu located in the game's Options screen (Main Menu and Pause Menu) "
-        "to set up the game the way you want to play it. There are also tips in the VR Menu for all the VR "
-        "mechanics in the mod. You can test every gun, attachment, and manual "
+        "to set up the game the way you want to play it. Open VR Menu > Tips for help with controls. "
+        "The last tip covers diagnostics and sending logs. You can test every gun, attachment, and manual "
         "reloading in the Firing Range located in the Chapters selection screen. Press A to Continue");
 }
 
 int main()
 {
     CheckWelcome();
-    const auto last = VRTips::Topic(VRTips::Count - 1, {});
+    const auto support = VRTips::Topic(VRTips::Count - 1, {});
+    assert(strcmp(support.name, "Diagnostics") == 0);
+    assert(strstr(support.a.body, "crash") && strstr(support.a.body, "Send Logs"));
+    assert(strstr(support.b.body, "Capture Now") && strstr(support.c.body, "Start Capture"));
+    assert(strstr(support.c.body, "Stop Capture") && strstr(support.c.body, "Send Logs"));
+    const auto last = VRTips::Topic(VRTips::Count - 2, {});
     assert(strcmp(last.name, "OFXR frame generation") == 0);
     assert(strstr(last.b.body, "OpenXR and True Stereo") && strstr(last.b.body, "OFXR frame generation"));
     for (int flags = 0; flags < 2048; ++flags) {

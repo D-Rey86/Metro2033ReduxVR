@@ -9,6 +9,13 @@ static unsigned long long sBackpackEpoch = 0;
 static std::atomic<bool> sBackpackJournalVisualReady{false};
 static std::atomic<int> sBackpackJournalRole{-1};
 static BackpackJournal::Hold sBackpackJournalHold;
+static BackpackAmmo::PageTurn sJournalPageTurn;
+static std::atomic<bool> sJournalAmmoPage{false};
+
+bool JournalAmmoPage()
+{
+    return sJournalAmmoPage.load(std::memory_order_relaxed);
+}
 static bool BackpackEquipmentTakesGrip(const EquipmentSnapshot& snapshot,unsigned role,
     const BackpackCarry::Sample& pack,const float palm[12]);
 #if defined(METRO_GAS_MASK_VISUAL)
@@ -38,6 +45,7 @@ static bool BackpackAvailable()
 
 static void ResetBackpackInput()
 {
+    sJournalPageTurn.Release();
     sBackpackHands.store(0, std::memory_order_relaxed);
     AcquireSRWLockExclusive(&sBackpackLock);
     sBackpackJournalHold.Reset();

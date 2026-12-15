@@ -121,9 +121,12 @@ struct Settings {
 	VRSceneAA::Mode customAA;
 	int seenTutorials;
 	int headBobPercent;
+	bool buttonOnlyHinges;
 };
 
 void Initialize();
+void BeginPracticeSettings();
+void RestoreCampaignSettings();
 const Settings &GetSettings();
 Settings &MutableSettings();
 inline ScriptedSceneView ActiveScriptedSceneView()
@@ -227,10 +230,18 @@ bool AdjustNativeOption(const char *label, int direction);
 bool CopyNativeOptionValue(const char *label, char (&value)[64], const char **restartNotice = nullptr);
 bool ScrollNativeOption(const char* label,int direction);
 const char* NativeScrollOptionTitle(const char* label);
+bool NativeTitleAboveNotice(const char* title);
+struct NativeOptionText {
+    const char* title;
+    const char* first;
+    const char* second;
+};
+const NativeOptionText* NativeOptionDescription(const char* label);
 void EnableNativeOptionsEntry();
 bool OpenedFromNativeOptions();
 bool OwnsNativeOptionsCancel();
 bool CalibrationPreviewReady();
+int ControllerCalibrationRole();
 bool UICalibrationPreviewActive();
 bool CalibrationTransitionActive();
 bool CalibrationBackInput(bool& down);

@@ -113,7 +113,8 @@ static const BYTE* FormatTutorialHint(const char* replacement) {
 
 static const BYTE* FormatNativeOptionText(const char* value) {
     struct Entry { char text[64]; const BYTE* encoded; };
-    static thread_local Entry cache[12]{};
+    // Five titles, five values, notices and two help lines can be live together.
+    static thread_local Entry cache[16]{};
     static thread_local size_t next=0;
     static thread_local const void* locale=nullptr;
     const auto* activeLocale=*reinterpret_cast<const void* const*>(sNativeOptionsBase+0xd01e90);
@@ -140,18 +141,55 @@ static const BYTE* FormatNativeOptionText(const char* value) {
     return formatted;
 }
 
+// Metro lays out both notebooks on a 768-unit page. The title book draws at
+// that height, while pause uses the current render target's height.
+static float NativeNotebookScale() {
+    return *reinterpret_cast<const unsigned*>(sNativeOptionsBase+0xd044b4) / 768.0f;
+}
+
+// Row centers are 70 page units apart and the ink is 20 units tall.
+// A 30-unit line pitch leaves 10 units between lines and at each edge.
+static float NativeNoticeOffset() { return 15.0f * NativeNotebookScale(); }
+
+static void DrawNativeOptionDescription(const BYTE* button, const char* label,
+    float x, unsigned color, unsigned align, unsigned kind) {
+    // Read this button's current focus flag, including mouse and stick input.
+    // Never remember a slot across scrolling, page changes or Back.
+    if (!button[0x78]) return;
+    const auto* option=VRMenu::NativeOptionDescription(label);
+    if (!option || !option->first) return;
+    const float scale=NativeNotebookScale();
+    // Page ink, with the same fade as the highlighted row. The stock divider
+    // under Back sits at 620. Leave a full line above the bottom of the page.
+    const unsigned ink=(color & 0xff000000u) | 0x00544132u;
+    const auto line=[&](const char* text,float y) {
+        if (const auto* encoded=FormatNativeOptionText(text)) {
+            sNativeButtonText(button,encoded+0x14,x,y*scale,ink,align,kind);
+            InterlockedDecrement(HintStringReferences(encoded));
+        }
+    };
+    line(option->first,665.0f);
+    if (option->second) line(option->second,705.0f);
+}
+
 static void __fastcall DrawNativeVRButtonText(const BYTE* button,const BYTE* text,float x,float y,
     unsigned color,unsigned align,unsigned kind) {
     const auto caller = _ReturnAddress();
     if (caller==sNativeOptionsBase+0x6efab8) {
         const auto* key=*reinterpret_cast<const BYTE* const*>(button+0x98);
         constexpr char scroll[]="$metro_vr_scroll_";
-        if (key && *reinterpret_cast<const WORD*>(key+0xc)==sizeof(scroll)+2 &&
-            !memcmp(key+0x14,scroll,sizeof(scroll)-1)) {
-            if (const auto* title=VRMenu::NativeScrollOptionTitle(reinterpret_cast<const char*>(key+0x14))) {
+        constexpr char direct[]="$metro_vr_label_";
+        const auto* label=key ? reinterpret_cast<const char*>(key+0x14) : nullptr;
+        const auto length=key ? *reinterpret_cast<const WORD*>(key+0xc) : 0;
+        if (length==sizeof(direct)+2 && !memcmp(label,direct,sizeof(direct)-1)) {
+            DrawNativeOptionDescription(button,label,x,color,align,kind);
+        } else if (length==sizeof(scroll)+2 && !memcmp(label,scroll,sizeof(scroll)-1)) {
+            if (const auto* title=VRMenu::NativeScrollOptionTitle(label)) {
                 if (!*title) return;
+                DrawNativeOptionDescription(button,label,x,color,align,kind);
                 if (const auto* name=FormatNativeOptionText(title)) {
-                    sNativeButtonText(button,name+0x14,x,y,color,align,kind);
+                    const float titleY=VRMenu::NativeTitleAboveNotice(title) ? y-NativeNoticeOffset() : y;
+                    sNativeButtonText(button,name+0x14,x,titleY,color,align,kind);
                     InterlockedDecrement(HintStringReferences(name));
                     return;
                 }
@@ -176,10 +214,8 @@ static void __fastcall DrawNativeVRButtonText(const BYTE* button,const BYTE* tex
                 const auto* value=FormatNativeOptionText(formatted);
                 if (!value) return;
                 const auto* notice=restartNotice?FormatNativeOptionText(restartNotice):nullptr;
-                // Native option rows are approximately 130 units apart. Keep
-                // the two lines centered on the existing row in that canvas.
-                constexpr float lineOffset=28.0f;
-                sNativeButtonText(button,value+0x14,x,notice?y-lineOffset:y,color,align,kind);
+                const float lineOffset=notice ? NativeNoticeOffset() : 0.0f;
+                sNativeButtonText(button,value+0x14,x,y-lineOffset,color,align,kind);
                 if (notice) {
                     sNativeButtonText(button,notice+0x14,x,y+lineOffset,color,align,kind);
                     InterlockedDecrement(HintStringReferences(notice));

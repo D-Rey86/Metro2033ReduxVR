@@ -10,7 +10,7 @@ $poseSource = [IO.File]::ReadAllText((Join-Path $root 'ThirdParty\3Dmigoto\Direc
 $visibilitySource = [IO.File]::ReadAllText((Join-Path $root 'ThirdParty\3Dmigoto\DirectX11\NativeVisibilityCoverage.inl'))
 $singlePassSource = [IO.File]::ReadAllText((Join-Path $root 'ThirdParty\3Dmigoto\DirectX11\StereoSinglePass.cpp'))
 
-foreach ($retired in @('scope_forced_ads', 'scope_picture_in_picture', 'sharp_scope_view',
+foreach ($retired in @('scopeQualityRow', 'SCOPE QUALITY', 'performance_scopes', 'performanceScopes', 'scope_forced_ads', 'scope_picture_in_picture', 'sharp_scope_view',
     'scope_sensitivity_meters', 'scopeForcedADS', 'scopePictureInPicture', 'sharpScopeView',
     'scopeSensitivityMeters', 'SetVisualScopeADS', 'sNativeADSProjectionScale',
     'FORCE SCOPE ADS', 'SCOPE FORCED ADS', 'SCOPE MODE', 'SCOPE SENSITIVITY', '"SHARP SCOPE VIEW"')) {
@@ -18,15 +18,21 @@ foreach ($retired in @('scope_forced_ads', 'scope_picture_in_picture', 'sharp_sc
         if ($source.Contains($retired)) { throw "Retired scope option remains: $retired" }
     }
 }
-foreach ($required in @('float projectionScale = 1.0f;', 'bool armed = StereoTwin::gHaveTwins',
-    'VRPose::IsScopeWithinReach()', 'PipScope::Find(', 'PipScope::CaptureBeforeReticle(',
-    'sScopeMagnification = sScopeLensMagnification;')) {
+foreach ($required in @('float projectionScale = 1.0f;', 'static constexpr bool sScopePassArmed = false;',
+    'PipScope::Find(', 'PipScope::Guard pipScope(', 'ScopeNightVisionDepth lensDepth(')) {
     if (!$drawSource.Contains($required)) { throw "Missing lens rendering behavior: $required" }
 }
 foreach ($required in @('kAimToleranceMeters = 0.05f;', 'const float engageHeight = kAimToleranceMeters;',
     'kAimReleaseHysteresisMeters = 0.02f;', 'const bool wantScopeZoom = scopeScale != 1000;',
     'UpdateGameplayADSFlag(wantAim);')) {
     if (!$poseSource.Contains($required)) { throw "Missing gameplay pose behavior: $required" }
+}
+$lensSource = [IO.File]::ReadAllText((Join-Path $root 'ThirdParty\3Dmigoto\DirectX11\PipScope.h'))
+foreach ($retired in @('sharpSource', 'sharpAxis', 'CaptureBeforeReticle', 'kSharpRow')) {
+    if ($lensSource.Contains($retired)) { throw "Unexpected scope camera input: $retired" }
+}
+if (!$lensSource.Contains('d.ArraySize = 2;') -or !$lensSource.Contains('CatmullRom(sampleUV, slice,')) {
+    throw 'Magnification must reuse the two existing eye images.'
 }
 if ($LensOnly) {
     Write-Host 'Lens-only zoom checks passed.'
@@ -56,7 +62,17 @@ foreach ($removed in @('"RENDER", "PICTURE", "MOTION", "OFFSETS", "UI"', 'choice
 foreach ($required in @(
 	'ReadBool(f, "gamepad_head_aim", &sSettings.gamepadModeNextLaunch);',
 	'ReadBool(f, "left_dominant_controls", &sSettings.leftHandedMode);',
-	'sSettings.gamepadMode = sSettings.gamepadModeNextLaunch;',
+	'sSettings.gamepadMode = !practice && sSettings.gamepadModeNextLaunch;',
+    'const bool practice = VRPose::PracticeRangeSessionActive();',
+    'saved.gamepadModeNextLaunch = s.gamepadModeNextLaunch;',
+    'saved.manualReload = s.manualReload;',
+    'saved.resolutionScale = s.resolutionScale;',
+    'saved.expandedVisibility = s.expandedVisibility;',
+    'saved.seatedMode = s.seatedMode;',
+    'saved.leftHandedMode = s.leftHandedMode;',
+    'saved.originalLeftHandGuns = s.originalLeftHandGuns;',
+    'ReadBool(f, "button_only_hinges", &sSettings.buttonOnlyHinges);',
+    'toggle(1,buttonOnlyRow,s.buttonOnlyHinges);',
 	'sAppliedLeftHandedMode = sSettings.leftHandedMode;',
 	'return !sSettings.gamepadMode && sAppliedLeftHandedMode;',
 	'return GetSettings().gamepadMode ? 3 : kTabCount;'
@@ -253,4 +269,52 @@ foreach ($forbidden in @('InstallCpuScreenOcclusionBypass', 'sUpstreamCameraYiel
     }
 }
 
+# The command numbers are not display positions. A missing or duplicated ID
+# can hide a setting or expose a reset where a slider was expected.
+$ids = @{}
+foreach ($match in [regex]::Matches($menuSource, '\b(\w+Row)\s*=\s*(\d+)\b')) {
+    $ids[$match.Groups[1].Value] = [int]$match.Groups[2].Value
+}
+function Assert-MenuOrder([string]$name, [int[]]$expected, [int]$reset) {
+    $body = [regex]::Match($menuSource, "(?s)constexpr int ${name}Order\[\]\s*=\s*\{([^}]+)\}").Groups[1].Value
+    $order = @(foreach ($token in (($body -replace '//[^\r\n]*', '') -split ',')) {
+        $key = $token.Trim()
+        if ($ids.ContainsKey($key)) { $ids[$key] } else { [int]$key }
+    })
+    if ($order[-1] -ne $reset -or ($order | Sort-Object) -join ',' -ne ($expected -join ',')) {
+        throw "Missing, repeated or misplaced menu command in $name"
+    }
+}
+Assert-MenuOrder picture (0..10) 9
+Assert-MenuOrder control ((0..2) + (5..15) + (17..23)) 13
+Assert-MenuOrder ui (0..7) 7
+Assert-MenuOrder body (0..9) 9
+Assert-MenuOrder reload (0..7) 2
+# Advance widths measured on Metro's 768-unit notebook with its option font.
+# Each line uses the same left margin as the title. Leave room at the fold.
+$glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789.!?-/',%"
+$advances = @(26,26,25,26,23,22,25,26,13,23,26,21,36,27,26,25,26,26,25,22,25,25,36,25,25,22,
+              12,24,24,24,24,24,24,24,24,24,24,12,15,23,17,16,12,12,36)
+function Assert-NotebookLine([string]$line) {
+    $width = 0
+    foreach ($c in $line.ToCharArray()) {
+        $index = $glyphs.IndexOf($c)
+        if ($index -lt 0) { throw "Unmeasured notebook character '$c' in $line" }
+        $width += $advances[$index]
+    }
+    if (!$line.Trim() -or $line.Length -ge 64 -or $width * 15 / 28 -gt 520) {
+        throw "Empty or oversized VR setting description: $line"
+    }
+}
+$entries = [regex]::Match($menuSource, '(?s)kNativeOptions\[6\]\[nativeRowCapacity\]\s*=\s*\{(.*?)\n\};').Groups[1].Value
+$helpPattern = '\{\s*"([^"]+)",\s*"([^"]+)",\s*(?:"([^"]+)"|nullptr)\s*\}'
+$descriptions = [regex]::Matches($entries, $helpPattern)
+# Includes direct and scrollable settings, diagnostic capture and practice rows.
+if ($descriptions.Count -ne 76) { throw 'Incomplete native setting descriptions' }
+$exitHelp = [regex]::Match($menuSource, 'exitRange\s*=\s*' + $helpPattern)
+if (!$exitHelp.Success) { throw 'Missing practice exit description' }
+foreach ($entry in (@($descriptions) + @($exitHelp))) {
+    Assert-NotebookLine $entry.Groups[2].Value
+    if ($entry.Groups[3].Success) { Assert-NotebookLine $entry.Groups[3].Value }
+}
 Write-Host 'VR menu revamp verification passed.'

@@ -70,7 +70,7 @@ release 34 and preserves the 16-bit eye output at higher render scales.
 
 ## Manual installation
 
-1. Download the Metro2033ReduxVR-v0.1.0-beta.6.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
+1. Download the Metro2033ReduxVR-v0.1.0-beta.7.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
    your headset runtime as described above. Close Metro and remove any
    previous mod installation. For a fresh game installation, run Legacy once
    to create its profile and close it again.
@@ -104,9 +104,16 @@ source are included in the same mod ZIP when OFXR is offered.
 
 ## VR controls
 
-Open **Options → VR Menu** from the title screen or pause menu. Open it from
-pause to use the in-game placement and preview controls. Restart Metro to
+Open **Options → VR Menu** from the title screen or pause menu. Highlight a
+setting to see what it does below the line under **Back**. You can read the
+description without changing the value. Open the menu from pause to use the
+in-game placement and preview controls. Restart Metro to
 apply settings marked **Requires Restart**.
+A **!** marks a change waiting for restart. If you see **Save Failed**, check
+that Metro can write to its installation folder and try changing the setting
+again. At the main menu, the camera turns and tilts as you move between
+options. You can turn your head to look around throughout the transition.
+This works independently of the Scripted Scene View setting.
 
 With motion controllers, the dominant hand aims and fires. The support hand
 is your other hand. To switch sides, choose the dominant hand in the launcher,
@@ -125,7 +132,7 @@ Choose **Picture → Scripted Scene View** for story sequences.
 - **Free Look** keeps the horizon level when you face forward. Turn your
   head to follow the action. Some scenes set your forward direction once
   as they start or cut to another shot.
-- **Follow Cam** follows Metro’s scripted turns and tilts. You can still
+- **Follow Cam** (default) follows Metro’s scripted turns and tilts. You can still
   look around. Choose Free Look if automatic camera motion feels uncomfortable.
 
 **Picture → Brightness** and Metro’s Gamma slider adjust the same setting.
@@ -223,7 +230,7 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
 
 | Action | Gesture |
 | --- | --- |
-| Backpack and journal | Reach over your support-side shoulder with an empty hand, hold **Grip**, and pull the backpack forward. Read the objective on the pack or take the journal with a free hand. |
+| Backpack and journal | Reach over your support-side shoulder with an empty hand, hold **Grip**, and pull the backpack forward. Tap **Trigger** on the hand holding the pack to switch between objectives on page 1 and reserve ammo on page 2. The journal remembers the last page you viewed, even when you stow the backpack. Restarting the game returns it to objectives. The underline marks the active ammo type. To read up close, take the journal with a free hand and use that hand’s **Trigger** to turn the page. |
 | Gas mask | Hold **Grip** on the mask on your backpack and bring it to your face. To remove a worn mask, grip it at your face and pull it away. Wipe across the worn mask with an empty hand to clear it. Wearing the mask with no filter time left does not protect you from toxic air. |
 | New filter | Hold **Grip** on a spare filter on the backpack or your chest. Bring it to the worn mask and twist your wrist while holding Grip. Check the watch for the new filter time. |
 | Charger | Grip the charger on the backpack with your **right** hand to take the pump grip, in both right- and left-handed mode. Squeeze the right **Trigger** to pump; it works one-handed. Either hand can hold it: to transfer it, grip the fixed carrying loop with the left hand before releasing the pump grip. To pump again, grip the levers with the right hand. Release both grips to stow it. |
@@ -232,7 +239,7 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
 | Night vision | Once you have the goggles, hold the support-hand **Trigger** in front of your face. Pull down to put them on or up to remove them. |
 | Lighter | Grip the equipped lighter with a free hand to take it out. |
 | Draw or holster | To stow your gun, tap **Grip** with the weapon hand at its holster or over an empty shoulder. There’s extra reach toward the outside and back of either eligible shoulder when stowing. To draw or switch, tap **Grip** at an occupied holster. The revolver draws from your dominant-side hip. |
-| Scope zoom | Supported 2× and 4× scopes automatically magnify the view inside the lens. The surrounding scene stays at normal size. |
+| Scope zoom | Supported 2× and 4× scopes automatically magnify the view inside the lens. The surrounding scene stays at normal size. The lens enlarges the existing eye image, so raising it does not require another scene render. |
 | Brace a long gun | Place your free hand under the front of the gun and hold **Grip** to steady it. |
 
 - With three long guns and the backpack weapon present, hold the pack in your
@@ -263,12 +270,19 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
   your hands. An item is grabbed where your hand's box overlaps its outline.
 - Weapon and support-hand fit changes save automatically about a second after
   you make them, from **Calibration** or the pause-menu fit rows, and are kept
-  after restart. **Save Weapon Fit** still saves at once and reports whether
-  the save succeeded. **Reset Weapon and Hand Fit** returns to the defaults. For a
-  pose-based adjustment, choose **Align Gun to Controller** with a gun drawn.
+  after restart. Leaving the adjustment preview also saves pending edits.
+  If **Save Failed** appears, press **A** on an affected adjustment to retry.
+  **Reset Weapon and Hand Fit** returns to the defaults. For a
+  pose-based adjustment, choose **Controller Calibration** with a gun drawn.
+  The blue outline follows the selected controller, even while the target
+  is frozen. The gold mark shows the grip center. The outline is a generic
+  guide and may differ from the shape of your controller.
   Aim the virtual gun where you want it, press **A** to freeze it, then move
   your weapon-hand controller into a comfortable grip and press **A** again
-  to save the fit for all guns.
+  to save the fit for all guns. This follows your dominant controller.
+  To align your free support hand, use the left stick up or down before
+  freezing. Hold the hand in view, press **A**, line up your real hand with
+  the frozen palm and press **A** again. **B** cancels without saving.
 
 ### Controller and vest haptics
 
@@ -296,8 +310,10 @@ about 0.4 seconds to reload. For automatic reload on empty, switch off
 - On the Bastard, Kalash, Kalash 2012, and VSV, hold the free hand's **Trigger**
   as you grip at the pouch to select military-grade ammo.
 - Use the turning stick click or the same left-dominant **X** tap to open
-  or close the Revolver cylinder or Duplet barrels. Both also support flick
-  closing. Insert each shell separately in the quad-barrel Duplet.
+  or close the Revolver cylinder or Duplet barrels. To disable hand opening
+  and flick closing, turn on **Controls → Button-Only Open / Close**.
+  This includes the quad-barrel Duplet. You still insert rounds or shells
+  by hand. Turn the option off to restore the gestures.
 - On the Tikhar, Helsing, or Flamethrower, hold the support-hand **Trigger**
   at the pump handle and move it through a stroke. On the Hellbreath, hold
   the support-hand **Trigger** at the charging bars and press and release that
@@ -316,6 +332,9 @@ Choose a weapon, compatible attachments, and ammo actions. **Refill Reserve**
 and **Empty Weapon** are useful for practicing reloads. To return to the title
 screen, open **Options → VR Menu → Reload** and select the **Firing Range**
 row marked **Exit**. Practice leaves your campaign progress in place.
+Settings marked **Requires Restart** that you change here carry over to the
+next launch. The range always uses manual reload, even when you have chosen
+automatic reload for your campaign.
 
 ## Uninstall
 
@@ -349,6 +368,22 @@ headset, controllers, connection method, GPU and driver, runtime, refresh
 rate, render mode and resolution scale, and the checkpoint and steps to
 reproduce the issue. Attach `vr_compatibility_log.txt` from the game folder.
 If the issue spans two launches, include `vr_compatibility_previous.txt` too.
+
+After a crash, reopen the launcher and choose **Send Logs**. Include the
+approximate time and what you were doing. No diagnostic mode needs to be
+enabled in advance. The report includes recent crash details when available.
+Once VR initializes, the mod automatically tries to save the latest unhandled
+crash to `MetroVR-last.dmp` beside `metro.exe` (up to 4 MB). It sends nothing
+on its own. Windows can miss crashes. Early crashes, freezes and forced
+exits may leave no dump.
+
+If **Include minidump** shows a time that matches your crash, you can check
+it to share extra debugging information. It starts unchecked. A dump may
+contain private information from memory, including file paths. Only share
+a `-private.zip` privately. If the server cannot accept the dump, the
+launcher sends the text report and shows where to find the private ZIP.
+To remove local copies, delete `MetroVR-last.dmp` in the game folder and
+the corresponding ZIP in `vr_reports`.
 
 For a more detailed report, choose **Diagnostics** before starting each run.
 

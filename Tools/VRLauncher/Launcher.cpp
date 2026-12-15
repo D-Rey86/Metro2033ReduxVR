@@ -192,12 +192,15 @@ std::string LogReportSummary(const Launcher& ui)
 
 struct SendLogsRequest {
     bool upload = false;
+    bool attachDump = false;
+    MetroVR::CrashReport crash;
     std::wstring name, issue;
 };
 
 constexpr UINT logUploadDone = WM_APP + 41;
 struct LogUploadJob {
     std::filesystem::path zip;
+    bool includesDump = false;
     MetroVR::LogUploadResult result;
 };
 
@@ -216,11 +219,21 @@ INT_PTR CALLBACK SendLogsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
 {
     if (message == WM_INITDIALOG) {
         SetWindowLongPtrW(dialog, DWLP_USER, lparam);
-        if (reinterpret_cast<const SendLogsRequest*>(lparam)->upload) {
+        const auto& request = *reinterpret_cast<const SendLogsRequest*>(lparam);
+        CheckDlgButton(dialog, IDC_SEND_LOGS_DUMP, BST_UNCHECKED);
+        if (request.crash.bytes.empty()) {
+            EnableWindow(GetDlgItem(dialog, IDC_SEND_LOGS_DUMP), FALSE);
+            SetDlgItemTextW(dialog, IDC_SEND_LOGS_PRIVACY,
+                L"Some crashes and freezes leave no dump. You can still send logs.");
+        } else {
+            const auto stamp = MetroVR::LogBundleDetail::Stamp(request.crash.when);
+            auto label = L"Include minidump from " + std::wstring(stamp.begin(), stamp.end());
+            SetDlgItemTextW(dialog, IDC_SEND_LOGS_DUMP, label.c_str());
+        }
+        if (request.upload) {
             SetDlgItemTextW(dialog, IDOK, L"Send");
-            SetDlgItemTextW(dialog, IDC_SEND_LOGS_INFO, L"Send shares your name, description, VR logs, settings and "
-                L"diagnostics with the mod author. Your Windows user name, profile folder and PC name are removed "
-                L"from the logs and description. A ZIP stays in the game's vr_reports folder.");
+            SetDlgItemTextW(dialog, IDC_SEND_LOGS_INFO, L"Send shares your name, description, logs, settings, diagnostics and crash details with the mod author. "
+                L"Text logs filter your Windows user name, profile path and PC name. A ZIP stays in vr_reports.");
         }
         SendDlgItemMessageW(dialog, IDC_SEND_LOGS_ISSUE, EM_SETLIMITTEXT, MetroVR::logIssueLimit, 0);
         SendDlgItemMessageW(dialog, IDC_SEND_LOGS_NAME, EM_SETLIMITTEXT, MetroVR::logBundleNameLimit, 0);
@@ -233,6 +246,8 @@ INT_PTR CALLBACK SendLogsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     case IDOK:
         request->name = DialogText(dialog, IDC_SEND_LOGS_NAME);
         request->issue = DialogText(dialog, IDC_SEND_LOGS_ISSUE);
+        request->attachDump = !request->crash.bytes.empty() &&
+            IsDlgButtonChecked(dialog, IDC_SEND_LOGS_DUMP) == BST_CHECKED;
         if (request->name.empty()) {
             MessageBoxW(dialog, L"Enter your name so the report can be matched to you.",
                 L"Send Logs", MB_OK | MB_ICONINFORMATION);
@@ -262,13 +277,15 @@ void SendLogs(HWND window, Launcher& ui)
     const auto url = MetroVR::LogUploadUrl(ui.directory / MetroVR::settingsName);
     SendLogsRequest request;
     request.upload = !url.empty();
+    request.crash = MetroVR::RecentDump(ui.directory);
     if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SEND_LOGS), window,
             SendLogsDialog, reinterpret_cast<LPARAM>(&request)) != IDOK)
         return;
     SetWindowTextW(ui.status, L"Collecting logs…");
     UpdateWindow(ui.status);
     const HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-    const auto report = MetroVR::CreateLogBundle(ui.directory, request.name, LogReportSummary(ui), request.issue);
+    auto report = MetroVR::CreateLogBundle(ui.directory, request.name, LogReportSummary(ui), request.issue,
+        request.crash, request.attachDump, request.upload);
     SetCursor(previous);
     if (!report.ok) {
         SetWindowTextW(ui.status, L"Couldn't collect the logs.");
@@ -285,8 +302,10 @@ void SendLogs(HWND window, Launcher& ui)
     SetWindowTextW(ui.status, L"Sending logs…");
     auto job = std::make_unique<LogUploadJob>();
     job->zip = report.zip;
-    std::thread([window, url, name = MetroVR::LogBundleDetail::Utf8(request.name), job = job.release()] {
-        job->result = MetroVR::UploadLogBundle(url, job->zip, name);
+    job->includesDump = request.attachDump;
+    std::thread([window, url, name = MetroVR::LogBundleDetail::Utf8(request.name),
+                    bytes = std::move(report.uploadBytes), textOnly = std::move(report.textOnly), job = job.release()] {
+        job->result = MetroVR::UploadLogBundle(url, job->zip, name, bytes, textOnly);
         if (!PostMessageW(window, logUploadDone, 0, reinterpret_cast<LPARAM>(job)))
             delete job;
     }).detach();
@@ -299,14 +318,20 @@ void FinishLogUpload(HWND window, Launcher& ui, std::unique_ptr<LogUploadJob> jo
     if (job->result.ok) {
         const auto reference = job->result.reference.empty() ? std::wstring(L"(none)") : job->result.reference;
         SetWindowTextW(ui.status, (L"Logs sent. Reference " + reference + L".").c_str());
-        const auto text = L"Your logs were sent to the mod author.\n\nReference code: " + reference +
+        auto text = L"Your logs were sent to the mod author.\n\nReference code: " + reference +
             L"\n\nMention this code when you describe the problem.";
+        if (job->includesDump && !job->result.dumpSent)
+            text += L"\n\nOnly text logs were sent. The server did not confirm minidump support. "
+                    L"Share this ZIP privately if needed:\n" + job->zip.wstring();
+        else if (job->result.dumpSent)
+            text += L"\n\nYour selected crash minidump was included.";
         MessageBoxW(window, text.c_str(), L"Send Logs", MB_OK | MB_ICONINFORMATION);
         return;
     }
     SetWindowTextW(ui.status, L"Couldn't send the logs. The report is saved in vr_reports.");
     const auto text = job->result.error + L"\n\nThe report is saved here:\n" + job->zip.wstring() +
-        L"\n\nYou can attach it to your issue report instead.";
+        (job->includesDump ? L"\n\nThis ZIP contains private memory. Share it privately or send logs again with the minidump unchecked."
+                           : L"\n\nYou can attach it to your issue report instead.");
     MessageBoxW(window, text.c_str(), L"Send Logs", MB_OK | MB_ICONWARNING);
     ShowLogReport(window, job->zip);
 }
@@ -478,7 +503,8 @@ void RefreshControls(Launcher& ui)
     SetWindowTextW(ui.stickRoles, ui.options.gamepadHeadAim
         ? L"Native gamepad layout  ·  Head aim"
         : ui.options.MoveWithLeftStick()
-            ? L"Move with left stick  ·  Turn with right" : L"Move with right stick  ·  Turn with left");
+            ? L"Select this to move with right stick.\r\nTurn with left stick."
+            : L"Deselect this to move with left stick.\r\nTurn with right stick.");
     wchar_t label[64] = L"Resolution";
     if (ui.options.resolution == -1)
         swprintf_s(label, L"Resolution  ·  Custom %.2f×", ui.options.customResolution);
@@ -830,9 +856,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         };
 
         label(L"METRO 2033 REDUX", 40, 22, 446, 43, ui->titleFont);
-        label(L"VR Launcher", 41, 67, 130, 23);
-        const HWND links = control(WC_LINK, L"<a>Support Me</a>     <a>Patreon</a>",
-            WS_TABSTOP, supportLinksId, 184, 67, 290, 24, ui->font);
+        label(L"VR Launcher   0.1.0 Beta 7", 41, 67, 233, 23);
+        const HWND links = control(WC_LINK, L"<a>Support My Work</a>     <a>Patreon</a>",
+            WS_TABSTOP, supportLinksId, 282, 67, 212, 24, ui->font);
         for (int index = 0; index < 2; ++index) {
             LITEM item{};
             item.mask = LIF_ITEMINDEX | LIF_STATE;
@@ -861,10 +887,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         button(rightHandButton, L"Right", 368, 191, 134);
         button(leftHandButton, L"Left", 508, 191, 143);
         button(swapButton, L"Swap movement and turn sticks", 368, 241, 283);
-        ui->stickRoles = label(L"", 396, 273, 255, 25);
-        button(seatedButton, L"Seated mode", 368, 304, 283);
-        button(reloadButton, L"Manual reload", 368, 348, 283);
-        button(gamepadButton, L"Gamepad head aim", 368, 392, 283);
+        ui->stickRoles = label(L"", 396, 273, 265, 40);
+        button(seatedButton, L"Seated mode", 368, 315, 283);
+        button(reloadButton, L"Manual reload", 368, 355, 283);
+        button(gamepadButton, L"Gamepad head aim", 368, 395, 283);
 
         label(L"Advanced", 40, 466, 130, 24, ui->headingFont);
         button(visibilityButton, L"Expanded visibility", 188, 460, 184);

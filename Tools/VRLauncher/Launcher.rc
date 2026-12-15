@@ -13,13 +13,13 @@ BEGIN
     CONTROL "Headset and GPU compatibility", IDC_DIAGNOSTICS_COMPAT, "Button", BS_AUTORADIOBUTTON, 10, 43, 260, 13
     CONTROL "Frame pacing", IDC_DIAGNOSTICS_FRAME, "Button", BS_AUTORADIOBUTTON, 10, 59, 260, 13
     CONTROL "Input and tracking", IDC_DIAGNOSTICS_INPUT, "Button", BS_AUTORADIOBUTTON, 10, 75, 260, 13
-    LTEXT "For frame or input issues, use CAPTURE NOW under Controls in the in-game VR Menu. Then resume play.", -1, 10, 95, 271, 26
+    LTEXT "In VR Menu > Controls, use Capture Now for frame pacing or Start Capture and Stop Capture for input and tracking.", -1, 10, 95, 271, 26
     PUSHBUTTON "Open Diagnostics Folder", IDC_DIAGNOSTICS_FOLDER, 10, 130, 90, 17, WS_GROUP | WS_TABSTOP
     DEFPUSHBUTTON "OK", IDOK, 180, 130, 48, 17
     PUSHBUTTON "Cancel", IDCANCEL, 233, 130, 49, 17
 END
 
-IDD_SEND_LOGS DIALOGEX 0, 0, 293, 217
+IDD_SEND_LOGS DIALOGEX 0, 0, 293, 256
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Send Logs"
 FONT 9, "Segoe UI"
@@ -29,7 +29,9 @@ BEGIN
     LTEXT "What went wrong? (optional, up to 2,000 characters)", -1, 10, 44, 272, 11
     EDITTEXT IDC_SEND_LOGS_ISSUE, 10, 57, 272, 68, ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP
     LTEXT "Include where it happened and what you expected. Leave out private information.", -1, 10, 129, 272, 22
-    LTEXT "Create Report saves a ZIP in the game's vr_reports folder with your name, description, VR logs, settings and diagnostics. Your Windows user name, profile folder and PC name are removed from the logs and description.", IDC_SEND_LOGS_INFO, 10, 154, 272, 36
-    DEFPUSHBUTTON "Create Report", IDOK, 163, 192, 66, 17, WS_GROUP | WS_TABSTOP
-    PUSHBUTTON "Cancel", IDCANCEL, 233, 192, 49, 17
+    LTEXT "Create Report saves your name, description, logs, settings, diagnostics and crash details in a ZIP in vr_reports. Text logs filter your Windows user name, profile path and PC name.", IDC_SEND_LOGS_INFO, 10, 154, 272, 36
+    AUTOCHECKBOX "No recent Metro VR minidump available", IDC_SEND_LOGS_DUMP, 10, 191, 272, 12, WS_TABSTOP
+    LTEXT "Optional. A dump can include private data from memory, such as file paths. Do not post it publicly.", IDC_SEND_LOGS_PRIVACY, 10, 206, 272, 23
+    DEFPUSHBUTTON "Create Report", IDOK, 163, 231, 66, 17, WS_GROUP | WS_TABSTOP
+    PUSHBUTTON "Cancel", IDCANCEL, 233, 231, 49, 17
 END

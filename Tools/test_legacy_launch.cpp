@@ -1,4 +1,5 @@
 #include "VRLauncher/LegacyLaunch.h"
+#include "VRLauncher/LaunchSettings.h"
 
 #include <cassert>
 #include <cstdio>
@@ -8,6 +9,14 @@ using MetroVR::LegacyStore;
 
 int main()
 {
+    for (bool left : {false, true}) {
+        MetroVR::LaunchOptions controls;
+        controls.leftDominant = left;
+        assert(controls.MoveWithLeftStick());
+        controls.swapSticks = true;
+        assert(!controls.MoveWithLeftStick());
+    }
+
     wchar_t executable[MAX_PATH]{};
     assert(GetModuleFileNameW(nullptr, executable, MAX_PATH));
     const auto root = MetroVR::ParentPath(executable) + L"\\legacy-launch-" + std::to_wstring(GetCurrentProcessId());

@@ -5,7 +5,6 @@ std::atomic<PracticeChapterSession> sPracticeChapterSession{PracticeChapterSessi
 bool sNativePracticeChapterEnabled = false;
 constexpr char kPracticeChapterWorld[] = "2033\\metro_vr_firing_range";
 constexpr char kPracticeChapterLoad[] = "change_map 2033\\metro_vr_firing_range";
-VRMenu::Settings sPracticeCampaignSettings{};
 ULONGLONG sPracticeChapterStarted = 0;
 ULONGLONG sPracticeChapterReturn = 0;
 

@@ -238,7 +238,7 @@ inline bool WorldFromPose(const Target& target,float out[12]){
     NativeVisualReplay::MountMultiply(target.world.m,target.skin.m,out);
     return ControllerGripPose::Rigid(out);
 }
-inline bool RenderWorldFromPose(const Target& target,float out[12]){
+inline bool RenderWorldFromPose(const Target& target,float out[12],float rendered[12]){
     if(!target.entity)return false;
     __try {
         // Native +D7B0 publishes three fixed render entries at entity+88.
@@ -255,6 +255,7 @@ inline bool RenderWorldFromPose(const Target& target,float out[12]){
             float world[12];std::memcpy(world,packet+i*96,sizeof(world));
             if(!ControllerGripPose::Rigid(world)||Pointer(target.entity+0x88)!=packet
                 ||Pointer(target.entity+0x100)!=visual)return false;
+            std::memcpy(rendered,world,sizeof(world));
             NativeVisualReplay::MountMultiply(world,target.skin.m,out);
             return ControllerGripPose::Rigid(out);
         }

@@ -32,7 +32,7 @@ struct LaunchOptions {
     bool ofxr = false;
 
     bool OfxrCompatible() const { return backend == Backend::OpenXR && !alternateEye; }
-    bool MoveWithLeftStick() const { return leftDominant == swapSticks; }
+    bool MoveWithLeftStick() const { return !swapSticks; }
 };
 
 // Match the game's first valid key and its case-insensitive names. Keeping
