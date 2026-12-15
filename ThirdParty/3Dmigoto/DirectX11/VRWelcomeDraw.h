@@ -74,8 +74,8 @@ void Paint(Measure measure, Label label, Vertex vertex) {
     text("Please go through the VR Menu located in the game's",295,777,69,1509,paper);
     text("Options screen (Main Menu and Pause Menu) to set up",295,862,69,1509,paper);
     text("the game the way you want to play it.",295,947,69,1509,paper);
-    text("There are also tips in the VR Menu for all the VR",295,1072,69,1509,white);
-    text("mechanics in the mod.",295,1157,69,1509,white);
+    text("Open VR Menu > Tips for help with controls.",295,1072,69,1509,white);
+    text("The last tip covers diagnostics and sending logs.",295,1157,69,1509,white);
     text("You can test every gun, attachment, and manual",295,1291,69,1509,paper);
     text("reloading in the Firing Range located in the Chapters",295,1376,69,1509,paper);
     text("selection screen.",295,1461,69,1509,paper);

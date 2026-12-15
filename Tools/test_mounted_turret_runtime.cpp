@@ -62,6 +62,10 @@ struct HookFixture {
     template<class F> DWORD Hook(SIZE_T*,LPVOID*,LPVOID,F){return ERROR_NOT_SUPPORTED;}
     void Unhook(SIZE_T){}
 } cHookMgr;
+static unsigned pairFirst=~0u;
+static bool GetAlternateEyeActorPairFrame(unsigned* first){
+    *first=pairFirst;return pairFirst!=~0u;
+}
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeMountedTurretRuntime.inl"
 static unsigned presses=0,releases=0,shots=0;
 static unsigned aims=0,publishes=0,aimsAtPublish=0;
@@ -258,7 +262,7 @@ int main(){
     require(!preserveHolster&&presses==usesBeforeTrolley&&!wantsUnmount);
     // Render publication can precede the next simulation transform. Both
     // hands must follow the published visual, including rotation, while
-    // physical input continues to use the current entity transform.
+    // the controller point uses the draw that supplied its view.
     std::vector<BYTE> renderPacket(0x140);
     put(gun,0x88,renderPacket.data());put(renderPacket,0x138,unsigned(2));
     put(renderPacket,0x120,platformVisual.data());put(renderPacket,0x128,visual.data());
@@ -271,9 +275,27 @@ int main(){
     require(ApplyMountedTurretHandPose(0,false,nullptr,0,parent));
     require(std::memcmp(parent,rendered,48)==0);
     require(target.world.m[3]==10.f);
+    require(input.trolleyLocal);
+    const auto relative=input.localHand;
+    const auto midpoint=HeldPoint(3);
+    require(MountedTurret::Near(MountedTurret::Transform(rendered,relative),midpoint,.0001f));
+    put(gun,0xf0,10.25f);Tick(false,false);
+    require(input.trolleyLocal&&MountedTurret::Near(input.localHand,relative,.0001f));
+    require(ApplyMountedTurretHandPose(0,false,nullptr,0,parent));
+    // Two AER eyes use the same camera center while the displayed
+    // trolley advances. Camera-relative input must not alternate at speed.
+    pairFirst=G->frame_no;
+    put(renderPacket,96+12,5.125f);
+    Tick(false,false);require(ApplyMountedTurretHandPose(0,false,nullptr,0,parent));
+    require(parent[3]==5.125f&&draw.rendered[3]==5.f);
+    pairFirst=~0u;
+    Tick(false,false);require(input.trolleyLocal&&MountedTurret::Near(input.localHand,relative,.0001f));
+    require(ApplyMountedTurretHandPose(0,false,nullptr,0,parent));
+    require(draw.rendered[3]==5.125f);
     put(renderPacket,0x128,platformVisual.data());Tick(false,false);
     require(!ApplyMountedTurretHandPose(0,true,nullptr,0,parent));
     put(renderPacket,0x128,visual.data());put(renderPacket,0x138,unsigned(4));Tick(false,false);
+    require(!input.trolleyLocal);
     require(!ApplyMountedTurretHandPose(0,true,nullptr,0,parent));
     put(renderPacket,0x138,unsigned(2));put(gun,0xf0,0.f);Tick(false,false);
     fixtureTurn=.8f;Tick(false,false);require(platformNegative==1&&platformTurning);

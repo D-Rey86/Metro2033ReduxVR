@@ -389,8 +389,7 @@ void UpdatePracticeStartup()
         const auto* base = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
         if (GetTickCount64() - sPracticeChapterReturn >= 500 &&
                 IsNativeMainMenuActive() && PracticeWorldIs(base, title, sizeof(title) - 1)) {
-            VRMenu::MutableSettings() = sPracticeCampaignSettings;
-            VRMenu::Save();
+            VRMenu::RestoreCampaignSettings();
             sPracticeFileGuardEnd();
             sPracticePhase.store(PracticePhase::Starting, std::memory_order_relaxed);
             sPracticeChapterSession.store(PracticeChapterSession::Idle, std::memory_order_release);
@@ -802,10 +801,7 @@ bool StartPracticeChapter()
         CompatibilityLog("practice=chapter-protection-unavailable\n");
         return false;
     }
-    sPracticeCampaignSettings = VRMenu::GetSettings();
-    auto& settings = VRMenu::MutableSettings();
-    settings.manualReload = true;
-    settings.reloadHelp = true;
+    VRMenu::BeginPracticeSettings();
     sPracticeOpeningFinished.store(false, std::memory_order_relaxed);
     sPracticeArrivalFinished.store(false, std::memory_order_relaxed);
     sPracticeSkippedTitleMenu.store(false, std::memory_order_relaxed);
@@ -821,7 +817,7 @@ bool StartPracticeChapter()
         CompatibilityLog("practice=chapter-load-queued\n");
         return true;
     }
-    settings = sPracticeCampaignSettings;
+    VRMenu::RestoreCampaignSettings();
     sPracticeFileGuardEnd();
     sPracticeChapterSession.store(PracticeChapterSession::Idle, std::memory_order_release);
     return false;

@@ -53,6 +53,29 @@ optional. The launcher puts the description under **Issue description** near
 the top of `report-info.txt` in the same ZIP for both local and sent reports.
 It applies the log privacy filters first. Leave out personal information.
 
+After a crash, reopen the launcher and use **Send Logs**. No diagnostic mode
+needs to be on beforehand. When available, `report-info.txt` includes the
+latest crash time in UTC, exception code and faulting module plus offset from
+this installation's `MetroVR-last.dmp`. Check the time against your crash.
+The launcher also checks the Windows Application log for up to three matching
+Application Error events in the last 14 days. An empty history does not rule
+out a crash. Freezes, forced exits and errors handled elsewhere may leave
+neither record.
+
+**Include minidump** starts unchecked for each report. It is available only
+for a recent, recognized Metro VR dump (at most 14 days old and 4 MiB).
+It adds `crash/MetroVR.dmp` to a ZIP ending in `-private.zip`. Memory can
+contain private information, including file paths. Text redaction does not
+apply to the dump. Share that ZIP privately. You can delete the original dump
+from the game folder and any local ZIP copies in `vr_reports` separately.
+
+Only when you opt in and press **Send** does the launcher check whether the
+server supports dumps. If the server cannot confirm support, the launcher
+sends just the text report and tells you where it kept the private ZIP.
+For maintainers, the updated `LogUpload.gs` returns `metroMinidumpV1` on GET.
+It accepts a single bounded Metro VR dump only with `includeDump` set to true.
+The older text-only client remains supported.
+
 **Send Logs…** in the top-right corner asks for your name, then collects the VR mod's logs into one ZIP in the game's
 `vr_reports` folder and shows it in Explorer. The ZIP holds
 `vr_compatibility_log.txt`, `vr_compatibility_previous.txt`, the VR settings

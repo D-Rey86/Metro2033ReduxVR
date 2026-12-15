@@ -340,7 +340,7 @@
                     const bool compass=(heldJournal||backpackHeld)&&VRPose::GetBackpackCompassPose(parent,dial);
                     storedJournal->UpdateCompass(context,compass?dial:nullptr);
 #endif
-                    storedJournalInk.Update(context,current,heldJournal||backpackHeld);
+                    storedJournalInk.Update(context,current,heldJournal||backpackHeld,VRPose::JournalAmmoPage());
                     for(auto& eye:journalEyes)eye.liveTextures[0]=storedJournalInk.View();
                     memcpy(instance,parent,12*sizeof(float));
                     storedJournal->ForReplay(0)->ReplayEyes(context,journalEyes,EquipmentEyeCount(),0,0,nullptr,

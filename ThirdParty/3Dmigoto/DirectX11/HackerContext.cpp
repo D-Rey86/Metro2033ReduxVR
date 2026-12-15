@@ -64,6 +64,7 @@ static unsigned sLateVisibleFreeRightFrame=~0u;
 #include "NativeVisualAcquisition.h"
 #include "NativeVisualPipelineRecipe.h"
 #include "EquipmentGrabRenderer.h"
+#include "ControllerCalibrationGuide.h"
 #include "NativeVisualMaterialArchive.h"
 #include "NativeVisualAssembly.h"
 #include "NativeVisualRoutes.h"
@@ -116,7 +117,6 @@ static unsigned EquipmentEyeCount()
 #include "StereoBatch.h"
 #include "CollimatedReticle.h"
 #include "PipScope.h"
-#include "ScopeView.h"
 #include "D3D11Wrapper.h"
 #include "IniHandler.h"
 #include "VRMenu.h"
@@ -2916,7 +2916,8 @@ static float sEye1View3x4[12];
 static float sEye2Projection4x4[16];
 static float sEye2View3x4[12];
 static float sEye2ViewCorrection3x4[12];
-static bool sScopePassArmed = false;     // this frame mirrors the world into the third set
+// Lens zoom always reuses the eye image. Never start a third scene render.
+static constexpr bool sScopePassArmed = false;
 static void BuildViewLockedScreenMatrix(const float F[16], float *cb);
 static void BuildUIPlaneAffine(const float eyeOff[3], float out[12]);
 
@@ -11069,7 +11070,6 @@ static bool sLastCameraWriteWasMainPerspective = false;
 // from the camera buffer (inverses, view-projection, the object patch)
 // follows from the same R|T and projection.
 static bool sScopeEyePass = false;
-static void UpdateScopeArming();
 
 #if defined(METRO_SIGHT_CAPTURE)
 // Diagnostic GPU time from the frame's first camera write to its first PiP
@@ -11338,6 +11338,13 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	float snapRadians = 0.0f;
 	VRPose::GetNativeCameraRenderCredit(floats, &aimYaw, &aimPitch, &nativeAuthoredView,
 		&authoredViewTracksPitch, &trackedPitchOnly, &freeLookYaw, &followScene, &snapRadians);
+	// The title desk is its own animated camera. Gameplay aim compensation
+	// and horizon correction would strip the pitch and bank between items.
+	const bool menuFollow = VRPose::IsNativeMainMenuCached();
+	if (menuFollow) {
+		aimYaw = aimPitch = 0.0f;
+		followScene = true;
+	}
 	const bool freeLook = isfinite(freeLookYaw);
 	const auto sceneView = VRMenu::ActiveScriptedSceneView();
 	const bool prologueScreen = sceneView == VRMenu::ScriptedSceneView::Screen
@@ -11381,7 +11388,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		static bool smoothInit = false;
 		static float shakeYaw = 0.0f, shakePitch = 0.0f;
 
-		if (nativeAuthoredView || freeLook) {
+		if (nativeAuthoredView || freeLook || menuFollow) {
 			// Gameplay recoil damping must not smooth a scripted cut or reuse
 			// the previous shot's yaw/pitch correction during a handoff.
 			lastFrame = G->frame_no;
@@ -11803,10 +11810,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	// basis. Normalized matrix blending is stable here because the endpoints
 	// differ only by the bounded headset/cancellation residual, never anywhere
 	// near 180 degrees. Rows are right, up, forward for this view matrix.
-	// The 3D front end can render before any gameplay camera has owned a
-	// frame. Use Metro's menu camera on every visit, preserving per-eye IPD.
-	const bool mainMenuView = VRPose::IsNativeMainMenuCached();
-	if (scriptedScreen || mainMenuView) {
+	if (scriptedScreen) {
 		memcpy(R, engineFollowR, sizeof(R));
 	} else if (kPortalCameraLateLatchBlend < 1.0f) {
 		const float a = kPortalCameraLateLatchBlend < 0.0f ? 0.0f
@@ -11879,14 +11883,14 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		VRPose::CompensatePhysicalCrouchCameraPosition(measuredCameraPos);
 		crouchCorrectionY = measuredCameraPos[1] - cameraPos[1];
 	}
-	if (!scriptedScreen && !mainMenuView)
+	if (!scriptedScreen)
 		renderedCameraPos[1] += crouchCorrectionY;
 	// Publish the same yaw used below so projectile creation can rotate its
 	// tracked origin displacement in the exact rendered-camera frame.
 	const float renderedBodyYaw = freeLook ? freeLookYaw : originalHeading;
 	VRPose::SetRenderedBodyHeading(renderedBodyYaw);
 	VRPose::EnsureStereoParams(&floats[24]);
-	if (kHeadTranslationEnabled && !scriptedScreen && !mainMenuView) {
+	if (kHeadTranslationEnabled && !scriptedScreen) {
 		float headDelta[3] = { 0, 0, 0 };
 		float translationSwim = 0.0f;
 		const bool haveHeadDelta = !nativeAuthoredView && !IsViewmodelPass()
@@ -15572,9 +15576,6 @@ void HackerContext::PatchForBothEyes(TrackedVRSlot &tracked)
 	static unsigned sTimerFrame = ~0u;
 	const bool newFrame = sTimerFrame != G->frame_no;
 	sTimerFrame = G->frame_no;
-#endif
-	UpdateScopeArming();
-#if defined(METRO_SIGHT_CAPTURE)
 	if (newFrame && mHackerDevice)
 		ScopeGpuTimer::FrameStart(mHackerDevice->GetPassThroughOrigDevice1(), mOrigContext1, G->frame_no, sScopePassArmed);
 #endif
@@ -17772,9 +17773,6 @@ void HackerContext::EndTwinPass()
 // lens copies the scene from the third set before post-processing, exactly
 // as the enlarged-image path copies the eye's.
 static bool sScopeWorldDone = false;     // the lens has taken the scope image this frame
-static unsigned sScopeLensFrame = ~0u;   // last frame a PiP lens drew
-static unsigned sScopeArmedFrame = ~0u;  // frame the scope pass was armed for
-static unsigned sScopeReadyFrame = ~0u;  // frame the third set holds a full scene for
 static unsigned sScopeUsedFrame = 0;     // last frame the third set was touched
 static UINT sScopeBoundStages[2] = { 0, 0 };
 static UINT sScopePaletteSlots = 0;
@@ -17788,74 +17786,6 @@ static inline bool ScopeMirrorActive()
 	if (on) sScopeWork++;
 #endif
 	return on;
-}
-
-// Decides once per frame whether the scope pass runs, from the previous
-// frame's lens draw. The first raised frame uses the enlarged-image path.
-static float sScopeLensMagnification = 1.0f;
-static unsigned sScopeAlignmentFrame = ~0u;
-static float sScopeMiss = -1.0f;
-static float sScopeWeight = 0.0f;
-static void UpdateScopeArming()
-{
-	if (sScopeArmedFrame == G->frame_no)
-		return;
-	sScopeArmedFrame = G->frame_no;
-	sScopeWorldDone = false;
-#if defined(METRO_SIGHT_CAPTURE)
-	{
-		// Frame interval while armed vs not, for the cost comparison.
-		static LARGE_INTEGER sLast = {}, sFreq = {};
-		static double sSum[2] = {}, sMax[2] = {};
-		static unsigned sCount[2] = {}, sFrames = 0;
-		LARGE_INTEGER now;
-		QueryPerformanceCounter(&now);
-		if (!sFreq.QuadPart)
-			QueryPerformanceFrequency(&sFreq);
-		if (sLast.QuadPart) {
-			const double ms = 1000.0 * double(now.QuadPart - sLast.QuadPart) / double(sFreq.QuadPart);
-			const int k = sScopePassArmed ? 1 : 0;
-			sSum[k] += ms; sCount[k]++; if (ms > sMax[k]) sMax[k] = ms;
-		}
-		sLast = now;
-		if (++sFrames >= 120) {
-			FILE *f = nullptr;
-			if (!fopen_s(&f, "vr_sight_pip.txt", "a") && f) {
-				fprintf(f, "frametime frame=%u off: n=%u avg=%.2f max=%.2f | armed: n=%u avg=%.2f max=%.2f | thirdMB=%d scopeWork=%u\n",
-					G->frame_no, sCount[0], sCount[0] ? sSum[0] / sCount[0] : 0.0, sMax[0],
-					sCount[1], sCount[1] ? sSum[1] / sCount[1] : 0.0, sMax[1], StereoTwin::gThirdBytesMB,
-					sScopeWork);
-				sScopeWork = 0;
-				fclose(f);
-			}
-			sFrames = 0; sSum[0] = sSum[1] = sMax[0] = sMax[1] = 0; sCount[0] = sCount[1] = 0;
-		}
-	}
-#endif
-	bool armed = StereoTwin::gHaveTwins
-		&& sScopeLensFrame != ~0u && G->frame_no - sScopeLensFrame <= 1;
-	// The world pass precedes the lens. Consume the same completed draw
-	// as the lens-presence test, once for the entire stereo frame.
-	if (armed)
-		armed = VRPose::IsGameplayModeActive() && !VRMenu::IsOpen();
-	if (armed) {
-		const float miss = sScopeAlignmentFrame == sScopeLensFrame ? sScopeMiss : -1.0f;
-		const bool wanted = VRPose::IsScopeWithinReach() && ScopeView::Needed(miss, sScopePassArmed);
-		sScopeWeight = ScopeView::Advance(sScopeWeight, wanted ? ScopeView::Weight(miss) : 0.0f);
-		// Continue the existing pass only while its last contribution fades.
-		armed = wanted || sScopeWeight > 0.0f;
-	}
-	float d[3];
-	if (armed && VRPose::GetReticleDirection(d) && d[2] > 0.1f) {
-		memcpy(sScopeDir, d, sizeof(d));
-		sScopeMagnification = sScopeLensMagnification;
-	} else {
-		armed = false;
-	}
-	if (!armed) sScopeWeight = 0.0f;
-	sScopePassArmed = armed;
-	if (!armed && StereoTwin::gThirdBytesMB > 0 && G->frame_no - sScopeUsedFrame > 180)
-		StereoTwin::ReleaseThird();
 }
 
 bool HackerContext::BeginScopePass()
@@ -26405,7 +26335,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
         && G->vrCachedViewValid
         && ControllerHandMount::ModelFromGrip(palette.data(),unsigned(palette.size()),
             prologueSkeleton?54u:lateVisibleSkeleton?57u:51u,true,absoluteModelGrip)
-        && VRPose::GetControllerHandModelPoseHeadRelative(true,absoluteHeadGrip)
+        && VRPose::GetSupportHandPreviewPose(absoluteHeadGrip)
         && ControllerHandMount::HeadParent(absoluteHeadGrip,absoluteModelGrip,
             VRPose::GetTrackingWorldScale(),1.f,absoluteGripHand,VRMenu::LeftHandedActive());
 #endif
@@ -26566,6 +26496,12 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
 				watchWristReference[skeletonIndex][2]);
 		}
 		float desiredWatchInstance[12];
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        // Freeze the controller after solving the live basis, before placing
+        // either wrist child. Absolute palm rigs have their own preview.
+        if(!haveAbsoluteGripHand)
+            VRPose::PreviewSupportWrist(prologueSkeleton,controllerPosition,controllerR);
+#endif
 		for (unsigned r = 0; r < 3; ++r) {
 			for (unsigned c = 0; c < 3; ++c) {
 				desiredInstance[r * 4 + c] = controllerR[r * 3 + 0] * adjustedLocal[c + 0]
@@ -29306,6 +29242,92 @@ ID3D11ShaderResourceView *HackerContext::GetHurtOverlayAtlas(bool lit,
 
 #include "AlternateEyeActorDraw.inl"
 
+// The magnified view replaces the whole glass, but Metro's transparent
+// glass leaves the original depth (including the hole through the tube).
+// Night vision then shades a distant circle in an otherwise near surface.
+// Use the scene's existing writable view for this opaque replacement only.
+class ScopeNightVisionDepth {
+	ID3D11DeviceContext1 *context = nullptr;
+	ID3D11DepthStencilView *originalView = nullptr;
+	ID3D11DepthStencilState *originalState = nullptr;
+	UINT originalRef = 0;
+
+	static ID3D11DepthStencilState *WritingState(ID3D11DepthStencilState *source)
+	{
+		using Microsoft::WRL::ComPtr;
+		static ComPtr<ID3D11DepthStencilState> previous, writing;
+		if (previous.Get() != source) {
+			previous = source;
+			writing.Reset();
+			D3D11_DEPTH_STENCIL_DESC desc = {};
+			source->GetDesc(&desc);
+			if (!desc.DepthEnable || desc.DepthFunc != D3D11_COMPARISON_LESS_EQUAL ||
+				desc.DepthWriteMask != D3D11_DEPTH_WRITE_MASK_ZERO || desc.StencilEnable)
+				return nullptr;
+			desc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+			ComPtr<ID3D11Device> device;
+			source->GetDevice(device.GetAddressOf());
+			device->CreateDepthStencilState(&desc, writing.GetAddressOf());
+		}
+		return writing.Get();
+	}
+
+public:
+	ScopeNightVisionDepth(ID3D11DeviceContext1 *ctx, bool active)
+	{
+		if (!active || !sBoundDSV || !sCurrentDepthState || sBoundRTVCount != 1 ||
+			!sGBufferSceneDSV || sGBufferAlbedoFrame != G->frame_no ||
+			!VRPose::NightVisionActive())
+			return;
+		if (StereoTwin::gDoubleDraw && StereoTwin::gHaveTwins &&
+			!StereoTwin::TwinDSV(sGBufferSceneDSV))
+			return;
+
+		// Never redirect a different pass, mip or array slice.
+		D3D11_DEPTH_STENCIL_VIEW_DESC glass = {}, scene = {};
+		sBoundDSV->GetDesc(&glass);
+		sGBufferSceneDSV->GetDesc(&scene);
+		if (!(glass.Flags & D3D11_DSV_READ_ONLY_DEPTH) || scene.Flags ||
+			glass.Format != scene.Format || glass.ViewDimension != scene.ViewDimension ||
+			(glass.ViewDimension != D3D11_DSV_DIMENSION_TEXTURE2D &&
+			 glass.ViewDimension != D3D11_DSV_DIMENSION_TEXTURE2DARRAY))
+			return;
+		if (glass.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2DARRAY ?
+			(glass.Texture2DArray.MipSlice != scene.Texture2DArray.MipSlice ||
+			 glass.Texture2DArray.FirstArraySlice != scene.Texture2DArray.FirstArraySlice ||
+			 glass.Texture2DArray.ArraySize != scene.Texture2DArray.ArraySize) :
+			glass.Texture2D.MipSlice != scene.Texture2D.MipSlice)
+			return;
+		Microsoft::WRL::ComPtr<ID3D11Resource> a, b;
+		sBoundDSV->GetResource(a.GetAddressOf());
+		sGBufferSceneDSV->GetResource(b.GetAddressOf());
+		if (a.Get() != b.Get())
+			return;
+		originalState = static_cast<ID3D11DepthStencilState *>(sCurrentDepthState);
+		auto *writing = WritingState(originalState);
+		if (!writing)
+			return;
+		context = ctx;
+		originalRef = sOMStencilRef;
+		originalView = sBoundDSV;
+		// BeginTwinPass derives its second-eye view from this tracked binding.
+		sBoundDSV = sGBufferSceneDSV;
+		sTwinTargetsDirty = true;
+		ctx->OMSetRenderTargets(sBoundRTVCount, sBoundRTVs, sBoundDSV);
+		ctx->OMSetDepthStencilState(writing, originalRef);
+	}
+
+	~ScopeNightVisionDepth()
+	{
+		if (!context)
+			return;
+		sBoundDSV = originalView;
+		sTwinTargetsDirty = true;
+		context->OMSetRenderTargets(sBoundRTVCount, sBoundRTVs, originalView);
+		context->OMSetDepthStencilState(originalState, originalRef);
+	}
+};
+
 #include "SightCapture.inl"
 
 STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
@@ -29334,11 +29356,6 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	static unsigned fourPowerReticleFrame = ~0u;
 	if (collimatedSight)
 		fourPowerReticleFrame = collimatedSight == &CollimatedReticle::kSights[4] ? G->frame_no : ~0u;
-	// SHARP SCOPE VIEW: keep the eye image from just before the scope's
-	// reticle, so the lens can lift the reticle onto the scope camera's image.
-	if (collimatedSight && collimatedSight->scope && sScopePassArmed
-		&& sScopeArmedFrame == G->frame_no)
-		PipScope::CaptureBeforeReticle(mOrigContext1);
 	CollimatedReticle::Guard collimatedReticle(mOrigContext1,
 		collimatedSight && mHackerDevice ? mHackerDevice->mIniTexture : nullptr, collimatedSight,
 		mCurrentPixelShader, collimatedSight ? VRMenu::GetSettings().reflexBrightness : 0,
@@ -29351,44 +29368,13 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	if (pipEyepiece && pipEyepiece->magnification == PipScope::k4x
 		&& fourPowerReticleFrame != G->frame_no)
 		pipEyepiece = nullptr;
-	// SHARP SCOPE VIEW: when this frame's world was mirrored into the third
-	// set, the lens takes the scope camera's image instead.
-	ID3D11Resource *sharpSource = nullptr;
-	float sharpAxis[4] = {};
-	if (pipEyepiece) {
-		const bool mirrored = sScopePassArmed && sScopeUsedFrame == G->frame_no
-			&& sScopeArmedFrame == G->frame_no;
-		sScopeLensFrame = G->frame_no;
-		sScopeLensMagnification = pipEyepiece->magnification;
-		if (mirrored && sBoundRTVs[0]) {
-			ID3D11Resource *res = nullptr;
-			sBoundRTVs[0]->GetResource(&res);
-			if (res) {
-				sharpSource = StereoTwin::ThirdResource(res);
-				res->Release();
-			}
-			for (int eye = 0; eye < 2 && sharpSource; ++eye) {
-				const float *P = G->vrEyeProjection4x4[eye];
-				const float *d = sScopeDir;
-				const float cx = P[0]*d[0] + P[1]*d[1] + P[2]*d[2];
-				const float cy = P[4]*d[0] + P[5]*d[1] + P[6]*d[2];
-				const float cw = P[12]*d[0] + P[13]*d[1] + P[14]*d[2];
-				if (!isfinite(cw) || fabsf(cw) < 1e-5f)
-					sharpSource = nullptr;
-				else {
-					sharpAxis[eye * 2 + 0] = 0.5f + 0.5f * cx / cw;
-					sharpAxis[eye * 2 + 1] = 0.5f - 0.5f * cy / cw;
-				}
-			}
-		}
-		// Nothing after the lens needs the scope camera this frame.
-		sScopeWorldDone = true;
 #if defined(METRO_SIGHT_CAPTURE)
+	if (pipEyepiece)
 		ScopeGpuTimer::Lens(mOrigContext1, G->frame_no);
 #endif
-	}
 	PipScope::Guard pipScope(mOrigContext1, pipEyepiece && mHackerDevice ? mHackerDevice->mIniTexture : nullptr,
-		pipEyepiece, pipEyepiece ? pipEyepiece->magnification : 1.0f, sharpSource, sharpAxis, sScopeWeight);
+		pipEyepiece, pipEyepiece ? pipEyepiece->magnification : 1.0f);
+	ScopeNightVisionDepth lensDepth(mOrigContext1, pipScope.Active());
 #if defined(METRO_SIGHT_CAPTURE)
 	if (pipEyepiece) {
 		static ULONGLONG sPipLogNext = 0;
@@ -31280,24 +31266,6 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
                 false;
 #endif
 			if (SubstituteWeaponInstanceBuffer(IndexCountPerInstance, false, false, false, 0, openingWeaponHand)) {
-                // Use the existing CPU shadow and the exact private-instance
-                // dispatch. The 4x objective shares its rear lens decision.
-                if (pipEyepiece && pipEyepiece->ps == PipScope::kEyepiecePS
-                    && sWeaponParamsFrame == G->frame_no && sWeaponFirstEyeCorrectionValid
-                    && G->vrStereoParamsValid && StartInstanceLocation == 0) {
-                    const auto *bytes = ViewDynamicShadowRange(sPendingWeaponVB, sPendingWeaponOffset, 64);
-                    if (bytes) {
-                        float instance[16], eyeFromLens[12];
-                        memcpy(instance, bytes, sizeof(instance));
-                        if (ApplyWeaponParamsCPU(instance, sWeaponParams)) {
-                            NativeVisualReplay::MountMultiply(sWeaponFirstEyeCorrection, instance, eyeFromLens);
-                            sScopeMiss = ScopeView::Miss(eyeFromLens, G->vrEyeOffsetView,
-                                VRPose::PrimaryRenderEye(), pipEyepiece->centreX, pipEyepiece->centreY,
-                                pipEyepiece->radius);
-                            sScopeAlignmentFrame = G->frame_no;
-                        }
-                    }
-                }
 				// The viewmodel is several meshes - gun, hands, watch - each
 				// arriving here in turn. Without this, the twin pass below
 				// leaves the constant buffer holding the RIGHT eye's matrices

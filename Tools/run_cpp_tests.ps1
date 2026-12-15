@@ -18,9 +18,10 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_backpack_ammo.cpp'; Extra = @('/std:c++17') },
     @{ Source = 'test_head_bob.cpp'; Extra = @() },
     @{ Source = 'test_scope_view.cpp'; Extra = @() },
-    @{ Source = 'test_legacy_launch.cpp'; Extra = @() },
+    @{ Source = 'test_legacy_launch.cpp'; Extra = @('/std:c++17') },
     @{ Source = 'test_legacy_graphics_compatibility.cpp'; Extra = @() },
     @{ Source = 'test_native_movement_axes.cpp'; Extra = @() },
     @{ Source = 'test_vr_tips.cpp'; Extra = @() },
@@ -28,6 +29,7 @@ $tests = @(
     @{ Source = 'test_vr_gameplay_prompt.cpp'; Extra = @() },
     @{ Source = 'test_gameplay_haptics.cpp'; Extra = @() },
     @{ Source = 'test_vest_haptics.cpp'; Extra = @() },
+    @{ Source = 'test_wrist_calibration.cpp'; Extra = @() }
     @{ Source = 'test_grip_interact.cpp'; Extra = @() },
     @{ Source = 'test_world_pickup_aim.cpp'; Extra = @() },
     @{ Source = 'test_sky_dome_projection.cpp'; Extra = @() },
@@ -54,6 +56,7 @@ $tests = @(
     @{ Source = 'test_manual_reload_collision.cpp'; Extra = @() },
     @{ Source = 'test_manual_reload_handling.cpp'; Extra = @() },
     @{ Source = 'test_manual_reload_help.cpp'; Extra = @() },
+    @{ Source = 'test_controller_calibration.cpp'; Extra = @() },
     @{ Source = 'test_reload_magazine_drop.cpp'; Extra = @() },
     @{ Source = 'test_world_contact.cpp'; Extra = @() },
     @{ Source = 'test_world_static_contact.cpp'; Extra = @() },
@@ -122,6 +125,7 @@ $tests = @(
     @{ Source = 'test_native_body_turn.cpp'; Extra = @() },
     @{ Source = 'test_native_vendor_camera_owner.cpp'; Extra = @('/wd4505') },
     @{ Source = 'test_monitor_independent_resolution.cpp'; Extra = @() },
+    @{ Source = 'test_vr_crash_report.cpp'; Extra = @('/std:c++17') },
     @{ Source = 'test_vr_compatibility.cpp'; Extra = @() },
     @{ Source = 'test_vr_scene_antialiasing.cpp'; Extra = @('d3d11.lib','d3dcompiler.lib') }
 )

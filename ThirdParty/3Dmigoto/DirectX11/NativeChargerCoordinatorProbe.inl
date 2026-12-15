@@ -36,6 +36,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
     static bool render=false,reported=false;
     static bool cold=false,coldAttempted=false,coldConflict=false;
     static unsigned coldRoutes=0,coldFrame=0;
+    static bool allowDepthFallback=false,usingDepthFallback=false,depthFallbackRejected=false;
     static unsigned animatedFrame=~0u;
     static bool heldPoseValid=false;
     static bool heldGeometryDecided=false,heldGeometryCommitted=false;
@@ -161,6 +162,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
             // Device-owned immutable asset resources remain cached.
             assembly.Reset();routes.Reset();gate=Boundary{};
             configured=ready=normalMatches=false;coldRoutes=0;coldFrame=~0u;
+            allowDepthFallback=usingDepthFallback=depthFallbackRejected=false;
             coldConflict=false;generation=0;
             for(auto& eye:body)for(auto& view:eye)view.Reset();
             for(auto& view:transparent)view.Reset();
@@ -230,7 +232,10 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
     // stereo surface descriptors/relationships are subsequently checked by Routes.
     // No output-count-only selection, extra camera, surface or per-frame search.
     if(cold&&sceneUpdate.collect&&cached&&assetReady&&!configured&&known&&!out&&!boundary){
-        if(coldFrame!=frame){coldFrame=frame;coldRoutes=0;coldConflict=false;
+        if(coldFrame!=frame){
+            allowDepthFallback=!depthFallbackRejected&&coldRoutes==1&&!coldConflict&&frame-coldFrame==1&&generation==current;
+            usingDepthFallback=false;
+            coldFrame=frame;coldRoutes=0;coldConflict=false;
             generation=StereoTwin::gViewGeneration;}
         if(generation!=StereoTwin::gViewGeneration)coldConflict=true;
         // An unarmed outfit change can fill the G-buffer without submitting
@@ -251,7 +256,13 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
         // Both audited native effects sample t_zbuffer in the transparent
         // scene stage. Ghosts has the soft-particle effect before any charger
         // has been drawn; requiring the charger glow stranded initialization.
-        const int startupDepthSlot=ps==0x62476B887061B62EULL?2:
+        // Frontline can start facing a wall with neither effect visible.
+        // The alternate material declares t_zbuffer at t2. Its camera, color,
+        // read-only depth and sampled depth matched the normal route exactly.
+        // Admit it only after an opaque-only frame, with the same validation.
+        const bool alternate=allowDepthFallback&&coldRoutes==1&&ps==0xCC6B75435B2C136EULL
+            &&sBoundVSCB[1]==cameraSource.Get()&&sBoundRTVs[0]&&sBoundDSV&&sBoundPSSRVs[2];
+        const int startupDepthSlot=(ps==0x62476B887061B62EULL||alternate)?2:
             ps==0x74E951E588F5E7C3ULL?1:-1;
         if((coldRoutes&1)&&startupDepthSlot>=0&&sBoundRTVCount==1){
             if(cameraSource.Get()!=sBoundVSCB[1])coldConflict=true;
@@ -261,6 +272,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
             }else{
                 transparent[0]=sBoundRTVs[0];transparent[1]=StereoTwin::TwinRTV(sBoundRTVs[0]);
                 detailDepth[0]=sBoundDSV;detailDepth[1]=StereoTwin::TwinDSV(sBoundDSV);
+                usingDepthFallback=alternate;
                 depth[0]=sBoundPSSRVs[startupDepthSlot];depth[1]=StereoTwin::TwinSRV(sBoundPSSRVs[startupDepthSlot]);coldRoutes|=2;
             }
         }
@@ -269,6 +281,9 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
         if((coldRoutes&3)==3&&sBoundRTVCount==1&&sBoundRTVs[0]==body[0][1].Get()){
             normalMatches=sBoundRTVs[0]==body[0][1].Get()&&sBoundDSV==detailDepth[0].Get()
                 &&cameraSource.Get()==sBoundVSCB[1];
+            // A mismatched candidate must not consume the one configuration
+            // attempt for this scene. Retry the normal route next frame.
+            if(usingDepthFallback&&!normalMatches)coldConflict=true;
             coldRoutes|=4;
         }
     }
@@ -331,8 +346,7 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
         }
     }
     if(!configured&&((!cold&&acquisition.Done())||(cold&&sceneUpdate.collect&&coldRoutes==7&&!coldConflict))){
-        const auto sceneToken=cold?scene.BeginConfigure(frame,current):0;
-        configured=true;RouteEye inputs[2];
+        RouteEye inputs[2];
         if(exportMaterials){
             wchar_t path[MAX_PATH];FILE*f=nullptr;
             if(BuildVisualChargerPath(L"native_charger_material_export.json",path)&&!_wfopen_s(&f,path,L"wb")&&f){
@@ -360,10 +374,18 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
             inputs[e].bodyDepth=bodyDepth[e].Get();inputs[e].detailDepth=detailDepth[e].Get();
             inputs[e].sampledDepth=depth[e].Get();
         }
-        Pass* parts[6];for(unsigned i=0;i<6;++i)parts[i]=cold?cached->ForReplay(i):acquisition.ForReplay(i);
-        ready=assetReady&&normalMatches&&routes.Configure(baseDevice.Get(),generation,inputs)
-            &&assembly.Configure(context,generation,parts);
-        if(cold)ready=scene.Complete(sceneToken,ready);
+        // Check both eye slices and the shared depth resource before committing
+        // a fallback. A rejected binding leaves the original route available.
+        const bool validRoute=assetReady&&normalMatches&&routes.Configure(baseDevice.Get(),generation,inputs);
+        if(cold&&usingDepthFallback&&!validRoute){
+            depthFallbackRejected=coldConflict=true;
+        }else{
+            const auto sceneToken=cold?scene.BeginConfigure(frame,current):0;
+            configured=true;
+            Pass* parts[6];for(unsigned i=0;i<6;++i)parts[i]=cold?cached->ForReplay(i):acquisition.ForReplay(i);
+            ready=validRoute&&assembly.Configure(context,generation,parts);
+            if(cold)ready=scene.Complete(sceneToken,ready);
+        }
     }
     // Exact native body at its original draw, before hand/eye patching. Reuse
     // the existing CPU upload snapshot; a missing/stale sample never readbacks.

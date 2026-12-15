@@ -200,7 +200,7 @@ public:
         return true;
     }
 #if defined(METRO_MANUAL_RELOAD)
-    bool DrawReloadHelp(ID3D11DeviceContext1* context,ID3D11RenderTargetView* const targets[2],
+    bool DrawLines(ID3D11DeviceContext1* context,ID3D11RenderTargetView* const targets[2],
         const D3D11_VIEWPORT& viewport,const float eyeMatrix[2][16],const ManualReloadHelp::Geometry& geometry,unsigned eyeCount=2){
         if(!ready_||!geometry.count||geometry.count>ManualReloadHelp::Geometry::Capacity||(eyeCount!=1&&eyeCount!=2)||!targets[0]||(eyeCount==2&&!targets[1]))return false;
         NativeVisualReplay::Scope scope(context,state_);if(!scope.Active())return false;

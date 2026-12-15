@@ -4,14 +4,17 @@
 // Text files have the Windows user name, profile path and PC name removed
 // before they are stored. Everything stays local until the player sends it.
 
+#include "CrashReport.h"
 #include <windows.h>
 #include <bcrypt.h>
+#include <winevt.h>
 #include <shlobj.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -19,6 +22,7 @@
 #include <vector>
 
 #pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "wevtapi.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
 
@@ -33,6 +37,7 @@ inline constexpr std::size_t logIssueLimit = 2000;
 struct LogBundleResult {
     bool ok = false;
     std::filesystem::path zip;
+    std::string uploadBytes, textOnly;
     std::size_t files = 0;
     std::uint64_t bytes = 0;
     std::wstring error;
@@ -467,12 +472,83 @@ inline std::string CleanLine(std::wstring text, std::size_t limit)
     return Utf8(text);
 }
 
+// Query only on explicit report creation. No game-side handler, dump or polling.
+struct EventHandle {
+    EVT_HANDLE value;
+    explicit EventHandle(EVT_HANDLE handle) : value(handle) {}
+    EventHandle(const EventHandle&) = delete;
+    EventHandle& operator=(const EventHandle&) = delete;
+    ~EventHandle() { if (value) EvtClose(value); }
+};
+
+inline std::string RecentCrashes(const std::filesystem::path& game)
+{
+    constexpr auto unavailable = "Windows application crash history unavailable.\r\n";
+    EventHandle query(EvtQuery(nullptr, L"Application",
+        L"*[System[Provider[@Name='Application Error'] and EventID=1000 and "
+        L"TimeCreated[timediff(@SystemTime) <= 1209600000]]]",
+        EvtQueryChannelPath | EvtQueryReverseDirection));
+    if (!query.value) return unavailable;
+    const wchar_t* paths[] = {
+        L"Event/System/TimeCreated/@SystemTime", L"Event/EventData/Data[@Name='AppPath']",
+        L"Event/EventData/Data[@Name='AppVersion']", L"Event/EventData/Data[@Name='ModuleName']",
+        L"Event/EventData/Data[@Name='ModuleVersion']", L"Event/EventData/Data[@Name='ExceptionCode']",
+        L"Event/EventData/Data[@Name='FaultingOffset']",
+    };
+    EventHandle context(EvtCreateRenderContext(ARRAYSIZE(paths), paths, EvtRenderContextValues));
+    if (!context.value) return unavailable;
+    const auto exe = (game / L"metro.exe").lexically_normal();
+    std::string report = "\r\nRecent Metro crashes for this installation (Windows, last 14 days, UTC)\r\n";
+    unsigned matches = 0;
+    const auto start = GetTickCount64();
+    for (unsigned i = 0; matches < 3; ++i) {
+        if (i == 256 || GetTickCount64() - start > 500)
+            return report + "Search stopped at the report limit.\r\n";
+        EVT_HANDLE handle = nullptr;
+        DWORD count = 0;
+        if (!EvtNext(query.value, 1, &handle, 100, 0, &count)) {
+            if (GetLastError() != ERROR_NO_MORE_ITEMS) return report + unavailable;
+            break;
+        }
+        EventHandle event(handle);
+        alignas(EVT_VARIANT) BYTE buffer[8192];
+        DWORD used = 0, fields = 0;
+        if (!EvtRender(context.value, handle, EvtRenderEventValues, sizeof(buffer), buffer,
+                &used, &fields) || fields != ARRAYSIZE(paths)) continue;
+        const auto* data = reinterpret_cast<const EVT_VARIANT*>(buffer);
+        if (data[0].Type != EvtVarTypeFileTime || data[1].Type != EvtVarTypeString ||
+            !data[1].StringVal || _wcsicmp(data[1].StringVal, exe.c_str())) continue;
+        FILETIME fileTime{};
+        static_assert(sizeof(fileTime) == sizeof(data[0].FileTimeVal));
+        std::memcpy(&fileTime, &data[0].FileTimeVal, sizeof(fileTime));
+        SYSTEMTIME utc{};
+        if (!FileTimeToSystemTime(&fileTime, &utc)) continue;
+        char stamp[32];
+        sprintf_s(stamp, "%04u-%02u-%02uT%02u:%02u:%02uZ", utc.wYear, utc.wMonth, utc.wDay,
+            utc.wHour, utc.wMinute, utc.wSecond);
+        auto field = [&](unsigned index) -> std::string {
+            if (data[index].Type != EvtVarTypeString || !data[index].StringVal) return "?";
+            std::wstring value(data[index].StringVal);
+            if (value.empty() || value.size() > 128 ||
+                value.find_first_of(L"\\/:") != std::wstring::npos) return "?";
+            for (auto c : value) if (c < 32) return "?";
+            return Utf8(value);
+        };
+        report += std::string(stamp) + " Metro " + field(2) + " module " + field(3) + " " +
+            field(4) + " exception " + field(5) + " offset " + field(6) + "\r\n";
+        ++matches;
+    }
+    if (!matches) report += "No matching Application Error events found. Windows can miss crashes.\r\n";
+    return report;
+}
+
 } // namespace LogBundleDetail
 
 // extraInfo is appended to report-info.txt (runtime choice, store check, ...).
 inline LogBundleResult CreateLogBundle(const std::filesystem::path& gameDirectory,
     const std::wstring& playerName, const std::string& extraInfo = {},
-    const std::wstring& issue = {})
+    const std::wstring& issue = {}, const CrashReport& crash = {},
+    bool attachDump = false, bool upload = false)
 {
     namespace D = LogBundleDetail;
     LogBundleResult result;
@@ -493,6 +569,11 @@ inline LogBundleResult CreateLogBundle(const std::filesystem::path& gameDirector
     GetSystemTimeAsFileTime(&nowFile);
 
     D::ZipWriter zip;
+    const bool includeDump = attachDump && !crash.bytes.empty();
+    // Leave room for the report, inventories and ZIP directory in the
+    // receiver's 25 MiB allowance. Keep the existing local-only limit.
+    const size_t reserved = includeDump ? crash.bytes.size() + 64 : 0;
+    const size_t limit = (upload ? (24u << 20) : logBundleTotalLimit) - reserved;
     std::string inventory = "file,size_bytes,modified,sha256\r\n";
     std::string skipped;
 
@@ -501,7 +582,7 @@ inline LogBundleResult CreateLogBundle(const std::filesystem::path& gameDirector
         std::uint64_t size = 0;
         if (!D::ReadFile(source, data, size))
             return;
-        if (size > logBundleFileLimit || zip.Size() + size > logBundleTotalLimit) {
+        if (size > logBundleFileLimit || zip.Size() + size > limit) {
             skipped += zipName + " (" + std::to_string(size) + " bytes, over the size limit)\r\n";
             return;
         }
@@ -596,13 +677,26 @@ inline LogBundleResult CreateLogBundle(const std::filesystem::path& gameDirector
         if (info.back() != '\n')
             info += "\r\n";
     }
+    if (!crash.bytes.empty()) {
+        auto summary = crash.summary;
+        scrub.Apply(summary);
+        info += "\r\nLast Metro VR crash captured here (may be from a previous session)\r\n";
+        info += D::Stamp(crash.when) + " " + summary + "\r\n";
+    }
+    auto crashes = D::RecentCrashes(game);
+    scrub.Apply(crashes);
+    info += crashes;
     if (!skipped.empty())
         info += "\r\nSkipped files:\r\n" + skipped;
-    info += "\r\nThe Windows user name, profile folder and PC name were replaced in these files.\r\n";
+    info += "\r\nThe Windows user name, profile folder and PC name were filtered in text files.\r\n";
 
     zip.Add("report-info.txt", info, local);
     zip.Add("mod-files.csv", inventory, local);
     zip.Add("game-folder.csv", listing, local);
+    if (includeDump) {
+        if (upload) result.textOnly = zip.Finish();
+        zip.Add("crash/MetroVR.dmp", crash.bytes, local);
+    }
 
     const auto folder = game / logReportFolder;
     std::error_code error;
@@ -614,9 +708,10 @@ inline LogBundleResult CreateLogBundle(const std::filesystem::path& gameDirector
     wchar_t stamp[32];
     swprintf_s(stamp, L"%04u%02u%02u-%02u%02u%02u", local.wYear, local.wMonth, local.wDay,
         local.wHour, local.wMinute, local.wSecond);
-    result.zip = folder / (L"MetroVR-logs-" + D::SafeFileName(playerName) + L"-" + stamp + L".zip");
+    result.zip = folder / (L"MetroVR-logs-" + D::SafeFileName(playerName) + L"-" + stamp +
+        (includeDump ? L"-private.zip" : L".zip"));
     const auto temporary = std::filesystem::path(result.zip).concat(L".tmp");
-    const std::string bytes = zip.Finish();
+    std::string bytes = zip.Finish();
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -635,6 +730,8 @@ inline LogBundleResult CreateLogBundle(const std::filesystem::path& gameDirector
     result.ok = true;
     result.files = zip.Count();
     result.bytes = bytes.size();
+    // Send this exact snapshot, even if a report at the same path is replaced.
+    if (upload) result.uploadBytes = std::move(bytes);
     return result;
 }
 

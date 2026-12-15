@@ -20,7 +20,7 @@ inline Preferences Current() {
 
 // Keep the two controller diagrams first. Reading either reference never
 // changes the active layout. All remaining topics follow the player's hand.
-constexpr int Count=40;
+constexpr int Count=41;
 inline Page Topic(int index,const Preferences& p) {
     switch(index) {
     case 0: return {"Right-hand controls","CONTROLLER BINDINGS",{},{},{}};
@@ -65,10 +65,10 @@ inline Page Topic(int index,const Preferences& p) {
          {"Reach",p.left?"Reach over your right shoulder with an empty hand. Hold Grip and pull the backpack forward.":"Reach over your left shoulder with an empty hand. Hold Grip and pull the backpack forward."},
          {"Use your free hand","Keep holding the pack while you take an item. The pack holds the journal, gas mask, spare filters and other gear."},
          {"Put it away","Release the hand holding the pack to stow it. If an item is hard to reach, see Body placement and Grab areas."}};
-    case 12: return {"Journal & objectives","EQUIPMENT",
-         {"Check your objective","Pull your backpack forward. Your current objective is visible on the journal while it is attached."},
-         {"Read up close","Hold Grip on the journal with a free hand to lift it off the pack. Either free hand works."},
-         {"Return to play","Release your grip to put the journal away. Stow the backpack when you are done."}};
+    case 12: return {"Journal & ammo","EQUIPMENT",
+         {"Two pages","Pull your backpack forward. Page 1 shows your objectives. Page 2 shows reserve ammo. The red line marks the active ammo type."},
+         {"Switch pages","Press Trigger on the hand holding the pack to switch pages. Stowing the pack keeps your place. Restarting the game opens page 1."},
+         {"Read up close","Hold Grip to lift the journal. Use Trigger on the hand holding the journal to switch pages. Release Grip to put it back."}};
     case 13: return {"Gas mask & wiping","EQUIPMENT",
          {"Put it on","Hold Grip on the gas mask on your backpack and bring it to your face. Check the filter time on your watch."},
          {"Clear the view","Move an empty hand across the front of the worn mask to wipe it."},
@@ -142,9 +142,9 @@ inline Page Topic(int index,const Preferences& p) {
          {"Adjust reach","Choose Resize Body Grab Areas. Grip to select an item, use the sticks to resize it and grip again to save. B finishes."},
          {"Reset","Reset Body Grab Areas restores the default reach sizes independently of your item positions."}};
     case 31: return {"Calibration","SETUP",
-         {"Preview a fit","While paused, open VR Menu > Calibration. Adjust the model and support-hand fit separately. Stay on a value for a moment to let the change save."},
-         {"Align to controller","Choose Align Gun to Controller with the model visible. Press A to freeze the preview. Move your controller to a comfortable pose and press A again to save."},
-         {"Leave the preview","Press B to finish or cancel the alignment. For wearable items and their pickup sizes, open Body instead."}};
+         {"Controller Calibration","With a gun drawn, open VR Menu > Calibration > Controller Calibration. Fine adjustments autosave after a second. If saving fails, press A to retry."},
+         {"Choose a hand","Move the left stick up or down to select the gun in your dominant hand or your free support hand. Press A to freeze the pose."},
+         {"Line up and save","The blue outline follows your controller. Line up with the frozen grip or palm. Press A again to save or B to cancel."}};
     case 32: return {"Left-hand models","SETUP",
          {"Switch hands","Select Controls > Left Dominant and restart Metro. The two controller pages in Tips reflect your stick settings without changing hands."},
          {"Original models","Original Left-Hand Gun Models keeps the original model orientation for the Kalash, Kalash 2012, AKSU and VSV. The revolver stays mirrored."},
@@ -152,7 +152,7 @@ inline Page Topic(int index,const Preferences& p) {
     case 33: return {"Scripted scenes","COMFORT",
          {"Original","Picture > Scripted Scene View changes how the camera follows story scenes. Original keeps the standard scripted view."},
          {"Free Look","Look around with a level horizon. Turn your head to follow the action. Some scenes set forward once on entry or at a cut."},
-         {"Follow Cam","Metro turns and tilts the view with the scene while you can still look around. Choose Free Look if automatic turns feel uncomfortable."}};
+         {"Follow Cam","By default, Metro turns and tilts the view with the scene. You can still look around. Choose Free Look if automatic turns feel uncomfortable."}};
     case 34: return {"World collision","COMFORT",
          {"Setting","Under Controls, use World Collision to change whether held models react to nearby scenery."},
          {"Close spaces","If a virtual hand or item stops against a surface, bring your controller back toward you and approach from a clearer angle."},
@@ -177,6 +177,10 @@ inline Page Topic(int index,const Preferences& p) {
          {"Smoother motion","If the game looks choppy, OFXR can generate extra frames between rendered frames to make movement look smoother."},
          {"How to enable it","In the VR launcher, select OpenXR and True Stereo. Check OFXR frame generation, then press Play."},
          {"Compare the result","Try the same area with OFXR on and off. If you see ghosting or feel more input delay, turn it off before your next launch."}};
+    case 40: return {"Diagnostics","SUPPORT",
+         {"Headset and GPU compatibility","Before Play, choose this mode in launcher Diagnostics for startup and display issues. After a crash, reopen the launcher and use Send Logs. Sharing a minidump is optional."},
+         {"Frame pacing","For stutter, pause near the problem. Go to Options > VR Menu > Controls > Capture Now. Resume and play for 10 seconds."},
+         {"Input and tracking","For grip or tracking issues, use Controls > Start Capture. Resume, repeat the issue, then Stop Capture. Wait for Saved. Exit and use Send Logs in the launcher."}};
     default: return {};
     }
 }

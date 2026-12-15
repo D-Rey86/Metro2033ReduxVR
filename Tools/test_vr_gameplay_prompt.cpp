@@ -157,6 +157,9 @@ int main() {
         assert(std::strstr(autoHolster.third, "Release your weapon-hand Grip"));
     }
     assert(std::strstr(VRTutorials::Describe(Tip::BackpackJournal, true).first, "current objective"));
+    const auto journal = VRTutorials::Describe(Tip::BackpackJournal, false);
+    assert(std::strstr(journal.second, "Grip"));
+    assert(std::strstr(journal.third, "Trigger") && std::strstr(journal.third, "ammo"));
     const auto firingRange = VRTutorials::Describe(Tip::FiringRange, false);
     assert(std::strstr(firingRange.first, "Grip at LOADOUT"));
     assert(std::strstr(firingRange.second, "ATTACHMENTS"));

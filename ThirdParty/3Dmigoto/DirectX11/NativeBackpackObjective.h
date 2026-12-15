@@ -1,6 +1,8 @@
 #pragma once
 #include <Windows.h>
 #include <cstring>
+#include "BackpackAmmo.h"
+#include "ManualReloadNativeProfile.h"
 
 namespace NativeBackpackObjective {
 constexpr unsigned MaxRows = 24;
@@ -14,11 +16,67 @@ struct Row {
 struct Page {
     Row rows[MaxRows];
     unsigned count;
+    bool present, ammoPage;
+    BackpackAmmo::Reserves ammo;
 };
+
+// Match the active slot to its actual stock reference, including alternate
+// currency ammo. A stowed or unrecognized item has no underline.
+inline const BYTE* ActiveStock(const BYTE* image, const BYTE* equipment, bool& bolts)
+{
+    const unsigned slot = *reinterpret_cast<const WORD*>(equipment + 0x6a0);
+    if (!slot || slot > 3) return nullptr;
+    const unsigned kind = *reinterpret_cast<const WORD*>(equipment + 0x100 + (slot-1)*0x1e0);
+    const unsigned pool = ManualReloadNativeProfile::Pool(kind);
+    if (!pool) return nullptr;
+    const auto* item = *reinterpret_cast<const BYTE* const*>(equipment + 0x38 + 8*pool);
+    if (!item || item[0xaa] != pool) return nullptr;
+    const auto* weapon = item - 0x430;
+    const auto type = *reinterpret_cast<const std::uintptr_t*>(weapon) - reinterpret_cast<std::uintptr_t>(image);
+    bolts = type == 0xa67ec0;
+    if (bolts || (!ManualReloadNativeProfile::Find(type,kind).Valid()
+        && type != 0xa7a460 && type != 0xa769f0 && type != 0xa72fe0)) return nullptr;
+    const auto* ref = *reinterpret_cast<const BYTE* const* const*>(weapon + 0xa50);
+    return ref ? *ref : nullptr;
+}
+
+// Same qualified inventory and counts as ManualReloadNative, without
+// invoking a native lookup or touching the reload state. Fail independently
+// of the objectives if equipment changes during the snapshot.
+inline BackpackAmmo::Reserves ReadReserves(const BYTE* image, const BYTE* equipment)
+{
+    BackpackAmmo::Reserves result{};
+    __try {
+        const auto* const* items = *reinterpret_cast<const BYTE* const* const*>(equipment + 0xf0);
+        const unsigned count = *reinterpret_cast<const WORD*>(equipment + 0xfa);
+        if (!items || count > 128) return {};
+        bool bolts = false;
+        const BYTE* active = ActiveStock(image, equipment, bolts);
+        for (unsigned i = 0; i < count; ++i) {
+            const auto* item = items[i];
+            if (!item) continue;
+            const auto* type = *reinterpret_cast<const BYTE* const*>(item);
+            const bool arrow = type == image + 0xa0fa80;
+            if (!arrow && type != image + 0xa0e420) continue;
+            const auto* stock = item - 0x430;
+            if (*reinterpret_cast<const BYTE* const*>(stock) != image + (arrow ? 0xa0eb60 : 0xa0d4e0)) continue;
+            const auto* section = *reinterpret_cast<const BYTE* const*>(stock + 0x1b8);
+            if (!section) continue;
+            const auto amount = *reinterpret_cast<const unsigned*>(arrow ? item + 0x18c : stock + 0x4f4);
+            result.Record(*reinterpret_cast<const unsigned*>(section + 4), amount,
+                arrow ? bolts : active == stock + 0xa0);
+        }
+        if (*reinterpret_cast<const BYTE* const* const*>(equipment + 0xf0) != items
+            || *reinterpret_cast<const WORD*>(equipment + 0xfa) != count) return {};
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return {};
+    }
+    return result;
+}
 
 // Type 6 is the journal item. The native task rows are loaded with the
 // player and updated by task actions, including while the journal is closed.
-inline bool Read(Page& output)
+inline bool Read(Page& output, bool ammoPage)
 {
     const auto* image = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
     Page page{};
@@ -38,6 +96,13 @@ inline bool Read(Page& output)
         constexpr BYTE journalCast[] = {0x48,0x8d,0x81,0xd0,0xfb,0xff,0xff,0xc3};
         if (itemTable[0x4a0 / 8] != image + 0x1d656c
             || std::memcmp(itemTable[0x4a0 / 8], journalCast, sizeof(journalCast))) return false;
+        page.present = true;
+        if (ammoPage) {
+            page.ammoPage = true;
+            page.ammo = ReadReserves(image, equipment);
+            output = page;
+            return true;
+        }
         const auto* journal = item - 0x430;
         const auto* entries = *reinterpret_cast<const BYTE* const*>(journal + 0x668);
         const auto count = *reinterpret_cast<const unsigned short*>(journal + 0x672);

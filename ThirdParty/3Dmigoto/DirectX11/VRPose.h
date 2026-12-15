@@ -109,6 +109,7 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 #endif
     void SetBackpackJournalVisualReady(bool ready);
     int BackpackJournalHand();
+    bool JournalAmmoPage();
     bool GetThrowableHolders(ThrowableHolder out[4]);
     bool PublishArmEquipmentFrame(unsigned side,const ArmEquipment::Frame& frame);
     unsigned EquipmentPlacementDestination();
@@ -454,6 +455,7 @@ bool PrologueOutdoorScreenTrackActive();
 	float GetRequestedScopeMagnification();
 	// Grip pose already evaluated by the native scope engagement path.
 	bool IsScopeWithinReach();
+	bool NightVisionActive();
 
 	// Live weapon-position nudge in view-space metres, driven from the left
 	// stick and added to kWeaponOffsetView. Logged whenever it changes, so
@@ -470,9 +472,10 @@ bool PrologueOutdoorScreenTrackActive();
 	// can also use these controls for the dominant hand when the gun is stowed.
 	bool GetCurrentWeaponMenuAdjust(float position[3], float rotationDegrees[3], bool weaponFitOnly = false);
 	bool IsVRCalibrationPaused();
+	bool ResumeCalibrationIfReady();
 	bool CanCalibrateWeaponPose();
-	bool LockCalibrationWeaponPose();
-	bool SaveMatchedWeaponPose();
+	bool LockCalibrationWeaponPose(bool support);
+	bool SaveMatchedWeaponPose(bool support);
 	void ClearCalibrationWeaponPose();
 	bool CalibrationWeaponPoseLocked();
 	bool AdjustCurrentWeaponMenuPosition(int axis, float deltaMetres, bool weaponFitOnly = false);
@@ -569,10 +572,13 @@ bool PrologueOutdoorScreenTrackActive();
 #if defined(METRO_CONTROLLER_GRIP_POSES)
     bool GetControllerAttachmentPose(bool left, ControllerGripPose::Space space, float out[12]);
     bool GetControllerAttachmentPoseHeadRelative(bool left, ControllerGripPose::Space space, float out[12]);
+    bool CalibrationControllerPose(bool support, float out[12]);
     float GetTrackingWorldScale();
 #endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     bool GetControllerHandModelPoseHeadRelative(bool left,float out[12]);
+    bool GetSupportHandPreviewPose(float out[12]);
+    void PreviewSupportWrist(bool opening,float position[3],float rotation[9]);
     void NoteControllerGripHandApplied(bool left);
     bool IsControllerGripHandApplied(bool left);
 #endif

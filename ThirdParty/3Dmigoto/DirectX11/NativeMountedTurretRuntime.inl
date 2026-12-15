@@ -28,6 +28,8 @@ struct Input {
     const BYTE* player=nullptr;
     float units=0,trigger=0;
     bool allowed=false,holstered=false;
+    bool trolleyLocal=false;
+    Point localHand{};
 };
 static Input input;
 static Grips grips;
@@ -47,6 +49,8 @@ struct Draw {
     unsigned frame=~0u,mask=0;
     unsigned generation=0,recenter=0;
     bool context=false;
+    const BYTE* trolleyEntity=nullptr;
+    float rendered[12]={};
     float parent[2][12]={};
 };
 static Draw draw;
@@ -112,7 +116,8 @@ static bool PhysicalAim(void* object,const float* angles,float replacement[3],bo
             :current.mounted);
         if(phase&&CameraBoundsCurrent(current)){
             const float roll=angles?angles[2]:0.f; // native aim consumes only pitch/yaw
-            const unsigned mask=grips.Mask();const auto point=HeldPoint(mask);
+            const unsigned mask=grips.Mask();const auto point=trolley&&input.trolleyLocal
+                ?Transform(current.world.m,input.localHand):HeldPoint(mask);
             if(anchorMask!=mask){
                 float neutral[2]={};api.neutral(object,neutral,neutral+1);
                 // Invert the measured native neutral-minus-input conversion,
@@ -280,6 +285,16 @@ static void RefreshDraw(){
     if(!G)return;
     const unsigned generation=StereoTwin::gViewGeneration,recenter=GetControllerRecenterGeneration();
     if(draw.frame==G->frame_no&&draw.generation==generation&&draw.recenter==recenter)return;
+    // AER shares the first camera center across the pair. Keep the same
+    // trolley frame for input only. The rendered hands still follow the
+    // actual visual published for each eye.
+    unsigned firstFrame=0;
+    const auto pairedEntity=trolley&&draw.context&&draw.trolleyEntity
+        &&draw.generation==generation&&draw.recenter==recenter
+        &&GetAlternateEyeActorPairFrame(&firstFrame)&&draw.frame==firstFrame
+        &&firstFrame+1==G->frame_no?draw.trolleyEntity:nullptr;
+    float pairedWorld[12];
+    if(pairedEntity)memcpy(pairedWorld,draw.rendered,sizeof(pairedWorld));
     draw={};draw.frame=G->frame_no;
     draw.generation=generation;draw.recenter=recenter;
     MountedTurretNative::Target current;
@@ -288,9 +303,13 @@ static void RefreshDraw(){
         &&MountedTurretNative::StillHandContext(api,current,ownsMount&&grips.Mask());
     if(!draw.context)return;
     draw.mask=grips.Mask();float world[12];
-    const bool placed=trolley?MountedTurretNative::RenderWorldFromPose(current,world)
+    const bool placed=trolley?MountedTurretNative::RenderWorldFromPose(current,world,draw.rendered)
         :MountedTurretNative::WorldFromPose(current,world);
     if(!placed){draw.context=false;draw.mask=0;return;}
+    if(trolley){
+        draw.trolleyEntity=current.entity;
+        if(pairedEntity&&pairedEntity==current.entity)memcpy(draw.rendered,pairedWorld,sizeof(pairedWorld));
+    }
     // Freeze one post-animation world parent for both hands and both eyes.
     float parent[12];NativeVisualReplay::MountMultiply(G->vrCachedView3x4,world,parent);
     for(unsigned side=0;side<2;++side){
@@ -409,6 +428,18 @@ static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftD
     if(held&&!before){preserveHolster=!trolley&&next.holstered;ownsMount=true;triggerNeutral=false;
         if(!current.mounted)wantsMount=true;}
     if(held!=before)anchorMask=0;
+    // The controllers were placed using the last rendered view. Match that
+    // view to the same trolley visual before the simulation moves it again.
+    // Keep the pivot, direction and native limits in the live simulation.
+    if(trolley&&held&&draw.context&&draw.trolleyEntity==current.entity
+        &&draw.generation==next.generation&&draw.recenter==next.recenter
+        &&next.frame-draw.frame<=1){
+        float inverse[12];
+        if(NativeVisualReplay::MountInverse(draw.rendered,inverse)){
+            input.localHand=Transform(inverse,HeldPoint(held));
+            input.trolleyLocal=true;
+        }
+    }
     if((held&2)&&!(before&2))triggerNeutral=false;
     if(trigger<.1f)triggerNeutral=true;
     platformTurn=0;

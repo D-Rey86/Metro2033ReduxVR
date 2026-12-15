@@ -4,6 +4,7 @@
 #include "HealingRightGrip.h"
 #endif
 #include "VRPose.h"
+#include "MetroCrashDump.h"
 #if defined(METRO_MANUAL_RELOAD)
 #include <chrono>
 #include "ManualReload.h"
@@ -16,6 +17,7 @@
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "BackpackCompass.h"
 #include "BackpackJournal.h"
+#include "BackpackAmmo.h"
 #include "EquipmentTransfer.h"
 #endif
 #include "GameplayHaptics.h"
@@ -32,6 +34,7 @@
 #endif
 #include "RightMenuGesture.h"
 #include "SharedWeaponCalibration.h"
+#include "WristCalibration.h"
 #include <cerrno>
 #include <string>
 #include "WorldCollisionNative.h"
@@ -1748,6 +1751,23 @@ namespace VRPose {
     bool GetControllerAttachmentPoseHeadRelative(bool left, ControllerGripPose::Space space, float out[12]) {
         return ReadControllerAttachmentPose(left, space, out, true);
     }
+    bool CalibrationControllerPose(bool support, float out[12]) {
+        using Space=ControllerGripPose::Space;
+        if(ReadControllerAttachmentPose(support,Space::OpenXRGrip,out,true)
+            ||ReadControllerAttachmentPose(support,Space::HandGrip,out,true))return true;
+        // Some OpenVR drivers have no named grip. Display the tracked device
+        // origin in that case, using the same frame without querying the driver.
+        const auto device=sGripControllerIndices[support?0:1];
+        if(!out||!sFrameRenderPosesValid||device>=vr::k_unMaxTrackedDeviceCount)return false;
+        const auto& hand=sFrameRenderPoses[device];
+        const auto& head=sFrameRenderPoses[vr::k_unTrackedDeviceIndex_Hmd];
+        if(!hand.bPoseIsValid||!hand.bDeviceIsConnected||!head.bPoseIsValid||!head.bDeviceIsConnected
+            ||hand.eTrackingResult!=vr::TrackingResult_Running_OK)return false;
+        float inverse[12];
+        if(!NativeVisualReplay::MountInverse(&head.mDeviceToAbsoluteTracking.m[0][0],inverse))return false;
+        NativeVisualReplay::MountMultiply(inverse,&hand.mDeviceToAbsoluteTracking.m[0][0],out);
+        return ControllerGripPose::Rigid(out);
+    }
     float GetTrackingWorldScale() { return TrackingWorldScale(); }
 #endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
@@ -2640,6 +2660,7 @@ namespace VRPose {
 		if (sAttemptedInit)
 			return;
 		sAttemptedInit = true;
+		CompatibilityLog("crash_capture=%s\n", MetroCrashDump::Install() ? "ready" : "unavailable");
 		const auto captureMode = VRDiagnostics::SessionMode();
 		const auto &settings = VRMenu::GetSettings();
 		if (captureMode != VRDiagnostics::Mode::Off)
@@ -6666,8 +6687,8 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
     }
 #else
 	bool CanCalibrateWeaponPose() { return IsWeaponBodyRecentlySeen(2); }
-	bool LockCalibrationWeaponPose() { return false; }
-	bool SaveMatchedWeaponPose() { return false; }
+	bool LockCalibrationWeaponPose(bool) { return false; }
+	bool SaveMatchedWeaponPose(bool) { return false; }
 	void ClearCalibrationWeaponPose() {}
 	bool CalibrationWeaponPoseLocked() { return false; }
 
@@ -6922,6 +6943,15 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 	}
 
 	bool IsVRCalibrationPaused() { return NativeSimulationPaused(); }
+
+    bool ResumeCalibrationIfReady() {
+        if(NativeSimulationPaused())return false;
+        // CalibrationBackInput injects Back directly into the native pad
+        // read. It bypasses PublishPadButtons, which normally clears this
+        // latch. StartCalibration already confirmed the native pause edge.
+        InterlockedExchange(&sPauseMenuExpected,0);
+        return true;
+    }
 
 	static void ResetPhysicalCrouchForLevelTransition()
 	{
@@ -11298,6 +11328,24 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
             return true;
         }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
     }
+    bool NightVisionActive()
+    {
+        // Render thread only. Both lenses of a 4x scope share this sample.
+        // The last action queue can belong to someone other than the local player.
+        static unsigned sampledFrame = ~0u;
+        static bool active = false;
+        if (sampledFrame != G->frame_no) {
+            sampledFrame = G->frame_no;
+            void *player = nullptr;
+            BYTE mode = 0xff;
+            bool enabled = false;
+            // An unacquired slot is 0xff and also has the low bit set.
+            active = ResolveMetroPlayer(&player) && ReadNightVisionEnabled(player, enabled, &mode)
+                && mode == 1;
+        }
+        return active;
+    }
+
     static void DispatchPendingNightVisionAction(){
         void* requested=InterlockedExchangePointer(&sNightVisionRequestedPlayer,nullptr);
         if(!requested)return;
@@ -14067,6 +14115,19 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
             const auto pack = UpdateBackpackInput(freeHands & ~pickupHands, devices, grips, blocked);
             const bool triggers[] = {haveLeft&&left.rAxis[1].x>.4f, haveRight&&meleeRightTrigger>.4f};
             const int journalRole = BackpackJournalHand();
+            // The other hand can still use equipment. Observe only the
+            // holding hand's own trigger, and leave modifier chords alone.
+            const int reader = journalRole >= 0 ? journalRole : pack.owner;
+            const auto shortcutButtons = stickClick | vr::ButtonMaskFromId(vr::k_EButton_A)
+                | vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu);
+            const bool shortcut = ((left.ulButtonPressed | right.ulButtonPressed) & shortcutButtons) != 0
+                || (reader == 0 && (fabsf(turnController.rAxis[0].x) > .35f || fabsf(turnController.rAxis[0].y) > .35f));
+            const bool reading = !blocked && !dialogueActive && !IsJournalPresented()
+                && sBackpackJournalVisualReady.load(std::memory_order_relaxed)
+                && (journalRole >= 0 || pack.visible);
+            const float pageTrigger = reader == 1 ? rawDominantTrigger : (haveLeft ? left.rAxis[1].x : 0.f);
+            sJournalAmmoPage.store(sJournalPageTurn.Update(reading ? reader : -1, pageTrigger, shortcut),
+                std::memory_order_relaxed);
             storageReleased=UpdateStorageTransfer(pack,devices,grips,triggers,!blocked&&!IsJournalPresented()&&journalRole<0);
             backpackConsumed = pack.consumed | (journalRole < 0 ? 0u : 1u << journalRole);
             for (unsigned role = 0; role < 2; ++role)
@@ -15471,7 +15532,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			const bool triggerDown = right.rAxis[1].x > .5f;
 			bool wantFire = triggerDown && !IsNativeMenuInputActive();
 #if defined(METRO_SHARED_BODY_GRAB)
-			wantFire=wantFire&&BackpackJournalHand()!=1;
+			wantFire=wantFire&&!(backpackConsumed&2);
 #endif
 #if defined(METRO_PHYSICAL_THROWABLES)
             wantFire=wantFire&&!ThrowableOwnsHand(1);

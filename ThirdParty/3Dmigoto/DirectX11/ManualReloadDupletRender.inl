@@ -479,6 +479,10 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
     const bool presentationFresh=current.quiet&&shown.valid&&shown.owner==current.owner&&G->frame_no-shown.handFrame<=1;
     const bool physical=available&&presentationFresh;
     const bool receiverFresh=current.quiet&&shown.receiverValid&&shown.owner==current.owner&&G->frame_no-shown.receiverFrame<=1;
+    // Only the cylinder and hinged barrels support the button toggle.
+    // Clear a physical hold or stroke if the option changed while paused.
+    const bool buttonOnly=!current.shambler&&VRMenu::GetSettings().buttonOnlyHinges;
+    if(buttonOnly){held.barrel=false;held.closingFlick.Reset();}
     const float beforeButton=opening;
     opening=held.openingButton.Update(ManualReload::ManualButton(releaseButton,faceDrop,current.owner.weapon),
         qualified&&!releaseBlocked&&receiverFresh&&!trigger&&!held.closingFlick.Closing()&&!current.shambler
@@ -491,7 +495,7 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
     // A Duplet wrist stroke can begin while the button opening curve is running.
     // Once the stroke qualifies, it takes over at the current barrel angle.
     const bool tracksFlick=!buttonMoving||(!current.revolver&&!held.openingButton.Closing());
-    const bool flickAllowed=qualified&&!releaseBlocked&&receiverFresh&&(!trigger||held.closingFlick.Closing())&&!current.shambler
+    const bool flickAllowed=!buttonOnly&&qualified&&!releaseBlocked&&receiverFresh&&(!trigger||held.closingFlick.Closing())&&!current.shambler
         &&!state.Held()&&!state.Pending().Valid()&&(!held.barrel||!current.revolver)&&tracksFlick
         &&ManualReloadFlick::ClosingAxis(equipment.head,shown.receiver,current.revolver,closingAxis)
         &&(current.revolver?ManualReloadFlick::ClosingAxis(equipment.head,shown.receiver,false,receiverRight)
@@ -594,7 +598,7 @@ static bool UpdateInput(bool grip,bool trigger,bool blocked,bool releaseButton,b
                     }
                 }
             }else if(supply&&state.PickUp()){held.worldValid=false;cue=700;}
-            else if(mechanismContact){
+            else if(!buttonOnly&&mechanismContact){
                 float hinge[12],inverseHinge[12];ManualReloadLoose::Hinge(current.revolver,opening,hinge);
                 if(MountInverse(hinge,inverseHinge)){
                     held.barrel=true;held.startAngle=opening;
