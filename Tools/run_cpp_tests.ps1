@@ -18,6 +18,8 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_native_arm_mesh.cpp'; Extra = @('/std:c++17') },
+    @{ Source = 'test_exact_twin_upload.cpp'; Extra = @('/std:c++17') },
     @{ Source = 'test_backpack_ammo.cpp'; Extra = @('/std:c++17') },
     @{ Source = 'test_head_bob.cpp'; Extra = @() },
     @{ Source = 'test_scope_view.cpp'; Extra = @() },
@@ -118,6 +120,7 @@ $tests = @(
     @{ Source = 'test_native_charger_input.cpp'; Extra = @() },
     @{ Source = 'test_laser_attachment_space.cpp'; Extra = @() },
     @{ Source = 'test_native_visibility_coverage.cpp'; Extra = @() },
+    @{ Source = 'test_visibility_sides.cpp'; Extra = @() },
     @{ Source = 'test_native_visibility_adapter.cpp'; Extra = @('/wd4505') },
     @{ Source = 'test_native_camera_command_credits.cpp'; Extra = @() },
     @{ Source = 'test_native_camera_credit_adapter.cpp'; Extra = @('/wd4505') },

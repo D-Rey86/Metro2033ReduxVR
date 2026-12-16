@@ -554,7 +554,10 @@ public:
 
 	// Metro2033ReduxVR true stereo: run the current draw a second time into
 	// the other eye's render targets. See HackerContext.cpp.
-	bool BeginTwinPass(bool instanced);
+	bool BeginTwinPass(bool instanced, bool nativeDraw = false);
+	bool BindTwinVertexPair();
+	bool mTwinVertexPairBound = false;
+	bool mRangedTwinSlots = false;
 	int ClassifyEyeDraw(bool instanced);
 	void EndTwinPass();
 	// SHARP SCOPE VIEW: mirror a world draw into the third target set.

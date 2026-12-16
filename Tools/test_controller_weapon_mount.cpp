@@ -18,6 +18,32 @@ static void turn(unsigned axis,float angle,float out[12]){
 int main(int argc,char** argv){
     using namespace NativeVisualReplay;using namespace ControllerWeaponMount;
     require(argc==1||argc==3||argc==4);
+    // The gun and fist animations have different bind poses. Compare the
+    // rendered anatomical anchors, not the numbers in two slider groups.
+    for(bool left:{false,true})for(float units:{.8f,1.f,1.4f}){
+        float palm[12],aim[12],held[12],fist[12];
+        turn(2,.37f,palm);turn(0,-.45f,aim);
+        turn(1,.13f,held);turn(2,-.39f,fist);
+        ReflectLocalX(held);ReflectLocalX(fist);
+        palm[3]=left?-.18f:.18f;palm[7]=-.26f;palm[11]=-.48f;
+        held[3]=.14f;held[7]=-.15f;held[11]=.32f;
+        fist[3]=.09f;fist[7]=-.24f;fist[11]=.21f;
+        auto gun=SharedWeaponCalibration::Defaults();
+        gun.rotation[0]=-23.f*ControllerGripCalibration::Pi/180.f;
+        require(gun.Rebuild());
+        ControllerGripCalibration::Offset fit;
+        require(EmptyHandFromGun(palm,aim,held,gun,left,fit));
+        float barrel[12],adjusted[12],gunParent[12],hand[12],freeParent[12],a[12],b[12];
+        require(AtGripPoint(aim,palm,barrel)&&gun.Apply(barrel,adjusted));
+        require(FromBarrelPose(adjusted,held,nullptr,units,1.f,gunParent,left));
+        require(fit.Apply(palm,hand)&&ControllerHandMount::HeadParent(hand,fist,units,1.f,freeParent,left));
+        MountMultiply(gunParent,held,a);MountMultiply(freeParent,fist,b);
+        for(int i=0;i<12;++i)close(a[i],b[i]);
+        float invalid[12]={};
+        require(!EmptyHandFromGun(palm,aim,invalid,gun,left,fit));
+        require(!EmptyHandFromGun(invalid,aim,held,gun,left,fit));
+        require(!EmptyHandFromGun(palm,invalid,held,gun,left,fit));
+    }
     {
         const float grip[] = {.14f, -.22f, -.51f};
         const float near[] = {.16f, -.20f, -.49f};

@@ -21,6 +21,31 @@ static bool SharedWeaponAdjustmentAllowed() {
 static bool NativeWeaponPalmAllowed() {
     return SharedWeaponAdjustmentAllowed();
 }
+// Protected by the same lock as the affine used to draw this attachment.
+static TrackedLaserOrigin::Sample sTrackedLaser;
+void NoteTrackedLaser(const float eyeBeam[12]) {
+    AcquireSRWLockExclusive(&sNativeWeaponAffineLock);
+    if (sNativeWeaponAffineValid && sNativeWeaponAffineFrame==G->frame_no) {
+        for (unsigned i=0; i<3; ++i)
+            sTrackedLaser.head[i]=eyeBeam[4*i+3]+G->vrCachedViewEyeOffset[i];
+        memcpy(sTrackedLaser.mount,sNativeWeaponAffine,sizeof(sTrackedLaser.mount));
+        sTrackedLaser.frame=G->frame_no;
+        sTrackedLaser.generation=sNativeWeaponAffineGeneration;
+    }
+    ReleaseSRWLockExclusive(&sNativeWeaponAffineLock);
+}
+static bool AlignTrackedHipOrigin(const float axis[3],float origin[4]) {
+    if (!NativeWeaponPalmAllowed() || !sLastPolledPoseValid) return false;
+    // GetWeaponRotationDelta has just resolved this shot's collision-corrected
+    // mount. A switch, missing tracking or stale reference keeps the native path.
+    AcquireSRWLockShared(&sNativeWeaponAffineLock);
+    const bool aligned=sNativeWeaponAffineValid && sNativeWeaponAffineFrame==G->frame_no
+        && sTrackedLaser.Current(G->frame_no,sNativeWeaponAffineGeneration)
+        && TrackedLaserOrigin::Align(sTrackedLaser,sNativeWeaponAffine,G->vrCachedView3x4,
+            G->vrCachedViewEyeOffset,axis,origin);
+    ReleaseSRWLockShared(&sNativeWeaponAffineLock);
+    return aligned;
+}
 static bool ReadWeaponGraspPose(bool left,float out[12]) {
     // Hand calibration is defined only in HandModel space. If the driver has
     // no palm, use its actual named grasp origin without reinterpreting that
@@ -39,7 +64,7 @@ static SRWLOCK sCalibrationWeaponLock=SRWLOCK_INIT;
 static float sCalibrationWeaponInTracking[12];
 static std::atomic<unsigned> sCalibrationWeaponOrigin{~0u};
 static std::atomic<bool> sCalibrationWeaponLocked{false};
-enum class FitSource { None, Weapon, Palm, OpeningWrist, Wrist };
+enum class FitSource { None, Weapon, PrimaryPalm, Palm, OpeningWrist, Wrist };
 static FitSource sFitSource=FitSource::None; // protected by sCalibrationWeaponLock
 static std::atomic<unsigned> sWristFrame{~0u};
 static std::atomic<bool> sOpeningWrist{false};
@@ -91,18 +116,46 @@ bool CanCalibrateWeaponPose() {
     return sLastPolledPoseValid&&NativeWeaponPalmAllowed()
         &&IsWeaponBodyRecentlySeen(2)&&ReadWeaponBarrelPose(pose);
 }
-bool LockCalibrationWeaponPose(bool support) {
+// The hand fit belongs to a physical controller. Only the displayed
+// free hand consumes it. All held-object and input poses stay live.
+static bool FreeHandAvailable(bool support) {
+    if(!(sEmptyHandRoles.load(std::memory_order_relaxed)&(support?1u:2u))
+        || VRMenu::GetSettings().gamepadMode || IsJournalPresented() || IsChargerVisualActive()
+        || (ScriptedHandPerformanceActive() && !NativeUnarmedControllerHands()))return false;
+    return support || IsNativePrimaryEmptyForFreeHand() || NativeUnarmedControllerHands();
+}
+static bool EmptyFitEnabled(bool support) {
+    return sEmptyFitEnabled[PhysicalHandIsLeft(support)?0:1].load(std::memory_order_relaxed)
+        && FreeHandAvailable(support);
+}
+static FitSource CalibrationSource(CalibrationTarget target) {
+    if(target==CalibrationTarget::Gun)return FitSource::Weapon;
+    const bool support=(target==CalibrationTarget::EmptyLeft)==PhysicalHandIsLeft(true);
+    if(!sLastPolledPoseValid||!FreeHandAvailable(support))return FitSource::None;
+    if(support)return SupportFitSource();
+    const auto frame=unsigned(InterlockedCompareExchange(&sGripHandAppliedFrame[1],0,0));
+    return frame<=G->frame_no && G->frame_no-frame<=2?FitSource::PrimaryPalm:FitSource::None;
+}
+static bool ReadHandBasis(FitSource source,float pose[12]) {
+    if(source==FitSource::Palm||source==FitSource::PrimaryPalm)
+        return GetControllerHandModelPoseHeadRelative(source==FitSource::Palm,pose);
+    if(!ReadWristController(pose))return false;
+    ConvertWristSpace(pose,1.f/GetTrackingWorldScale());
+    return true;
+}
+static bool ApplyEmptyFit(bool support,const float pose[12],float out[12]) {
+    AcquireSRWLockShared(&sGripCalibrationLock);
+    const auto fit=sEmptyHandFit.preview[PhysicalHandIsLeft(support)?0:1];
+    ReleaseSRWLockShared(&sGripCalibrationLock);
+    return fit.Apply(pose,out);
+}
+bool LockCalibrationWeaponPose(CalibrationTarget target) {
     float barrel[12],adjusted[12],head[12];
-    const auto source=support?SupportFitSource():FitSource::Weapon;
+    const auto source=CalibrationSource(target);
     if(source==FitSource::None)return false;
-    if(support){
-        if(!ReadCalibrationHead(head))return false;
-        if(source==FitSource::Palm){
-            if(!GetControllerHandModelPoseHeadRelative(true,adjusted))return false;
-        }else{
-            if(!ReadWristController(adjusted))return false;
-            ConvertWristSpace(adjusted,1.f/GetTrackingWorldScale());
-        }
+    if(source!=FitSource::Weapon){
+        if(!ReadCalibrationHead(head)||!ReadHandBasis(source,barrel)
+            ||!ApplyEmptyFit(source!=FitSource::PrimaryPalm,barrel,adjusted))return false;
     }else if(!CanCalibrateWeaponPose()||!ReadWeaponBarrelPose(barrel)
         ||!ReadCalibrationHead(head)||!SharedWeaponOffset().Apply(barrel,adjusted))return false;
     AcquireSRWLockExclusive(&sCalibrationWeaponLock);
@@ -125,8 +178,14 @@ static bool ReadLockedCalibrationWeapon(float adjusted[12],FitSource source=FitS
 }
 // Freeze only the displayed palm. Gameplay and the matching calculation must
 // continue to receive the live controller pose.
-bool GetSupportHandPreviewPose(float out[12]) {
-    return ReadLockedCalibrationWeapon(out,FitSource::Palm)||GetControllerHandModelPoseHeadRelative(true,out);
+bool GetFreeHandPreviewPose(bool support,float out[12]) {
+    if(ReadLockedCalibrationWeapon(out,support?FitSource::Palm:FitSource::PrimaryPalm))return true;
+    if(!GetControllerHandModelPoseHeadRelative(support,out))return false;
+    if(EmptyFitEnabled(support)){
+        float adjusted[12];
+        if(ApplyEmptyFit(support,out,adjusted))memcpy(out,adjusted,sizeof(adjusted));
+    }
+    return true;
 }
 void PreviewSupportWrist(bool opening,float position[3],float rotation[9]) {
     if(sWristFrame.load(std::memory_order_relaxed)!=G->frame_no){
@@ -134,59 +193,65 @@ void PreviewSupportWrist(bool opening,float position[3],float rotation[9]) {
         sWristFrame.store(G->frame_no,std::memory_order_release);
     }
     float frozen[12];
-    if(!ReadLockedCalibrationWeapon(frozen,opening?FitSource::OpeningWrist:FitSource::Wrist))return;
+    if(!ReadLockedCalibrationWeapon(frozen,opening?FitSource::OpeningWrist:FitSource::Wrist)){
+        if(!EmptyFitEnabled(true))return;
+        float basis[12];
+        for(unsigned i=0;i<3;++i){
+            memcpy(basis+i*4,rotation+i*3,3*sizeof(float));
+            basis[i*4+3]=position[i];
+        }
+        ConvertWristSpace(basis,1.f/GetTrackingWorldScale());
+        if(!ApplyEmptyFit(true,basis,frozen))return;
+    }
     ConvertWristSpace(frozen,GetTrackingWorldScale());
     for(unsigned i=0;i<3;++i){
         memcpy(rotation+i*3,frozen+i*4,3*sizeof(float));
         position[i]=frozen[i*4+3];
     }
 }
-static bool SaveMatchedWrist(bool opening,float reference[12]) {
-    float controller[12],p[3],r[3];
-    if(!ReadWristController(controller))return false;
-    ConvertWristSpace(reference,GetTrackingWorldScale());
-    if(opening){
-        GetPrologueLeftHandOffsetAdjust(p);
-        GetPrologueLeftHandRotationAdjust(r);
-    }else{
-        GetLeftHandOffsetAdjust(p);
-        GetLeftHandRotationAdjust(r);
-    }
-    if(!WristCalibration::Match(controller,reference,p,r))return false;
-    const char* file=opening?"vr_prologue_left_hand_offset.txt":"vr_left_hand_offset.txt";
-    const char* temp=opening?"vr_prologue_left_hand_offset.txt.tmp":"vr_left_hand_offset.txt.tmp";
-    FILE* f=nullptr;
-    if(fopen_s(&f,temp,"w")||!f)return false;
-    const int written=std::fprintf(f,"%.9g %.9g %.9g %.9g %.9g %.9g\n",p[0],p[1],p[2],r[0],r[1],r[2]);
-    if(std::fclose(f)!=0||written<=0||!MoveFileExA(temp,file,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
-        return false;
-    memcpy(opening?sPrologueLeftHandAdjust:sLeftHandAdjust,p,sizeof(p));
-    memcpy(opening?sPrologueLeftHandRotationAdjust:sLeftHandRotationAdjust,r,sizeof(r));
-    ClearCalibrationWeaponPose();
-    return true;
+static bool CommitEmptyHandFit(unsigned physical,const ControllerGripCalibration::Offset& fit) {
+    LoadGripCalibration();
+    AcquireSRWLockExclusive(&sGripCalibrationLock);
+    const auto previous=sEmptyHandFit.preview[physical];
+    sEmptyHandFit.preview[physical]=fit;
+    RefreshEmptyFit(physical);
+    ReleaseSRWLockExclusive(&sGripCalibrationLock);
+    if(SaveEmptyHandFit(physical==0))return true;
+    AcquireSRWLockExclusive(&sGripCalibrationLock);
+    sEmptyHandFit.preview[physical]=previous;
+    RefreshEmptyFit(physical);
+    ReleaseSRWLockExclusive(&sGripCalibrationLock);
+    return false;
 }
-bool SaveMatchedWeaponPose(bool support) {
+
+HandMatchResult MatchEmptyHandToGun() {
+    if(!sLastPolledPoseValid||!NativeWeaponPalmAllowed()||sTwoHandActive
+        ||CalibrationWeaponPoseLocked()||!IsWeaponBodyRecentlySeen(2))return HandMatchResult::Unavailable;
+    float nativePalm[12],palm[12],aim[12];
+    AcquireSRWLockShared(&sNativeWeaponPalmLock);
+    const auto frame=sNativeWeaponPalmFrame;
+    memcpy(nativePalm,sNativeWeaponPalm,sizeof(nativePalm));
+    ReleaseSRWLockShared(&sNativeWeaponPalmLock);
+    const auto now=G->frame_no;
+    const bool left=PhysicalHandIsLeft(false);
+    ControllerGripCalibration::Offset fit;
+    if(frame==~0u||frame>now||now-frame>1
+        ||!GetControllerHandModelPoseHeadRelative(false,palm)
+        ||!GetControllerAttachmentPoseHeadRelative(false,ControllerGripPose::Space::Aim,aim)
+        ||!ControllerWeaponMount::EmptyHandFromGun(palm,aim,nativePalm,SharedWeaponOffset(),left,fit))
+        return HandMatchResult::Unavailable;
+    return CommitEmptyHandFit(left?0:1,fit)?HandMatchResult::Saved:HandMatchResult::SaveFailed;
+}
+
+bool SaveMatchedWeaponPose(CalibrationTarget target) {
     float tracked[12],reference[12];
     SharedWeaponCalibration::Offset fit;
-    const auto source=support?SupportFitSource():FitSource::Weapon;
+    const auto source=CalibrationSource(target);
     if(source==FitSource::None||!ReadLockedCalibrationWeapon(reference,source))return false;
-    if(source==FitSource::OpeningWrist||source==FitSource::Wrist)
-        return SaveMatchedWrist(source==FitSource::OpeningWrist,reference);
-    if(support){
-        if(!ReadControllerAttachmentPose(true,ControllerGripPose::Space::HandModel,tracked,true)
-            ||!SharedWeaponCalibration::MatchPose(tracked,reference,fit))return false;
-        LoadGripCalibration();
-        const unsigned physical=PhysicalHandIsLeft(true)?0:1;
-        AcquireSRWLockExclusive(&sGripCalibrationLock);
-        const auto previous=sGripCalibration.preview[physical];
-        sGripCalibration.preview[physical]=fit;
-        ReleaseSRWLockExclusive(&sGripCalibrationLock);
-        if(!SaveGripCalibration(true)){
-            AcquireSRWLockExclusive(&sGripCalibrationLock);
-            sGripCalibration.preview[physical]=previous;
-            ReleaseSRWLockExclusive(&sGripCalibrationLock);
-            return false;
-        }
+    if(source!=FitSource::Weapon){
+        if(!ReadHandBasis(source,tracked)||!SharedWeaponCalibration::MatchPose(tracked,reference,fit))return false;
+        const unsigned physical=target==CalibrationTarget::EmptyLeft?0:1;
+        if(!CommitEmptyHandFit(physical,fit))return false;
         ClearCalibrationWeaponPose();
         return true;
     }

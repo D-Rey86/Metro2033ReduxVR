@@ -1,5 +1,6 @@
 #pragma once
 #include <math.h>
+#include "NativeCameraCommandCredits.h"
 #include <string.h>
 
 namespace NativeVisibilityCoverage {
@@ -66,6 +67,82 @@ inline bool Widen(const float *view, const float *projection, const float *vp,
         output[r*4] *= sx;
         output[r*4+1] *= sy;
     }
+    return true;
+}
+
+struct GameplayView {
+    bool valid;
+    float yaw, pitch;
+};
+
+// Only the world-list side planes can get tighter. Keep the roll-independent
+// fallback for invalid inputs, authored views and unsupported eye transforms.
+inline bool Orthonormal(const float* m, int stride)
+{
+    for (int i = 0; i < 3; ++i)
+        for (int j = i; j < 3; ++j) {
+            float dot = 0;
+            for (int k = 0; k < 3; ++k)
+                dot += m[k * stride + i] * m[k * stride + j];
+            if (!isfinite(dot) || fabsf(dot - (i == j ? 1.f : 0.f)) > .00001f) return false;
+        }
+    return m[0] * (m[stride + 1] * m[2 * stride + 2] - m[stride + 2] * m[2 * stride + 1]) +
+               m[1] * (m[stride + 2] * m[2 * stride] - m[stride] * m[2 * stride + 2]) +
+               m[2] * (m[stride] * m[2 * stride + 1] - m[stride + 1] * m[2 * stride]) >
+           0;
+}
+
+// A yaw-only body and a tracked head give the renderer's additive gameplay
+// view. The buffered camera has already turned by creditYaw. Express each
+// corner back in that camera's horizontal frame, including actual head roll.
+inline bool FitSides(const float* view, const float* p, const float eyes[2][16], const float offsets[2][3],
+                     const float* head, float creditYaw, float creditPitch, float travel, float* wide)
+{
+    if (!isfinite(creditYaw) || !isfinite(creditPitch) || !isfinite(travel) || travel < 0 ||
+        !Orthonormal(view, 4) || !Orthonormal(head, 3) || fabsf(view[4]) > .00001f || view[5] < .5f ||
+        fabsf(head[5]) > .99f || p[10] <= 1 || p[14] >= 0)
+        return false;
+    const float up = view[6], level = sqrtf(1 - up * up);
+    if (!(level * cosf(creditPitch) + up * sinf(creditPitch) > .5f)) return false;
+    const float c = cosf(creditYaw), s = sinf(creditYaw);
+    float tangent = 0, separation = 0;
+    // The renderer clamps shake separately on both axes. Its pitch correction
+    // cannot change heading on a level camera. Bound yaw for the entire interval
+    // with |sin(a)| <= |a| and 1-cos(a) <= a*a/2, plus basis roundoff.
+    const float turn = NativeCameraCredits::MaxShake + .001f;
+    for (int e = 0; e < 2; ++e) {
+        const float *eye = eyes[e], *o = offsets[e];
+        const float length = sqrtf(o[0] * o[0] + o[1] * o[1] + o[2] * o[2]);
+        if (!isfinite(length) || !(eye[0] > 0 && eye[5] > 0)) return false;
+        if (length > separation) separation = length;
+        for (int i = -1; i <= 1; i += 2)
+            for (int j = -1; j <= 1; j += 2) {
+                const float u = (i - eye[2]) / eye[0], v = (j - eye[6]) / eye[5];
+                const float hx = head[0] * u + head[1] * v + head[2];
+                const float hy = head[3] * u + head[4] * v + head[5];
+                const float hz = head[6] * u + head[7] * v + head[8];
+                const float x = fabsf(c * hx - s * hz), z = s * hx + c * hz;
+                const float maxX = x + turn * fabsf(z);
+                const float minZ = up * hy + level * (z - turn * (x + .5f * turn * fabsf(z)));
+                if (!(minZ > .01f) || !isfinite(maxX)) return false;
+                const float slope = (maxX + .001f) / (minZ - .001f);
+                if (slope > tangent) tangent = slope;
+            }
+    }
+    // The two half-spaces are +/-x * scale <= z. Translate their apex back
+    // far enough to contain the eye origins and all permitted head travel,
+    // including near objects. The angular test above covers their entire rays.
+    const float scale = 1 / tangent;
+    if (!isfinite(scale) || scale <= wide[0] * view[0] + wide[4] * view[4] + wide[8] * view[8]) return false;
+    const float pad = (travel + separation) * sqrtf(1 + scale * scale) + .001f;
+    // Metro builds four sides and the far plane Z-W for mask 0x1f.
+    // Equal offsets in Z and W leave the latter intact. Never tighten Y.
+    const float w = wide[15] + pad, farTerm = wide[14] - wide[15], z = w + farTerm;
+    if (!isfinite(w) || !isfinite(z) || z - w != farTerm || w - wide[15] < pad - .0005f) return false;
+    for (int i = 0; i < 4; ++i)
+        wide[4 * i] = view[4 * i] * scale;
+    wide[14] = z;
+    wide[15] = w;
     return true;
 }
 }

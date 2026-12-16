@@ -13,11 +13,14 @@ static uintptr_t __fastcall Build(void *out, const float *vp, unsigned mask)
         __try {
             const float* view = (float *)(module + 0xD22F20);
             float rotation[9];
-            const bool freeLook = BufferedFreeLookView(view, rotation);
+            NativeVisibilityCoverage::GameplayView gameplay = {};
+            const bool freeLook = BufferedFreeLookView(view, rotation, gameplay);
             const bool expanded = VRMenu::ExpandedVisibilityActive();
             if (freeLook || (expanded && !InterlockedCompareExchange(&sUpstreamCameraYieldingToScript, 0, 0))) {
                 use = NativeVisibilityCoverage::Widen(view,
                     (float *)(module + 0xD22F60), vp, G->vrEyeProjection4x4, widened);
+                if (use && !freeLook && gameplay.valid)
+                    FitGameplaySides(view, gameplay, widened);
                 if (use && freeLook) {
                     if (!expanded) memcpy(widened, vp, sizeof(widened));
                     NativeVisibilityCoverage::Reorient(view, rotation, widened);

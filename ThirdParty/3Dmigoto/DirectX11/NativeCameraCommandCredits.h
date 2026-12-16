@@ -10,6 +10,9 @@
 
 namespace NativeCameraCredits {
 
+// Shared by gameplay camera damping and the world-list visibility bound.
+constexpr float MaxShake = 0.10f;
+
 struct Credit {
     uint64_t epoch;
     uint64_t generation;

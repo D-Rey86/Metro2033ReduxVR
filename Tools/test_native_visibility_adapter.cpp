@@ -21,7 +21,10 @@ static void *caller;
 static void *TestReturnAddress() { return caller; }
 #define _ReturnAddress TestReturnAddress
 static bool fixtureFreeLook;
-static bool BufferedFreeLookView(const float*, float* rotation) {
+static unsigned fits;
+static void FitGameplaySides(const float*, const NativeVisibilityCoverage::GameplayView&, float*) { ++fits; }
+static bool BufferedFreeLookView(const float*, float* rotation, NativeVisibilityCoverage::GameplayView& gameplay) {
+    gameplay.valid = !fixtureFreeLook;
     const float right[9] = {0,0,-1, 0,1,0, 1,0,0};
     if (fixtureFreeLook) memcpy(rotation,right,sizeof(right));
     return fixtureFreeLook;
@@ -44,7 +47,7 @@ int main() {
     p[0]=1.17f;p[5]=2.11f;p[10]=1.002f;p[11]=1;p[14]=-.1f;
     memcpy(vp,p,64); globals.vrStereoParamsValid=true;
     for(unsigned e=0;e<2;++e) globals.vrEyeProjection4x4[e][0]=globals.vrEyeProjection4x4[e][5]=.8f;
-    Check(Build(NULL,vp,0x1F)==123);Check(observedPointer!=vp);Check(observed[5]<vp[5]);Check(observedMask==0x1F);
+    Check(Build(NULL,vp,0x1F)==123);Check(observedPointer!=vp);Check(observed[5]<vp[5]);Check(observedMask==0x1F);Check(fits==1);
     for(unsigned r=0;r<4;++r)for(unsigned c=2;c<4;++c)Check(observed[r*4+c]==vp[r*4+c]);
     Check(vp[5]==2.11f); // No mutation of Metro's shared matrix.
     caller=image+0x69D19B; Build(NULL,vp,0x1F);Check(observedPointer==vp);
@@ -70,5 +73,6 @@ int main() {
         Check(observed[8]<0 && (expanded ? -observed[8]<p[0] : -observed[8]==p[0]));
         Check(vp[15]==-5 && v[12]==-3);
     }
+    Check(fits==2);
     printf("PASS: %u visibility adapter checks (mocked engine)\n",checks);
 }

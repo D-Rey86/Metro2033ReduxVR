@@ -4,6 +4,7 @@
 #include "HealingRightGrip.h"
 #endif
 #include "VRPose.h"
+#include "TrackedLaserOrigin.h"
 #include "MetroCrashDump.h"
 #if defined(METRO_MANUAL_RELOAD)
 #include <chrono>
@@ -1751,10 +1752,11 @@ namespace VRPose {
     bool GetControllerAttachmentPoseHeadRelative(bool left, ControllerGripPose::Space space, float out[12]) {
         return ReadControllerAttachmentPose(left, space, out, true);
     }
-    bool CalibrationControllerPose(bool support, float out[12]) {
+    bool CalibrationControllerPose(bool support, float out[12], bool& namedGrip) {
         using Space=ControllerGripPose::Space;
-        if(ReadControllerAttachmentPose(support,Space::OpenXRGrip,out,true)
-            ||ReadControllerAttachmentPose(support,Space::HandGrip,out,true))return true;
+        namedGrip=ReadControllerAttachmentPose(support,Space::OpenXRGrip,out,true)
+            ||ReadControllerAttachmentPose(support,Space::HandGrip,out,true);
+        if(namedGrip)return true;
         // Some OpenVR drivers have no named grip. Display the tracked device
         // origin in that case, using the same frame without querying the driver.
         const auto device=sGripControllerIndices[support?0:1];
@@ -3639,6 +3641,9 @@ namespace VRPose {
 		return found;
 	}
 
+	// Filled by the existing eye refresh. Canted views keep the wider fallback.
+	static bool sParallelEyeAxes = false;
+
 	void EnsureStereoParams(const float gameProjection4x4[16])
 	{
 		if (!sVRSystem)
@@ -3658,9 +3663,13 @@ namespace VRPose {
 		if (sOffsetsFrame != G->frame_no || sOffsetsScale != separationScale) {
 			sOffsetsFrame = G->frame_no;
 			sOffsetsScale = separationScale;
+			sParallelEyeAxes = true;
 			for (int eye = 0; eye < 2; ++eye) {
 				const vr::EVREye vrEye = (eye == 0) ? vr::Eye_Left : vr::Eye_Right;
 				const vr::HmdMatrix34_t eyeToHead = sVRSystem->GetEyeToHeadTransform(vrEye);
+				for (int i = 0; i < 3; ++i)
+					for (int j = 0; j < 3; ++j)
+						if (eyeToHead.m[i][j] != (i == j ? 1.f : 0.f)) sParallelEyeAxes = false;
 				G->vrEyeOffsetView[eye][0] = eyeToHead.m[0][3] * kMetresToGameUnits * separationScale;
 				G->vrEyeOffsetView[eye][1] = eyeToHead.m[1][3] * kMetresToGameUnits * separationScale;
 				G->vrEyeOffsetView[eye][2] = -eyeToHead.m[2][3] * kMetresToGameUnits * separationScale;
@@ -5369,18 +5378,19 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 		ReleaseSRWLockExclusive(&sHolsteredChargerVisualLock);
 		return valid;
 	}
-	static bool ChargerDrawAvailable(void* player)
+	static const BYTE* ChargerForDraw(void* player)
 	{
-		if (!player) return false;
+		if (!player) return nullptr;
 		const BYTE* base = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
 		__try {
 			const BYTE* equipment = *reinterpret_cast<const BYTE* const*>(static_cast<const BYTE*>(player) + 0xB70);
 			if (!equipment || (*reinterpret_cast<const BYTE* const* const*>(equipment))[0xC8/8] != base + 0x4F70D0)
-				return false;
+				return nullptr;
 			const BYTE* charger = *reinterpret_cast<const BYTE* const*>(equipment + 0x38 + 12*8);
-			return charger && charger[0xAA] == 12;
-		} __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+			return charger && charger[0xAA] == 12 ? charger : nullptr;
+		} __except(EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
 	}
+    static bool ChargerDrawAvailable(void* player) { return ChargerForDraw(player)!=nullptr; }
     unsigned TrackedChargerSession(){
         return sChargerAttachedSession.load(std::memory_order_relaxed)
             ?sChargerAttachmentSerial.load(std::memory_order_relaxed):0u;
@@ -6668,6 +6678,40 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 		out[2] = sWeaponAdjust[2];
 	}
 
+    void GetEmptyHandFit(bool physicalLeft,float position[3],float degrees[3]) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        LoadGripCalibration();
+        AcquireSRWLockShared(&sGripCalibrationLock);
+        const auto fit=sEmptyHandFit.preview[physicalLeft?0:1];
+        ReleaseSRWLockShared(&sGripCalibrationLock);
+        memcpy(position,fit.position,sizeof(fit.position));
+        for(int i=0;i<3;++i)degrees[i]=fit.rotation[i]*57.2957795131f;
+#endif
+    }
+    bool AdjustEmptyHandFit(bool physicalLeft,int axis,float steps) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        LoadGripCalibration();
+        AcquireSRWLockExclusive(&sGripCalibrationLock);
+        auto& fit=sEmptyHandFit.preview[physicalLeft?0:1];
+        const bool reset=axis==-1;
+        if(reset)fit={};
+        const bool result=reset||fit.Adjust(axis>=3,axis>=3?axis-3:axis,
+            steps*(axis>=3?.2f*.01745329251994329577f:.002f));
+        RefreshEmptyFit(physicalLeft?0:1);
+        ReleaseSRWLockExclusive(&sGripCalibrationLock);
+        return result;
+#else
+        return false;
+#endif
+    }
+    bool SaveEmptyHandFit(bool physicalLeft) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        return SaveGripCalibration(physicalLeft,true);
+#else
+        return false;
+#endif
+    }
+
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
 	bool GetCurrentWeaponMenuAdjust(float position[3],float rotationDegrees[3],bool weaponFitOnly) {
         if(!weaponFitOnly&&GripHandApplied(false))return ReadGripCalibration(false,position,rotationDegrees);
@@ -6687,8 +6731,9 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
     }
 #else
 	bool CanCalibrateWeaponPose() { return IsWeaponBodyRecentlySeen(2); }
-	bool LockCalibrationWeaponPose(bool) { return false; }
-	bool SaveMatchedWeaponPose(bool) { return false; }
+	bool LockCalibrationWeaponPose(CalibrationTarget) { return false; }
+	bool SaveMatchedWeaponPose(CalibrationTarget) { return false; }
+    HandMatchResult MatchEmptyHandToGun() { return HandMatchResult::Unavailable; }
 	void ClearCalibrationWeaponPose() {}
 	bool CalibrationWeaponPoseLocked() { return false; }
 
@@ -9502,6 +9547,41 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 		}
 		return sNativeChargerInputListener(listener, action, flags, value);
 	}
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_VISUAL_EQUIPMENT)
+    // The battery predicate only compares charge plus pending charge with
+    // Metro's current threshold. A physical grab can also inspect a charged
+    // unit. Scope this to that exact item and the synchronous equip query.
+    // Pumping, stow, ordinary buttons and other availability calls stay native.
+    static thread_local const BYTE* tGrabbedCharger=nullptr;
+    static unsigned (*sChargerNeedsCharge)(const BYTE*)=nullptr;
+    static const BYTE* sChargerEquipReturn=nullptr;
+    static unsigned ChargerAvailableForGrab(const BYTE* item) {
+        if(item && item==tGrabbedCharger && _ReturnAddress()==sChargerEquipReturn)
+            return 1;
+        return sChargerNeedsCharge(item);
+    }
+    static void InstallChargerInspection() {
+        static bool attempted=false;
+        if(attempted)return;
+        BYTE* base=reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+        static const BYTE expected[]={
+            0x48,0x8B,0x91,0x88,0xFD,0xFF,0xFF,0xF3,0x0F,0x10,0x51,0x50,0x33,0xC0,
+            0x48,0x85,0xD2,0x74,0x09,0x48,0x81,0xC2,0x58,0xFF,0xFF,0xFF,0xEB,0x03,
+            0x48,0x8B,0xD0,0xF3,0x0F,0x10,0x82,0x58,0x05,0x00,0x00,0xF3,0x0F,0x10,
+            0x0D,0x85,0x2F,0xA5,0x00,0xF3,0x0F,0x58,0x91,0x54,0x02,0x00,0x00,0xF3,
+            0x0F,0x59,0x05,0xE1,0x2D,0xA5,0x00,0xF3,0x0F,0x5C,0xC8,0x0F,0x2F,0xCA,
+            0x0F,0x97,0xC0,0xC3,
+        };
+        static const BYTE equipQuery[]={0x48,0x8B,0x00,0xFF,0x90,0x90,0x00,0x00,0x00};
+        if(!base||memcmp(base+0x1CE848,expected,sizeof(expected))
+            ||memcmp(base+0x272D12,equipQuery,sizeof(equipQuery)))return;
+        attempted=true;
+        sChargerEquipReturn=base+0x272D12+sizeof(equipQuery);
+        SIZE_T id=0;
+        cHookMgr.Hook(&id,reinterpret_cast<LPVOID*>(&sChargerNeedsCharge),
+            base+0x1CE848,ChargerAvailableForGrab);
+    }
+#endif
 	static void InstallNativeChargerInputHook()
 	{
 		static bool attempted = false;
@@ -10689,11 +10769,19 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 			} else {
 				typedef void (*tMetroChargerPlayerAction)(void *player);
 				bool invoked = false;
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_VISUAL_EQUIPMENT)
+                const BYTE* previous=tGrabbedCharger;
+                tGrabbedCharger=chargerRequest==NativeChargerInput::Draw && TrackedChargerSession()
+                    && !VRMenu::GetSettings().gamepadMode ? ChargerForDraw(player) : nullptr;
+#endif
 				__try {
 					((tMetroChargerPlayerAction)action)(player);
 					invoked = true;
 				}
 				__except (EXCEPTION_EXECUTE_HANDLER) {}
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_VISUAL_EQUIPMENT)
+                tGrabbedCharger=previous;
+#endif
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 				if (!invoked) ResetPersistentChargerAttachment();
 #endif
@@ -13710,6 +13798,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		}
 		InstallNativeFlashlightActionHook();
 		InstallNativeChargerInputHook();
+#if defined(METRO_SHARED_BODY_GRAB) && defined(METRO_VISUAL_EQUIPMENT)
+        InstallChargerInspection();
+#endif
 		InstallNativeFilterReplacementHook();
 		InstallGasMaskPlayerActionHook();
 		LONG gasMaskDispatchCountdown = InterlockedCompareExchange(
@@ -14599,6 +14690,16 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #endif
 
 		unsigned templeHands=(supportEmpty?1u:0u)|(weaponEmpty?2u:0u);
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        // Reuse ownership from this poll. A nearby item alone must not
+        // switch the fit while reaching for it. The preview owns input
+        // and retains the last gameplay roles while the menu is open.
+        unsigned emptyRoles=templeHands;
+#if defined(METRO_PHYSICAL_THROWABLES)
+        emptyRoles&=~pickupHands;
+#endif
+        sEmptyHandRoles.store(emptyRoles,std::memory_order_relaxed);
+#endif
 #if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
 		templeHands&=~(pickupHands|worldPickupPriority);
 #endif
@@ -17952,18 +18053,25 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	}
 
 #include "NativeCameraCreditAdapter.inl"
-	static bool BufferedFreeLookView(const float* view, float* rotation)
+	static void FitGameplaySides(const float* view, const NativeVisibilityCoverage::GameplayView& camera, float* wide);
+	static bool BufferedFreeLookView(const float* view, float* rotation,
+		NativeVisibilityCoverage::GameplayView& gameplay)
 	{
-		if (!VRMenu::TracksSceneView(VRMenu::ActiveScriptedSceneView())
-			|| !G->vrHeadRotationValid) return false;
+		if (!G->vrHeadRotationValid) return false;
 		using namespace CameraCreditAdapter;
 		AcquireSRWLockShared(&lock);
 		const Credit& buffered = slots[2];
-		const bool match = buffered.valid && buffered.freeLook && buffered.epoch == uint64_t(Epoch())
+		const bool currentView = buffered.valid && buffered.epoch == uint64_t(Epoch())
 			&& NativeCameraCredits::SameNativeView(buffered.nativeView, view);
+		gameplay.valid = currentView && !buffered.authored && !buffered.freeLook && !buffered.followScene
+			&& !buffered.snapSerial && !pendingSnap;
+		gameplay.yaw = buffered.yaw;
+		gameplay.pitch = buffered.pitch;
+		const bool match = currentView && buffered.freeLook;
 		const float yaw = buffered.freeLookYaw;
 		const bool follow = buffered.followScene;
 		ReleaseSRWLockShared(&lock);
+		if (!VRMenu::TracksSceneView(VRMenu::ActiveScriptedSceneView())) return false;
 		if (match && follow) NativeCameraCredits::FollowView(view, G->vrHeadRotation3x3, rotation);
 		else if (match) NativeCameraCredits::FreeLookView(yaw, G->vrHeadRotation3x3, rotation);
 		return match;
@@ -22510,6 +22618,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	static bool BuildVRWorldProjectileOrigin(const float *nativeOrigin, float out[4], bool helsing = false);
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
 	static void ConstrainWorldWeaponPoint(float point[3]);
+	static bool AlignTrackedHipOrigin(const float axis[3], float origin[4]);
 #endif
 	static bool BuildVRWorldBarrelDirection(float out[3]);
 	typedef void *(*tHelsingArrowTransformCopy)(void *destination, void *source);
@@ -22802,13 +22911,27 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		__except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 	}
 
+	// Metro reads the initial visible pose during release and the physics pose
+	// afterwards. Both need the same line at the collision-constrained depth.
+	static bool BuildHelsingReleasePose(const float *position, float origin[4], float direction[3])
+	{
+		if (!BuildVRWorldProjectileOrigin(position, origin, true)
+			|| !BuildVRWorldBarrelDirection(direction))
+			return false;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+		if (!IsAiming())
+			AlignTrackedHipOrigin(direction, origin);
+#endif
+		return true;
+	}
+
 #if defined(METRO_PHYSICAL_THROWABLES)
 	static bool ApplyHelsingReleaseAim(void *arrow, void *player, float *position, float *direction, float *right)
 	{
 		if (!player || LocalHelsingArrowPlayer(arrow) != player || !LocalMotionControllerHelsing())
 			return false;
 		float muzzle[4], forward[3];
-		if (!BuildVRWorldProjectileOrigin(position, muzzle, true) || !BuildVRWorldBarrelDirection(forward))
+		if (!BuildHelsingReleasePose(position, muzzle, forward))
 			return false;
 		const float horizontal = hypotf(forward[0], forward[2]);
 		// This aim callback runs before Metro builds its first visible bolt pose.
@@ -22894,8 +23017,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 
 			float muzzle[4] = {};
 			float direction[3] = {};
-			if (!BuildVRWorldProjectileOrigin((float *)((BYTE *)arrow + 0xF0), muzzle, true)
-				|| !BuildVRWorldBarrelDirection(direction))
+			if (!BuildHelsingReleasePose((float *)((BYTE *)arrow + 0xF0), muzzle, direction))
 				return;
 
 			// component+0x110 is the projectile settings object. The native release
@@ -24771,8 +24893,14 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			}
 		}
 
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+		float centerAxis[3] = {};
+#endif
 		if (kProjectileCreationRedirect && playerFireWindow && direction
 			&& BuildVRWorldBarrelDirection(replacement)) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+			memcpy(centerAxis, replacement, sizeof(centerAxis));
+#endif
 			__try {
 				memcpy(original, direction, sizeof(original));
 				replacement[3] = original[3];
@@ -24845,6 +24973,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			__except (EXCEPTION_EXECUTE_HANDLER) {}
 			originRedirected = BuildVRWorldProjectileOrigin(origin,
 				replacementOrigin);
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+			if (originRedirected && playerOwner && !aiming)
+				AlignTrackedHipOrigin(centerAxis, replacementOrigin);
+#endif
 		}
 
 		static volatile LONG sLogged = 0;
@@ -29884,6 +30016,29 @@ static bool ManualReloadHandsBusy(){
 				sHeadReferencePos[0], sHeadReferencePos[1], sHeadReferencePos[2],
 				out[0], out[1], out[2], sBodyYaw);
 		return true;
+	}
+
+	// Read the same tracking displacement as the main camera without changing
+	// roomscale state or running a second collision sweep.
+	static void FitGameplaySides(const float* view, const NativeVisibilityCoverage::GameplayView& camera, float* wide)
+	{
+		if (!sParallelEyeAxes || !IsGameplayModeActive() || IsNativeMainMenuCached() || IsCinemaFrame()
+			|| ScriptedCameraActive() || GetScriptedPitchOffset() != 0 || IsScopeNearEye()
+			|| sNativeFollowSettleFrames || sPhysicalCrouchCompensationMode != CrouchOff
+			|| !G->vrReferenceRotationCaptured) return;
+		float delta[3];
+		if (!GetRawHeadTranslationDelta(delta)) return;
+		float blocked = 0;
+		if (sRoomscaleBodyFollowActive) {
+			if (sRoomscaleRecenterGeneration != GetControllerRecenterGeneration()) return;
+			delta[0] -= AtomicReadFloat(&sRoomscaleAnchorXBits);
+			delta[2] -= AtomicReadFloat(&sRoomscaleAnchorZBits);
+			const float x = AtomicReadFloat(&sRoomscaleBlockedXBits), z = AtomicReadFloat(&sRoomscaleBlockedZBits);
+			blocked = sqrtf(x*x + z*z);
+		}
+		const float travel = sqrtf(delta[0]*delta[0] + delta[1]*delta[1] + delta[2]*delta[2]) + blocked;
+		NativeVisibilityCoverage::FitSides(view, view+16, G->vrEyeProjection4x4,
+			G->vrEyeOffsetView, G->vrHeadRotation3x3, camera.yaw, camera.pitch, travel, wide);
 	}
 
 	static bool GetCapsuleLimitedHeadTranslation(float out[3])

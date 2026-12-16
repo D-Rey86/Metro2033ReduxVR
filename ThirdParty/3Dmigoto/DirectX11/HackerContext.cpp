@@ -19,6 +19,7 @@
 #endif
 #include "NativeCameraCommandCredits.h"
 #include "StereoTwin.h"
+#include "TwinEyeUpload.h"
 #if defined(METRO_MANUAL_RELOAD)
 #include "ManualReloadRevolver.h"
 #include "ManualReloadShoulder.h"
@@ -113,6 +114,7 @@ static unsigned EquipmentEyeCount()
 #endif
 #include "StereoCensus.h"
 #include "VRPerf.h"
+#include "MetroPatchVisibility.h"
 #include "StereoSinglePass.h"
 #include "StereoBatch.h"
 #include "CollimatedReticle.h"
@@ -6838,8 +6840,7 @@ void HackerContext::DrawWatchDisplay()
 			sEye1ViewCorrection3x4, correctedProjection1);
 		VRPose::Multiply4x4Affine3x4(correctedProjection1, M, mvpEye1);
 		mOrigContext1->UpdateSubresource(mAmmoDisplayCB, 0, NULL, mvpEye1, 0, 0);
-		// Rebind the private MVP buffer: BeginTwinPass may have bound eye1CB to VS b0
-		// (kBindEye1CB), and the digits would then use Metro's per-object matrices.
+		// The digits always use the private MVP, including the twin draw.
 		mOrigContext1->VSSetConstantBuffers(0, 1, &mAmmoDisplayCB);
 		mOrigContext1->DrawIndexed(indexCount, 0, 0);
 		EndTwinPass();
@@ -9615,11 +9616,8 @@ struct TrackedVRSlot {
 	UINT byteWidth;
 	ID3D11Buffer *eye1CB;
 
-	// Both eyes' finished bytes, so the twin draw can rewrite the GAME's own
-	// buffer instead of binding a second one. Binding a separate buffer was
-	// measurably not reaching the draw - an all-zero transform in it left the
-	// twin's geometry completely untouched - while patching the game's own
-	// buffer demonstrably does drive the image.
+	// The fallback rewrites Metro's own buffers for draws that need
+	// custom transforms, alternate bindings or additional shader stages.
 	std::vector<unsigned char> eye0Bytes;
 	std::vector<unsigned char> eye1Bytes;
 
@@ -9636,14 +9634,15 @@ struct TrackedVRSlot {
 	bool eye1Dirty;
 	bool eye1BoundPS;
 
-	// Which stages this twin draw bound eye1CB to, so EndTwinPass puts the
-	// game's own buffer back on exactly those (see kBindEye1CB).
-	UINT eye1BoundStages;
+	// Cleared when an object correction diverges from the PS upload or
+	// when the native slot changes before the next paired camera patch.
+	bool twinBytesShared = false;
 
 	// The width eye1CB was created at. byteWidth follows whatever the game
 	// binds to this slot, and a buffer created at one width then read at
 	// another hands the right eye zeros or the previous object's matrices.
 	UINT eye1CBBytes;
+	TwinEyeUpload twinUpload;
 	unsigned primaryFrame = ~0u;
 	// SHARP SCOPE VIEW: the scope camera's bytes and a private buffer for
 	// them, bound on every stage during the scope pass.
@@ -9958,10 +9957,6 @@ static void TrackStageConstantBuffers(ID3D11Buffer **slots, UINT StartSlot,
 			slots[s] = ppConstantBuffers ? ppConstantBuffers[s - StartSlot] : NULL;
 }
 
-// Bind a private eye-1 constant buffer instead of rewriting the game's in
-// place. Disabled: no measurable gain over the in-place rewrite, which also
-// cannot miss an untracked read of the buffer.
-static const bool kBindEye1CB = false;
 enum {
 	kStageVS = 1,
 	kStageHS = 2,
@@ -10222,6 +10217,7 @@ static bool RebuildFlamethrowerStream(ID3D11DeviceContext1 *context, UINT64 vsHa
 		return false;
 	}
 	sFlameSavedEye0 = tracked.eye0Bytes;
+	tracked.twinBytesShared = false;
 	if (twin) sFlameSavedEye1 = tracked.eye1Bytes;
 	sFlameDrawBuffer = tracked.buffer; sFlameDrawBuffer->AddRef();
 	sFlameDrawContext = context;
@@ -10331,6 +10327,7 @@ static bool RebuildExactPlayerLaserBeamForDraw(ID3D11DeviceContext1 *context)
 	}
 
 	float correctedLeft[12];
+	tracked.twinBytesShared = false;
 	const bool leftRebuilt = RebuildExactPlayerLaserBeamEye(tracked.eye0Bytes,
 		G->vrCachedView3x4, G->vrCachedProjection4x4, G->vrViewCorrection3x4, correctedLeft,nativePlayerOwned);
 	if (!leftRebuilt || (twin && !RebuildExactPlayerLaserBeamEye(tracked.eye1Bytes,
@@ -10352,6 +10349,11 @@ static bool RebuildExactPlayerLaserBeamForDraw(ID3D11DeviceContext1 *context)
 	sLaserBeamCorrectedWVFrame = G->frame_no;
 	memcpy(sPlayerLaserNativeWorldOrigin, worldOrigin, sizeof(worldOrigin));
 	sPlayerLaserNativeOriginFrame = G->frame_no;
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+	// Only the verified player draw can supply the tracked hip-fire reference.
+	if (nativePlayerOwned || sPlayerLaserEmitterFrame == G->frame_no)
+		VRPose::NoteTrackedLaser(correctedLeft);
+#endif
 	return true;
 }
 
@@ -10985,6 +10987,8 @@ static bool DrawUsesRecycledBuffer()
 // patched), not treated as an error.
 static void TrackVRSlotCandidate(TrackedVRSlot &tracked, ID3D11Buffer *buf)
 {
+	if (tracked.buffer != buf)
+		tracked.twinBytesShared = false;
 	if (!buf) {
 		tracked.buffer = NULL;
 		return;
@@ -11433,7 +11437,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 			while (ey < -3.14159265f) ey += 6.28318531f;
 			float ep = camPitch - smoothPitch;
 
-			const float kMaxShake = 0.10f;   // ~6 degrees - recoil, not head motion
+			const float kMaxShake = NativeCameraCredits::MaxShake;   // ~6 degrees - recoil, not head motion
 			if (ey > kMaxShake) ey = kMaxShake;
 			if (ey < -kMaxShake) ey = -kMaxShake;
 			if (ep > kMaxShake) ep = kMaxShake;
@@ -13429,6 +13433,7 @@ STDMETHODIMP HackerContext::Map(THIS_
 			// The engine is about to overwrite this buffer itself, so any
 			// left-eye restore we were holding is now pointless.
 			tracked.holdsEye1 = false;
+			tracked.twinBytesShared = false;
 			tracked.mappedData = (SUCCEEDED(hr) && G->vrHeadRotationValid) ? pMappedResource->pData : NULL;
 
 			// Reverse-engineering probe. This is the one moment we know
@@ -15776,11 +15781,12 @@ void HackerContext::PatchForBothEyes(TrackedVRSlot &tracked)
 
 	// Recreate eye1CB when the tracked buffer's width changes.
 	if (tracked.eye1CB && tracked.eye1CBBytes != tracked.byteWidth) {
+		tracked.twinUpload.Reset();
 		tracked.eye1CB->Release();
 		tracked.eye1CB = NULL;
 		tracked.eye1BoundPS = false;
 		tracked.eye1Dirty = false;
-		tracked.eye1BoundStages = 0;
+		tracked.twinBytesShared = false;
 	}
 	if (!tracked.eye1CB && mHackerDevice) {
 		D3D11_BUFFER_DESC bd;
@@ -15795,14 +15801,19 @@ void HackerContext::PatchForBothEyes(TrackedVRSlot &tracked)
 				"for slot %u (%u bytes) - that eye will use the left eye's matrices\n",
 				tracked.slot, tracked.byteWidth);
 		}
-		if (tracked.eye1CB)
+		if (tracked.eye1CB) {
 			tracked.eye1CBBytes = tracked.byteWidth;
+			if (mContextTypeImmediate < 0)
+				mContextTypeImmediate = mOrigContext1->GetType() == D3D11_DEVICE_CONTEXT_IMMEDIATE;
+			if (mContextTypeImmediate)
+				tracked.twinUpload.Created(mOrigContext1, tracked.eye1CB, tracked.slot, tracked.byteWidth);
+		}
 	}
-	// eye1CB is read only once a twin draw binds it to the pixel shader, so it is
-	// uploaded lazily at that bind; while it is still bound, it is refreshed now.
+	// Upload lazily at the first twin PS bind. Subsequent native draws can
+	// also use that upload for the VS until a custom transform diverges.
 	if (tracked.eye1CB) {
 		if (tracked.eye1BoundPS) {
-			mOrigContext1->UpdateSubresource(tracked.eye1CB, 0, NULL, scratch.data(), 0, 0);
+			tracked.twinUpload.Write(mOrigContext1, tracked.eye1CB, tracked.eye1CBBytes, scratch.data());
 			tracked.eye1Dirty = false;
 		} else {
 			// Never shrinks: eye1CB keeps the width it was created with, and the
@@ -15824,6 +15835,7 @@ void HackerContext::PatchForBothEyes(TrackedVRSlot &tracked)
 	tracked.eye0Bytes.assign((unsigned char *)tracked.mappedData,
 		(unsigned char *)tracked.mappedData + tracked.byteWidth);
 	tracked.eye1Bytes.assign(scratch.data(), scratch.data() + tracked.byteWidth);
+	tracked.twinBytesShared = tracked.eye1CB && tracked.eye1CBBytes == tracked.byteWidth;
 #if defined(METRO_TEST_HARNESS) || defined(METRO_VISUAL_EQUIPMENT)
 	if(tracked.slot==1){
         sLiveSourceCameraFrame=G->frame_no;
@@ -15954,6 +15966,7 @@ public:
         D3D11_MAPPED_SUBRESOURCE mapped = {};
         if (FAILED(context->Map(object.buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
             return;
+        object.twinBytesShared = false;
         float *bytes[] = {left, right};
         for (unsigned eye = 0; eye < (twin ? 2u : 1u); ++eye) {
             for (unsigned r = 0; r < 4; ++r) {
@@ -16561,6 +16574,7 @@ void ResetVRDeviceState(bool deviceReplaced)
 		sBonePaletteUploadWanted.clear();
 
 		for (TrackedVRSlot &tracked : sTrackedVRSlots) {
+			tracked.twinUpload.Reset();
 			if (tracked.eye1CB)
 				tracked.eye1CB->Release();
 			tracked.eye1CB = NULL;
@@ -16572,7 +16586,7 @@ void ResetVRDeviceState(bool deviceReplaced)
 			tracked.eye1PSBytes.clear();
 			tracked.eye1Dirty = false;
 			tracked.eye1BoundPS = false;
-			tracked.eye1BoundStages = 0;
+			tracked.twinBytesShared = false;
 		}
 		// The new context starts with nothing bound.
 		for (ID3D11Buffer *&b : sBoundVSCB)
@@ -16647,6 +16661,8 @@ void HackerContext::ResetStereoModeState()
 	sAlternateEyeActorPalettes.clear();
 	for (TrackedVRSlot &tracked : sTrackedVRSlots) {
 		tracked.holdsEye1 = false;
+		tracked.twinBytesShared = false;
+		tracked.twinUpload.Invalidate();
 		tracked.primaryFrame = ~0u;
 		tracked.primaryBuffer = nullptr;
 	}
@@ -16886,7 +16902,44 @@ void HackerContext::FlushSecondEye()
 	StereoBatch::Reset();
 }
 
-bool HackerContext::BeginTwinPass(bool instanced)
+// The PS already owns the right-eye bytes. Only ordinary VS/PS draws
+// can borrow both buffers in one bind. Never replace a private overlay,
+// a subrange, or a buffer that an additional shader stage could read.
+bool HackerContext::BindTwinVertexPair()
+{
+	if (mRangedTwinSlots || mCurrentHullShaderHandle || mCurrentDomainShaderHandle
+		|| mCurrentGeometryShaderHandle || mParticleCBSwapped || mFlashCBSwapped
+		|| mWeaponMenuPreviewCBSwapped || mLaserDotCBSwapped)
+		return false;
+	const auto &object = sTrackedVRSlots[0];
+	const auto &camera = sTrackedVRSlots[1];
+	if (object.byteWidth != 208 || camera.byteWidth != 352)
+		return false;
+	for (const auto &slot : sTrackedVRSlots) {
+		if (!slot.eye1CB || !slot.twinBytesShared || slot.holdsEye1 || slot.eye1Dirty || !slot.eye1BoundPS
+			|| !slot.buffer || slot.buffer != sBoundVSCB[slot.slot] || slot.buffer != sBoundPSCB[slot.slot])
+			return false;
+	}
+	for (UINT i = 2; i < kTrackedCBSlots; ++i) {
+		if (sBoundVSCB[i] == object.buffer || sBoundVSCB[i] == camera.buffer
+			|| sBoundPSCB[i] == object.buffer || sBoundPSCB[i] == camera.buffer)
+			return false;
+	}
+	// Internal effects can bind directly without going through the tracker.
+	ID3D11Buffer *actual[2] = {};
+	mOrigContext1->VSGetConstantBuffers(0, 2, actual);
+	const bool native = actual[0] == object.buffer && actual[1] == camera.buffer;
+	for (auto *buffer : actual)
+		if (buffer)
+			buffer->Release();
+	if (!native)
+		return false;
+	ID3D11Buffer *pair[] = { object.eye1CB, camera.eye1CB };
+	mOrigContext1->VSSetConstantBuffers(0, 2, pair);
+	return true;
+}
+
+bool HackerContext::BeginTwinPass(bool instanced, bool nativeDraw)
 {
 	// Read-only probe for the clip-plane buffer used by the water shaders.
 	// The hash cached at the bind first: this runs for every doubled draw.
@@ -17297,75 +17350,21 @@ bool HackerContext::BeginTwinPass(bool instanced)
 		}
 	}
 
-	// Swap in the right eye's matrices, but only for slots that currently
-	// hold the very buffer we patched - the engine reuses these slots for
-	// unrelated data during other passes, and stamping camera matrices onto
-	// those would corrupt them.
-	for (TrackedVRSlot &tracked : sTrackedVRSlots) {
-		if (!tracked.eye1CB || !tracked.buffer)
-			continue;
-		if (sBoundVSCB[tracked.slot] == tracked.buffer) {
-			// Bind NOTHING at all, rather than our copy.
-			//
-			// An all-zero transform in the eye-1 buffer failed to collapse
-			// the twin's geometry, which means either that buffer never
-			// reaches the draw, or its contents are not what we think.
-			// Binding a null buffer removes our copy from the question
-			// entirely: a shader reading an unbound constant buffer gets
-			// zeros, so if the bind is effective the twin MUST lose its
-			// geometry. If the twin still renders normally, then this slot
-			// has no influence on these draws whatsoever and every swap
-			// counted so far has been meaningless.
-			// BISECTION: skip the constant-buffer rewrite.
-			//
-			// The second eye's draws cost 33.7 ms a frame - about 36us each,
-			// where a draw call should be one to five. That is a stall, not
-			// work. Map(WRITE_DISCARD) on a buffer the GPU is actively using
-			// forces the driver to rename it, and we do that up to three
-			// times per doubled draw; if the driver runs out of rename slots
-			// it has to synchronise, which would cost exactly this.
-			//
-			// With this off both eyes render with the LEFT eye's matrices -
-			// visually wrong, identical images - but the draws, the target
-			// switches and all the geometry work stay exactly as they are.
-			// Whatever the framerate does is the price of the buffer
-			// rewrites alone.
-			const bool kSkipEyeCBRewrite = gSkipEyeCBRewriteForTest;
-			if (kBindEye1CB && !kSkipEyeCBRewrite) {
-				// Our own buffer, bound to every stage that holds the
-				// game's - the game's buffer is left exactly as it is, so
-				// there is nothing to put back afterwards either.
-				if (tracked.eye1Dirty && tracked.eye1PSBytes.size() >= tracked.byteWidth) {
-					mOrigContext1->UpdateSubresource(tracked.eye1CB, 0, NULL,
-						tracked.eye1PSBytes.data(), 0, 0);
-					tracked.eye1Dirty = false;
-				}
-				UINT stages = kStageVS;
-				mOrigContext1->VSSetConstantBuffers(tracked.slot, 1, &tracked.eye1CB);
-				if (sBoundHSCB[tracked.slot] == tracked.buffer) {
-					mOrigContext1->HSSetConstantBuffers(tracked.slot, 1, &tracked.eye1CB);
-					stages |= kStageHS;
-				}
-				if (sBoundDSCB[tracked.slot] == tracked.buffer) {
-					mOrigContext1->DSSetConstantBuffers(tracked.slot, 1, &tracked.eye1CB);
-					stages |= kStageDS;
-				}
-				if (sBoundGSCB[tracked.slot] == tracked.buffer) {
-					mOrigContext1->GSSetConstantBuffers(tracked.slot, 1, &tracked.eye1CB);
-					stages |= kStageGS;
-				}
-				tracked.eye1BoundStages = stages;
-				static int sPathNoted = 0;
-				if (sPathNoted++ < 2) {
-					char note[140];
-					sprintf_s(note, "eye-1 CB: bound a private buffer for slot %u, stages VS%s%s%s",
-						tracked.slot, (stages & kStageHS) ? "+HS" : "",
-						(stages & kStageDS) ? "+DS" : "", (stages & kStageGS) ? "+GS" : "");
-					VRPerf::Note(note);
-				}
-			} else {
+	mTwinVertexPairBound = nativeDraw && !gSkipEyeCBRewriteForTest && BindTwinVertexPair();
+	if (mTwinVertexPairBound) {
+		StereoTwin::gEyeCBSwaps += 2;
+		StereoTwin::gEyeCBPSBinds += 2;
+	} else {
+		// Swap in the right eye's matrices, but only for slots that currently
+		// hold the very buffer we patched - the engine reuses these slots for
+		// unrelated data during other passes, and stamping camera matrices onto
+		// those would corrupt them.
+		for (TrackedVRSlot &tracked : sTrackedVRSlots) {
+			if (!tracked.eye1CB || !tracked.buffer)
+				continue;
+			if (sBoundVSCB[tracked.slot] == tracked.buffer) {
 				D3D11_MAPPED_SUBRESOURCE m;
-				if (!kSkipEyeCBRewrite && !tracked.eye1Bytes.empty() &&
+				if (!gSkipEyeCBRewriteForTest && !tracked.eye1Bytes.empty() &&
 				    SUCCEEDED(mOrigContext1->Map(tracked.buffer, 0,
 						D3D11_MAP_WRITE_DISCARD, 0, &m))) {
 					memcpy(m.pData, tracked.eye1Bytes.data(), tracked.eye1Bytes.size());
@@ -17373,34 +17372,33 @@ bool HackerContext::BeginTwinPass(bool instanced)
 					if (tracked.slot < 2)
 						StereoTwin::gEyeCBRewrites[tracked.slot]++;
 				}
+				StereoTwin::gEyeCBSwaps++;
+			} else {
+				// The slot the game has bound is not the buffer we patched, so
+				// this draw would silently render the right eye with the left
+				// eye's matrices. Worth naming, since that is indistinguishable
+				// from "stereo is broken" when looking at the picture.
+				static int logged = 0;
+				if (logged < 6) {
+					logged++;
+					LogInfo("StereoTwin: slot %u holds %p in the VS but we patched %p - "
+						"no right-eye matrices for this draw\n",
+						tracked.slot, sBoundVSCB[tracked.slot], tracked.buffer);
+				}
 			}
-			StereoTwin::gEyeCBSwaps++;
-		} else {
-			// The slot the game has bound is not the buffer we patched, so
-			// this draw would silently render the right eye with the left
-			// eye's matrices. Worth naming, since that is indistinguishable
-			// from "stereo is broken" when looking at the picture.
-			static int logged = 0;
-			if (logged < 6) {
-				logged++;
-				LogInfo("StereoTwin: slot %u holds %p in the VS but we patched %p - "
-					"no right-eye matrices for this draw\n",
-					tracked.slot, sBoundVSCB[tracked.slot], tracked.buffer);
+			if (sBoundPSCB[tracked.slot] == tracked.buffer) {
+				if (tracked.eye1Dirty && tracked.eye1PSBytes.size() >= tracked.byteWidth) {
+					tracked.twinUpload.Write(mOrigContext1, tracked.eye1CB, tracked.eye1CBBytes, tracked.eye1PSBytes.data());
+					tracked.eye1Dirty = false;
+				}
+				// Skip the bind while eye1CB is still bound (any PS constant-buffer rebind
+				// clears eye1BoundPS).
+				if (!tracked.eye1BoundPS) {
+					mOrigContext1->PSSetConstantBuffers(tracked.slot, 1, &tracked.eye1CB);
+					tracked.eye1BoundPS = true;
+				}
+				StereoTwin::gEyeCBPSBinds++;
 			}
-		}
-		if (sBoundPSCB[tracked.slot] == tracked.buffer) {
-			if (tracked.eye1Dirty && tracked.eye1PSBytes.size() >= tracked.byteWidth) {
-				mOrigContext1->UpdateSubresource(tracked.eye1CB, 0, NULL,
-					tracked.eye1PSBytes.data(), 0, 0);
-				tracked.eye1Dirty = false;
-			}
-			// Skip the bind while eye1CB is still bound (any PS constant-buffer rebind
-			// clears eye1BoundPS).
-			if (!tracked.eye1BoundPS) {
-				mOrigContext1->PSSetConstantBuffers(tracked.slot, 1, &tracked.eye1CB);
-				tracked.eye1BoundPS = true;
-			}
-			StereoTwin::gEyeCBPSBinds++;
 		}
 	}
 	// Skip the palette-twin scan when no palettes are registered.
@@ -17716,34 +17714,14 @@ void HackerContext::EndTwinPass()
 	if (sClipEye1CB && sBoundVSCB[4])
 		mOrigContext1->VSSetConstantBuffers(4, 1, &sBoundVSCB[4]);
 
-	for (TrackedVRSlot &tracked : sTrackedVRSlots) {
-		if (!tracked.eye1CB || !tracked.buffer)
-			continue;
-		// Do NOT write the left eye's bytes back here. The engine re-maps
-		// this buffer for the next object in the overwhelming majority of
-		// cases, which makes an immediate restore two wasted map/unmap pairs
-		// per draw - and mapping a constant buffer with DISCARD is the
-		// expensive part of this whole mechanism. Just record that the
-		// buffer is currently holding the right eye.
-		// Nothing was written, so there is nothing to put back. The earlier
-		// bisection left this set and kept mapping once per draw, which is
-		// why "skip the rewrite" changed nothing.
-		if (tracked.eye1BoundStages) {
-			// The private-buffer path: the game's own buffer was never
-			// touched, so only the bindings have to go back - and there is
-			// no left-eye restore to do later either.
-			const UINT stages = tracked.eye1BoundStages;
-			tracked.eye1BoundStages = 0;
-			mOrigContext1->VSSetConstantBuffers(tracked.slot, 1, &tracked.buffer);
-			if (stages & kStageHS)
-				mOrigContext1->HSSetConstantBuffers(tracked.slot, 1, &tracked.buffer);
-			if (stages & kStageDS)
-				mOrigContext1->DSSetConstantBuffers(tracked.slot, 1, &tracked.buffer);
-			if (stages & kStageGS)
-				mOrigContext1->GSSetConstantBuffers(tracked.slot, 1, &tracked.buffer);
-		} else if (!gSkipEyeCBRewriteForTest) {
-			tracked.holdsEye1 = true;
-		}
+	if (mTwinVertexPairBound) {
+		mOrigContext1->VSSetConstantBuffers(0, 2, sBoundVSCB);
+		mTwinVertexPairBound = false;
+	} else if (!gSkipEyeCBRewriteForTest) {
+		// Defer the in-place restore. A native remap supersedes it.
+		for (auto &tracked : sTrackedVRSlots)
+			if (tracked.eye1CB && tracked.buffer)
+				tracked.holdsEye1 = true;
 	}
 
 	if (!sPalettes.empty()) {
@@ -19200,6 +19178,18 @@ static bool MatchesCapturedHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 }
 
 #include "NativeArmMesh.inl"
+
+// A captured binding can expose a private constant buffer to a copy or
+// discard. Deferred writes take effect only at ExecuteCommandList.
+static void InvalidateWrittenBuffer(int immediate, ID3D11Resource *dst)
+{
+	HandMesh::Invalidate(dst);
+	if (immediate == 1)
+		for (auto &slot : sTrackedVRSlots)
+			if (slot.eye1CB == dst)
+				slot.twinUpload.Invalidate();
+}
+
 #if defined(METRO_IK_ARMS)
 #include "NativeArmDiagnostics.h"
 #include "NativeArmRequest.inl"
@@ -20301,7 +20291,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                     && !VRMenu::GetSettings().gamepadMode) {
                     float headGrip[12], headParent[12], identity[12] = {1,0,0,0,0,1,0,0,0,0,1,0};
                     if (sWeaponFirstEyeCorrectionValid
-                        && VRPose::GetControllerHandModelPoseHeadRelative(false, headGrip)
+                        && VRPose::GetFreeHandPreviewPose(false, headGrip)
                         && ControllerHandMount::HeadParent(headGrip, controllerHandModelGrip,
                             VRPose::GetTrackingWorldScale(), weaponScale, headParent,
                             VRMenu::LeftHandedActive())) {
@@ -22181,6 +22171,7 @@ STDMETHODIMP_(void) HackerContext::CopySubresourceRegion(THIS_
 	/* [annotation] */
 	__in_opt  const D3D11_BOX *pSrcBox)
 {
+	InvalidateWrittenBuffer(mContextTypeImmediate, pDstResource);
 	VRPERF_HOOK(kHookClearCopy);
 	if (kResolutionDiagnosticsEnabled)
 		LogLargeResolutionCopy(pDstResource, pSrcResource, "copy-region");
@@ -22252,6 +22243,7 @@ STDMETHODIMP_(void) HackerContext::CopyResource(THIS_
 	/* [annotation] */
 	__in  ID3D11Resource *pSrcResource)
 {
+	InvalidateWrittenBuffer(mContextTypeImmediate, pDstResource);
 	VRPERF_HOOK(kHookClearCopy);
 	if (kResolutionDiagnosticsEnabled)
 		LogLargeResolutionCopy(pDstResource, pSrcResource, "copy-resource");
@@ -22337,6 +22329,7 @@ STDMETHODIMP_(void) HackerContext::UpdateSubresource(THIS_
 	/* [annotation] */
 	__in  UINT SrcDepthPitch)
 {
+	InvalidateWrittenBuffer(mContextTypeImmediate, pDstResource);
 	VRPERF_HOOK(kHookConstants);
 	if (G->hunting && G->track_texture_updates != 2) { // Any hunting mode - want to catch hash contamination even while soft disabled
 		MarkResourceHashContaminated(pDstResource, DstSubresource, NULL, 0, 'U', 0, 0, 0, NULL);
@@ -22364,6 +22357,7 @@ STDMETHODIMP_(void) HackerContext::CopyStructureCount(THIS_
 	/* [annotation] */
 	__in  ID3D11UnorderedAccessView *pSrcView)
 {
+	InvalidateWrittenBuffer(mContextTypeImmediate, pDstBuffer);
 	 mOrigContext1->CopyStructureCount(pDstBuffer, DstAlignedByteOffset, pSrcView);
 }
 
@@ -22499,6 +22493,9 @@ STDMETHODIMP_(void) HackerContext::ExecuteCommandList(THIS_
 	__in  ID3D11CommandList *pCommandList,
 	BOOL RestoreContextState)
 {
+	++HandMesh::writes;
+	for (auto &tracked : sTrackedVRSlots)
+		tracked.twinUpload.Invalidate();
 	if (G->deferred_contexts_enabled)
 		mOrigContext1->ExecuteCommandList(pCommandList, RestoreContextState);
 
@@ -25372,7 +25369,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexed(THIS_
 		bool vrBatched = false;
 		if (StereoBatch::gEnabled && !sky && !lampFlarePatched && !decalRaster && !wallMaterial && !trackRaster && WantsSecondEye())
 			vrBatched = HoldForSecondEye(0, IndexCount, StartIndexLocation, (UINT)BaseVertexLocation, 0, 0);
-		const bool twinPassOk = drawTwin && !vrBatched && BeginTwinPass(false);
+		const bool twinPassOk = drawTwin && !vrBatched && BeginTwinPass(false, !sky && !wallMaterial && !decalDepthVS);
 		if (twinPassOk) {
 			if (!wallMaterial || !DrawGhostsWallMaterial(mOrigContext1, wallMaterial, mCurrentPixelShaderHandle,
 					IndexCount, StartIndexLocation, BaseVertexLocation, 1))
@@ -26335,7 +26332,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
         && G->vrCachedViewValid
         && ControllerHandMount::ModelFromGrip(palette.data(),unsigned(palette.size()),
             prologueSkeleton?54u:lateVisibleSkeleton?57u:51u,true,absoluteModelGrip)
-        && VRPose::GetSupportHandPreviewPose(absoluteHeadGrip)
+        && VRPose::GetFreeHandPreviewPose(true,absoluteHeadGrip)
         && ControllerHandMount::HeadParent(absoluteHeadGrip,absoluteModelGrip,
             VRPose::GetTrackingWorldScale(),1.f,absoluteGripHand,VRMenu::LeftHandedActive());
 #endif
@@ -29343,6 +29340,56 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	__in  UINT StartInstanceLocation)
 {
 	VRPERF_HOOK(kHookDraw);
+    // The title character shares geometry with a moving background NPC.
+    // At some head angles they are batched. Use the authored uniform scale
+    // (1.07 seated, 1.00 NPC) from the existing CPU instance shadow. Keep
+    // the other instance and never issue a readback for missing data.
+    if (InstanceCount && InstanceCount <= 2) {
+        switch (IndexCountPerInstance) {
+        // The desk knife animates with the hidden hand. Steam and GOG use
+        // two separate meshes, each with a detail pass. Match the complete
+        // title-scene ranges because other scenes reuse the index counts.
+        case 5232: case 204:
+            if (InstanceCount == 1 && mCurrentVertexShader == 0x65C62A5148831C58ull
+                && ((IndexCountPerInstance == 5232 && StartIndexLocation == 2282787 && BaseVertexLocation == 593015)
+                 || (IndexCountPerInstance == 204  && StartIndexLocation == 2288874 && BaseVertexLocation == 594808))
+                && VRPose::IsNativeMainMenuCached() && VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)) return;
+            break;
+        case 855: case 60:
+            if (InstanceCount == 1 && mCurrentVertexShader == 0x36F2E6D5C918329Cull
+                && ((IndexCountPerInstance == 855 && StartIndexLocation == 2288019 && BaseVertexLocation == 593015)
+                 || (IndexCountPerInstance == 60  && StartIndexLocation == 2289078 && BaseVertexLocation == 594808))
+                && VRPose::IsNativeMainMenuCached() && VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)) return;
+            break;
+        case 18156: case 18321: // torso and lap gloves
+            if (mCurrentVertexShader == 0x79BA9F1ECFAF0CA1ull && sIAStrides[1] == 64
+                && VRPose::IsNativeMainMenuCached() && VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)) {
+                const uint64_t offset = uint64_t(sIAOffsets[1]) + uint64_t(StartInstanceLocation) * 64;
+                const auto* instances = offset <= UINT_MAX
+                    ? ViewDynamicShadowRange(sIAVertexBuffers[1], UINT(offset), 64 * InstanceCount) : nullptr;
+                for (unsigned i = 0; instances && i < InstanceCount; ++i) {
+                    float row[3];
+                    memcpy(row, instances + 64 * i, sizeof(row));
+                    const float scale2 = row[0]*row[0]+row[1]*row[1]+row[2]*row[2];
+                    if (fabsf(scale2 - 1.07f*1.07f) < .0001f) {
+                        if (InstanceCount == 1) return;
+                        if (i == 0) ++StartInstanceLocation;
+                        InstanceCount = 1;
+                        break;
+                    }
+                }
+            }
+            break;
+        case 12132: case 8112: // hands and sleeves resting on the desk
+            if (InstanceCount == 1 && mCurrentVertexShader == 0x79BA9F1ECFAF0CA1ull
+                && VRPose::IsNativeMainMenuCached() && VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)) return;
+            break;
+        case 1275: case 1338: // detail passes on the same desk meshes
+            if (InstanceCount == 1 && mCurrentVertexShader == 0x24E6C3B7722A22C5ull
+                && VRPose::IsNativeMainMenuCached() && VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)) return;
+            break;
+        }
+    }
 	// Collimated reflex reticle: describe the measured sight to the replacement
 	// VS for this call only. Covers every eye submission below, including the
 	// private weapon paths that return before BeforeDraw. See CollimatedReticle.h.
@@ -30197,33 +30244,18 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 	bool trolleyBoardingHands = false;
 	if (IndexCountPerInstance == 12132 && InstanceCount == 1
 		&& VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout)) {
-		// Metro continues submitting this hand mesh after returning to the front
-		// end.  Its authored instance and bone palette belong to the character in
-		// the menu, while the ordinary gameplay route below replaces them with the
-		// controller pose and turns the mesh into the apparent controller artifact.
-		// Do not infer this transition from UI, depth, shader, or player-object
-		// lifetime: all are shared with valid scripted/town paths. Native mode 1
-		// is the main-menu level's own authoritative state; preserve the untouched
-		// native draw in both eyes there. Modes 0 gameplay and 2 in-game menus retain
-		// the established hand behavior.
-		if (VRPose::IsNativeMainMenuCached()) {
-			static unsigned sLastNativeMenuHandLogFrame = 0xFFFFFFFF;
-			if (sLastNativeMenuHandLogFrame == 0xFFFFFFFF
-				|| G->frame_no - sLastNativeMenuHandLogFrame >= 120) {
-				sLastNativeMenuHandLogFrame = G->frame_no;
-				LogInfo("VRPose main menu: preserved native 12132-index character hands frame=%u\n",
-					G->frame_no);
-			}
-			RestoreEye0IfNeeded();
-			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
-				StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
-			if (BeginTwinPass(true)) {
-				mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
-					StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
-				EndTwinPass();
-			}
-			return;
-		}
+        // Other menu passes must never follow the gameplay controllers.
+        if (VRPose::IsNativeMainMenuCached()) {
+            RestoreEye0IfNeeded();
+            mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
+                StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
+            if (BeginTwinPass(true)) {
+                mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
+                    StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
+                EndTwinPass();
+            }
+            return;
+        }
 		// Boarding's cutscene gloves use the world-depth version of this
 		// mesh. Keep the game's attachment, palette and rail occlusion.
 		if (postClothingHandsActive && sCurrentViewportMaxZ == 1.0f
@@ -31465,8 +31497,23 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 				mOrigContext1->GSSetShaderResources(0, 1, &hurtAtlas);
 				mOrigContext1->GSSetShader(hurtShader, nullptr, 0);
 			}
-			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
-				StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
+			const auto draw = [&]() {
+				mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
+					StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
+			};
+			if (mCurrentHullShader == MetroPatchVisibility::HullHash
+				&& mCurrentDomainShader == MetroPatchVisibility::DomainHash
+				&& mCurrentVertexShader == 0x9799E314A1336C26ull
+				&& mCurrentPixelShader == 0xAD9C09EB98C23E0Eull
+				&& !mCurrentGeometryShaderHandle && !applyHurtOverlay
+				&& sBoundRTVCount == 3 && sGBufferAlbedoRTV
+				&& sBoundRTVs[2] == sGBufferAlbedoRTV && sGBufferAlbedoFrame == G->frame_no) {
+				MetroPatchVisibility::EyeDraw visibility;
+				visibility.Begin(mOrigContext1, mCurrentHullShaderHandle, mCurrentDomainShaderHandle);
+				draw();
+			} else {
+				draw();
+			}
 			if (applyHurtOverlay) {
 				mOrigContext1->GSSetShader(nullptr, nullptr, 0);
 				mOrigContext1->GSSetShaderResources(0, 1, &savedAtlas);
@@ -31508,7 +31555,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		bool vrBatched = false;
 		if (!hurtAtlas && StereoBatch::gEnabled && WantsSecondEye())
 			vrBatched = HoldForSecondEye(2, IndexCountPerInstance, InstanceCount, StartIndexLocation, (UINT)BaseVertexLocation, StartInstanceLocation);
-		if (!vrBatched && BeginTwinPass(true)) {
+		if (!vrBatched && BeginTwinPass(true, !hurtAtlas)) {
 			drawEye();
 			EndTwinPass();
 		}
@@ -31953,6 +32000,7 @@ void STDMETHODCALLTYPE HackerContext::CopySubresourceRegion1(
 	/* [annotation] */
 	_In_  UINT CopyFlags)
 {
+	InvalidateWrittenBuffer(mContextTypeImmediate, pDstResource);
 	mOrigContext1->CopySubresourceRegion1(pDstResource, DstSubresource, DstX, DstY, DstZ, pSrcResource, SrcSubresource, pSrcBox, CopyFlags);
 }
 
@@ -31972,6 +32020,7 @@ void STDMETHODCALLTYPE HackerContext::UpdateSubresource1(
 	/* [annotation] */
 	_In_  UINT CopyFlags)
 {
+	InvalidateWrittenBuffer(mContextTypeImmediate, pDstResource);
 	CaptureBonePaletteUpdate(pDstResource, DstSubresource, pDstBox, pSrcData);
 	mOrigContext1->UpdateSubresource1(pDstResource, DstSubresource, pDstBox, pSrcData, SrcRowPitch, SrcDepthPitch, CopyFlags);
 
@@ -31983,6 +32032,7 @@ void STDMETHODCALLTYPE HackerContext::DiscardResource(
 	/* [annotation] */
 	_In_  ID3D11Resource *pResource)
 {
+	InvalidateWrittenBuffer(mContextTypeImmediate, pResource);
 	mOrigContext1->DiscardResource(pResource);
 }
 
@@ -32026,6 +32076,10 @@ void STDMETHODCALLTYPE HackerContext::VSSetConstantBuffers1(
 			NoteClipCandidateBuffer(sBoundVSCB[4]);
 	}
 
+	// A plain VSSetConstantBuffers restore cannot preserve subranges.
+	// Stay on the original path for contexts that use ranged transforms.
+	if (StartSlot < 2 && NumBuffers && (pFirstConstant || pNumConstants))
+		mRangedTwinSlots = true;
 	mOrigContext1->VSSetConstantBuffers1(StartSlot, NumBuffers, ppConstantBuffers, pFirstConstant, pNumConstants);
 }
 

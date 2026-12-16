@@ -25,7 +25,7 @@ static void CheckPage(int page, const VRTips::Preferences& p)
         assert(strstr(topic.a.body, "Controller Calibration"));
         assert(strstr(topic.a.body, "autosave") && strstr(topic.a.body, "A to retry"));
         assert(strstr(topic.c.body, "A again to save") && strstr(topic.c.body, "B to cancel"));
-        assert(strstr(topic.b.body, "left stick") && strstr(topic.b.body, "support hand"));
+        assert(strstr(topic.b.body, "Left stick") && strstr(topic.b.body, "gun") && strstr(topic.b.body, "empty left") && strstr(topic.b.body, "empty right"));
     }
     int vertices = 0, selected = 0, labels = 0;
     std::set<std::string> text;
