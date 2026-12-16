@@ -13,6 +13,7 @@ if (-not $python) {
 $pythonTests = @(
     'test_mounted_turret_pose.py',
     'test_decal_bounded_depth_offset.py',
+    'test_metro_patch_culling.py',
     'test_embedded_weapon_calibrations.py',
     'test_embedded_body_defaults.py',
     'test_native_hand_rig.py',

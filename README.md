@@ -4,7 +4,7 @@ An experimental 6DOF VR mod for **Metro 2033 Redux Legacy** on Windows. It adds 
 
 ## Download and install
 
-**[Download Metro 2033 Redux VR Beta 7](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.7/Metro2033ReduxVR-v0.1.0-beta.7.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.7)
+**[Download Metro 2033 Redux VR Beta 8](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.8/Metro2033ReduxVR-v0.1.0-beta.8.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.8)
 
 You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 or 11**, and a working **SteamVR or OpenXR** setup. Select `metro_2033_redux_legacy` in your store before installing. [Steam and GOG setup instructions](Packaging/Tester/README.md#requirements)
 
@@ -14,13 +14,15 @@ You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 o
 
 For setup without the installer, use the [manual File Explorer installation and removal instructions](Packaging/Tester/README.md#manual-installation).
 
-[What changed in Beta 7](docs/RELEASE_NOTES_BETA_7.md)
+[What changed in Beta 8](docs/RELEASE_NOTES_BETA_8.md)
 
-## New in Beta 7
+## New in Beta 8
 
-You can look around while the main menu camera moves. In the VR Menu, highlight a setting to read its description below **Back**. The backpack journal now has a second page for reserve ammo. Press **Trigger** to switch pages.
+Beta 8 reduces repeated rendering work in True Stereo and skips more geometry outside the headset view. The changes apply automatically. Performance varies by scene, headset and GPU.
 
-Magnified scopes reuse the current eye image. After a crash, reopen the launcher and choose **Send Logs**. Crash capture works automatically once VR initializes. Sharing a minidump is optional.
+You can now adjust the gun, empty left hand and empty right hand independently. To keep the same wrist alignment when holstering, use **Calibration → Match Empty Hand to Gun**. The controller outline now follows the grip orientation.
+
+The main menu has a clearer desk view, the charger stays visible at full charge, and tracked hip fire lines up more closely with the displayed laser.
 
 ## Features
 
@@ -55,7 +57,7 @@ Open **Options → VR Menu** from the title screen or pause menu. See the [VR co
 - The installer and launcher require the verified Legacy executable for your store. Next-Gen and the Epic Games Store version are unsupported.
 - Metro's master Quality preset is locked to **Medium** in VR. SSAA and texture filtering remain adjustable. Higher SSAA increases GPU cost. See the [beta guide's video settings](Packaging/Tester/README.md#install-the-beta).
 - SteamVR has a reported black screen after the intro on some setups. Desktop mirror cropping and ultrawide verification remain open. Performance varies by headset, runtime, and GPU. NVIDIA has received the most testing.
-- Free Look may reveal open model edges or let the action move out of view. AER can show a brief brightness difference between eyes during lightning. See the [Beta 7 limitations](docs/RELEASE_NOTES_BETA_7.md#known-limitations).
+- Free Look may reveal open model edges or let the action move out of view. AER can show a brief brightness difference between eyes during lightning. See the [Beta 8 limitations](docs/RELEASE_NOTES_BETA_8.md#known-limitations).
 
 ## Reporting issues
 

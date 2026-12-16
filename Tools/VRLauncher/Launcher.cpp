@@ -856,7 +856,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         };
 
         label(L"METRO 2033 REDUX", 40, 22, 446, 43, ui->titleFont);
-        label(L"VR Launcher   0.1.0 Beta 7", 41, 67, 233, 23);
+        label(L"VR Launcher   0.1.0 Beta 8", 41, 67, 233, 23);
         const HWND links = control(WC_LINK, L"<a>Support My Work</a>     <a>Patreon</a>",
             WS_TABSTOP, supportLinksId, 282, 67, 212, 24, ui->font);
         for (int index = 0; index < 2; ++index) {

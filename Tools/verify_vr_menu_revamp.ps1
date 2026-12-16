@@ -310,7 +310,14 @@ $entries = [regex]::Match($menuSource, '(?s)kNativeOptions\[6\]\[nativeRowCapaci
 $helpPattern = '\{\s*"([^"]+)",\s*"([^"]+)",\s*(?:"([^"]+)"|nullptr)\s*\}'
 $descriptions = [regex]::Matches($entries, $helpPattern)
 # Includes direct and scrollable settings, diagnostic capture and practice rows.
-if ($descriptions.Count -ne 76) { throw 'Incomplete native setting descriptions' }
+if ($descriptions.Count -ne 83) { throw "Expected 83 native setting descriptions, found $($descriptions.Count)" }
+$titles = @($descriptions | ForEach-Object { $_.Groups[1].Value })
+foreach ($prefix in 'WEAPON','EMPTY LEFT HAND','EMPTY RIGHT HAND') {
+    foreach ($axis in 'POSITION X','POSITION Y','POSITION Z','PITCH','YAW','ROLL') {
+        if (@($titles -ceq "$prefix $axis").Count -ne 1) { throw "Missing or duplicate calibration row $prefix $axis" }
+    }
+}
+if (@($titles -ceq 'MATCH EMPTY HAND TO GUN').Count -ne 1) { throw 'Missing or duplicate hand matching action' }
 $exitHelp = [regex]::Match($menuSource, 'exitRange\s*=\s*' + $helpPattern)
 if (!$exitHelp.Success) { throw 'Missing practice exit description' }
 foreach ($entry in (@($descriptions) + @($exitHelp))) {

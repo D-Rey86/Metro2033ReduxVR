@@ -28,9 +28,10 @@ if(boundary&&phase==2&&ready
         if(calibrationRole>=0){
             const bool support=calibrationRole!=0;
             float grip[12];
-            if(VRPose::CalibrationControllerPose(support,grip)){
+            bool namedGrip=false;
+            if(VRPose::CalibrationControllerPose(support,grip,namedGrip)){
                 showController=ControllerCalibrationGuide::Build(grip,VRPose::GetTrackingWorldScale(),
-                    support!=VRMenu::LeftHandedActive(),help);
+                    support!=VRMenu::LeftHandedActive(),namedGrip,help);
             }
         }
 #endif

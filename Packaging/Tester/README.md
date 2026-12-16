@@ -70,7 +70,7 @@ release 34 and preserves the 16-bit eye output at higher render scales.
 
 ## Manual installation
 
-1. Download the Metro2033ReduxVR-v0.1.0-beta.7.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
+1. Download the Metro2033ReduxVR-v0.1.0-beta.8.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
    your headset runtime as described above. Close Metro and remove any
    previous mod installation. For a fresh game installation, run Legacy once
    to create its profile and close it again.
@@ -94,6 +94,13 @@ release 34 and preserves the 16-bit eye output at higher render scales.
    you want to revert your video settings. To clear the mod's saved options,
    remove `metro2033vr-runtime.ini` and `vr_menu_settings.txt` beside `metro.exe`
    if the mod created them for this installation.
+   To keep your adjustments, back up the files beginning with `vr_` beside
+   `metro.exe` before removing or replacing the mod. In particular,
+   `vr_empty_hand_fit_v1.txt` holds the two empty-hand adjustments and
+   `vr_weapon_aim_v1.txt` holds the shared gun adjustment. These files are
+   created when needed. To return to Beta 7, remove Beta 8 first, reinstall
+   your previous ZIP and restore your previous settings from the backup.
+   Beta 7 ignores the new empty-hand file.
 
 For manual OFXR setup, copy the included `MetroOFXR` folder from `Payload`
 beside `metro.exe` with the rest of the package. To set the choice with a text
@@ -233,7 +240,7 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
 | Backpack and journal | Reach over your support-side shoulder with an empty hand, hold **Grip**, and pull the backpack forward. Tap **Trigger** on the hand holding the pack to switch between objectives on page 1 and reserve ammo on page 2. The journal remembers the last page you viewed, even when you stow the backpack. Restarting the game returns it to objectives. The underline marks the active ammo type. To read up close, take the journal with a free hand and use that hand’s **Trigger** to turn the page. |
 | Gas mask | Hold **Grip** on the mask on your backpack and bring it to your face. To remove a worn mask, grip it at your face and pull it away. Wipe across the worn mask with an empty hand to clear it. Wearing the mask with no filter time left does not protect you from toxic air. |
 | New filter | Hold **Grip** on a spare filter on the backpack or your chest. Bring it to the worn mask and twist your wrist while holding Grip. Check the watch for the new filter time. |
-| Charger | Grip the charger on the backpack with your **right** hand to take the pump grip, in both right- and left-handed mode. Squeeze the right **Trigger** to pump; it works one-handed. Either hand can hold it: to transfer it, grip the fixed carrying loop with the left hand before releasing the pump grip. To pump again, grip the levers with the right hand. Release both grips to stow it. |
+| Charger | Grip the charger on the backpack with your **right** hand to take the pump grip, in both right- and left-handed mode. The charger stays visible at full charge so you can read the gauge. Squeeze the right **Trigger** to pump one-handed. To transfer it, grip the fixed carrying loop with the left hand before releasing the pump grip. To pump again, grip the levers with the right hand. Release both grips to stow it. |
 | Syringe | Grip a syringe from your chest. Touch it to your body or other arm and press that hand's **Trigger**. |
 | Flashlight | Tap **Trigger** with an empty hand beside your temple. |
 | Night vision | Once you have the goggles, hold the support-hand **Trigger** in front of your face. Pull down to put them on or up to remove them. |
@@ -262,26 +269,35 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
   enable **Move Body Items**. Return to gameplay, grip the item with either
   hand, move or rotate it into place, then click the same grip again to save.
   Arm mounts use **IK Arms**, enabled by default. Use **Resize Body Grab
-  Areas** to adjust reach and **Calibration** to preview and adjust weapon or
-  support-hand fit.
+  Areas** to adjust reach and **Calibration** to preview and adjust the gun or
+  either empty hand.
 - **Body → Show Grab Areas** (off by default, saved, no restart) outlines in
   play the exact areas the game tests for each worn item, including the gas
   mask, filter, grenades and journal on a held backpack, plus white boxes for
   your hands. An item is grabbed where your hand's box overlaps its outline.
-- Weapon and support-hand fit changes save automatically about a second after
+- Gun and empty-hand adjustments save independently about a second after
   you make them, from **Calibration** or the pause-menu fit rows, and are kept
   after restart. Leaving the adjustment preview also saves pending edits.
   If **Save Failed** appears, press **A** on an affected adjustment to retry.
+  To keep the same wrist position and angle when holstering, draw a gun
+  and choose **Calibration → Match Empty Hand to Gun**. Hold it one-handed
+  in a comfortable position and press **A** to save or **B** to cancel.
+  This replaces only the empty gun hand's fit. The other hand and gun
+  keep their settings. The slider numbers can differ because the two
+  poses use different axes. You can fine-tune afterward or match again
+  after changing your gun fit.
   **Reset Weapon and Hand Fit** returns to the defaults. For a
-  pose-based adjustment, choose **Controller Calibration** with a gun drawn.
+  pose-based adjustment, open **Controller Calibration**. Move the left stick
+  up or down to select the gun, empty left hand or empty right hand. Holster
+  the gun to align that hand on its own. Empty-hand adjustments stay with
+  the physical left or right controller when you change dominance.
   The blue outline follows the selected controller, even while the target
   is frozen. The gold mark shows the grip center. The outline is a generic
   guide and may differ from the shape of your controller.
   Aim the virtual gun where you want it, press **A** to freeze it, then move
   your weapon-hand controller into a comfortable grip and press **A** again
   to save the fit for all guns. This follows your dominant controller.
-  To align your free support hand, use the left stick up or down before
-  freezing. Hold the hand in view, press **A**, line up your real hand with
+  To align an empty hand, hold it in view, press **A**, line up your hand with
   the frozen palm and press **A** again. **B** cancels without saving.
 
 ### Controller and vest haptics

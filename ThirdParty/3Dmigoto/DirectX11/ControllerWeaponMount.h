@@ -122,6 +122,21 @@ inline bool FromBarrelPose(const float headBarrel[12],const float nativePalm[12]
     if(!NativeVisualReplay::MountFinite(result,12))return false;
     std::memcpy(out,result,sizeof(result));return true;
 }
+// A gun trim is aim-local, whereas a free hand is palm-local. Recover the
+// anatomical grip from the one-handed mount before solving the free-hand fit.
+// Use metres and exclude temporary wall pushback and support-hand rotation.
+inline bool EmptyHandFromGun(const float palm[12],const float aim[12],
+    const float nativePalm[12],const SharedWeaponCalibration::Offset& gun,
+    bool left,ControllerGripCalibration::Offset& fit) {
+    float barrel[12],adjusted[12],mount[12],target[12];
+    if(!AtGripPoint(aim,palm,barrel)||!gun.Apply(barrel,adjusted)
+        ||!FromBarrelPose(adjusted,nativePalm,nullptr,1.f,1.f,mount,left))return false;
+    NativeVisualReplay::MountMultiply(mount,nativePalm,target);
+    // Undo the chart and hand reflections used by ControllerHandMount::HeadParent.
+    for(unsigned i=8;i<12;++i)target[i]=-target[i];
+    if(left)NativeVisualReplay::ReflectLocalX(target);
+    return SharedWeaponCalibration::MatchPose(palm,target,fit);
+}
 // Shared local trim on a legacy pose: conjugate it through the same aim frame,
 // then change charts once. Identity corrections leave the legacy path alone.
 inline bool LocalCorrection(const float headPalm[12],const SharedWeaponCalibration::Offset& offset,

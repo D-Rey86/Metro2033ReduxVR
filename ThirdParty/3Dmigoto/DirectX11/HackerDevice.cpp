@@ -37,6 +37,7 @@
 #include "D3D11Wrapper.h"
 #include "SpriteFont.h"
 #include "D3D_Shaders\stdafx.h"
+#include "MetroPatchVisibility.h"
 #include "ResourceHash.h"
 #include "ShaderRegex.h"
 #include "CommandList.h"
@@ -3488,6 +3489,30 @@ fnv:
 }
 
 
+vector<DWORD> CullOffscreenMetroPatches(const void* bytecode, size_t length);
+
+static void AttachPatchVisibility(ID3D11Device1*, ID3D11DeviceChild*, UINT64, const void*, SIZE_T) {}
+
+static void AttachPatchVisibility(ID3D11Device1*, ID3D11DomainShader* native,
+    UINT64 hash, const void* bytecode, SIZE_T length)
+{
+    if (hash != MetroPatchVisibility::DomainHash || fnv_64_buf(bytecode, length) != hash) return;
+    const UINT marker = 1;
+    native->SetPrivateData(MetroPatchVisibility::NativeDomain, sizeof(marker), &marker);
+}
+
+static void AttachPatchVisibility(ID3D11Device1* device, ID3D11HullShader* native,
+    UINT64 hash, const void* bytecode, SIZE_T length)
+{
+    if (hash != MetroPatchVisibility::HullHash || fnv_64_buf(bytecode, length) != hash) return;
+    const auto code = CullOffscreenMetroPatches(bytecode, length);
+    if (code.empty()) return;
+    Microsoft::WRL::ComPtr<ID3D11HullShader> bounded;
+    if (SUCCEEDED(device->CreateHullShader(code.data(), code.size() * sizeof(DWORD),
+        nullptr, bounded.GetAddressOf())))
+        native->SetPrivateDataInterface(MetroPatchVisibility::BoundedHull, bounded.Get());
+}
+
 static void AttachReflectedHull(ID3D11Device1*, ID3D11DeviceChild*, const void*, SIZE_T) {}
 
 static void AttachReflectedHull(ID3D11Device1* device, ID3D11HullShader* native,
@@ -3546,6 +3571,8 @@ STDMETHODIMP HackerDevice::CreateShader(THIS_
 			 ppShader, shaderType);
 		if (hr == S_OK && !pClassLinkage)
 			AttachReflectedHull(mOrigDevice1, *ppShader, pShaderBytecode, BytecodeLength);
+		if (hr == S_OK && !pClassLinkage && !G->hunting && shader_regex_groups.empty())
+			AttachPatchVisibility(mOrigDevice1, *ppShader, hash, pShaderBytecode, BytecodeLength);
 	}
 
 	if (hr == S_OK) {

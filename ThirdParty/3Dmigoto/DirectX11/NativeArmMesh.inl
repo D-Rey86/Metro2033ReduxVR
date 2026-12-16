@@ -1,5 +1,67 @@
 #include <tuple>
 #include <cstdint>
+#include <atomic>
+
+// Metro's hand and sleeve ranges share one large pair of DEFAULT buffers.
+// A new stereo view says nothing about these bytes. Keep only positive,
+// fully hashed matches for one plain pair, without retaining the resources.
+namespace HandMesh {
+using Key = std::tuple<uintptr_t, uintptr_t, UINT, INT, UINT, UINT, UINT, UINT, unsigned long long>;
+static const GUID identity = {0x6a187d6e, 0x40d5, 0x45d3, {0xa1,0xd3,0x41,0x12,0xf0,0xa1,0x1b,0x62}};
+static std::atomic<ID3D11Resource *> indices{}, vertices{};
+static std::atomic<unsigned long long> writes{0};
+
+static void Invalidate(ID3D11Resource *dst)
+{
+    if (dst == indices.load(std::memory_order_relaxed) || dst == vertices.load(std::memory_order_relaxed))
+        ++writes;
+}
+
+static bool Plain(const D3D11_BUFFER_DESC &d, UINT bind)
+{
+    return d.Usage == D3D11_USAGE_DEFAULT && d.BindFlags == bind && !d.MiscFlags && !d.CPUAccessFlags;
+}
+
+struct VerifiedPair {
+    // Tags live on the two COM objects. Reusing either address after
+    // destruction cannot revive the previous result.
+    unsigned long long tag = 0, version = 0;
+    Key ranges[8]{};
+    unsigned count = 0;
+
+    bool SameLifetime(ID3D11Buffer *buffer) const
+    {
+        UINT size = sizeof(tag);
+        unsigned long long value = 0;
+        return SUCCEEDED(buffer->GetPrivateData(identity, &size, &value)) && size == sizeof(tag) && value == tag;
+    }
+
+    bool Current(ID3D11Buffer *ib, ID3D11Buffer *vb) const
+    {
+        return count && ib == indices.load() && vb == vertices.load() && version == writes.load()
+            && SameLifetime(ib) && SameLifetime(vb);
+    }
+
+    bool Remember(ID3D11Buffer *ib, ID3D11Buffer *vb, const Key &key)
+    {
+        if (!Current(ib, vb)) {
+            count = 0;
+            ++tag;
+            if (FAILED(ib->SetPrivateData(identity, sizeof(tag), &tag))
+                || FAILED(vb->SetPrivateData(identity, sizeof(tag), &tag)))
+                return false;
+            indices.store(ib);
+            vertices.store(vb);
+            version = writes.load();
+        }
+        if (count == _countof(ranges))
+            return false;
+        ranges[count++] = key;
+        return true;
+    }
+};
+}
+
 static bool MatchesIKHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 	UINT startIndex, INT baseVertex, UINT indexCount,
 	unsigned long long expectedHash)
@@ -8,20 +70,35 @@ static bool MatchesIKHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 		|| sIAIndexFormat != DXGI_FORMAT_R16_UINT || sIAStrides[0] != 32)
 		return false;
 
-    // Preserve the qualified range fingerprint; avoid formatting or temporary
-    // strings on cache hits. Invalidate on context or stereo-resource rebuild.
-    using Key=std::tuple<uintptr_t,uintptr_t,UINT,INT,UINT,UINT,UINT,UINT,unsigned long long>;
-    static std::map<Key,bool> cache;
-    static ID3D11DeviceContext1* owner=nullptr;
-    static unsigned long long generation=0;
-    const auto current=StereoTwin::gViewGeneration;
-    if(!current)return false;
-    if(owner!=ctx||generation!=current){cache.clear();owner=ctx;generation=current;}
+    using HandMesh::Key;
+    static HandMesh::VerifiedPair verified;
+    static std::map<Key, bool> cache;
+    static ID3D11DeviceContext1 *owner = nullptr;
+    static unsigned long long generation = 0, version = 0;
+    const auto current = StereoTwin::gViewGeneration;
+    if (!current)
+        return false;
+    const auto writes = HandMesh::writes.load();
+    if (owner != ctx || version != writes) {
+        verified.count = 0;
+        cache.clear();
+        owner = ctx;
+        version = writes;
+    }
+    if (generation != current) {
+        cache.clear();
+        generation = current;
+    }
     const Key key{reinterpret_cast<uintptr_t>(sIAIndexBuffer),reinterpret_cast<uintptr_t>(sIAVertexBuffers[0]),
         startIndex,baseVertex,sIAIndexOffset,sIAOffsets[0],sIAStrides[0],indexCount,expectedHash};
-	auto cached = cache.find(key);
-	if (cached != cache.end())
-		return cached->second;
+    if (verified.Current(sIAIndexBuffer, sIAVertexBuffers[0])) {
+        for (unsigned i = 0; i < verified.count; ++i)
+            if (verified.ranges[i] == key)
+                return true;
+    }
+    auto cached = cache.find(key);
+    if (cached != cache.end())
+        return cached->second;
 
 	const UINT indexBytes = indexCount * sizeof(unsigned short);
 	D3D11_BUFFER_DESC ibDesc = {}, vbDesc = {};
@@ -81,7 +158,15 @@ static bool MatchesIKHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 	free(vertexData);
 	free(indexData);
 	const bool match = hash == expectedHash;
-	cache[key] = match;
+    // No UAV, stream output, shared allocation or CPU write access. Direct
+    // destination writes and command list execution invalidate this pair.
+    const bool retained = match && HandMesh::Plain(ibDesc, D3D11_BIND_INDEX_BUFFER)
+        && HandMesh::Plain(vbDesc, D3D11_BIND_VERTEX_BUFFER)
+        && ctx->GetType() == D3D11_DEVICE_CONTEXT_IMMEDIATE
+        && verified.Remember(sIAIndexBuffer, sIAVertexBuffers[0], key);
+    // Keep the original per-view behavior on capacity or driver failure.
+    if (!retained)
+        cache[key] = match;
 	return match;
 }
 

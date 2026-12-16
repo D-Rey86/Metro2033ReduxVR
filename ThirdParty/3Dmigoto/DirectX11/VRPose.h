@@ -474,8 +474,14 @@ bool PrologueOutdoorScreenTrackActive();
 	bool IsVRCalibrationPaused();
 	bool ResumeCalibrationIfReady();
 	bool CanCalibrateWeaponPose();
-	bool LockCalibrationWeaponPose(bool support);
-	bool SaveMatchedWeaponPose(bool support);
+	enum class CalibrationTarget { Gun, EmptyLeft, EmptyRight };
+    bool LockCalibrationWeaponPose(CalibrationTarget target);
+    void GetEmptyHandFit(bool physicalLeft,float position[3],float degrees[3]);
+    bool AdjustEmptyHandFit(bool physicalLeft,int axis,float steps);
+    bool SaveEmptyHandFit(bool physicalLeft);
+    enum class HandMatchResult { Saved, Unavailable, SaveFailed };
+    HandMatchResult MatchEmptyHandToGun();
+	bool SaveMatchedWeaponPose(CalibrationTarget target);
 	void ClearCalibrationWeaponPose();
 	bool CalibrationWeaponPoseLocked();
 	bool AdjustCurrentWeaponMenuPosition(int axis, float deltaMetres, bool weaponFitOnly = false);
@@ -572,12 +578,12 @@ bool PrologueOutdoorScreenTrackActive();
 #if defined(METRO_CONTROLLER_GRIP_POSES)
     bool GetControllerAttachmentPose(bool left, ControllerGripPose::Space space, float out[12]);
     bool GetControllerAttachmentPoseHeadRelative(bool left, ControllerGripPose::Space space, float out[12]);
-    bool CalibrationControllerPose(bool support, float out[12]);
+    bool CalibrationControllerPose(bool support, float out[12], bool& namedGrip);
     float GetTrackingWorldScale();
 #endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     bool GetControllerHandModelPoseHeadRelative(bool left,float out[12]);
-    bool GetSupportHandPreviewPose(float out[12]);
+    bool GetFreeHandPreviewPose(bool support,float out[12]);
     void PreviewSupportWrist(bool opening,float position[3],float rotation[9]);
     void NoteControllerGripHandApplied(bool left);
     bool IsControllerGripHandApplied(bool left);
@@ -590,6 +596,7 @@ bool PrologueOutdoorScreenTrackActive();
         float palmX = 0.f;
     };
     bool GetControllerWeaponAffine(float out[12],float meshScale,WeaponHandReflection* weaponHand=nullptr);
+    void NoteTrackedLaser(const float eyeBeam[12]);
 #if defined(METRO_WEAPON_HOLSTER)
     bool UsesOriginalLeftHandWeaponOrientation();
     void ObserveNativeSupportHand(unsigned family, const float parent[12], const float* palette);

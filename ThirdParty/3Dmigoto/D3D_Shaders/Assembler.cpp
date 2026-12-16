@@ -3377,6 +3377,10 @@ vector<DWORD> ReflectMetroViewmodelHullShader(const void* bytecode, size_t lengt
 	return shader;
 }
 
+#if MIGOTO_DX != 9
+#include "MetroPatchCulling.inl"
+#endif
+
 #if MIGOTO_DX == 9
 vector<byte> assemblerDX9(vector<char> *asmFile)
 {
