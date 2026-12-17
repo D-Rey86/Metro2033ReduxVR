@@ -1135,14 +1135,6 @@ static bool sLastObjectWVValid = false;
 // draw classifiers can consume it without a per-frame GPU readback stall.
 static float sLastObjectW[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 static unsigned sLastObjectWFrame = 0xFFFFFFFF;
-// True when PatchMappedVRObjectData already folded the weapon affine into the
-// cb0 belonging to the draw about to be issued.  Muzzle effects are several
-// separate particle draws, and some are caught by the map-time particle gate
-// while the first draw in a block is not.  The draw-time fallback must know
-// which case it has, otherwise broadening it to the companion flash layers
-// applies the affine twice and puts the whole effect back on the HMD.
-static bool sLastObjectWeaponFolded = false;
-
 // How close to the eye a particle must be to count as part of the weapon.
 //
 // Muzzle flash and barrel smoke are emitted a few tens of centimetres from the
@@ -1266,12 +1258,25 @@ static bool IsPlayerLaserBeamPose(const float wv[12])
 		&& baseDistanceSq <= kPlayerLaserBaseRadius * kPlayerLaserBaseRadius;
 }
 
-static bool AlignPlayerLaserBeamToBarrelRay(float wv[12])
+static bool AlignPlayerLaserBeamToBarrelRay(float wv[12], const float eye[3])
 {
-	// Preserve Metro's finite hit range. Raster depth rejects hidden fragments,
-	// but does NOT terminate a 60m ray at its first wall: it can reappear beyond
-	// that wall. Native range is camera-derived, so this is a conservative
-	// rollback, not a controller-origin collision query.
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+	// The mesh tip and the deferred dot both use local (0,0,1). Reusing
+	// the camera ray length would leave a correct line with a floating dot.
+	float target[3];
+	if (VRPose::GetTrackedSurface(target)) {
+		const float x = target[0] - eye[0] - wv[3];
+		const float y = target[1] - eye[1] - wv[7];
+		const float z = target[2] - eye[2] - wv[11];
+		if (isfinite(x) && isfinite(y) && isfinite(z) && z > 0.001f) {
+			wv[2] = x;
+			wv[6] = y;
+			wv[10] = z;
+			return true;
+		}
+	}
+#endif
+	// Preserve the native finite range when the surface is unavailable.
 	const float beamLength = sqrtf(wv[2]*wv[2] + wv[6]*wv[6] + wv[10]*wv[10]);
 	if (!isfinite(beamLength) || beamLength < 0.001f)
 		return false;
@@ -1335,29 +1340,9 @@ static bool IsLaserDotScreenDraw(ID3D11VertexShader *vs,
 static const UINT64 kLaserDotParticleVS = 0xC2C5A41658A61FBAull;
 static const UINT64 kLaserDotParticlePS = 0xCC6B75435B2C136Eull;
 
-// The visible white muzzle burst isolated by the automatic raw frame capture.
-// It is a four-instance billboard batch whose world-space emitter positions
-// live in the packed particle stream.  The shader consumes cb0 m_WV/m_WVP,
-// but unlike ordinary objects it reuses that camera buffer for raw world
-// positions.  Give this exact draw its own weapon-relative camera matrices;
-// shader identity plus shot timing keeps unrelated billboard particles out.
-static const UINT64 kMuzzleBillboardVS = 0x1443E4A0E9F03AD4ull;
-static const UINT64 kMuzzleBillboardPS = 0xFBB33C62C13B8556ull;
-// The captured round flare and elongated streak are separate one-instance
-// draws using this shared particle shader.  Shot timing narrows it to the
-// muzzle effect; the map-time folded marker below guarantees exactly one
-// weapon transform even when the preceding-particle heuristic already caught
-// one of the two layers.
-static const UINT64 kMuzzleCompanionVS = 0xE1FDE311D1E35018ull;
-static const UINT64 kMuzzleCompanionPS = 0xFB0FCA1B2C641F6Eull;
-// The revolver/pistol trace exposed one more pass belonging to the detached
-// orange companion effect.  It uses the normal-mapped particle VS/PS family,
-// but unlike the persistent 4/5-instance scene batches this exact one-instance
-// draw appears only on actual shot frames.  Keep all three discriminators: the
-// shader pair is shared, the larger batches are unrelated, and shot timing is
-// enforced by IsMuzzleEffectActive below.
-static const UINT64 kMuzzleCompanionSurfaceVS = 0x2403427473C35A13ull;
-static const UINT64 kMuzzleCompanionSurfacePS = 0x37A83048AA387121ull;
+// The hurt overlay shares this pair with the lit particle shader.
+static const UINT64 kMuzzleBillboardVS = MuzzleParticleProfile::flashVS;
+static const UINT64 kMuzzleBillboardPS = MuzzleParticleProfile::flashPS;
 
 static unsigned sFlamethrowerBodyFrame = 0xFFFFFFFF;
 static WeaponParams sFlamethrowerParams;
@@ -1403,26 +1388,6 @@ static bool IsFlamethrowerStreamDraw(ID3D11VertexShader *vs,
 	if (flameWeapon && (flameCompanion || flameOuter))
 		return true;
 	return false;
-}
-
-static bool IsMuzzleBillboardDraw(ID3D11VertexShader *vs,
-	ID3D11PixelShader *ps, UINT indexCount, UINT instanceCount)
-{
-	if (!vs || !ps || indexCount != 6 || instanceCount == 0 || instanceCount > 16)
-		return false;
-	FastShaderHash vi = FastLookupShaderHash(vs);
-	FastShaderHash pi = FastLookupShaderHash(ps);
-	if (vi == G->mShaders.end() || pi == G->mShaders.end())
-		return false;
-	const bool capturedCore = vi->second == kMuzzleBillboardVS
-		&& pi->second == kMuzzleBillboardPS;
-	const bool capturedCompanion = instanceCount == 1
-		&& vi->second == kMuzzleCompanionVS
-		&& pi->second == kMuzzleCompanionPS;
-	const bool capturedCompanionSurface = instanceCount == 1
-		&& vi->second == kMuzzleCompanionSurfaceVS
-		&& pi->second == kMuzzleCompanionSurfacePS;
-	return capturedCore || capturedCompanion || capturedCompanionSurface;
 }
 
 // Muzzle billboards outlive the input that spawned them.  In particular, an
@@ -5371,9 +5336,25 @@ const std::array<ReticleBox,9>& ReticleBoxes()
 static unsigned sReflexFrame = ~0u;
 static D3D11_VIEWPORT sReflexViewport = {};
 static DirectX::XMFLOAT4 sReflexCenter;
-static bool ProjectVRReticle(float centers[2][4], const float* trackedDirection = nullptr)
+static bool ProjectVRReticle(float centers[2][4], const float* trackedDirection = nullptr, bool marker = false)
 {
 	float d[3] = {};
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+	// Keep reflex glass collimated and practice locker targets independent.
+	if (marker && !trackedDirection && VRPose::GetTrackedSurface(d)) {
+		for (int eye = 0; eye < 2; ++eye) {
+			const float *offset = G->vrEyeOffsetView[eye];
+			const float x=d[0]-offset[0], y=d[1]-offset[1], z=d[2]-offset[2];
+			const float *p = G->vrEyeProjection4x4[eye];
+			const float w = p[12]*x+p[13]*y+p[14]*z+p[15];
+			if (!isfinite(w) || w < 1e-5f) return false;
+			centers[eye][0]=(p[0]*x+p[1]*y+p[2]*z+p[3])/w;
+			centers[eye][1]=(p[4]*x+p[5]*y+p[6]*z+p[7])/w;
+			if (!isfinite(centers[eye][0]) || !isfinite(centers[eye][1])) return false;
+		}
+		return true;
+	}
+#endif
 	if (trackedDirection)
 		memcpy(d, trackedDirection, sizeof(d));
 	else if (!VRPose::GetReticleDirection(d))
@@ -5434,13 +5415,13 @@ void HackerContext::DrawVRReticle(const float* trackedDirection)
 		return;
 
 	float centers[2][4] = {};
-	const bool reflex = sReflexFrame == G->frame_no;
+	const bool reflex = sReflexFrame == G->frame_no && VRPose::IsAiming();
 	if (reflex) {
 		centers[0][0] = sReflexCenter.x;
 		centers[0][1] = sReflexCenter.y;
 		centers[1][0] = sReflexCenter.z;
 		centers[1][1] = sReflexCenter.w;
-	} else if (!ProjectVRReticle(centers, trackedDirection)) {
+	} else if (!ProjectVRReticle(centers, trackedDirection, true)) {
 		return;
 	}
 	float angularScale[2][2] = {{1.0f, 1.0f}, {1.0f, 1.0f}};
@@ -6465,28 +6446,30 @@ void HackerContext::DrawVRMenu()
                 : "RIGHT STICK TO BROWSE   A TO SELECT",-.44f,-.64f,.0042f,caption);
 #endif
 	} else {
-        bool rightGripHand=false,leftGripHand=false;
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-        rightGripHand=VRPose::IsControllerGripHandApplied(false);
-        leftGripHand=VRPose::IsControllerGripHandApplied(true);
-#endif
-        const bool sharedGunCalibration=
-#if defined(METRO_CONTROLLER_GRIP_HANDS)
-            true;
+        constexpr bool rightGripHand=true,leftGripHand=true;
+        menuText("RIGHT HAND OFFSET",-0.72f,0.56f,0.0058f,ink);
+        menuText("EMPTY AND ARMED",-0.72f,0.515f,0.0042f,caption);
 #else
-            false;
+        constexpr bool rightGripHand=false,leftGripHand=false;
+        menuText("WEAPON OFFSET",-0.72f,0.56f,0.0058f,ink);
+        menuText("OFFSETS ARE SAVED PER GUN",-0.72f,0.515f,0.0042f,caption);
 #endif
-		menuText(rightGripHand?"RIGHT HAND OFFSET":(sharedGunCalibration?"ALL GUNS OFFSET":"WEAPON OFFSET"),-0.72f,0.56f,0.0058f,ink);
-		menuText(rightGripHand?"HOLSTERED HAND ADJUSTMENT":(sharedGunCalibration?"ONE CALIBRATION FOR ALL GUNS":"OFFSETS ARE SAVED PER GUN"),-0.72f,0.515f,0.0042f,caption);
 		menuText("LEFT HAND OFFSET",0.08f,0.56f,0.0058f,ink);
 		const char *axis[6]={"POSITION X","POSITION Y","POSITION Z","ROTATION PITCH","ROTATION YAW","ROTATION ROLL"};
 		const float ys[6]={0.43f,0.30f,0.17f,0.04f,-0.09f,-0.22f};
 		float weaponPosition[3]={},weaponRotation[3]={};
 		float leftPosition[3]={},leftRotation[3]={};
-		const bool weaponReady=VRPose::GetCurrentWeaponMenuAdjust(weaponPosition,weaponRotation);
-		VRPose::GetCurrentLeftHandMenuAdjust(leftPosition,leftRotation);
-		for(int i=0;i<6;++i){ row(-0.78f,ys[i],-0.02f,0.052f); const float v=i<3?weaponPosition[i]:weaponRotation[i-3]; const float limit=i<3?((rightGripHand||sharedGunCalibration)?.75f:1.f):180.f; sliderAt(axis[i],-0.72f,ys[i],0.62f,v,-limit,limit,weaponReady); }
-		row(-0.78f,-0.33f,-0.02f,0.040f); buttonAt(rightGripHand?"APPLY RIGHT HAND":(sharedGunCalibration?"APPLY ALL GUNS":"APPLY WEAPON"),-0.58f,-0.33f,(rightGripHand||sharedGunCalibration)?.46f:.38f,false,weaponReady);
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+        const bool weaponReady=true;
+        VRPose::GetHandFit(false,weaponPosition,weaponRotation);
+        VRPose::GetHandFit(true,leftPosition,leftRotation);
+#else
+        const bool weaponReady=VRPose::GetCurrentWeaponMenuAdjust(weaponPosition,weaponRotation);
+        VRPose::GetCurrentLeftHandMenuAdjust(leftPosition,leftRotation);
+#endif
+		for(int i=0;i<6;++i){ row(-0.78f,ys[i],-0.02f,0.052f); const float v=i<3?weaponPosition[i]:weaponRotation[i-3]; const float limit=i<3?((rightGripHand)?.75f:1.f):180.f; sliderAt(axis[i],-0.72f,ys[i],0.62f,v,-limit,limit,weaponReady); }
+		row(-0.78f,-0.33f,-0.02f,0.040f); buttonAt(rightGripHand?"APPLY RIGHT HAND":"APPLY WEAPON",-0.58f,-0.33f,(rightGripHand)?.46f:.38f,false,weaponReady);
 		for(int i=0;i<6;++i){ row(0.02f,ys[i],0.78f,0.052f); const float v=i<3?leftPosition[i]:leftRotation[i-3]; const float limit=i<3?.75f:(leftGripHand?180.f:85.f); sliderAt(axis[i],0.08f,ys[i],0.62f,v,-limit,limit,true); }
 		row(0.02f,-0.33f,0.78f,0.040f); buttonAt("APPLY LEFT HAND",0.17f,-0.33f,0.46f,false,true);
 		row(-0.76f,-0.455f,0.00f,0.040f); buttonAt("RESET CALIBRATION",-0.62f,-0.455f,0.48f,false,true);
@@ -6914,11 +6897,20 @@ static bool IsMirroredMuzzle(const float weapon[12])
 static void BuildMuzzleEyeView(const float weapon[12], const float view[12],
 	const float correction[12], float out[12])
 {
-	// The viewmodel is projected as P * C * M * native. Applying M to
-	// C * native directly also reflects the eye separation in left-handed mode.
-	if (IsMirroredMuzzle(weapon) && LaserAttachmentSpace::Rebuild(correction, weapon, view, out))
-		return;
-	VRPose::Multiply3x4Affine(weapon, view, out);
+	// The tracked model is in the native view. Apply each eye correction last.
+	if (!LaserAttachmentSpace::Rebuild(correction, weapon, view, out))
+		memcpy(out, view, sizeof(float)*12);
+}
+
+static bool PrepareModelParticles(ID3D11DeviceContext1 *context, UINT64 vs, UINT64 ps,
+	UINT count, UINT first, float data[36], MuzzleParticleProfile::PuffHistory &puffs);
+
+static void BuildParticleEye(const float data[36], const float correction[12],
+	const float projection[16], float cb[52])
+{
+	memcpy(cb, data, 24*sizeof(float));
+	VRPose::Multiply3x4Affine(correction, data+24, cb+24);
+	VRPose::Multiply4x4Affine3x4(projection, cb+24, cb+36);
 }
 
 static bool RebuildFlamethrowerStream(ID3D11DeviceContext1 *context, UINT64 vsHash, UINT64 psHash, UINT instances, UINT firstInstance);
@@ -6937,22 +6929,15 @@ void HackerContext::BeginFlashParticleCB(UINT indexCount, UINT instanceCount, UI
 		// muzzle classifier, which would attach wall-impact particles anyway.
 		return;
 	}
-	const bool muzzleDraw = IsMuzzleBillboardDraw(mCurrentVertexShaderHandle,
-		mCurrentPixelShaderHandle, indexCount, instanceCount);
-	if (!G->vrCachedViewValid || !muzzleDraw)
+	if (indexCount != 6 || !instanceCount || instanceCount > 32 || !G->vrCachedViewValid
+		|| !mCurrentVertexShaderHandle || !mCurrentPixelShaderHandle)
 		return;
-	if (muzzleDraw && !IsMuzzleEffectActive())
-		return;
-
-	// PatchMappedVRObjectData has already produced the correct per-eye cb0 for
-	// this draw.  Leaving it bound is the exactly-once path; replacing it with
-	// another weapon-affine matrix is the double transform seen in the failed
-	// broad-shader test.
-	if (sLastObjectWeaponFolded)
-		return;
-
-	float M[12];
-	if (!BuildWeaponAffine(M))
+	const auto vs = FastLookupShaderHash(mCurrentVertexShaderHandle);
+	const auto ps = FastLookupShaderHash(mCurrentPixelShaderHandle);
+	if (vs == G->mShaders.end() || ps == G->mShaders.end()
+		|| !MuzzleParticleProfile::Candidate(vs->second, ps->second)
+		|| !PrepareModelParticles(mOrigContext1, vs->second, ps->second,
+			instanceCount, firstInstance, mParticleData, mParticlePuffs))
 		return;
 
 	if (!mParticleCB) {
@@ -6973,29 +6958,14 @@ void HackerContext::BeginFlashParticleCB(UINT indexCount, UINT instanceCount, UI
 		}
 		LogInfo("VRPose flash: particle constant buffer ready\n");
 	}
-
-	// cb_main_matrices0 is m_W, m_iW, m_WV, m_WVP - 52 floats. This particle
-	// shader only reads m_WV/m_WVP. Build them from the unmodified eye camera,
-	// not sLastObjectWV: the latter belongs to the preceding mapped particle
-	// and may already contain the older heuristic fold.
 	float cb[52];
-	memset(cb, 0, sizeof(cb));
-	float newWV[12];
-	BuildMuzzleEyeView(M, G->vrCachedView3x4, G->vrViewCorrection3x4, newWV);
-	memcpy(&cb[24], newWV, sizeof(newWV));
-	VRPose::Multiply4x4Affine3x4(G->vrCachedProjection4x4, newWV, &cb[36]);
-
+	BuildParticleEye(mParticleData, G->vrViewCorrection3x4, G->vrCachedProjection4x4, cb);
 	mOrigContext1->UpdateSubresource(mParticleCB, 0, NULL, cb, 0, 0);
 
 	mParticleSavedCB = NULL;
 	mOrigContext1->VSGetConstantBuffers(0, 1, &mParticleSavedCB);
 	mOrigContext1->VSSetConstantBuffers(0, 1, &mParticleCB);
 	mParticleCBSwapped = true;
-
-	static unsigned n = 0;
-	if ((n++ % 60) == 0)
-		LogInfo("VRPose flash: corrected muzzle particle instances=%u\n",
-			instanceCount);
 }
 
 void HackerContext::EndFlashParticleCB()
@@ -10270,7 +10240,8 @@ static bool RebuildExactPlayerLaserBeamEye(
                 +correction[r*4+2]*sPlayerLaserEmitter[2]+correction[r*4+3];
     }
 #endif
-	if (!AlignPlayerLaserBeamToBarrelRay(foldedWV))
+	if (!AlignPlayerLaserBeamToBarrelRay(foldedWV, correction == sEye1ViewCorrection3x4
+		? G->vrEyeOffsetView[1] : G->vrCachedViewEyeOffset))
 		return false;
 	memcpy(&cb[24], foldedWV, sizeof(foldedWV));
 	VRPose::Multiply4x4Affine3x4(projection, foldedWV, &cb[36]);
@@ -10315,7 +10286,6 @@ static bool RebuildExactPlayerLaserBeamForDraw(ID3D11DeviceContext1 *context)
 			VRPose::Multiply4x4Affine3x4(sEye1Projection4x4, rawRight, &rightCB[36]);
 		}
 		sLatestObjectPlayerLaserCandidate = false;
-		sLastObjectWeaponFolded = false;
 		D3D11_MAPPED_SUBRESOURCE nativeMapped = {};
 		if (SUCCEEDED(context->Map(tracked.buffer, 0,
 			D3D11_MAP_WRITE_DISCARD, 0, &nativeMapped))) {
@@ -10341,7 +10311,6 @@ static bool RebuildExactPlayerLaserBeamForDraw(ID3D11DeviceContext1 *context)
 	memcpy(mapped.pData, tracked.eye0Bytes.data(), tracked.eye0Bytes.size());
 	context->Unmap(tracked.buffer, 0);
 	tracked.holdsEye1 = false;
-	sLastObjectWeaponFolded = true;
 	memcpy(sLaserBeamCorrectedWV, correctedLeft, sizeof(correctedLeft));
 	memcpy(sLaserBeamCaptureView, G->vrCachedView3x4,
 		sizeof(sLaserBeamCaptureView));
@@ -12000,8 +11969,12 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	}
 	// The temporary True Stereo twin camera is restored to the primary
 	// view after its patch. Keep the offset for that persistent view.
-	if (!StereoTwin::gDoubleDraw || G->vrCurrentEye == 0)
+	if (!StereoTwin::gDoubleDraw || G->vrCurrentEye == 0) {
 		memcpy(G->vrCachedViewEyeOffset, eyeOffset, sizeof(G->vrCachedViewEyeOffset));
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+		VRPose::NoteTrackedView(G->vrCachedView3x4, eyeOffset);
+#endif
+	}
 	// Correction = V_new * V_old^-1. Computed BEFORE the projection is
 	// written, because the projection now needs it (see below).
 	// V_old^-1 = [origIR | cameraPos] - already computed above.
@@ -12281,10 +12254,6 @@ static bool BoundTargetsAreDepthOnly();
 
 void HackerContext::PatchMappedVRObjectData(void *mappedData)
 {
-	// This callback corresponds to the object draw that follows.  Reset first
-	// so every early-return path explicitly means "not weapon folded" rather
-	// than inheriting the preceding object's answer.
-	sLastObjectWeaponFolded = false;
 	sLatestObjectPlayerLaserCandidate = false;
 	// A comparison-sampled shadow map is rendered as a depth-only pass. Metro
 	// also packs some lights into non-square atlases, so viewport shape alone
@@ -12380,13 +12349,12 @@ void HackerContext::PatchMappedVRObjectData(void *mappedData)
 				VRPose::Multiply3x4Affine(M, newWV, tmp);
 			}
 			memcpy(newWV, tmp, sizeof(tmp));
-			sLastObjectWeaponFolded = true;
 
 			// Record the final visible beam pose. The deferred projector is
 			// rebuilt from this absolute pose, so Metro's independently updated
 			// camera-ray projector cannot leak HMD motion back into the dot.
 			if (continuousLaser
-				&& AlignPlayerLaserBeamToBarrelRay(newWV)) {
+				&& AlignPlayerLaserBeamToBarrelRay(newWV, G->vrEyeOffsetView[G->vrCurrentEye & 1])) {
 				memcpy(sLaserBeamCorrectedWV, newWV,
 					sizeof(sLaserBeamCorrectedWV));
 				const float *captureView = (G->vrCurrentEye & 1)
@@ -13142,6 +13110,61 @@ static const unsigned char *ViewDynamicShadowRange(ID3D11Buffer *buffer,
 		|| bytes > shadow.bytes - offset)
 		return NULL;
 	return shadow.mem + offset;
+}
+
+static bool PrepareModelParticles(ID3D11DeviceContext1 *context, UINT64 vs, UINT64 ps,
+	UINT count, UINT first, float data[36], MuzzleParticleProfile::PuffHistory &puffs)
+{
+	using namespace MuzzleParticleProfile;
+	const auto &object = sTrackedVRSlots[0];
+	if (VRMenu::GetSettings().gamepadMode || !object.buffer || sBoundVSCB[0] != object.buffer
+		|| object.eye0Bytes.size() < 208 || sLastObjectWFrame != G->frame_no
+		|| (!StereoTwin::gDoubleDraw && !object.HasCurrentPrimary())
+		|| !sBoundVSCB[10] || sIAStrides[1] != 64 || !sIAVertexBuffers[1])
+		return false;
+
+	// Observe Metro's existing CPU writes. Do not map or stall the GPU at draw time.
+	if (sFlameProfileContext != context || sFlameProfileBuffer != sBoundVSCB[10])
+		ReadFlameProfile(context, vs, ps);
+	const uint64_t offset = sIAOffsets[1] + uint64_t(first)*64;
+	if (offset > UINT_MAX) return false;
+	const auto *stream = ViewDynamicShadowRange(sIAVertexBuffers[1], UINT(offset), count*64);
+	if (sFlameProfileFrame != G->frame_no || sFlameProfileBuffer != sBoundVSCB[10]
+		|| sFlameProfileContext != context || sWeaponParamsFrame != G->frame_no)
+		return false;
+
+	// cb0.WV contains the native matrix even if the map-time path already
+	// folded the model transform into WVP. Never chain the two corrections.
+	const float *cb = reinterpret_cast<const float *>(object.eye0Bytes.data());
+	bool local = false;
+	for (unsigned i=0; i<12; ++i) {
+		if (!isfinite(cb[i]) || !isfinite(cb[24+i])) return false;
+		if (fabsf(cb[i] - (i%5 == 0 ? 1.f : 0.f)) > .0001f) local = true;
+	}
+	if (vs == surfaceVS && ps == surfacePS && count != 1) return false;
+	const Kind kind = Identify(vs, ps, sFlameProfileData, local);
+	const float *wv = cb+24;
+	if (!OwnsBatch(kind, wv, stream, count)) return false;
+	if (kind == Burst && vs == smokeVS) {
+		if (!puffs.Accept(G->frame_no, sFlameProfileData[15] == 8.f, IsMuzzleEffectActive()))
+			return false;
+	} else if (kind != Smoke && !IsMuzzleEffectActive()) {
+		return false;
+	}
+	float model[12];
+	if (!BuildWeaponAffine(model)) return false;
+	memcpy(data, cb, 24*sizeof(float));
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+	float shifted[12], delta[3];
+	if (kind == Smoke && CoolingLayer(vs, ps, stream, count)
+		&& VRPose::GetBastardCoolingTranslation(delta)) {
+		memcpy(shifted, wv, sizeof shifted);
+		for (unsigned i=0; i<3; ++i) shifted[4*i+3] += delta[i];
+		wv = shifted;
+	}
+#endif
+	VRPose::Multiply3x4Affine(model, wv, data+24);
+	return true;
 }
 
 static bool GetInteractionPromptIconCenter(ID3D11DeviceContext1 *ctx,
@@ -16417,7 +16440,8 @@ bool HackerContext::HoldForSecondEye(int kind, UINT p0, UINT p1, UINT p2, UINT p
 {
 	// The private trail VB is reused on the next draw. Render this twin now,
 	// with the SAME payload, instead of queuing the native IA tracking pointer.
-	if (sFlameTrailBound) return false;
+	if (sFlameTrailBound || mParticleCBSwapped || (mFlashCBSwapped && !mFlashCBIsDecal))
+		return false;
 	if (!StereoBatch::gEnabled)
 		return false;
 	// The calibrated passthrough depth/raster states exist only around this
@@ -16798,25 +16822,6 @@ void HackerContext::FlushSecondEye()
 			if (SUCCEEDED(mOrigContext1->Map(tracked.buffer, 0,
 					D3D11_MAP_WRITE_DISCARD, 0, &m))) {
 				memcpy(m.pData, src, tracked.byteWidth);
-
-				// The captured muzzle core is a raw world-space billboard batch.
-				// Its live eye receives a private cb0 in BeginFlashParticleCB;
-				// replay cannot see that swap because it restores the tracked
-				// buffer snapshot. Rebuild the same private result directly in the
-				// eye-1 snapshot before issuing the replayed draw.
-				if (slot == 0 && tracked.byteWidth >= 208 && h->kind == 2
-					&& IsMuzzleBillboardDraw(h->vs, h->ps, h->p0, h->p1)) {
-					const bool shotActive = IsMuzzleEffectActive();
-					float weaponAffine[12], weaponView[12];
-					if (shotActive && BuildWeaponAffine(weaponAffine)) {
-						float *floats = (float *)m.pData;
-						BuildMuzzleEyeView(weaponAffine, sEye1View3x4,
-							sEye1ViewCorrection3x4, weaponView);
-						memcpy(&floats[24], weaponView, sizeof(weaponView));
-						VRPose::Multiply4x4Affine3x4(sEye1Projection4x4,
-							weaponView, &floats[36]);
-					}
-				}
 
 				// The decal/flash fix (BeginMuzzleFlashCB) is INVISIBLE
 				// here. It swaps a private buffer in with mOrigContext1
@@ -17532,17 +17537,13 @@ bool HackerContext::BeginTwinPass(bool instanced, bool nativeDraw)
 	// The private muzzle buffers bypass the tracked native slots. Bind the
 	// matching eye's matrices after those slots have been switched.
 	float muzzleWeapon[12];
-	const bool mirroredMuzzle = VRMenu::LeftHandedActive()
-		&& (mParticleCBSwapped || (mFlashCBSwapped && !mFlashCBIsDecal))
-		&& BuildWeaponAffine(muzzleWeapon) && IsMirroredMuzzle(muzzleWeapon);
-	if (mirroredMuzzle && mParticleCBSwapped) {
-		float cb[52] = {};
-		BuildMuzzleEyeView(muzzleWeapon, sEye1View3x4, sEye1ViewCorrection3x4, &cb[24]);
-		VRPose::Multiply4x4Affine3x4(sEye1Projection4x4, &cb[24], &cb[36]);
+	if (mParticleCBSwapped) {
+		float cb[52];
+		BuildParticleEye(mParticleData, sEye1ViewCorrection3x4, sEye1Projection4x4, cb);
 		mOrigContext1->UpdateSubresource(mParticleCB, 0, NULL, cb, 0, 0);
 		mOrigContext1->VSSetConstantBuffers(0, 1, &mParticleCB);
 	}
-	if (mirroredMuzzle && mFlashCBSwapped && !mFlashCBIsDecal) {
+	if (mFlashCBSwapped && !mFlashCBIsDecal && BuildWeaponAffine(muzzleWeapon)) {
 		float cb[88] = {};
 		BuildMuzzleEyeView(muzzleWeapon, sEye1View3x4, sEye1ViewCorrection3x4, cb);
 		VRPose::Multiply4x4Affine3x4(sEye1Projection4x4, cb, &cb[56]);

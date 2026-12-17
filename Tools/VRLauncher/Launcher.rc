@@ -3,6 +3,12 @@
 
 IDI_METRO_VR ICON "MetroVR.ico"
 
+#ifndef METRO_VR_DEV_SAVE_PICKER
+IDR_MAINTENANCE RCDATA "ModMaintenance.ps1"
+IDR_UNINSTALL RCDATA "../../Packaging/Tester/Uninstall-Metro2033ReduxVR.ps1"
+IDR_DISCOVERY RCDATA "../../Packaging/Tester/StoreDiscovery.ps1"
+#endif
+
 IDD_VR_DIAGNOSTICS DIALOGEX 0, 0, 293, 158
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Metro VR Diagnostics"

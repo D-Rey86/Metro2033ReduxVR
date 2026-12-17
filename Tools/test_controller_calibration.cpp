@@ -12,18 +12,19 @@ int main() {
         assert(row>=0 && row<Capacity && !seen[row] && !Retired(row));
         seen[row]=true;
     }
-    assert(Order[Count-1]==15 && Order[Count-2]==14 && Order[Count-22]==17);
-    assert(seen[MatchGun] && !Axis(MatchGun));
-    for(int row=0;row<16;++row)assert(seen[row]==(row!=6 && row!=13));
-    int selected=0;
-    for(int row:{0,1,2,3,4,5,MatchGun,18,19,20,21,22,23,7,8,9,10,11,12,14}){
-        assert(selected==row && Axis(row)==(row!=14&&row!=MatchGun));
+    assert(Order[Count-1]==15 && Order[Count-2]==14 && Order[Count-15]==Preview);
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    assert(Order[0]==CalibrateLeft && Order[1]==CalibrateRight);
+#endif
+    for(int row:{0,1,2,3,4,5,6,13,24})assert(Retired(row)&&!seen[row]&&!Axis(row));
+    int selected=7;
+    for(int row:{7,8,9,10,11,12,18,19,20,21,22,23,14}){
+        assert(seen[row] && selected==row && Axis(row)==(row!=14));
         selected=NextPreview(row,1);
         assert(NextPreview(selected,-1)==row);
     }
-    assert(selected==0);
-    for(int row=18;row<24;++row)assert(seen[row]&&Axis(row));
-    for(int row:{-1,6,13,14,15,16,17,24,32})assert(!Axis(row));
+    assert(selected==7);
+    for(int row:{-1,14,15,16,17,25,32})assert(!Axis(row));
     using ControllerCalibrationGuide::Build;
     using ManualReloadHelp::Geometry;
     for (bool named : {false,true}) for (bool left : {false,true}) for(float scale : {.5f,1.f,2.f}) {

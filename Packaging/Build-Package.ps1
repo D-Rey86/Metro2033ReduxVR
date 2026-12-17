@@ -177,6 +177,13 @@ Assert-ReleaseConfiguration -path (Join-Path $runtimeRoot 'd3dx.ini')
 
 New-Item -ItemType Directory -Path $outputRoot | Out-Null
 Copy-Item -Path (Join-Path $templateRoot '*') -Destination $outputRoot -Recurse
+foreach ($name in 'Install.cmd','Uninstall.cmd','Install-Metro2033ReduxVR.ps1','Uninstall-Metro2033ReduxVR.ps1','StoreDiscovery.ps1') {
+    $file = Join-Path $outputRoot $name
+    if (![IO.File]::Exists($file) -or (Get-Item -LiteralPath $file).Length -eq 0 -or
+        (Get-FileHash -LiteralPath $file).Hash -ne (Get-FileHash -LiteralPath (Join-Path $templateRoot $name)).Hash) {
+        throw "Incomplete installer at package root: $name"
+    }
+}
 $payloadRoot = Join-Path $outputRoot 'Payload'
 New-Item -ItemType Directory -Path $payloadRoot | Out-Null
 

@@ -160,6 +160,9 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	// decreasing, since reserve doesn't change on every shot).
 	void *ConfirmedReserveAddress();
 	bool GetReticleDirection(float out[3]);
+#if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+	bool GetTrackedSurface(float head[3]);
+#endif
     // Supported native player laser attachment, read once per render frame.
     bool ReadOwnedPlayerLaserPose(float world[16],uintptr_t* playerIdentity);
 
@@ -468,19 +471,15 @@ bool PrologueOutdoorScreenTrackActive();
 	// frame and is independent of scale and position.
 	void GetWeaponRotAdjust(float out[2]);
 
-	// Named weapon fit rows edit the shared aim correction. The older overlay
-	// can also use these controls for the dominant hand when the gun is stowed.
+	// Older non-tracked builds retain the original two-column editor.
 	bool GetCurrentWeaponMenuAdjust(float position[3], float rotationDegrees[3], bool weaponFitOnly = false);
 	bool IsVRCalibrationPaused();
 	bool ResumeCalibrationIfReady();
-	bool CanCalibrateWeaponPose();
-	enum class CalibrationTarget { Gun, EmptyLeft, EmptyRight };
+	enum class CalibrationTarget { Left=1, Right=2 };
     bool LockCalibrationWeaponPose(CalibrationTarget target);
-    void GetEmptyHandFit(bool physicalLeft,float position[3],float degrees[3]);
-    bool AdjustEmptyHandFit(bool physicalLeft,int axis,float steps);
-    bool SaveEmptyHandFit(bool physicalLeft);
-    enum class HandMatchResult { Saved, Unavailable, SaveFailed };
-    HandMatchResult MatchEmptyHandToGun();
+    void GetHandFit(bool physicalLeft,float position[3],float degrees[3]);
+    bool AdjustHandFit(bool physicalLeft,int axis,float steps);
+    bool SaveHandFit(bool physicalLeft);
 	bool SaveMatchedWeaponPose(CalibrationTarget target);
 	void ClearCalibrationWeaponPose();
 	bool CalibrationWeaponPoseLocked();
@@ -596,8 +595,10 @@ bool PrologueOutdoorScreenTrackActive();
         float palmX = 0.f;
     };
     bool GetControllerWeaponAffine(float out[12],float meshScale,WeaponHandReflection* weaponHand=nullptr);
+    void NoteTrackedView(const float view[12],const float eye[3]);
     void NoteTrackedLaser(const float eyeBeam[12]);
 #if defined(METRO_WEAPON_HOLSTER)
+    bool GetBastardCoolingTranslation(float delta[3]);
     bool UsesOriginalLeftHandWeaponOrientation();
     void ObserveNativeSupportHand(unsigned family, const float parent[12], const float* palette);
     bool HasNativeSupportHand(unsigned family);

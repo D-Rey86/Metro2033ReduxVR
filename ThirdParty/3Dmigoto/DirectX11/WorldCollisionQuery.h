@@ -189,6 +189,30 @@ struct ReadScope {
     ReadScope& operator=(const ReadScope&)=delete;
 };
 inline bool Finite(Vec a) { return std::isfinite(a.x)&&std::isfinite(a.y)&&std::isfinite(a.z); }
+// PhysX 3.3 ray hits use the two trailing floats of the same 64-byte
+// record for texture coordinates. Request position, normal and distance only.
+using Raycast = bool (*)(const void*,const Vec*,const Vec*,float,Buffer*,
+    const std::uint16_t*,const FilterData*,Filter*,const void*);
+inline bool FirstSurface(const Scene& scene,Raycast cast,Filter filter,
+    const Vec& start,const Vec& axis,float distance,float& depth) {
+    const float length=axis.x*axis.x+axis.y*axis.y+axis.z*axis.z;
+    if(!cast||!Finite(start)||!Finite(axis)||std::fabs(length-1.f)>1.e-3f
+        ||!std::isfinite(distance)||distance<=0||!scene.Valid())return false;
+    const auto table=*static_cast<const void* const* const*>(scene.object);
+    if(table[86]!=reinterpret_cast<const void*>(cast))return false;
+    const std::uint16_t flags=7;
+    const FilterData data;
+    Buffer buffer;
+    filter.faulted=false;
+    ReadScope read(scene);
+    if(!cast(scene.object,&start,&axis,distance,&buffer,&flags,&data,&filter,nullptr)
+        ||filter.faulted||buffer.count||buffer.touches||buffer.capacity||!buffer.hasBlock)return false;
+    const Hit& hit=buffer.block;
+    if(!hit.actor||!hit.shape||!std::isfinite(hit.distance)
+        ||hit.distance<=0||hit.distance>distance)return false;
+    depth=hit.distance;
+    return true;
+}
 struct Answer {
     bool valid,ambiguousOverlap;
     unsigned cost;bool budgetLimited;

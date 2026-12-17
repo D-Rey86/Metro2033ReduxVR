@@ -27,7 +27,11 @@ The changes reduced work on the NVIDIA and integrated AMD hardware tested. The e
 
 ## Installing or upgrading
 
-Use Windows 10 or 11 x64, Steam or GOG **Legacy 1.0.0.3**, and SteamVR or OpenXR. Next-Gen and Epic are unsupported. Close Metro and its launcher. Remove the previous version using its own uninstaller or manual instructions. Choose to keep settings to retain your calibration. Extract the whole **Metro2033ReduxVR-v0.1.0-beta.8.zip** in File Explorer, run **Install.cmd**, then open **Metro 2033 Redux VR.exe** beside the game executable. The included README covers manual setup, backups and removal. No separate mod dependency download is needed.
+Use Windows 10 or 11 x64, Steam or GOG **Legacy 1.0.0.3**, and SteamVR or OpenXR. Next-Gen and Epic are unsupported. Close Metro and its launcher. Use **Extract All** on **Metro2033ReduxVR-v0.1.0-beta.8.zip** in File Explorer.
+
+If you used the installer previously, run **Uninstall.cmd** from the **newly extracted Beta 8 folder**. Press **Enter** when asked about removing settings to keep your calibration. If you installed manually, use that version's manual removal instructions instead.
+
+Run **Install.cmd** from the extracted Beta 8 folder, then open **Metro 2033 Redux VR.exe** beside the game executable. The included README covers manual setup, backups and removal. No separate mod dependency download is needed.
 
 ## Known limitations
 

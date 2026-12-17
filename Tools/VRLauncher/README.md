@@ -212,6 +212,31 @@ extrapolation, generated-frame head pose, and FPS counter placement. The NVIDIA
 backend also exposes its flow preset, resolution, and bidirectional setting.
 Changes are saved in `MetroOFXR/ofxr_bridge.ini` for the next launch.
 
+## Retail launcher maintenance
+
+The main window starts a background GitHub check on open. ModMaintenance.h
+extracts the embedded Windows PowerShell helper to a unique temporary folder.
+Only installer receipts matching the local launcher, mod and Legacy store build
+qualify. Manual or local builds stay protected. The private developer launcher
+keeps its checkpoint controls. Play stays available during the version check.
+
+The worker selects numeric public beta or final tags and requires a matching
+release asset with a published SHA-256. Update and Reinstall stage and verify
+the complete ZIP, including both uninstall files, before handoff. Uninstall uses
+embedded copies of the existing removal and discovery scripts. The worker
+waits for launcher approval and exit, rechecks the target and snapshots the
+old and new file set, receipt and profile under Metro2033ReduxVR_Backups.
+A caught replacement failure restores that snapshot. A power loss or a locked
+file can still require manual recovery. Keep the backup path in any report.
+
+Before shipping, run Tools/test_launcher_maintenance.ps1 with -ZipPath set to
+the **final trusted local ZIP**, -Tag set to its GitHub tag and -MetroExe set
+to a stock Legacy metro.exe with content.vfx beside it. The test uses a private
+copy and a temporary profile. Also run the installer and store discovery tests.
+Check the ZIP with ordinary Windows extraction and confirm the Update available
+notice and all three buttons on disposable Steam and GOG installations. A local
+ZIP hash tests packaging only. Check the published digest separately after release.
+
 ## OpenXR OBS Mirror compatibility
 
 If your version of OBS Mirror rejects FP16 eye textures, open

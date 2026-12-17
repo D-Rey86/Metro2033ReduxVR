@@ -12,6 +12,9 @@ struct Receiver {
     bool duplet = false;
     bool longGun = false;
     float root[12] = {};
+    float anchor[3] = {};
+    bool anchorValid = false;
+    bool bastard = false;
 };
 
 struct Pose {
@@ -86,6 +89,53 @@ static const BYTE* EquippedWeapon(const WeaponNativeSnapshot& native, const BYTE
         ? weapon : nullptr;
 }
 
+// The HUD meshes use signed vertex coordinates with 12 game units per
+// 32768 steps. These are centres of the measured front sections in bind
+// space. The paired model uses the midpoint of both sections. Root() must
+// have matched the native type and rig before a sample is admitted.
+static bool ModelAnchor(unsigned bones, const BYTE* model, const float gun[12],
+    const float* skin, Receiver& out)
+{
+    const float* transform = out.root;
+    float special[12];
+    float x, y, z;
+    switch (bones) {
+    case 52: {
+        // Both variants share a skeleton and a native type. Resolve only
+        // when the same HUD model cache used by the sight code changes.
+        if (model != WeaponLocomotionNative::cache[1].model) return false;
+        const char* id=CurrentHudSightModel();
+        if (!id) return false;
+        if (!strcmp(id,"dynamic/hud/weapon/ak/ak")) z=1298;
+        else if (!strcmp(id,"dynamic/hud/weapon/aksu/aksu")) z=747;
+        else return false;
+        x=-.5f; y=14; break;
+    }
+    case 61: x=-.5f; y=2.5f; z=1090; break;
+    case 41: x=-1.5f; y=69; z=1412; break;
+    case 42: x=-.5f; y=-1; z=1339; break;
+    case 26: x=-.5f; y=274; z=513; break;
+    case 27: x=-.5f; y=271; z=1383; break;
+    case 24: x=0; y=212; z=1616; break;
+    case 25:
+        // This portion of the animated Bigun mesh uses a separate joint.
+        if (!ControllerGripPose::Rigid(skin + 22*36 + 12)) return false;
+        MountMultiply(gun,skin + 22*36 + 12,special);
+        transform=special;
+        x=-.5f; y=177; z=1191; break;
+    case 23: x=-.5f; y=116; z=2462; break;
+    case 28: x=-1.5f; y=-72.5f; z=2179; break;
+    case 17: x=2.5f; y=197; z=1442; break;
+    case 32: x=-.5f; y=163.5f; z=2472; break;
+    case 37: x=2.5f; y=126.5f; z=2920; break;
+    default: return false;
+    }
+    constexpr float unit=3.f/8192.f;
+    const float local[]={x*unit,y*unit,z*unit};
+    TrackedLaserOrigin::Point(transform,local,out.anchor);
+    return MountFinite(out.anchor,3);
+}
+
 static bool ReadReceiver(Receiver& out)
 {
     void* player = nullptr;
@@ -123,6 +173,8 @@ static bool ReadReceiver(Receiver& out)
         if (!ControllerGripPose::Rigid(out.root)) return false;
         out.weapon = weapon;
         out.resource = resource;
+        out.anchorValid = ModelAnchor(resource[0x89],model,gun,skin,out);
+        out.bastard = resource[0x89] == 42; // type and rig validated by Root above
         out.kind = native.kind;
         out.frame = G->frame_no;
         out.recenter = GetControllerRecenterGeneration();
@@ -204,6 +256,23 @@ static DupletGraspContact DupletPoint(const Contact& sample, const float grip[12
     grasp.weapon = sample.weapon;
     return grasp;
 }
+}
+
+// Called on the render thread immediately after ObserveNativeSupportHand.
+// A missing or rejected HUD draw must not reuse a previous model's position.
+static bool ObservedModelAnchor(float out[3]) {
+    const auto& current = NativeSupportGripRuntime::receiver;
+    if (!current.anchorValid || current.frame!=G->frame_no) return false;
+    memcpy(out,current.anchor,sizeof(current.anchor));
+    return true;
+}
+
+bool GetBastardCoolingTranslation(float delta[3])
+{
+    const auto& current = NativeSupportGripRuntime::receiver;
+    if (!current.bastard || !current.anchorValid || current.frame != G->frame_no) return false;
+    MuzzleParticleProfile::CoolingTranslation(current.root, current.anchor, delta);
+    return true;
 }
 
 void ObserveNativeSupportHand(unsigned family, const float hand[12], const float* palette)

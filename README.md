@@ -4,25 +4,25 @@ An experimental 6DOF VR mod for **Metro 2033 Redux Legacy** on Windows. It adds 
 
 ## Download and install
 
-**[Download Metro 2033 Redux VR Beta 8](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.8/Metro2033ReduxVR-v0.1.0-beta.8.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.8)
+**[Download Metro 2033 Redux VR Beta 9](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.9/Metro2033ReduxVR-v0.1.0-beta.9.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.9)
 
 You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 or 11**, and a working **SteamVR or OpenXR** setup. Select `metro_2033_redux_legacy` in your store before installing. [Steam and GOG setup instructions](Packaging/Tester/README.md#requirements)
 
-1. Close Metro. If you are upgrading, remove the previous mod version using its own removal instructions.
-2. Extract the entire ZIP in File Explorer and run **Install.cmd**. If discovery asks for a location, select the folder containing `metro.exe`.
-3. Open **Metro 2033 Redux VR.exe** in the game folder, choose **SteamVR** or **OpenXR**, and select **Play**. If you choose OpenXR, set your headset's active OpenXR runtime before starting the game.
+1. Close Metro and its VR launcher. In File Explorer, use **Extract All** on the new ZIP. Open the extracted folder.
+2. **Updating an installer-managed copy?** Run **Uninstall.cmd** from this **new** folder first. Press **Enter** when asked about removing settings to keep your calibration. If you installed manually, follow the old version’s manual removal steps instead.
+3. Run **Install.cmd** from the new folder. If prompted, choose the folder containing `metro.exe`. Use the same game folder for removal and installation.
+4. Open **Metro 2033 Redux VR.exe** in the game folder, choose **SteamVR** or **OpenXR**, and select **Play**. If you choose OpenXR, set your headset's active OpenXR runtime before starting the game.
 
 For setup without the installer, use the [manual File Explorer installation and removal instructions](Packaging/Tester/README.md#manual-installation).
 
-[What changed in Beta 8](docs/RELEASE_NOTES_BETA_8.md)
+## New in Beta 9
 
-## New in Beta 8
+- Calibrate each physical hand once, empty or armed. The same adjustment follows that hand when you draw or holster. Existing Beta 8 starting poses carry over.
+- Hip fire and sighted shots follow the weapon more closely with and without a laser. The update also corrects displaced firing effects and doubled cooling smoke on the Bastard.
+- In **Options → VR Menu**, hold up or down to scroll and left or right to move a slider.
+- The retail launcher shows **Update available** on its main page and supports updating, reinstalling and uninstalling installer-managed copies. Beta 8 and earlier need the ZIP steps above once.
 
-Beta 8 reduces repeated rendering work in True Stereo and skips more geometry outside the headset view. The changes apply automatically. Performance varies by scene, headset and GPU.
-
-You can now adjust the gun, empty left hand and empty right hand independently. To keep the same wrist alignment when holstering, use **Calibration → Match Empty Hand to Gun**. The controller outline now follows the grip orientation.
-
-The main menu has a clearer desk view, the charger stays visible at full charge, and tracked hip fire lines up more closely with the displayed laser.
+Read the [Beta 9 release notes](docs/RELEASE_NOTES_BETA_9.md), [controls guide](Packaging/Tester/README.md#vr-controls) and [launcher instructions](Packaging/Tester/README.md#manage-the-mod-from-the-launcher).
 
 ## Features
 
@@ -57,7 +57,7 @@ Open **Options → VR Menu** from the title screen or pause menu. See the [VR co
 - The installer and launcher require the verified Legacy executable for your store. Next-Gen and the Epic Games Store version are unsupported.
 - Metro's master Quality preset is locked to **Medium** in VR. SSAA and texture filtering remain adjustable. Higher SSAA increases GPU cost. See the [beta guide's video settings](Packaging/Tester/README.md#install-the-beta).
 - SteamVR has a reported black screen after the intro on some setups. Desktop mirror cropping and ultrawide verification remain open. Performance varies by headset, runtime, and GPU. NVIDIA has received the most testing.
-- Free Look may reveal open model edges or let the action move out of view. AER can show a brief brightness difference between eyes during lightning. See the [Beta 8 limitations](docs/RELEASE_NOTES_BETA_8.md#known-limitations).
+- Free Look may reveal open model edges or let the action move out of view. AER can show a brief brightness difference between eyes during lightning. See the [Beta 9 limitations](docs/RELEASE_NOTES_BETA_9.md#known-limitations).
 
 ## Reporting issues
 

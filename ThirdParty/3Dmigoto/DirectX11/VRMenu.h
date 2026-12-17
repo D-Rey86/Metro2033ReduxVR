@@ -226,7 +226,7 @@ PracticePanelCell PracticePanelEntry(int cell);
 bool OwnsConfirm();
 void OpenFromNativeOptions();
 bool ActivateNativeOption(const char *command);
-bool AdjustNativeOption(const char *label, int direction);
+bool AdjustNativeOption(const char *label, int direction, bool& repeatable);
 bool CopyNativeOptionValue(const char *label, char (&value)[64], const char **restartNotice = nullptr);
 bool ScrollNativeOption(const char* label,int direction);
 const char* NativeScrollOptionTitle(const char* label);

@@ -1,4 +1,5 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/ControllerWeaponMount.h"
+#include "../ThirdParty/3Dmigoto/DirectX11/HandCalibration.h"
 #include <cstdlib>
 #include <limits>
 static unsigned checks=0;
@@ -39,7 +40,49 @@ int main(int argc,char** argv){
         require(fit.Apply(palm,hand)&&ControllerHandMount::HeadParent(hand,fist,units,1.f,freeParent,left));
         MountMultiply(gunParent,held,a);MountMultiply(freeParent,fist,b);
         for(int i=0;i<12;++i)close(a[i],b[i]);
+        // Solve from either visible pose. The same rigid edit must preserve
+        // the anatomical match across holster, handedness, scale and reload.
+        for(bool armed:{false,true}){
+            HandCalibration::Fit saved[2],loaded[2];
+            auto& edit=saved[left?0:1].edit;
+            saved[left?1:0].defaults=true;
+            saved[left?1:0].frame=armed?HandCalibration::Frame::Grip:HandCalibration::Frame::XRGrip;
+            ControllerGripCalibration::Offset gesture;
+            require(gesture.Adjust(false,0,-.032f)&&gesture.Adjust(false,2,.018f)
+                &&gesture.Adjust(true,0,-.40142573f)&&gesture.Adjust(true,1,.12f)
+                &&gesture.Adjust(true,2,-.31f));
+            float target[12],inverse[12],delta[12],after[12],empty[12];
+            require(MountInverse(palm,inverse));
+            MountMultiply(palm,gesture.local,delta);MountMultiply(delta,inverse,delta);
+            const auto base=armed?adjusted:hand;
+            MountMultiply(delta,base,target);
+            require(HandCalibration::Solve(palm,base,target,edit));
+            FILE* file=temporary();require(HandCalibration::Write(file,saved));rewind(file);
+            require(HandCalibration::Read(file,loaded));fclose(file);
+            const auto& restored=loaded[left?0:1].edit;
+            require(!loaded[left?0:1].defaults&&loaded[left?1:0].defaults);
+            require(!HandCalibration::Changed(loaded[left?1:0].edit));
+            require(loaded[left?1:0].frame==saved[left?1:0].frame);
+            require(loaded[left?0:1].frame==HandCalibration::Frame::Palm);
+            require(HandCalibration::Apply(palm,adjusted,restored,after));
+            require(HandCalibration::Apply(palm,hand,restored,empty));
+            for(int i=0;i<12;++i){
+                close(gesture.local[i],restored.local[i]);
+                close((armed?after:empty)[i],target[i]);
+            }
+            require(FromBarrelPose(after,held,nullptr,units,1.f,gunParent,left));
+            require(ControllerHandMount::HeadParent(empty,fist,units,1.f,freeParent,left));
+            MountMultiply(gunParent,held,a);MountMultiply(freeParent,fist,b);
+            for(int i=0;i<12;++i)close(a[i],b[i]);
+            for(unsigned r=0;r<3;++r)close(gunParent[4*r+2],after[4*r+2]*(r==2?units:-units));
+            float legacy[12];require(PoseCorrection(barrel,after,units,legacy));
+        }
         float invalid[12]={};
+        require(!HandCalibration::Solve(invalid,adjusted,hand,fit));
+        FILE* broken=temporary();
+        fputs("METRO_HAND_FIT 1 3\nMETRO_HANDPALM 2\n0 0 0 0 0 0\n0 nan 0 0 0 0\n",broken);
+        rewind(broken);HandCalibration::Fit unchanged[2];
+        require(!HandCalibration::Read(broken,unchanged)&&!unchanged[0].defaults);fclose(broken);
         require(!EmptyHandFromGun(palm,aim,invalid,gun,left,fit));
         require(!EmptyHandFromGun(invalid,aim,held,gun,left,fit));
         require(!EmptyHandFromGun(palm,invalid,held,gun,left,fit));

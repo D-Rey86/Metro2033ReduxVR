@@ -27,16 +27,44 @@ Open **Metro 2033 Redux** in your GOG GALAXY library. In the menu beside
 **metro_2033_redux_legacy** from **Beta channels**. Confirm and wait for the
 download. The launcher's **Open GOG rollback guide** button opens [GOG's channel selection guide](https://docs.gog.com/gc-beta-channels/).
 
+## Manage the mod from the launcher
+
+If your launcher has an **Update** or **Check for updates** button, open it
+while Metro is closed. It checks GitHub automatically, including public betas.
+**Update available** appears under the title when a newer release is ready.
+Check the installed and available versions at the bottom of the main window.
+
+- **Update** downloads the newer version. **Reinstall** downloads your current
+  version again, which can repair missing files. Both require internet access.
+- **Uninstall** works offline and keeps your mod settings and calibration.
+  To remove those too, use the ZIP's uninstaller and choose to remove settings.
+- Confirm the game folder before continuing. The launcher checks the downloaded
+  ZIP and extracted files before replacing anything. It closes during replacement.
+  Wait for the completion message before opening the launcher again. Backups
+  are under `Metro2033ReduxVR_Backups` in the game folder.
+- If GitHub is unavailable, you can still play. Manual installs and local builds
+  are protected from automatic changes. Use the corresponding manual steps below
+  if you copied the files yourself.
+
+If your launcher has no update button, including Beta 8 and earlier, use the
+ZIP steps below to get a launcher with these controls.
+
 ## Install the beta
 
-1. Close Metro. If you already have an installer-managed copy of the mod, remove
-   it with the previous package's `Uninstall.cmd` before upgrading. If you
-   installed by hand, use your previous package's manual removal instructions.
-   For a fresh game installation, launch Legacy once to create its profile,
-   then close it.
-2. Extract the complete beta ZIP with **Extract All** in File Explorer.
-   Open the extracted folder and double-click `Install.cmd`.
-3. Open **Metro 2033 Redux VR.exe** in the game folder. Choose **SteamVR** or
+1. On a fresh game installation, start Legacy once to create its profile.
+   Close Metro and its VR launcher. Use **Extract All** on the new beta ZIP
+   in File Explorer and open the extracted folder.
+2. **Updating?** If you used the installer, double-click `Uninstall.cmd`
+   in this **newly extracted folder**. The installer leaves a record named
+   `Metro2033ReduxVR.install.json` beside `metro.exe`. The uninstaller reads
+   that record. Both commands stay in the extracted folder, so you can
+   update without keeping the old ZIP. Press **Enter** when asked whether
+   to remove settings to keep your calibration. Wait for removal to finish.
+   If you installed manually, follow that version's manual removal steps
+   instead. Skip removal on a first install.
+3. Double-click `Install.cmd` in the same extracted folder. If you have
+   multiple copies of Metro, choose the same game folder for both steps.
+4. Open **Metro 2033 Redux VR.exe** in the game folder. Choose **SteamVR** or
    **OpenXR**, set your VR options, and click **Play**. For OpenXR, set the
    active runtime in your headset software before launching. Both choices use
    the same saves for that store installation. Later launches use the last
@@ -70,7 +98,7 @@ release 34 and preserves the 16-bit eye output at higher render scales.
 
 ## Manual installation
 
-1. Download the Metro2033ReduxVR-v0.1.0-beta.8.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
+1. Download the Metro2033ReduxVR-v0.1.0-beta.9.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
    your headset runtime as described above. Close Metro and remove any
    previous mod installation. For a fresh game installation, run Legacy once
    to create its profile and close it again.
@@ -96,11 +124,11 @@ release 34 and preserves the 16-bit eye output at higher render scales.
    if the mod created them for this installation.
    To keep your adjustments, back up the files beginning with `vr_` beside
    `metro.exe` before removing or replacing the mod. In particular,
-   `vr_empty_hand_fit_v1.txt` holds the two empty-hand adjustments and
-   `vr_weapon_aim_v1.txt` holds the shared gun adjustment. These files are
-   created when needed. To return to Beta 7, remove Beta 8 first, reinstall
-   your previous ZIP and restore your previous settings from the backup.
-   Beta 7 ignores the new empty-hand file.
+   `vr_hand_fit_v1.txt` holds your left and right hand adjustments.
+   Keep any older `vr_empty_hand_fit_v1.txt` and `vr_weapon_aim_v1.txt` files
+   alongside it. They supply your starting poses and stay unchanged. To
+   return to Beta 8, remove the newer mod files, reinstall the Beta 8 ZIP
+   and restore your backed-up settings. Beta 8 ignores the new file.
 
 For manual OFXR setup, copy the included `MetroOFXR` folder from `Payload`
 beside `metro.exe` with the rest of the package. To set the choice with a text
@@ -121,6 +149,10 @@ that Metro can write to its installation folder and try changing the setting
 again. At the main menu, the camera turns and tilts as you move between
 options. You can turn your head to look around throughout the transition.
 This works independently of the Scripted Scene View setting.
+
+In the **VR Menu**, tap up or down to move one row, or hold to keep
+scrolling. Tap left or right for a single slider step, or hold to adjust
+continuously. Release to stop. Switches change once per press.
 
 With motion controllers, the dominant hand aims and fires. The support hand
 is your other hand. To switch sides, choose the dominant hand in the launcher,
@@ -269,36 +301,27 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
   enable **Move Body Items**. Return to gameplay, grip the item with either
   hand, move or rotate it into place, then click the same grip again to save.
   Arm mounts use **IK Arms**, enabled by default. Use **Resize Body Grab
-  Areas** to adjust reach and **Calibration** to preview and adjust the gun or
-  either empty hand.
+  Areas** to adjust reach and **Calibration** to preview and adjust either
+  physical hand, empty or armed.
 - **Body → Show Grab Areas** (off by default, saved, no restart) outlines in
   play the exact areas the game tests for each worn item, including the gas
   mask, filter, grenades and journal on a held backpack, plus white boxes for
   your hands. An item is grabbed where your hand's box overlaps its outline.
-- Gun and empty-hand adjustments save independently about a second after
-  you make them, from **Calibration** or the pause-menu fit rows, and are kept
-  after restart. Leaving the adjustment preview also saves pending edits.
-  If **Save Failed** appears, press **A** on an affected adjustment to retry.
-  To keep the same wrist position and angle when holstering, draw a gun
-  and choose **Calibration → Match Empty Hand to Gun**. Hold it one-handed
-  in a comfortable position and press **A** to save or **B** to cancel.
-  This replaces only the empty gun hand's fit. The other hand and gun
-  keep their settings. The slider numbers can differ because the two
-  poses use different axes. You can fine-tune afterward or match again
-  after changing your gun fit.
-  **Reset Weapon and Hand Fit** returns to the defaults. For a
-  pose-based adjustment, open **Controller Calibration**. Move the left stick
-  up or down to select the gun, empty left hand or empty right hand. Holster
-  the gun to align that hand on its own. Empty-hand adjustments stay with
-  the physical left or right controller when you change dominance.
-  The blue outline follows the selected controller, even while the target
-  is frozen. The gold mark shows the grip center. The outline is a generic
-  guide and may differ from the shape of your controller.
-  Aim the virtual gun where you want it, press **A** to freeze it, then move
-  your weapon-hand controller into a comfortable grip and press **A** again
-  to save the fit for all guns. This follows your dominant controller.
-  To align an empty hand, hold it in view, press **A**, line up your hand with
-  the frozen palm and press **A** again. **B** cancels without saving.
+- During play, open **Calibration** and choose **Calibrate Left Hand** or
+  **Calibrate Right Hand**. Hold that hand in view, empty or holding a gun
+  one-handed. Press **A** to freeze the model. Move your controller to line
+  up with the frozen palm or grip. Press **A** again to save or **B** to
+  cancel. Before freezing, move the left stick up or down to switch hands.
+  The blue outline follows your controller. The gold mark shows the grip
+  center. The guide is generic and may differ from your controller's shape.
+- Each adjustment follows the physical hand, even if you change dominance.
+  One fit applies to the empty hand and to every gun held in that hand.
+  Beta 8 players keep their existing starting poses. If these differed,
+  the difference remains. **Reset Hand Fit** restores both hands to the
+  built-in starting poses. Equipment placement stays under **Body**.
+- For small changes, use the six sliders per hand or **Preview Hand Fit**.
+  Changes save after a second or when leaving the preview. If **Save Failed**
+  appears, press **A** on an affected slider to retry.
 
 ### Controller and vest haptics
 
@@ -354,7 +377,8 @@ automatic reload for your campaign.
 
 ## Uninstall
 
-Close Metro and double-click `Uninstall.cmd` from the same extracted package.
+Close Metro and the VR launcher. Double-click `Uninstall.cmd` in the
+extracted beta folder. If you deleted it, extract the current beta ZIP again.
 The uninstaller removes unchanged mod files, restores backed-up originals and
 reverts graphics settings it applied. It reports files or settings it kept
 because they changed after installation. It shows where the backup was

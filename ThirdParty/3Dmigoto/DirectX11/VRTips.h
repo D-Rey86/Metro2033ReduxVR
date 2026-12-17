@@ -142,8 +142,8 @@ inline Page Topic(int index,const Preferences& p) {
          {"Adjust reach","Choose Resize Body Grab Areas. Grip to select an item, use the sticks to resize it and grip again to save. B finishes."},
          {"Reset","Reset Body Grab Areas restores the default reach sizes independently of your item positions."}};
     case 31: return {"Calibration","SETUP",
-         {"Controller Calibration","Open VR Menu > Calibration > Controller Calibration. Fine adjustments autosave after a second. If saving fails, press A to retry."},
-         {"Choose a hand","Left stick up or down selects gun, empty left or empty right. Holster the gun to fit that hand alone. Press A to freeze."},
+         {"Choose a hand","Open Calibration > Calibrate Left Hand or Calibrate Right Hand. Sliders autosave after a second. If saving fails, press A to retry."},
+         {"One fit per hand","Press A to freeze the empty hand or a gun held one-handed. The same change applies to both. Left stick up or down switches hands."},
          {"Line up and save","The blue outline follows your controller. Line up with the frozen grip or palm. Press A again to save or B to cancel."}};
     case 32: return {"Left-hand models","SETUP",
          {"Switch hands","Select Controls > Left Dominant and restart Metro. The two controller pages in Tips reflect your stick settings without changing hands."},
@@ -156,7 +156,7 @@ inline Page Topic(int index,const Preferences& p) {
     case 34: return {"World collision","COMFORT",
          {"Setting","Under Controls, use World Collision to change whether held models react to nearby scenery."},
          {"Close spaces","If a virtual hand or item stops against a surface, bring your controller back toward you and approach from a clearer angle."},
-         {"Reach and fit","Use Body to adjust wearable targets. Calibration controls the fit of the gun and each empty hand."}};
+         {"Reach and fit","Use Body to adjust wearable targets. Calibration adjusts each hand, empty or armed."}};
     case 35: return {"Picture & comfort","COMFORT",
          {"Render mode","True Stereo renders both eyes together. AER alternates eyes. Try True Stereo if motion looks different between eyes."},
          {"Resolution","Higher Resolution Scale increases detail and GPU work. If movement looks uneven, lower the scale and check the same scene again."},
