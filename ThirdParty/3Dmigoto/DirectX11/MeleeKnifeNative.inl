@@ -37,6 +37,39 @@ struct MeleeSubmissionScope {unsigned long long stroke,epoch;void* owner;void* k
 static __declspec(thread) const MeleeSubmissionScope* sMeleeSubmitScope=nullptr;
 typedef void*(*tMeleeConstruct)(void*,const float*,const float*,void*,void*,void*,void*,unsigned,unsigned);
 static tMeleeConstruct sMeleeConstruct=nullptr;
+// Only the exact stack argument pair from a redirected local submission
+// can opt in. Nested engine calls and physical melee stay on the native path.
+struct TrackedSubmission { const float* origin; const float* direction; bool grouped; };
+// The group center predates Metro's per-member offsets. Its lifetime is
+// exactly one native call, even for recursive or concurrent submissions.
+struct ProjectileGroup {
+    const void* weapon;
+    const float* center;
+    HipReference reference;
+    float axis[3];
+};
+static __declspec(thread) ProjectileGroup* sProjectileGroup=nullptr;
+using GroupCall=uintptr_t(*)(void*,const float*,const float*,void*,unsigned);
+static GroupCall sGroupCall=nullptr;
+static uintptr_t CaptureProjectileGroup(void* weapon,const float* center,const float* axis,
+    void* context,unsigned flags) {
+    ProjectileGroup group{weapon,center};
+    auto* prior=sProjectileGroup;
+    sProjectileGroup=&group;
+    __try { return sGroupCall(weapon,center,axis,context,flags); }
+    __finally { sProjectileGroup=prior; }
+}
+static __declspec(thread) const TrackedSubmission* sTrackedSubmission=nullptr;
+static bool IsTrackedProjectileModel(unsigned type) {
+    // Only native handheld types verified in the range. Helsing has a
+    // separate simulation. Exclude mounted, throwable and melee objects.
+    switch(type) {
+    case 0xa454a0: case 0xa41b90: case 0xa4ff50: case 0xa5d970:
+    case 0xa769f0: case 0xa7a460: case 0xa72fe0: case 0xa7dd60:
+    case 0xa64450: case 0xa81990: case 0xa6f4b0: return true;
+    default: return false;
+    }
+}
 typedef void(*tMeleeWorld)(void*);
 static tMeleeWorld sMeleeWorld=nullptr;
 static tShotProducer sMeleeImpact=nullptr;
@@ -56,6 +89,20 @@ static bool ReadMeleeKey(void* bullet,MeleeNativeKey& key){
 static void* MeleeConstruct(void* bullet,const float* origin,const float* direction,void* modifiers,
     void* ammo,void* owner,void* weapon,unsigned flag,unsigned foreign){
     void* result=sMeleeConstruct(bullet,origin,direction,modifiers,ammo,owner,weapon,flag,foreign);
+    if(sTrackedSubmission && !sMeleeSubmitScope && result && result==bullet
+        && origin==sTrackedSubmission->origin && direction==sTrackedSubmission->direction
+        && static_cast<BYTE*>(result)[0xa7]==1) {
+        // Metro normally consumes the weapon-local transform next frame.
+        // Consume it while the same pose is live. The native converter folds
+        // in velocity and clears its pending flag, so later calls are no-ops.
+        reinterpret_cast<tMeleeWorld>(sMeleeBase+0x3D7890)(result);
+        // The native converter adds owner velocity after the final VR aim
+        // and spread. Keep its speed and depth, but keep the submitted line
+        // for this exact player group once conversion has completed.
+        auto* state=static_cast<BYTE*>(result);
+        if(sTrackedSubmission->grouped && !state[0xa7])
+            TrackedLaserOrigin::RestoreDirection(reinterpret_cast<float*>(state+0xf0),direction);
+    }
     if(sMeleeSubmitScope){MeleeNativeKey key;
         // Capture the actual CONSTRUCTED ray: Metro applies a small native
         // dispersion even here. Never identify it using the input direction.
@@ -230,6 +277,29 @@ static void MeleeImpact(void* owner,unsigned kind,unsigned char active,void* bul
     }
     sMeleeImpact(owner,kind,active,bullet,hit,material,distance,context);
 }
+static bool InstallSharedProjectileConstructor(){
+    if(sMeleeConstruct)return true;
+    if(!sMeleeBase||!trampoline_ProjectileCreate)return false;
+    static const BYTE construct[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x10,0x48,0x89,0x70,0x18};
+    static const BYTE world[]={0x40,0x53,0x48,0x83,0xEC,0x60,0x80,0xB9,0xA7,0,0,0,0};
+    __try {
+        if(memcmp(sMeleeBase+0x3D6970,construct,sizeof(construct))
+            ||memcmp(sMeleeBase+0x3D7890,world,sizeof(world)))return false;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+    SIZE_T id=0;
+    if(cHookMgr.Hook(&id,(LPVOID*)&sMeleeConstruct,sMeleeBase+0x3D6970,MeleeConstruct)
+        ||!sMeleeConstruct)return false;
+    // Keep the existing constructor path if the optional group entry differs.
+    static const BYTE group[]={0x4C,0x89,0x4C,0x24,0x20,0x4C,0x89,0x44,0x24,0x18,
+        0x55,0x53,0x56,0x57,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8D,0xAC,0x24,0xE0,0xFE,0xFF,0xFF};
+    __try {
+        if(!memcmp(sMeleeBase+0x2BF0C0,group,sizeof(group))) {
+            SIZE_T groupId=0;
+            cHookMgr.Hook(&groupId,(LPVOID*)&sGroupCall,sMeleeBase+0x2BF0C0,CaptureProjectileGroup);
+        }
+    }__except(EXCEPTION_EXECUTE_HANDLER){}
+    return true;
+}
 static bool InstallMeleeNative(){
     static int installed=0;if(installed)return installed>0;
     if(!sMeleeBase||!trampoline_ProjectileCreate||kBallisticCollisionRedirect||kShotProducerRedirect)return false;
@@ -237,20 +307,19 @@ static bool InstallMeleeNative(){
     // It owns the sound entry point and filters only our synthetic flybys.
     if(!NativeMeleeSoundRouteReady())return false;
     installed=-1;
-    static const BYTE construct[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x10,0x48,0x89,0x70,0x18};
     static const BYTE world[]={0x40,0x53,0x48,0x83,0xEC,0x60,0x80,0xB9,0xA7,0,0,0,0};
     static const BYTE impact[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x08,0x48,0x89,0x70,0x10};
     static const BYTE modifiers[]={0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x20};
     static const BYTE query[]={0x48,0x8B,0xC4,0x4C,0x89,0x48,0x20,0x4C,0x89,0x40,0x18};
-    __try {if(memcmp(sMeleeBase+0x3D6970,construct,sizeof(construct))||memcmp(sMeleeBase+0x3D7890,world,sizeof(world))
+    __try {if(memcmp(sMeleeBase+0x3D7890,world,sizeof(world))
         ||memcmp(sMeleeBase+0x3D9360,impact,sizeof(impact))||memcmp(sMeleeBase+0x2B0660,modifiers,sizeof(modifiers))
         ||memcmp(sMeleeBase+0x3D9A20,query,sizeof(query)))return false;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
-    SIZE_T ids[4]={};
-    DWORD error=cHookMgr.Hook(ids,(LPVOID*)&sMeleeConstruct,sMeleeBase+0x3D6970,MeleeConstruct);
-    if(!error)error=cHookMgr.Hook(ids+1,(LPVOID*)&sMeleeWorld,sMeleeBase+0x3D7890,MeleeWorld);
-    if(!error)error=cHookMgr.Hook(ids+2,(LPVOID*)&sMeleeImpact,sMeleeBase+0x3D9360,MeleeImpact);
-    if(!error)error=cHookMgr.Hook(ids+3,(LPVOID*)&sMeleeQuery,sMeleeBase+0x3D9A20,MeleeQuery);
+    if(!InstallSharedProjectileConstructor())return false;
+    SIZE_T ids[3]={};
+    DWORD error=cHookMgr.Hook(ids,(LPVOID*)&sMeleeWorld,sMeleeBase+0x3D7890,MeleeWorld);
+    if(!error)error=cHookMgr.Hook(ids+1,(LPVOID*)&sMeleeImpact,sMeleeBase+0x3D9360,MeleeImpact);
+    if(!error)error=cHookMgr.Hook(ids+2,(LPVOID*)&sMeleeQuery,sMeleeBase+0x3D9A20,MeleeQuery);
     if(error){for(auto id:ids)if(id)cHookMgr.Unhook(id);return false;}
     installed=1;return true;
 }

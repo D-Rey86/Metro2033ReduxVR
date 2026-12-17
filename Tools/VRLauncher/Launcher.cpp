@@ -1,5 +1,6 @@
 #include "LaunchSettings.h"
 #include "LauncherResource.h"
+#include "ModMaintenance.h"
 #include "LegacyLaunch.h"
 #include "LogBundle.h"
 #include "LogUpload.h"
@@ -63,17 +64,19 @@ constexpr int supportLinksId = 203;
 constexpr int savePickerId = 200;
 constexpr int renameSaveId = 201;
 constexpr int deleteSaveId = 202;
-constexpr int playOffset = 60;
-#else
-constexpr int playOffset = 0;
 #endif
+constexpr int playOffset = 60;
 constexpr int designHeight = 570 + playOffset;
 
 enum ButtonId {
     steamButton = 100, openXRButton, stereoButton, aerButton,
     lowButton, mediumButton, defaultButton, qualityButton, maxButton,
     rightHandButton, leftHandButton, swapButton, seatedButton, reloadButton, ofxrButton, ofxrSettingsButton,
-    visibilityButton, gamepadButton, diagnosticsButton, reportIssuesButton, sendLogsButton, playButton, pastLastButton
+    visibilityButton, gamepadButton, diagnosticsButton, reportIssuesButton, sendLogsButton, playButton,
+#ifndef METRO_VR_DEV_SAVE_PICKER
+    updateButton, reinstallButton, uninstallButton,
+#endif
+    pastLastButton
 };
 
 constexpr COLORREF background = RGB(22, 24, 24);
@@ -99,6 +102,11 @@ struct Launcher {
     HWND resolution = nullptr;
     HWND ofxrHint = nullptr;
     HWND status = nullptr;
+#ifndef METRO_VR_DEV_SAVE_PICKER
+    MetroVR::Maintenance maintenance;
+    HWND version = nullptr;
+    HWND updateNotice = nullptr;
+#endif
     HFONT font = nullptr;
     HFONT headingFont = nullptr;
     HFONT titleFont = nullptr;
@@ -516,6 +524,11 @@ void RefreshControls(Launcher& ui)
         const bool motionOption = id == rightHandButton || id == leftHandButton
             || id == swapButton || id == seatedButton || id == reloadButton;
         EnableWindow(ui.Button(id), !ui.launchStarted &&
+#ifndef METRO_VR_DEV_SAVE_PICKER
+            !ui.maintenance.Busy() &&
+            (id < updateButton || (!ui.uploadingLogs && !ui.maintenance.checking &&
+                (id == updateButton || !ui.maintenance.installed.empty()))) &&
+#endif
             (!motionOption || !ui.options.gamepadHeadAim) &&
             (id != ofxrButton || (hasOfxr && ui.options.OfxrCompatible())) &&
             (id != ofxrSettingsButton || hasOfxr) &&
@@ -733,11 +746,9 @@ void PaintBackground(HWND window, const Launcher& ui)
         Fill(dc, box, card);
         Frame(dc, box, rim);
     }
-#ifdef METRO_VR_DEV_SAVE_PICKER
     const auto pickerPanel = Area(ui, 24, 513, 644, 48);
     Fill(dc, pickerPanel, card);
     Frame(dc, pickerPanel, rim);
-#endif
     Fill(dc, Area(ui, 0, 0, designWidth, 102), ui.Color(RGB(36, 38, 36), COLOR_WINDOW));
     if (!ui.highContrast) {
         // Quiet, fine lines give the heading a painted-metal finish.
@@ -775,8 +786,12 @@ void DrawButton(const Launcher& ui, const DRAWITEMSTRUCT& item)
     const HDC dc = item.hDC;
     const bool disabled = (item.itemState & ODS_DISABLED) != 0;
     const bool pressed = (item.itemState & ODS_SELECTED) != 0;
-    const bool primary = item.CtlID == playButton;
-    const bool toggle = item.CtlID >= swapButton && item.CtlID <= visibilityButton;
+    const bool primary = item.CtlID == playButton
+#ifndef METRO_VR_DEV_SAVE_PICKER
+        || (item.CtlID == updateButton && !ui.maintenance.available.empty())
+#endif
+        ;
+    const bool toggle = item.CtlID >= swapButton && item.CtlID <= visibilityButton && item.CtlID != ofxrSettingsButton;
     const bool selected = Selected(ui, item.CtlID);
     const auto enabledText = ui.Color(ivory, COLOR_WINDOWTEXT);
     const auto mutedText = ui.Color(muted, COLOR_GRAYTEXT);
@@ -818,6 +833,87 @@ void DrawButton(const Launcher& ui, const DRAWITEMSTRUCT& item)
     }
 }
 
+#ifndef METRO_VR_DEV_SAVE_PICKER
+constexpr UINT_PTR maintenanceTimer = 2;
+
+void BeginMaintenance(HWND window, Launcher& ui, int id)
+{
+    auto& job = ui.maintenance;
+    const bool remove = id == uninstallButton;
+    const bool repair = id == reinstallButton;
+    const bool check = !remove && !repair && job.available.empty();
+    if (ui.launchStarted || job.Running() || (!check && ui.uploadingLogs)) return;
+    if (!check) {
+        if (job.installed.empty() || MetroVR::ProcessRunning(L"metro.exe")) {
+            MessageBoxW(window, L"Close Metro before changing this installation.",
+                L"Mod management", MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        std::wstring prompt = remove ? L"Uninstall Metro 2033 Redux VR?" :
+            repair ? L"Reinstall " + job.installed + L" from GitHub?" :
+                     L"Update from " + job.installed + L" to " + job.available + L"?";
+        prompt += L"\r\n\r\n" + ui.directory.wstring() +
+            L"\r\n\r\nThe launcher will close. Your saved settings and calibration will be kept.";
+        if (MessageBoxW(window, prompt.c_str(), L"Mod management",
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return;
+    }
+    if (!SetTimer(window, maintenanceTimer, 250, nullptr) ||
+        !job.Start(ui.directory, check ? L"Check" : remove ? L"Uninstall" : repair ? L"Reinstall" : L"Update")) {
+        KillTimer(window, maintenanceTimer);
+        SetWindowTextW(ui.version, L"Maintenance unavailable");
+    } else {
+        SetWindowTextW(ui.version, check ? L"Checking for updates…" : L"Checking installation…");
+    }
+    RefreshControls(ui);
+}
+
+void PollMaintenance(HWND window, Launcher& ui)
+{
+    auto& job = ui.maintenance;
+    const bool running = job.Running();
+    const auto status = job.Status();
+    if (running) {
+        if (job.Busy() && status == L"Ready" && job.Approve()) {
+            KillTimer(window, maintenanceTimer);
+            DestroyWindow(window);
+        } else if (status == L"Downloading") SetWindowTextW(ui.version, L"Downloading from GitHub…");
+        else if (status == L"Verifying") SetWindowTextW(ui.version, L"Verifying extracted files…");
+        return;
+    }
+    KillTimer(window, maintenanceTimer);
+    const bool check = job.checking;
+    job.Finish();
+    if (check) {
+        job.installed.clear();
+        job.available.clear();
+        std::wstring text = L"Update check unavailable";
+        const auto split = status.find(L'|', 10);
+        if (status.rfind(L"Installed|", 0) == 0 && split != std::wstring::npos) {
+            job.installed = status.substr(10, split - 10);
+            const auto newest = status.substr(split + 1);
+            text = L"Installed  " + job.installed + L"\r\n";
+            if (newest == L"Current") text += L"Up to date";
+            else if (newest == L"Offline") text += L"Update check unavailable";
+            else {
+                job.available = newest;
+                text += L"Available  " + newest;
+            }
+        } else if (status.rfind(L"Error|No installer record", 0) == 0) text = L"Manual install";
+        else if (status.rfind(L"Error|Local ", 0) == 0) text = L"Local build protected";
+        SetWindowTextW(ui.updateNotice, job.available.empty() ? L"VR Launcher" : L"Update available");
+        SetWindowTextW(ui.version, text.c_str());
+        SetWindowTextW(ui.Button(updateButton), job.available.empty() ? L"Check for updates" : L"Update");
+    } else {
+        SetWindowTextW(ui.version, L"Operation stopped");
+    }
+    RefreshControls(ui);
+    if (!check) {
+        MessageBoxW(window, status.rfind(L"Error|", 0) == 0 ? status.c_str()+6 :
+            L"The maintenance helper stopped before installation.", L"Mod management", MB_ICONWARNING);
+    }
+}
+#endif
+
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
     auto* ui = reinterpret_cast<Launcher*>(GetWindowLongPtrW(window, GWLP_USERDATA));
@@ -856,7 +952,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         };
 
         label(L"METRO 2033 REDUX", 40, 22, 446, 43, ui->titleFont);
-        label(L"VR Launcher   0.1.0 Beta 8", 41, 67, 233, 23);
+#ifdef METRO_VR_DEV_SAVE_PICKER
+        label(L"VR Launcher   Development", 41, 67, 233, 23);
+#else
+        ui->updateNotice = label(L"VR Launcher", 41, 67, 233, 23);
+#endif
         const HWND links = control(WC_LINK, L"<a>Support My Work</a>     <a>Patreon</a>",
             WS_TABSTOP, supportLinksId, 282, 67, 212, 24, ui->font);
         for (int index = 0; index < 2; ++index) {
@@ -878,8 +978,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         constexpr const wchar_t* scales[] = {L"0.50×", L"0.75×", L"1.00×", L"1.50×", L"2.00×"};
         for (int i = 0; i < static_cast<int>(std::size(scales)); ++i)
             button(lowButton + i, scales[i], 40 + i * 58, 348, 51, 30);
-        button(ofxrButton, L"OFXR frame generation", 40, 385, 164);
-        button(ofxrSettingsButton, L"OFXR settings…", 210, 385, 113);
+        button(ofxrButton, L"Frame generation", 40, 385, 154);
+        button(ofxrSettingsButton, L"OFXR settings…", 200, 385, 123);
         ui->ofxrHint = label(L"", 68, 415, 254, 20);
 
         label(L"Controls", 368, 132, 284, 25, ui->headingFont);
@@ -906,9 +1006,17 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         ui->renameSave = control(L"BUTTON", L"Rename…", WS_TABSTOP | BS_OWNERDRAW, renameSaveId, 485, 521, 80, 30, ui->font);
         ui->deleteSave = control(L"BUTTON", L"Delete…", WS_TABSTOP | BS_OWNERDRAW, deleteSaveId, 571, 521, 80, 30, ui->font);
         PopulateSavePicker(*ui);
+#else
+        ui->version = label(L"Checking for updates…", 40, 517, 216, 41);
+        button(updateButton, L"Check for updates", 264, 521, 151);
+        button(reinstallButton, L"Reinstall…", 423, 521, 110);
+        button(uninstallButton, L"Uninstall…", 541, 521, 110);
 #endif
         ui->status = label(L"Settings apply on launch.", 24, 526 + playOffset, 294, 40);
         button(playButton, L"Play", 516, 515 + playOffset, 152, 39);
+#ifndef METRO_VR_DEV_SAVE_PICKER
+        BeginMaintenance(window, *ui, updateButton);
+#endif
         RefreshControls(*ui);
         return 0;
     }
@@ -932,6 +1040,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
             reinterpret_cast<HWND>(lparam) == ui->activeRuntime ||
             reinterpret_cast<HWND>(lparam) == ui->ofxrHint || reinterpret_cast<HWND>(lparam) == ui->stickRoles;
         const bool link = GetDlgCtrlID(reinterpret_cast<HWND>(lparam)) == supportLinksId;
+#ifndef METRO_VR_DEV_SAVE_PICKER
+        if (reinterpret_cast<HWND>(lparam) == ui->updateNotice && !ui->maintenance.available.empty()) {
+            SetTextColor(dc, ui->Color(amber, COLOR_HOTLIGHT));
+            return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+        }
+#endif
         if (link) SetBkColor(dc, ui->Color(surface, COLOR_WINDOW));
         SetTextColor(dc, link ? ui->Color(amber, COLOR_HOTLIGHT)
                               : ui->Color(secondary ? muted : ivory, COLOR_WINDOWTEXT));
@@ -969,6 +1083,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         }
 #endif
         if (const int id = LOWORD(wparam); HIWORD(wparam) == BN_CLICKED && id >= steamButton && id < pastLastButton) {
+            if (!IsWindowEnabled(ui->Button(id))) return 0;
+#ifndef METRO_VR_DEV_SAVE_PICKER
+            if (id >= updateButton) {
+                BeginMaintenance(window, *ui, id);
+                return 0;
+            }
+#endif
             if (id == playButton)
                 Launch(window, *ui);
             else if (IsWindowEnabled(ui->Button(id))) {
@@ -998,7 +1119,26 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         return MAKELONG(playButton, DC_HASDEFID);
     case DM_SETDEFID:
         return TRUE;
+#ifndef METRO_VR_DEV_SAVE_PICKER
+    case WM_CLOSE:
+        if (ui->maintenance.Busy()) {
+            KillTimer(window, maintenanceTimer);
+            if (MessageBoxW(window,
+                L"Cancel this operation and close the launcher?", L"Mod management",
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) {
+                SetTimer(window, maintenanceTimer, 250, nullptr);
+                return 0;
+            }
+        }
+        break;
+#endif
     case WM_TIMER:
+#ifndef METRO_VR_DEV_SAVE_PICKER
+        if (wparam == maintenanceTimer) {
+            PollMaintenance(window, *ui);
+            return 0;
+        }
+#endif
         if (wparam == startupTimer) {
             if (ui->handoffFocus && GetForegroundWindow() == window) {
                 if (const HWND metro = FindMetroWindow(ui->directory / L"metro.exe")) {
@@ -1040,6 +1180,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show)
 {
+    if (const auto busy = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\Metro2033ReduxVR.Maintenance")) {
+        CloseHandle(busy);
+        return 1;
+    }
     const auto lock = CreateMutexW(nullptr, FALSE, L"Local\\Metro2033ReduxVR.Launcher");
     if (!lock || GetLastError() == ERROR_ALREADY_EXISTS) {
         if (lock)

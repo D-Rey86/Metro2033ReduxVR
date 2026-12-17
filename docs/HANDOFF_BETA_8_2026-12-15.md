@@ -34,6 +34,36 @@ The player accepted scope13. The release retains that renderer and changes the l
 - **Tessellation.** The assembler and MetroPatchCulling.inl apply a conservative bound only for a qualified Dead City surface. HackerDevice.cpp, HackerContext.cpp and MetroPatchVisibility.h check the shader, bindings, texture and per-eye projection. The bound allows curvature and displacement. Retained patches use the original factors. In calibration-20261215/tess/verification.md, none of 3,666 rejected-geometry draws produced clipped output. All 3,572 paired draws matched in clipper output and pixel invocation counts.
 - **Interpretation.** The measured pair of surface draws fell from 26.43 to 15.20 ms on integrated Radeon and 0.556 to 0.363 ms on RTX. Whole-frame timings varied across launches. A short alternating Radeon replay improved 5.6% while a separate first pair got slower. Do not add overlapping GPU and CPU waits or extrapolate to an RX 7900 XT. The player's smoother Dead City run was an observation earlier in the series. No controlled discrete Radeon or physical headset performance guarantee.
 
+### Remaining performance investigations
+
+**Post-release follow-up.** Start from the published Beta 8 tag v0.1.0-beta.8 at 8c752d56d808bd5cbf843a1e3f95ca4cd78fb171, renderer B752525B above. These four leads are open. The timing probes predate the final renderer. Reproduce each cost on Beta 8 before changing behavior. The Radeon measurements came from the integrated GPU on a Ryzen 7 7800X3D. The RX 7900 XT player logs lack equivalent timings. Work can proceed locally without a new player capture.
+
+**1. Previous-frame depth readback**
+
+- **Evidence.** In GOG OpenXR True Stereo at Dead City Car, scope11 probe D measured a mean 111.55 ms for the longest blocking Map per frame on integrated Radeon (151435), versus 0.001 ms on RTX 5070 Ti (151618). The GPU was busy for nearly the entire frame. A shorter CPU wait alone may leave frame time unchanged.
+- **Next test.** Trace the 160 × 88 R32F staging copy and read (GOG return offsets 0x7E9057 and 0x7E8FBA). Timestamp the producing pass, copy completion, Map and first consumer. Check whether independent work can overlap the wait or whether the GPU is already saturated. Verify corresponding callers separately on Steam.
+- **Guard.** Preserve the depth and camera serial pairing used by HackerContext.cpp AfterDraw and VRPose.cpp TestLightDepthWithMatchingProjection. Check light visibility in both eyes while turning and passing cover. Reject stale depth, missing lights or flicker. See calibration-20261215/gpu/verification.md.
+
+**2. Occlusion query polling**
+
+- **Evidence.** The same samples showed one query object per frame at GOG 0x7EBA9E. Integrated Radeon averaged 15,408 unsuccessful GetData calls per frame versus zero on RTX. The median first-to-last poll interval was 10.93 ms versus 0.0034 ms. The Radeon mean time inside failed calls was 4.14 ms. The interval includes gaps and scheduling. These figures overlap GPU work and cannot be added to the depth wait.
+- **Next test.** Trace query issue, first poll, completion and first use. Separate CPU time spent polling from GPU readiness and submission delays. Check whether the result can be requested later within the same frame without delaying the consumer. Measure CPU load and frame-time tails independently.
+- **Guard.** Preserve the query result, frame ownership and existing CPU visibility bypass. Compare both eyes during fast turns, doorway transitions and changes in occlusion. Reject missing geometry, new pop-in or worse frame pacing. See calibration-20261215/gpu/findings.md and gpu/verification.md.
+
+**3. Extend offscreen tessellation savings**
+
+- **Evidence.** Beta 8 already optimizes the qualified Dead City surface described above. Other expensive draws may use different shaders, displacement or projections. The measured gain on that surface cannot be applied to them by assumption.
+- **Next test.** Rank remaining draws by GPU time and patch counts on both adapters in Dead City, then compare other chapters such as Polis and Dry Station. Record shader identities, pass, texture ranges, projection and displacement bounds for each costly draw. Prioritize repeated work outside the view. Check forward and shadow passes separately.
+- **Guard.** Keep the native draw for any unproven combination. Repeat the inverse rejection test and paired native/optimized counts from calibration-20261215/tess/verification.md. Require zero surviving rejected geometry, unchanged visible detail and boundaries, and stable shadows in both eyes across movement, wide, tall and asymmetric projections. Preserve the original tessellation factors for retained patches.
+
+**4. Front-end lamp flare stalls**
+
+- **Evidence.** In the Beta 7 menu, the slowest single index-range read took 113.39 ms on integrated Radeon and 1.82 ms on RTX. This happened before level entry. Track it as a possible menu hitch separately from sustained campaign FPS. See amd-investigation-20261214/verification.md and comparison.csv.
+- **Next test.** Compare cold startup, warm menu navigation and return to title. In HackerContext.cpp, LampFlareBegin already caches quad patterns. Count misses and time ReadBufferRange on the index buffer separately from ReadShadowRange on the vertex buffer. Check whether an existing, current CPU copy covers the exact index range before considering any new caching.
+- **Guard.** Validate resource lifetime, format, offset, range and writes. Keep the original path when the bytes cannot be verified. Compare worst-frame duration and hitch frequency over repeated transitions. Check lamp position, occlusion, brightness and stereo alignment in both eyes.
+
+**Comparison and rollback.** Reuse the recorded private replay setup and preserve the verified DLL, symbols and settings. Measure the two waits together first, then vary one cost at a time. Alternate clean baseline and candidate runs on each adapter with matched scene, pose sequence, runtime, resolution and render mode. Record median, p95 and p99 frame times, GPU time, CPU waits and allocation pressure. Separate startup spikes from steady gameplay. Keep probes out of release builds. Follow the project regression and rollback rules before adopting a change. Record a negative result too, with the trial IDs and the evidence needed to reopen it.
+
 ### Hands and calibration
 
 - CalibrationRows.h, VRMenu.cpp, VRPose.cpp/.h, ControllerGripCalibrationRuntime.inl and NativeWeaponPoseRuntime.inl separate gun, empty physical left and empty physical right. Each has three translation and three rotation rows. Old rows 306 and 313 remain retired. Command 316 enters alignment. Holster to align an empty dominant hand. Changing dominance moves the shared gun fit and keeps the empty offsets on the physical controllers.

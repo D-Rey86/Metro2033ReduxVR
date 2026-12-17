@@ -25,6 +25,16 @@ $requiredGraphicsSettings = @(
     [pscustomobject]@{ Key = 'r_vsync'; Value = 'off'; Name = 'VSync'; DisplayValue = 'Off' }
 )
 
+# Check the extracted root even on a first install. Do not leave the player
+# with a package that cannot later remove the mod.
+foreach ($required in 'Install.cmd','Uninstall.cmd','Uninstall-Metro2033ReduxVR.ps1','StoreDiscovery.ps1','payload-manifest.json') {
+    $path = [IO.Path]::Combine($PSScriptRoot,$required)
+    if (![IO.File]::Exists($path) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+        Write-Host "Missing $required. Use Extract All on the complete mod ZIP and try again." -ForegroundColor Red
+        if (!$NonInteractive) { Read-Host 'Press Enter to close' | Out-Null }
+        exit 1
+    }
+}
 . (Join-Path $PSScriptRoot 'StoreDiscovery.ps1')
 $discovery = @{ SteamRoot = $SteamRoot; EpicManifestRoot = $EpicManifestRoot }
 if ($PSBoundParameters.ContainsKey('GogGamePath')) {

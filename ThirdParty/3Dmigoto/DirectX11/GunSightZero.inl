@@ -73,12 +73,12 @@ void NoteCollimatedSightDraw(int sight)
     InterlockedExchange(&GunSightZero::sightFrame, LONG(G->frame_no));
 }
 
-static bool CurrentGunSightZero(float &yaw, float &pitch)
+static const char* CurrentHudSightModel()
 {
     using namespace GunSightZero;
     const void* hud = WeaponLocomotionNative::cache[1].hud;
     const void* model = WeaponLocomotionNative::cache[1].model;
-    if (!hud || !model) return false;
+    if (!hud || !model) return nullptr;
     const char* name;
     AcquireSRWLockShared(&lock);
     const bool cached = resolvedHud == hud && resolvedModel == model;
@@ -92,10 +92,39 @@ static bool CurrentGunSightZero(float &yaw, float &pitch)
         resolvedName = name;
         ReleaseSRWLockExclusive(&lock);
     }
-    if (!name) return false;
+    return name;
+}
+
+static bool CurrentGunSightZero(float &yaw, float &pitch, HipReference* ref)
+{
+    using namespace GunSightZero;
     const LONG drawn = InterlockedCompareExchange(&sightFrame, 0, 0);
     const int sight = drawn >= 0 && unsigned(G->frame_no) - unsigned(drawn) < kSightHoldFrames
         ? int(InterlockedCompareExchange(&sightKind, 0, 0)) : -1;
+#if defined(METRO_WEAPON_HOLSTER)
+    if (sight == 4 && IsAiming() && GetRequestedScopeMagnification() > 3.f) {
+        AcquireSRWLockShared(&sNativeWeaponAffineLock);
+        const bool live = sHellbreathLens.valid && sNativeWeaponAffineValid
+            && sHellbreathLens.generation == sNativeWeaponAffineGeneration
+            && unsigned(G->frame_no) - sHellbreathLens.frame <= 2;
+        if (live) {
+            yaw = sHellbreathLens.yaw;
+            pitch = sHellbreathLens.pitch;
+            // Each lens magnifies that eye's own image about the optical axis.
+            // Shift the native group to that pupil, preserving individual offsets.
+            const auto& view = ref && ref->grouped ? ref->draw : sTrackedView;
+            if (ref && ref->sighted && view.Current(G->frame_no)) {
+                static const float identity[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0};
+                ref->Resolve(G->vrEyeOffsetView[sHellbreathLens.eye], identity,
+                    view.matrix, view.eye, true);
+            }
+        }
+        ReleaseSRWLockShared(&sNativeWeaponAffineLock);
+        if (live) return true;
+    }
+#endif
+    const char* name=CurrentHudSightModel();
+    if (!name) return false;
     // A magnifying scope (kSights 3-5) without its own row keeps the gun's
     // iron-sight row, as before the scopes were collimated.
     bool haveSightRow = false;

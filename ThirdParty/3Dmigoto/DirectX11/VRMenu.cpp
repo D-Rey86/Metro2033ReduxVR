@@ -79,17 +79,19 @@ namespace {
     wchar_t sNativeOptionText[6][nativeRowCapacity][48]{};
     enum class RestartNotice { None, Required, Pending };
     RestartNotice sNativeRestartNotice[6][nativeRowCapacity]{};
-    enum class Calibration { None, UI, Weapon, Match, Body, GrabAreas };
+    enum class Calibration { None, UI, HandFit, Match, Body, GrabAreas };
     std::atomic<Calibration> sCalibration{Calibration::None};
     std::atomic<bool> sCalibrationReady{false};
     std::atomic<unsigned> sCalibrationRevision{0};
     std::atomic<int> sCalibrationRow{0};
     std::atomic<const char*> sCalibrationMessage{nullptr};
+#if !defined(METRO_CONTROLLER_GRIP_HANDS)
     std::atomic<bool> sWeaponSaveFailed{false};
     // Unsaved edits made in the weapon calibration page. Leaving the page
     // ("B DONE") saves them, so what the player saw is what loads next run.
     std::atomic<bool> sWeaponFitDirty{false},sLeftHandFitDirty{false};
-    std::atomic<bool> sEmptyDirty[2]{},sEmptySaveFailed[2]{};
+#endif
+    std::atomic<bool> sHandDirty[2]{},sHandSaveFailed[2]{};
     // Fits edited from the pause-menu list never pass through the calibration
     // page. Save them once the edits settle, so a restart loads what was set.
     std::atomic<ULONGLONG> sFitEditedAt{0};
@@ -261,7 +263,33 @@ namespace {
 			s.hudPosition[2] = 0.0f;
 			break;
 		case 3:
-			if (row >= 0 && row <= 2) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+            // The fallback overlay keeps its two six-axis columns and Apply
+            // buttons. Both UIs edit the same physical hands.
+            if(!nativeOptions && (row==6||row==13)){
+                const int hand=row==13?0:1;
+                sHandDirty[hand].store(false);
+                sHandSaveFailed[hand].store(!VRPose::SaveHandFit(hand==0));
+                break;
+            }
+            if(!nativeOptions && row>=0 && row<6)row+=18;
+            if(row==14){
+                for(int i=0;i<2;++i){
+                    VRPose::AdjustHandFit(i==0,-1,0);
+                    sHandSaveFailed[i].store(false);
+                    sHandDirty[i].store(true);
+                }
+                sFitEditedAt.store(GetTickCount64());
+            }else if(CalibrationRows::Axis(row)){
+                const bool left=row<18;
+                if(VRPose::AdjustHandFit(left,row-(left?7:18),direction)){
+                    sHandSaveFailed[!left].store(false);
+                    sHandDirty[!left].store(true);
+                    sFitEditedAt.store(GetTickCount64());
+                }
+            }
+#else
+            if (row >= 0 && row <= 2) {
 				VRPose::AdjustCurrentWeaponMenuPosition(row, direction * 0.002f, nativeOptions);
 				sWeaponSaveFailed.store(false, std::memory_order_relaxed);
 				sWeaponFitDirty.store(true, std::memory_order_relaxed); sFitEditedAt.store(GetTickCount64(), std::memory_order_relaxed);
@@ -277,14 +305,6 @@ namespace {
 				if (VRPose::SaveCurrentWeaponMenuAdjust(false))
 					sWeaponFitDirty.store(false, std::memory_order_relaxed);
 			}
-            else if (nativeOptions && CalibrationRows::Axis(row)) {
-                const bool left=row<18;
-                if(VRPose::AdjustEmptyHandFit(left,row-(left?7:18),direction)){
-                    sEmptySaveFailed[!left].store(false);
-                    sEmptyDirty[!left].store(true);
-                    sFitEditedAt.store(GetTickCount64());
-                }
-            }
 			else if (row >= 7 && row <= 9) {
 				VRPose::AdjustCurrentLeftHandMenuPosition(row - 7, direction * 0.002f);
 				sLeftHandFitDirty.store(true, std::memory_order_relaxed); sFitEditedAt.store(GetTickCount64(), std::memory_order_relaxed);
@@ -306,14 +326,6 @@ namespace {
 				}
 				sWeaponSaveFailed.store(false, std::memory_order_relaxed);
 				sWeaponFitDirty.store(true, std::memory_order_relaxed); sFitEditedAt.store(GetTickCount64(), std::memory_order_relaxed);
-				if(nativeOptions){
-                    for(int i=0;i<2;++i){
-                        VRPose::AdjustEmptyHandFit(i==0,-1,0);
-                        sEmptySaveFailed[i].store(false);
-                        sEmptyDirty[i].store(true);
-                    }
-                    break;
-                }
 				sLeftHandFitDirty.store(true, std::memory_order_relaxed); sFitEditedAt.store(GetTickCount64(), std::memory_order_relaxed);
 				VRPose::GetCurrentLeftHandMenuAdjust(position, rotation);
 				for (int axis = 0; axis < 3; ++axis) {
@@ -321,6 +333,7 @@ namespace {
 					VRPose::AdjustCurrentLeftHandMenuRotation(axis, -rotation[axis]);
 				}
 			}
+#endif
 			else if (row == 15) ResetDefaults();
 			break;
 		case 4:
@@ -1226,7 +1239,7 @@ bool CalibrationPreviewReady() { return sCalibrationReady.load(std::memory_order
 int ControllerCalibrationRole() {
     if(sCalibration.load(std::memory_order_acquire)!=Calibration::Match || !CalibrationPreviewReady())return -1;
     const int target=sCalibrationRow.load(std::memory_order_relaxed);
-    return target!=0 && (target==1)!=LeftHandedActive()?1:0;
+    return (target==1)!=LeftHandedActive()?1:0;
 }
 bool UICalibrationPreviewActive() {
     return sCalibration.load(std::memory_order_acquire)==Calibration::UI&&CalibrationPreviewReady();
@@ -1335,31 +1348,26 @@ static constexpr NativeOptionText kNativeOptions[6][nativeRowCapacity] = {
         {"PREVIEW UI IN GAME", "ADJUST THE AIMING MARK WHILE LOOKING", "AT THE GAME. CHANGES APPEAR LIVE."},
     },
     { // Calibration
-        {"WEAPON POSITION X", "MOVE THE HELD MODEL LEFT OR RIGHT", "RELATIVE TO THE CONTROLLER."},
-        {"WEAPON POSITION Y", "MOVE THE HELD MODEL UP OR DOWN", "RELATIVE TO THE CONTROLLER."},
-        {"WEAPON POSITION Z", "MOVE THE HELD MODEL CLOSER TO YOU", "OR FARTHER AWAY."},
-        {"WEAPON PITCH", "TILT THE FRONT OF THE HELD MODEL UP", "OR DOWN."},
-        {"WEAPON YAW", "TURN THE HELD MODEL LEFT OR RIGHT.", nullptr},
-        {"WEAPON ROLL", "ROLL THE HELD MODEL AROUND ITS LENGTH.", nullptr},
+        {}, {}, {}, {}, {}, {}, {}, // Retired gun adjustment commands
+        {"LEFT HAND POSITION X", "MOVE THE LEFT HAND LEFT OR RIGHT.", nullptr},
+        {"LEFT HAND POSITION Y", "MOVE THE LEFT HAND UP OR DOWN.", nullptr},
+        {"LEFT HAND POSITION Z", "MOVE THE LEFT HAND CLOSER TO YOU", "OR FARTHER AWAY."},
+        {"LEFT HAND PITCH", "TILT THE LEFT HAND UP OR DOWN.", nullptr},
+        {"LEFT HAND YAW", "TURN THE LEFT HAND LEFT OR RIGHT.", nullptr},
+        {"LEFT HAND ROLL", "ROTATE THE LEFT HAND AT THE WRIST.", nullptr},
         {}, // Retired command
-        {"EMPTY LEFT HAND POSITION X", "MOVE THE LEFT HAND LEFT OR RIGHT.", nullptr},
-        {"EMPTY LEFT HAND POSITION Y", "MOVE THE LEFT HAND UP OR DOWN.", nullptr},
-        {"EMPTY LEFT HAND POSITION Z", "MOVE THE LEFT HAND CLOSER TO YOU", "OR FARTHER AWAY."},
-        {"EMPTY LEFT HAND PITCH", "TILT THE LEFT HAND UP OR DOWN.", nullptr},
-        {"EMPTY LEFT HAND YAW", "TURN THE LEFT HAND LEFT OR RIGHT.", nullptr},
-        {"EMPTY LEFT HAND ROLL", "ROTATE THE LEFT HAND AT THE WRIST.", nullptr},
-        {}, // Retired command
-        {"RESET WEAPON AND HAND FIT", "RESET THE POSITION AND ROTATION OF", "THE GUN AND BOTH EMPTY HANDS."},
+        {"RESET HAND FIT", "RESTORE THE DEFAULT FIT FOR BOTH", "HANDS, EMPTY AND ARMED."},
         {"RESTORE ALL VR DEFAULTS", "RESET SETTINGS ACROSS ALL VR PAGES.", "THIS AFFECTS MORE THAN CALIBRATION."},
-        {"CONTROLLER CALIBRATION", "ALIGN THE MODEL AND HANDS WITH THE", "CONTROLLER GUIDES. FOLLOW THE PROMPTS."},
-        {"PREVIEW GUN AND HAND FIT", "FINE-TUNE THE FIT WHILE IN THE GAME.", "YOUR CHANGES SAVE AUTOMATICALLY."},
-        {"EMPTY RIGHT HAND POSITION X", "MOVE THE RIGHT HAND LEFT OR RIGHT.", nullptr},
-        {"EMPTY RIGHT HAND POSITION Y", "MOVE THE RIGHT HAND UP OR DOWN.", nullptr},
-        {"EMPTY RIGHT HAND POSITION Z", "MOVE THE RIGHT HAND CLOSER TO YOU", "OR FARTHER AWAY."},
-        {"EMPTY RIGHT HAND PITCH", "TILT THE RIGHT HAND UP OR DOWN.", nullptr},
-        {"EMPTY RIGHT HAND YAW", "TURN THE RIGHT HAND LEFT OR RIGHT.", nullptr},
-        {"EMPTY RIGHT HAND ROLL", "ROTATE THE RIGHT HAND AT THE WRIST.", nullptr},
-        {"MATCH EMPTY HAND TO GUN", "COPY YOUR CURRENT GRIP TO YOUR EMPTY", "GUN HAND ONCE. HOLD THE GUN ONE-HANDED."},
+        {"CALIBRATE LEFT HAND", "ALIGN THE LEFT HAND WITH YOUR", "CONTROLLER, EMPTY OR ARMED."},
+        {"PREVIEW HAND FIT", "FINE-TUNE EACH HAND DURING PLAY.", "YOUR CHANGES SAVE AUTOMATICALLY."},
+        {"RIGHT HAND POSITION X", "MOVE THE RIGHT HAND LEFT OR RIGHT.", nullptr},
+        {"RIGHT HAND POSITION Y", "MOVE THE RIGHT HAND UP OR DOWN.", nullptr},
+        {"RIGHT HAND POSITION Z", "MOVE THE RIGHT HAND CLOSER TO YOU", "OR FARTHER AWAY."},
+        {"RIGHT HAND PITCH", "TILT THE RIGHT HAND UP OR DOWN.", nullptr},
+        {"RIGHT HAND YAW", "TURN THE RIGHT HAND LEFT OR RIGHT.", nullptr},
+        {"RIGHT HAND ROLL", "ROTATE THE RIGHT HAND AT THE WRIST.", nullptr},
+        {}, // Retired one-time match
+        {"CALIBRATE RIGHT HAND", "ALIGN THE RIGHT HAND WITH YOUR", "CONTROLLER, EMPTY OR ARMED."},
     },
     { // Body
         {"MOVE BODY ITEMS", "GRAB AN ITEM AND MOVE IT INTO PLACE.", "PRESS GRIP AGAIN TO SAVE ITS POSITION."},
@@ -1501,7 +1509,44 @@ const NativeOptionText* NativeOptionDescription(const char* label) {
     return &kNativeOptions[tab][row];
 }
 
-bool AdjustNativeOption(const char *label,int direction) {
+// Test the resolved row after the edit. Stop at numeric limits instead
+// of saving the same settings repeatedly. Switches and actions stay single-step.
+static bool RepeatNativeAdjustment(int tab, int row, int direction) {
+    const auto& s = sSettings;
+    const auto room = [direction](float value, float low, float high) {
+        return direction > 0 ? value < high : value > low;
+    };
+    switch (tab) {
+    case 0:
+        if (row == 1) return room(s.stereoSeparationMm, 40, 90);
+        if (row == 2) return room(s.resolutionScale, .5f, 2);
+        if (row == 3) return room(float(s.resolutionPreset), 0, 4);
+        if (row == 4) return room(s.worldScale, .5f, 2);
+        if (row == 5) return room(s.brightness, 0, 1);
+        break;
+    case 1:
+        if (row == 12) return room(float(s.vestStrength), 0, 100);
+        if (row == smoothTurnRow)
+            return room(float(s.smoothTurnPercent), minSmoothTurnPercent, maxSmoothTurnPercent);
+        break;
+    case 2:
+        if (row == 1 || row == 2) return room(s.hudPosition[row-1], -1, 1);
+        if (row == 3) return room(s.hudSize, .25f, 2);
+        if (row == 6) return room(float(s.reflexBrightness), 0, 200);
+        break;
+    case 3: return CalibrationRows::Axis(row);
+    case 4:
+        if (row == 4) return room(s.equipmentTurnDegrees, 25, 80);
+#if defined(METRO_IK_ARMS)
+        if (row == 6) return room(s.ikShoulderHeightCm, -15, 15);
+#endif
+        break;
+    }
+    return false;
+}
+
+bool AdjustNativeOption(const char *label,int direction,bool& repeatable) {
+    repeatable = false;
     int tab=0,row=0;
     if (!ParseNativeOptionLabel(label,tab,row)) return false;
     constexpr unsigned pictureRows = 0x1ff | (1u << scriptedSceneViewRow);
@@ -1510,6 +1555,7 @@ bool AdjustNativeOption(const char *label,int direction) {
     if (!(adjustable[tab]&(1u<<row))) return false;
     Initialize();
     Adjust(tab,row,direction,false,true);
+    repeatable = RepeatNativeAdjustment(tab,row,direction);
     sNativeOptionTextDirty.store(true,std::memory_order_release);
     return true;
 }
@@ -1542,10 +1588,10 @@ bool CalibrationBackInput(bool& down) {
 // A failed write is retried only on request or after a new edit. A held
 // stick or the per-frame update must never spin on a read-only file.
 static std::atomic<bool>& SaveFailure(int row) {
-    return row<6?sWeaponSaveFailed:sEmptySaveFailed[row>=18];
+    return sHandSaveFailed[row>=18];
 }
 static void SaveFit(int row) {
-    const bool saved=row<6?VRPose::SaveCurrentWeaponMenuAdjust(true):VRPose::SaveEmptyHandFit(row<18);
+    const bool saved=VRPose::SaveHandFit(row<18);
     SaveFailure(row).store(!saved,std::memory_order_relaxed);
     sNativeOptionTextDirty.store(true,std::memory_order_release);
     ++sCalibrationRevision;
@@ -1590,9 +1636,12 @@ bool ActivateNativeOption(const char *command) {
         SaveFit(row);
         return true;
     }
-    if (tab==3&&(row==16||row==17||row==CalibrationRows::MatchGun)) {
-        StartCalibration(row==16?Calibration::Match:Calibration::Weapon,
-            row==CalibrationRows::MatchGun?row:0);
+    if (tab==3&&(row==CalibrationRows::CalibrateLeft||row==CalibrationRows::CalibrateRight)) {
+        StartCalibration(Calibration::Match,row==CalibrationRows::CalibrateLeft?1:2);
+        return true;
+    }
+    if (tab==3&&row==CalibrationRows::Preview) {
+        StartCalibration(Calibration::HandFit,LeftHandedActive()?7:18);
         return true;
     }
     if (tab==4&&(row==0||row==2)) {
@@ -1670,13 +1719,8 @@ static void RefreshNativeOptionText() {
     if (s.reflexBrightness) format(2,6,L"%d%%",s.reflexBrightness);
     else label(2,6,L"OFF");
     float position[3]={},rotation[3]={};
-    VRPose::GetCurrentWeaponMenuAdjust(position,rotation,true);
-    for (int axis=0;axis<3;++axis) {
-        format(3,axis,L"%.1f CM",position[axis]*100);
-        format(3,axis+3,L"%.1f DEG",rotation[axis]);
-    }
     for(int start:{7,18}) {
-        VRPose::GetEmptyHandFit(start==7,position,rotation);
+        VRPose::GetHandFit(start==7,position,rotation);
         for(int axis=0;axis<3;++axis){
             format(3,start+axis,L"%.1f CM",position[axis]*100);
             format(3,start+axis+3,L"%.1f DEG",rotation[axis]);
@@ -1718,12 +1762,8 @@ bool CopyNativeOptionValue(const char *label,char (&value)[64],const char **rest
         strcpy_s(value,VRDiagnostics::CaptureStatus());
         return true;
     }
-    if(tab==3&&row==CalibrationRows::MatchGun){
-        strcpy_s(value,sSettings.gamepadMode?"MOTION CONTROLLERS ONLY":
-            VRPose::IsNativeMainMenuActive()?"DURING PLAY":"OPEN");
-        return true;
-    }
-    if ((tab==2&&row==8)||(tab==3&&(row==16||row==17))) {
+    if ((tab==2&&row==8)||(tab==3&&(row==CalibrationRows::CalibrateLeft
+        ||row==CalibrationRows::CalibrateRight||row==CalibrationRows::Preview))) {
         strcpy_s(value,tab==3&&sSettings.gamepadMode?"MOTION CONTROLLERS ONLY":"OPEN");
         return true;
     }
@@ -1762,26 +1802,18 @@ void CalibrationPreviewText(const char*& title,const char*& instruction,char (&v
     instruction=sCalibrationMessage.load(std::memory_order_relaxed);
     value[0]='\0';
     if(mode==Calibration::Match){
-        title=row?(row==1?"ALIGN EMPTY LEFT HAND":"ALIGN EMPTY RIGHT HAND")
-                 :(LeftHandedActive()?"ALIGN GUN TO LEFT CONTROLLER":"ALIGN GUN TO RIGHT CONTROLLER");
+        title=row==1?"ALIGN LEFT HAND":"ALIGN RIGHT HAND";
         if(!instruction)instruction=VRPose::CalibrationWeaponPoseLocked()
-            ?(row?"MATCH YOUR HAND TO THE PALM. A SAVE   B CANCEL"
-                 :"LINE UP YOUR CONTROLLER WITH THE GRIP. A SAVE   B CANCEL")
-            :"LEFT STICK UP/DOWN SELECT   A FREEZE   B CANCEL";
+            ?"MATCH THE FROZEN GRIP OR PALM. A SAVE   B CANCEL"
+            :"LEFT STICK SWITCH HAND   A FREEZE   B CANCEL";
         return;
     }
-    if(mode==Calibration::Weapon && row==CalibrationRows::MatchGun){
-        if(!instruction)instruction=LeftHandedActive()
-            ?"HOLD GUN ONE-HANDED   A MATCH EMPTY LEFT HAND   B CANCEL"
-            :"HOLD GUN ONE-HANDED   A MATCH EMPTY RIGHT HAND   B CANCEL";
-        return;
-    }
-    if(mode==Calibration::Weapon && FitSaveFailed(row))
+    if(mode==Calibration::HandFit && FitSaveFailed(row))
         instruction="SAVE FAILED   A RETRY   B DONE";
     if(!instruction) {
-        if(mode==Calibration::Weapon && CalibrationRows::Axis(row))
+        if(mode==Calibration::HandFit && CalibrationRows::Axis(row))
             instruction="LEFT STICK SELECT   RIGHT STICK ADJUST   AUTO-SAVE   B DONE";
-        else if(mode==Calibration::Weapon)
+        else if(mode==Calibration::HandFit)
             instruction="LEFT STICK SELECT   A RESET   B DONE";
         else instruction="LEFT STICK SELECT   RIGHT STICK ADJUST   A APPLY   B DONE";
     }
@@ -1873,9 +1905,12 @@ static void SyncGameGamma() {
 
 static void SavePendingFits() {
     sFitEditedAt.store(0,std::memory_order_relaxed);
-    if(sWeaponFitDirty.exchange(false,std::memory_order_relaxed))SaveFit(0);
+#if !defined(METRO_CONTROLLER_GRIP_HANDS)
+    if(sWeaponFitDirty.exchange(false,std::memory_order_relaxed))
+        sWeaponSaveFailed.store(!VRPose::SaveCurrentWeaponMenuAdjust(true));
     if(sLeftHandFitDirty.exchange(false,std::memory_order_relaxed))VRPose::SaveCurrentLeftHandMenuAdjust();
-    for(int i=0;i<2;++i)if(sEmptyDirty[i].exchange(false))SaveFit(i?18:7);
+#endif
+    for(int i=0;i<2;++i)if(sHandDirty[i].exchange(false))SaveFit(i?18:7);
 }
 
 static void SaveSettledFits() {
@@ -1885,7 +1920,7 @@ static void SaveSettledFits() {
 
 static void CloseCalibration() {
     // B Done must also persist the last edit made inside the debounce interval.
-    if(sCalibration.load(std::memory_order_acquire)==Calibration::Weapon)
+    if(sCalibration.load(std::memory_order_acquire)==Calibration::HandFit)
         SavePendingFits();
     VRPose::ClearCalibrationWeaponPose();
     sCalibration.store(Calibration::None,std::memory_order_release);
@@ -1913,13 +1948,6 @@ static bool UpdateCalibrationPreview(float leftY,float rightX,bool confirm,bool 
             sCalibration.store(Calibration::None,std::memory_order_release);
             return true;
         }
-#if defined(METRO_CONTROLLER_GRIP_HANDS)
-        if((mode==Calibration::Match||(mode==Calibration::Weapon&&sCalibrationRow.load()!=CalibrationRows::MatchGun))
-            && (VRPose::IsNativePrimaryEmptyForFreeHand()||VRPose::NativeUnarmedControllerHands())){
-            const bool left=LeftHandedActive();
-            sCalibrationRow.store(mode==Calibration::Match?(left?1:2):(left?7:18));
-        }
-#endif
         sCalibrationReady.store(true,std::memory_order_relaxed);
         sLeftYLatched=fabsf(leftY)>=.55f;
         sRightXLatched=fabsf(rightX)>=.55f;
@@ -1938,7 +1966,7 @@ static bool UpdateCalibrationPreview(float leftY,float rightX,bool confirm,bool 
         int selected=sCalibrationRow.load(std::memory_order_relaxed);
         if(fabsf(leftY)<.55f)sLeftYLatched=false;
         else if(!sLeftYLatched&&!locked){
-            selected=(selected+(leftY>0?2:1))%3;
+            selected=selected==1?2:1;
             sCalibrationRow.store(selected,std::memory_order_relaxed);
             sCalibrationMessage.store(nullptr,std::memory_order_relaxed);
             sLeftYLatched=true;
@@ -1948,7 +1976,8 @@ static bool UpdateCalibrationPreview(float leftY,float rightX,bool confirm,bool 
             const auto target=static_cast<VRPose::CalibrationTarget>(selected);
             if(locked){
                 if(VRPose::SaveMatchedWeaponPose(target)){
-                    SaveFailure(selected==0?0:selected==1?7:18).store(false,std::memory_order_relaxed);
+                    sHandDirty[selected-1].store(false);
+                    sHandSaveFailed[selected-1].store(false);
                     sNativeOptionTextDirty.store(true,std::memory_order_release);
                     CloseCalibration();
                     return true;
@@ -1956,8 +1985,7 @@ static bool UpdateCalibrationPreview(float leftY,float rightX,bool confirm,bool 
                 sCalibrationMessage.store("COULD NOT SAVE. CHECK THE FIT AND TRY AGAIN.",std::memory_order_relaxed);
             }else if(VRPose::LockCalibrationWeaponPose(target))
                 sCalibrationMessage.store(nullptr,std::memory_order_relaxed);
-            else if(selected)sCalibrationMessage.store("EMPTY THIS HAND AND HOLD IT IN VIEW. A RETRY   B CANCEL",std::memory_order_relaxed);
-            else sCalibrationMessage.store("DRAW A GUN AND HOLD IT IN VIEW. A RETRY   B CANCEL",std::memory_order_relaxed);
+            else sCalibrationMessage.store("FREE THIS HAND OR HOLD ONE-HANDED. A RETRY   B CANCEL",std::memory_order_relaxed);
             ++sCalibrationRevision;
         }
         return true;
@@ -1993,24 +2021,10 @@ static bool UpdateCalibrationPreview(float leftY,float rightX,bool confirm,bool 
     sRightXLatched=horizontal;
     constexpr unsigned adjustable[]={0x3f,CalibrationRows::AxisMask};
     if(activated||(adjust&&(adjustable[tab-2]&(1u<<row)))){
-        if(tab==3&&row==CalibrationRows::MatchGun){
-            const auto result=VRPose::MatchEmptyHandToGun();
-            if(result==VRPose::HandMatchResult::Saved){
-                const bool left=LeftHandedActive();
-                sEmptyDirty[!left].store(false);
-                sEmptySaveFailed[!left].store(false);
-                sNativeOptionTextDirty.store(true,std::memory_order_release);
-                sCalibrationMessage.store(left?"EMPTY LEFT HAND MATCHED AND SAVED   B DONE"
-                    :"EMPTY RIGHT HAND MATCHED AND SAVED   B DONE");
-            }else sCalibrationMessage.store(result==VRPose::HandMatchResult::SaveFailed
-                ?"SAVE FAILED   A RETRY   B CANCEL"
-                :"DRAW A GUN AND HOLD IT ONE-HANDED   A RETRY   B CANCEL");
-        }else if(tab==3&&activated&&FitSaveFailed(row)){
+        if(tab==3&&activated&&FitSaveFailed(row)){
             sCalibrationMessage.store(nullptr,std::memory_order_relaxed);
             SaveFit(row);
-        }else if(tab==3&&row<6&&!VRPose::CanCalibrateWeaponPose())
-            sCalibrationMessage.store("DRAW A GUN TO PREVIEW WEAPON FIT. B DONE",std::memory_order_relaxed);
-        else {
+        }else {
             Adjust(tab,row,activated||rightX>0?1.f:-1.f,activated,true);
             sCalibrationMessage.store(nullptr,std::memory_order_relaxed);
             sNativeOptionTextDirty.store(true,std::memory_order_release);

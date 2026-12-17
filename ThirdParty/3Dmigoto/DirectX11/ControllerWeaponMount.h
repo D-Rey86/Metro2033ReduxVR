@@ -139,12 +139,12 @@ inline bool EmptyHandFromGun(const float palm[12],const float aim[12],
 }
 // Shared local trim on a legacy pose: conjugate it through the same aim frame,
 // then change charts once. Identity corrections leave the legacy path alone.
-inline bool LocalCorrection(const float headPalm[12],const SharedWeaponCalibration::Offset& offset,
+inline bool PoseCorrection(const float headPalm[12],const float adjusted[12],
     float units,float out[12]) {
-    if(!out||!ControllerGripPose::Rigid(headPalm)||!offset.Valid()
+    if(!out||!ControllerGripPose::Rigid(headPalm)||!ControllerGripPose::Rigid(adjusted)
         ||!std::isfinite(units)||units<=0)return false;
-    float inverse[12],adjusted[12],headCorrection[12];
-    if(!NativeVisualReplay::MountInverse(headPalm,inverse)||!offset.Apply(headPalm,adjusted))return false;
+    float inverse[12],headCorrection[12];
+    if(!NativeVisualReplay::MountInverse(headPalm,inverse))return false;
     NativeVisualReplay::MountMultiply(adjusted,inverse,headCorrection);
     for(unsigned r=0;r<3;++r){
         const float row=r==2?-1.f:1.f;
@@ -152,5 +152,10 @@ inline bool LocalCorrection(const float headPalm[12],const SharedWeaponCalibrati
         out[r*4+3]=row*headCorrection[r*4+3]*units;
     }
     return ControllerGripPose::Rigid(out);
+}
+inline bool LocalCorrection(const float headPalm[12],const SharedWeaponCalibration::Offset& offset,
+    float units,float out[12]) {
+    float adjusted[12];
+    return offset.Valid()&&offset.Apply(headPalm,adjusted)&&PoseCorrection(headPalm,adjusted,units,out);
 }
 }

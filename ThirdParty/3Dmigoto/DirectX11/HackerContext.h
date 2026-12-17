@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MuzzleParticleProfile.h"
 #include <d3d11_1.h>
 #include <INITGUID.h>
 #include <vector>
@@ -253,6 +254,8 @@ private:
 	ID3D11Buffer *mParticleCB;
 	ID3D11Buffer *mParticleSavedCB;
 	bool mParticleCBSwapped;
+	MuzzleParticleProfile::PuffHistory mParticlePuffs;
+	float mParticleData[36]; // native W, inverse W and attached WV for both eyes
 
 	// The laser's wall dot is a deferred projected light: cb0 bounds the
 	// light volume while PS b12 performs the actual red projection. Both must

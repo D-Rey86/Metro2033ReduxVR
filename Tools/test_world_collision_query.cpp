@@ -52,6 +52,16 @@ static bool NativeSweep(const void*,const void* geometry,const Transform*,const 
 }
 static void NativeLock(const void*,const char* file,unsigned line){Require(!file&&!line,"native read lock args");++lockCalls;}
 static void NativeUnlock(const void*){++unlockCalls;}
+static int castCase;
+static bool CastSurface(const void*,const Vec* start,const Vec* dir,float distance,Buffer* result,
+    const std::uint16_t* flags,const FilterData* data,Filter* filter,const void* cache) {
+    Require(*flags==7 && data->flags==7 && !cache && start->x==1 && dir->z==1 && distance==10,"surface query arguments");
+    result->block.actor=result->block.shape=result;
+    result->block.distance=castCase==1 ? 11.f : 4.f;
+    result->hasBlock=castCase!=2;
+    filter->faulted=castCase==3;
+    return true;
+}
 int main(){
     const void* shapeTable[34]={};shapeTable[19]=reinterpret_cast<void*>(&Data);shapeTable[33]=reinterpret_cast<void*>(&Flags);
     const void* controllerTable[1]={};
@@ -188,6 +198,14 @@ int main(){
         pose.q[3]=2;Require(!Query(scene,filter,capsule,pose,{0,-1,0},1,0,hit,blocked)&&sweepCalls==before,"invalid orientation avoids native call");
     }
     Require(lockCalls==1&&unlockCalls==1,"one lock covers multiple queries");
+    float depth=0;
+    auto sample=[&](){return FirstSurface(scene,CastSurface,filter,{1,0,0},{0,0,1},10,depth);};
+    Require(!sample()&&lockCalls==1,"unrecognized scene query is skipped");
+    sceneTable[86]=reinterpret_cast<void*>(&CastSurface);
+    Require(sample()&&depth==4,"first surface depth");
+    for(castCase=1;castCase<=3;++castCase)Require(!sample(),"discard out of range, absent and invalid hits");
+    Require(!FirstSurface(scene,CastSurface,filter,{1,0,0},{0,0,2},10,depth),"reject non-unit surface ray");
+    Require(lockCalls==5&&unlockCalls==5,"one read lock per valid request");
     // Independent raw-byte fixture for the observed x64 callback offsets.
     Buffer buffer;unsigned char bytes[96]={};
     const float position[]={11,12,13},normal[]={0,0,1},distance=-.125f;

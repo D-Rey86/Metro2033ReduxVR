@@ -310,14 +310,17 @@ $entries = [regex]::Match($menuSource, '(?s)kNativeOptions\[6\]\[nativeRowCapaci
 $helpPattern = '\{\s*"([^"]+)",\s*"([^"]+)",\s*(?:"([^"]+)"|nullptr)\s*\}'
 $descriptions = [regex]::Matches($entries, $helpPattern)
 # Includes direct and scrollable settings, diagnostic capture and practice rows.
-if ($descriptions.Count -ne 83) { throw "Expected 83 native setting descriptions, found $($descriptions.Count)" }
+if ($descriptions.Count -ne 77) { throw "Expected 77 native setting descriptions, found $($descriptions.Count)" }
 $titles = @($descriptions | ForEach-Object { $_.Groups[1].Value })
-foreach ($prefix in 'WEAPON','EMPTY LEFT HAND','EMPTY RIGHT HAND') {
+foreach ($prefix in 'LEFT HAND','RIGHT HAND') {
     foreach ($axis in 'POSITION X','POSITION Y','POSITION Z','PITCH','YAW','ROLL') {
         if (@($titles -ceq "$prefix $axis").Count -ne 1) { throw "Missing or duplicate calibration row $prefix $axis" }
     }
 }
-if (@($titles -ceq 'MATCH EMPTY HAND TO GUN').Count -ne 1) { throw 'Missing or duplicate hand matching action' }
+foreach ($action in 'CALIBRATE LEFT HAND','CALIBRATE RIGHT HAND','PREVIEW HAND FIT','RESET HAND FIT') {
+    if (@($titles -ceq $action).Count -ne 1) { throw "Missing or duplicate calibration action $action" }
+}
+if ($titles -cmatch '^(MATCH EMPTY HAND TO GUN|EMPTY (LEFT|RIGHT) HAND |WEAPON (POSITION|PITCH|YAW|ROLL))') { throw 'Obsolete calibration action' }
 $exitHelp = [regex]::Match($menuSource, 'exitRange\s*=\s*' + $helpPattern)
 if (!$exitHelp.Success) { throw 'Missing practice exit description' }
 foreach ($entry in (@($descriptions) + @($exitHelp))) {

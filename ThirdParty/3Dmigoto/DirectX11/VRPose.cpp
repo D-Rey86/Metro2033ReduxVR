@@ -3,6 +3,7 @@
 #if defined(METRO_SHARED_BODY_GRAB)
 #include "HealingRightGrip.h"
 #endif
+#include "MuzzleParticleProfile.h"
 #include "VRPose.h"
 #include "TrackedLaserOrigin.h"
 #include "MetroCrashDump.h"
@@ -34,7 +35,7 @@
 #include "HandArmReach.h"
 #endif
 #include "RightMenuGesture.h"
-#include "SharedWeaponCalibration.h"
+#include "HandCalibration.h"
 #include "WristCalibration.h"
 #include <cerrno>
 #include <string>
@@ -122,6 +123,7 @@
 #include "StereoCensus.h"
 #include "OpenXRBackend.h"
 #include "VRMenu.h"
+#include "VRMenuRepeat.h"
 #include "HeadBob.h"
 #include "../../../Tools/VRLauncher/PracticeProfile.h"
 #include "VRWelcome.h"
@@ -410,9 +412,9 @@ namespace {
 #include "ControllerGripPoseRuntime.inl"
 #endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
+#include "SharedWeaponCalibrationRuntime.inl"
 #include "ControllerGripCalibrationRuntime.inl"
 #endif
-#include "SharedWeaponCalibrationRuntime.inl"
 #if defined(METRO_ARTICULATED_HANDS)
     // Filled by the existing controller-state polls; no additional enumeration.
     static vr::TrackedDeviceIndex_t sFingerControllerIndices[2] = {
@@ -2386,13 +2388,16 @@ namespace VRPose {
 	// Per-gun iron-sight zero: the full model yaw/pitch (radians) for the held
 	// gun, replacing the global barrel trim. Defined with the native weapon
 	// HUD hooks further down; false for guns without a measured zero.
-	static bool CurrentGunSightZero(float &yaw, float &pitch);
+	static bool CurrentGunSightZero(float &yaw, float &pitch, TrackedLaserOrigin::Reference* ref);
 #endif
+
+	using HipReference = TrackedLaserOrigin::Reference;
+	static bool ResolveWeaponRotationDelta(float out[9], HipReference* ref);
 
 	// The calibrated barrel axis in the corrected view-model frame.  Keep
 	// this in one place: the reticle, redirected shot, and any upstream trace
 	// redirect must all start from the same rendered weapon direction.
-	static bool GetCanonicalBarrelViewDirection(float out[3])
+	static bool GetCanonicalBarrelViewDirection(float out[3], HipReference* ref = nullptr)
 	{
 		if (VRMenu::GetSettings().gamepadMode)
 			return false; // Metro's native aim already uses the head-driven player camera.
@@ -2400,7 +2405,7 @@ namespace VRPose {
 			return false;
 
 		float D[9] = { 1,0,0, 0,1,0, 0,0,1 };
-		if (!GetWeaponRotationDelta(D))
+		if (!ResolveWeaponRotationDelta(D, ref && ref->sighted && !ref->grouped ? nullptr : ref))
 			return false;
 
 		static const float kModelBarrelPitch = 0.0f;
@@ -2421,7 +2426,7 @@ namespace VRPose {
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
 		{ // Per-gun sight zero is always on (2026-12-11).
 			float yaw, pitch;
-			if (CurrentGunSightZero(yaw, pitch)) {
+			if (CurrentGunSightZero(yaw, pitch, ref)) {
 				modelYaw = yaw;
 				modelPitch = pitch;
 			}
@@ -2553,6 +2558,7 @@ namespace VRPose {
     using NativeMenuButtonInput = bool (__fastcall *)(const BYTE*,unsigned,unsigned);
     static NativeMenuButtonInput sMenuButtonInput = nullptr;
     static std::atomic<bool> sNativeVROptionsActive{false};
+    static std::atomic<unsigned> sVRMenuRepeatAck{0};
 
     static bool __fastcall NativeVRSettingsInput(const BYTE* button,unsigned action,unsigned input)
     {
@@ -2573,10 +2579,21 @@ namespace VRPose {
             } else if (valueRow) {
                 sNativeVROptionsActive.store(true,std::memory_order_relaxed);
             }
-            if (vertical && valueRow && VRMenu::ScrollNativeOption(label,
-                input==0x101?-1:1)) return true;
-            if (horizontal && valueRow && VRMenu::AdjustNativeOption(label,
-                input==0x103?-1:1)) return true;
+            // The input thread never caches Metro's row pointers. A held
+            // direction must earn permission again on each focused VR row.
+            if (vertical && (valueRow || (label && !strncmp(label,category,sizeof(category)-1)))) {
+                sVRMenuRepeatAck.store(input == 0x101 ? XINPUT_GAMEPAD_DPAD_UP :
+                    XINPUT_GAMEPAD_DPAD_DOWN, std::memory_order_relaxed);
+                if (valueRow && VRMenu::ScrollNativeOption(label,input==0x101?-1:1)) return true;
+            } else if (horizontal && valueRow) {
+                bool repeatable = false;
+                const bool handled = VRMenu::AdjustNativeOption(label,input==0x103?-1:1,repeatable);
+                sVRMenuRepeatAck.store(repeatable ? (input == 0x103 ? XINPUT_GAMEPAD_DPAD_LEFT :
+                    XINPUT_GAMEPAD_DPAD_RIGHT) : 0, std::memory_order_relaxed);
+                if (handled) return true;
+            } else sVRMenuRepeatAck.store(0, std::memory_order_relaxed);
+        } else if (action == 13) {
+            sVRMenuRepeatAck.store(0, std::memory_order_relaxed);
         }
         return sMenuButtonInput(button,action,input);
     }
@@ -6678,62 +6695,50 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 		out[2] = sWeaponAdjust[2];
 	}
 
-    void GetEmptyHandFit(bool physicalLeft,float position[3],float degrees[3]) {
+#if defined(METRO_CONTROLLER_GRIP_HANDS)
+    static HandCalibration::Frame ReadFitAnchor(bool support,float out[12]);
+#endif
+    void GetHandFit(bool physicalLeft,float position[3],float degrees[3]) {
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
         LoadGripCalibration();
         AcquireSRWLockShared(&sGripCalibrationLock);
-        const auto fit=sEmptyHandFit.preview[physicalLeft?0:1];
+        const auto fit=sHandFits[physicalLeft?0:1].preview.edit;
         ReleaseSRWLockShared(&sGripCalibrationLock);
         memcpy(position,fit.position,sizeof(fit.position));
         for(int i=0;i<3;++i)degrees[i]=fit.rotation[i]*57.2957795131f;
 #endif
     }
-    bool AdjustEmptyHandFit(bool physicalLeft,int axis,float steps) {
+    bool AdjustHandFit(bool physicalLeft,int axis,float steps) {
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
         LoadGripCalibration();
-        AcquireSRWLockExclusive(&sGripCalibrationLock);
-        auto& fit=sEmptyHandFit.preview[physicalLeft?0:1];
         const bool reset=axis==-1;
-        if(reset)fit={};
-        const bool result=reset||fit.Adjust(axis>=3,axis>=3?axis-3:axis,
+        const bool support=physicalLeft==PhysicalHandIsLeft(true);
+        float anchor[12];
+        const auto frame=reset?HandCalibration::Frame::Palm:ReadFitAnchor(support,anchor);
+        AcquireSRWLockExclusive(&sGripCalibrationLock);
+        auto& fit=sHandFits[physicalLeft?0:1].preview;
+        if(reset)fit={{},true};
+        else if(frame!=HandCalibration::Frame::Wrist&&!HandCalibration::Changed(fit.edit))fit.frame=frame;
+        const bool result=reset||fit.edit.Adjust(axis>=3,axis>=3?axis-3:axis,
             steps*(axis>=3?.2f*.01745329251994329577f:.002f));
-        RefreshEmptyFit(physicalLeft?0:1);
+        RefreshHandFit(physicalLeft?0:1);
         ReleaseSRWLockExclusive(&sGripCalibrationLock);
         return result;
 #else
         return false;
 #endif
     }
-    bool SaveEmptyHandFit(bool physicalLeft) {
+    bool SaveHandFit(bool physicalLeft) {
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-        return SaveGripCalibration(physicalLeft,true);
+        return PersistHandFit(physicalLeft?0:1);
 #else
         return false;
 #endif
     }
 
-#if defined(METRO_CONTROLLER_GRIP_HANDS)
-	bool GetCurrentWeaponMenuAdjust(float position[3],float rotationDegrees[3],bool weaponFitOnly) {
-        if(!weaponFitOnly&&GripHandApplied(false))return ReadGripCalibration(false,position,rotationDegrees);
-        return ReadSharedWeaponCalibration(position,rotationDegrees);
-    }
-    bool AdjustCurrentWeaponMenuPosition(int axis,float deltaMetres,bool weaponFitOnly) {
-        if(!weaponFitOnly&&GripHandApplied(false))return AdjustGripCalibration(false,false,axis,deltaMetres);
-        return AdjustSharedWeaponCalibration(false,axis,deltaMetres);
-    }
-    bool AdjustCurrentWeaponMenuRotation(int axis,float deltaDegrees,bool weaponFitOnly) {
-        if(!weaponFitOnly&&GripHandApplied(false))return AdjustGripCalibration(false,true,axis,deltaDegrees);
-        return AdjustSharedWeaponCalibration(true,axis,deltaDegrees);
-    }
-    bool SaveCurrentWeaponMenuAdjust(bool weaponFitOnly) {
-        if(!weaponFitOnly&&GripHandApplied(false))return SaveGripCalibration(false);
-        return SaveSharedWeaponCalibration();
-    }
-#else
-	bool CanCalibrateWeaponPose() { return IsWeaponBodyRecentlySeen(2); }
+#if !defined(METRO_CONTROLLER_GRIP_HANDS)
 	bool LockCalibrationWeaponPose(CalibrationTarget) { return false; }
 	bool SaveMatchedWeaponPose(CalibrationTarget) { return false; }
-    HandMatchResult MatchEmptyHandToGun() { return HandMatchResult::Unavailable; }
 	void ClearCalibrationWeaponPose() {}
 	bool CalibrationWeaponPoseLocked() { return false; }
 
@@ -6806,13 +6811,8 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 		return saved;
 	}
 
-#endif
-
 	bool GetCurrentLeftHandMenuAdjust(float position[3], float rotationDegrees[3])
 	{
-#if defined(METRO_CONTROLLER_GRIP_HANDS)
-        if(GripHandApplied(true))return ReadGripCalibration(true,position,rotationDegrees);
-#endif
 		LoadLeftHandAdjust();
 		if (position) memcpy(position, sLeftHandAdjust, sizeof(sLeftHandAdjust));
 		if (rotationDegrees) {
@@ -6825,9 +6825,6 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 
 	bool AdjustCurrentLeftHandMenuPosition(int axis, float deltaMetres)
 	{
-#if defined(METRO_CONTROLLER_GRIP_HANDS)
-        if(GripHandApplied(true))return AdjustGripCalibration(true,false,axis,deltaMetres);
-#endif
 		if (axis < 0 || axis >= 3) return false;
 		LoadLeftHandAdjust();
 		sLeftHandAdjust[axis] = (std::max)(-0.75f, (std::min)(0.75f,
@@ -6837,9 +6834,6 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 
 	bool AdjustCurrentLeftHandMenuRotation(int axis, float deltaDegrees)
 	{
-#if defined(METRO_CONTROLLER_GRIP_HANDS)
-        if(GripHandApplied(true))return AdjustGripCalibration(true,true,axis,deltaDegrees);
-#endif
 		if (axis < 0 || axis >= 3) return false;
 		LoadLeftHandAdjust();
 		const float deltaRadians = deltaDegrees * 0.01745329251994329577f;
@@ -6850,12 +6844,10 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 
 	bool SaveCurrentLeftHandMenuAdjust()
 	{
-#if defined(METRO_CONTROLLER_GRIP_HANDS)
-        if(GripHandApplied(true))return SaveGripCalibration(true);
-#endif
 		LoadLeftHandAdjust();
 		return SaveLeftHandAdjust();
 	}
+#endif
 
 	bool IsFiring()
 	{
@@ -13564,6 +13556,18 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		sPreviousOut = out;
 
 		LONG published = out;
+        // Gate only the menu D-pad delivered to Metro. The physical button
+        // history above, gameplay actions and ordinary Metro lists stay intact.
+        static VRMenuRepeat::Native repeat;
+        constexpr WORD directions = verticalMenu | horizontalMenu;
+        const WORD held = gameMenuNavigation && !mod ? out & directions : 0;
+        if (held || repeat.held) {
+            const unsigned accepted = sVRMenuRepeatAck.load(std::memory_order_relaxed)
+                ? sVRMenuRepeatAck.exchange(0, std::memory_order_relaxed) : 0;
+            const bool leaving = (out & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_START)) != 0;
+            if (!repeat.Filter(held, accepted, leaving, GetTickCount64()) && held)
+                published &= ~directions;
+        }
 #if defined(METRO_MANUAL_RELOAD)
 		const auto& reloadController = separateFaces ? right : left;
 		if (allowInteract && !(separateFaces && VRMenu::ManualReloadActive())
@@ -13872,7 +13876,6 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #endif
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
         LoadGripCalibration();
-        LoadSharedWeaponCalibration();
         InstallNativeWeaponLocomotion();
 #endif
 #if defined(METRO_MANUAL_RELOAD)
@@ -15739,6 +15742,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	static bool sScopeNearEye = false;
 #if defined(METRO_WEAPON_HOLSTER) && defined(METRO_CONTROLLER_GRIP_HANDS)
 	static std::atomic<bool> sGripCanReachScopeEye{false};
+	static bool sCheckOuterScopePupil = false; // same input update only
 #endif
 
 	bool IsScopeWithinReach()
@@ -16044,6 +16048,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	{
 #if defined(METRO_WEAPON_HOLSTER) && defined(METRO_CONTROLLER_GRIP_HANDS)
 		sGripCanReachScopeEye.store(false, std::memory_order_relaxed);
+		sCheckOuterScopePupil = false;
 #endif
 #if defined(METRO_WEAPON_HOLSTER)
         if(WeaponHolsterSuppressFire()){
@@ -16096,8 +16101,15 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		const bool gripInFront = forward > 0.09f - frontMargin
 			&& lateral < 0.09f + 0.20f * forward + frontMargin;
 #if defined(METRO_WEAPON_HOLSTER) && defined(METRO_CONTROLLER_GRIP_HANDS)
-		sGripCanReachScopeEye.store(gripInFront && forward < 0.55f
-			&& dy < 0.10f && dy > -0.38f, std::memory_order_relaxed);
+		const bool reachable = forward < 0.55f && dy < 0.10f && dy > -0.38f;
+		sGripCanReachScopeEye.store(gripInFront && reachable, std::memory_order_relaxed);
+		// A centered 4x optic can put the hand outside the center-head gate.
+		// Allow a lens test up to the actual pupil displacement on this side.
+		if (!gripInFront && reachable && forward > 0.09f && G->vrStereoParamsValid) {
+			const float side = h.m[0][0] * dx + h.m[1][0] * dy + h.m[2][0] * dz;
+			const float pupil = G->vrEyeOffsetView[side > 0.f ? 1 : 0][0] / GetTrackingWorldScale();
+			sCheckOuterScopePupil = fabsf(side - pupil) < 0.09f + 0.20f * forward;
+		}
 #endif
 
 		if (sWeaponNearFace)
@@ -22615,12 +22627,12 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #endif
 	typedef void *(*tHelsingArrowFactory)(void *factoryContext);
 	static tHelsingArrowFactory trampoline_HelsingArrowFactory = NULL;
-	static bool BuildVRWorldProjectileOrigin(const float *nativeOrigin, float out[4], bool helsing = false);
+	static bool BuildVRWorldProjectileOrigin(const float *nativeOrigin, float out[4], bool helsing = false, HipReference* center = nullptr);
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
 	static void ConstrainWorldWeaponPoint(float point[3]);
-	static bool AlignTrackedHipOrigin(const float axis[3], float origin[4]);
+	static bool AlignTrackedHipOrigin(const float axis[3], float origin[4], const HipReference& ref);
 #endif
-	static bool BuildVRWorldBarrelDirection(float out[3]);
+	static bool BuildVRWorldBarrelDirection(float out[3], HipReference* ref = nullptr);
 	typedef void *(*tHelsingArrowTransformCopy)(void *destination, void *source);
 	static tHelsingArrowTransformCopy trampoline_HelsingArrowTransformCopy = NULL;
 	typedef __int64 (*tHelsingArrowPhysicsLaunch)(void *arrow,
@@ -22915,12 +22927,18 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	// afterwards. Both need the same line at the collision-constrained depth.
 	static bool BuildHelsingReleasePose(const float *position, float origin[4], float direction[3])
 	{
-		if (!BuildVRWorldProjectileOrigin(position, origin, true)
-			|| !BuildVRWorldBarrelDirection(direction))
+		HipReference ref;
+		const bool hip = !IsAiming();
+		if (!BuildVRWorldProjectileOrigin(position, origin, true, hip ? nullptr : &ref)
+			|| !BuildVRWorldBarrelDirection(direction, hip ? &ref : nullptr))
 			return false;
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-		if (!IsAiming())
-			AlignTrackedHipOrigin(direction, origin);
+		if (hip)
+			AlignTrackedHipOrigin(direction, origin, ref);
+		else
+			// Match the sighted camera line without moving the bolt forward
+			// through cover or back into the camera.
+			TrackedLaserOrigin::AlignReference(ref, direction, origin);
 #endif
 		return true;
 	}
@@ -23033,12 +23051,11 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 
 			void *physics = *(void **)((BYTE *)arrow + 0x318);
 			void **physicsVtable = physics ? *(void ***)physics : NULL;
-			if (!physicsVtable || !physicsVtable[8] || !physicsVtable[11])
+			if (!physicsVtable || !physicsVtable[8])
 				return;
 			typedef void (*tPhysicsSetVector)(void *, const float *);
-			// Slots +0x58 and +0x40 are the same position and velocity setters
-			// called by Metro's native release path immediately above.
-			((tPhysicsSetVector)physicsVtable[11])(physics, muzzle);
+			// The release callback already positioned the actor. Slot 11 is
+			// angular velocity. Retain the engine's spin, including zero.
 			((tPhysicsSetVector)physicsVtable[8])(physics, velocity);
 
 			memcpy((BYTE *)arrow + 0xF0, muzzle, sizeof(float) * 4);
@@ -23719,7 +23736,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	// when the redirected direction itself is exact. Apply the same translation
 	// mapping used by PatchMappedVRCameraData while preserving Metro's native
 	// origin, including any weapon-specific offset already present there.
-	static bool BuildVRWorldProjectileOrigin(const float *nativeOrigin, float out[4], bool helsing)
+	static bool BuildVRWorldProjectileOrigin(const float *nativeOrigin, float out[4], bool helsing, HipReference* center)
 	{
 		if (!nativeOrigin || !out)
 			return false;
@@ -23774,6 +23791,12 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			if (ReadCameraVec(0x180, camera)
 				&& GetControllerRelativeToHead(controllerRelativeToHead)
 				&& GetCurrentRenderedViewBasis(viewBasis)) {
+				if (center) {
+					center->point[0] = camera[0] + c * headDelta[0] + s * headDelta[2];
+					center->point[1] = camera[1] + headDelta[1] + crouchCameraCorrectionY;
+					center->point[2] = camera[2] - s * headDelta[0] + c * headDelta[2];
+					center->valid = true;
+				}
 				out[0] = camera[0] + c * headDelta[0] + s * headDelta[2]
 					+ controllerRelativeToHead[0] * viewBasis[0]
 					+ controllerRelativeToHead[1] * viewBasis[3]
@@ -24786,16 +24809,28 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		}
 	}
 
-	static bool BuildVRWorldBarrelDirection(float out[3])
+	static bool BuildVRWorldBarrelDirection(float out[3], HipReference* ref)
 	{
+#if defined(METRO_PHYSICAL_THROWABLES)
+		// Rendering can advance mid-group. Keep one observed pose for the
+		// group and apply the native dispersion separately to each member.
+		auto* group = ref && ref->grouped ? sProjectileGroup : nullptr;
+		if (group && group->reference.valid && group->reference.sighted == ref->sighted) {
+			*ref = group->reference;
+			memcpy(out, group->axis, sizeof(group->axis));
+			return true;
+		}
+#endif
 		// Use the exact same canonical barrel axis used by the rendered weapon,
 		// reticle, and shot path.
 		float barrelView[3] = {};
-		if (!GetCanonicalBarrelViewDirection(barrelView))
+		if (!GetCanonicalBarrelViewDirection(barrelView, ref))
 			return false;
 
 		float currentView[9] = {};
-		if (GetCurrentRenderedViewBasis(currentView)) {
+		const bool paired = ref && ref->valid;
+		if (paired) memcpy(currentView, ref->basis, sizeof(currentView));
+		if (paired || GetCurrentRenderedViewBasis(currentView)) {
 			out[0] = barrelView[0]*currentView[0] + barrelView[1]*currentView[3] + barrelView[2]*currentView[6];
 			out[1] = barrelView[0]*currentView[1] + barrelView[1]*currentView[4] + barrelView[2]*currentView[7];
 			out[2] = barrelView[0]*currentView[2] + barrelView[1]*currentView[5] + barrelView[2]*currentView[8];
@@ -24811,7 +24846,15 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		if (!isfinite(len) || len < 1e-4f)
 			return false;
 		out[0] /= len; out[1] /= len; out[2] /= len;
-		return isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
+		if (!isfinite(out[0]) || !isfinite(out[1]) || !isfinite(out[2]))
+			return false;
+#if defined(METRO_PHYSICAL_THROWABLES)
+		if (group && ref->valid) {
+			group->reference = *ref;
+			memcpy(group->axis, out, sizeof(group->axis));
+		}
+#endif
+		return true;
 	}
 
 	static bool BuildUpstreamVRTraceEndpoint(float out[4])
@@ -24896,8 +24939,17 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
 		float centerAxis[3] = {};
 #endif
+		HipReference ref{};
+		ref.sighted = aiming;
+		const float* groupCenter = nullptr;
+#if defined(METRO_PHYSICAL_THROWABLES)
+		const auto* group = sProjectileGroup;
+		ref.grouped = localShot && group && group->center && group->weapon == weapon
+			&& IsTrackedProjectileModel(nativeType);
+		if (ref.grouped) groupCenter = group->center;
+#endif
 		if (kProjectileCreationRedirect && playerFireWindow && direction
-			&& BuildVRWorldBarrelDirection(replacement)) {
+			&& BuildVRWorldBarrelDirection(replacement, playerOwner ? &ref : nullptr)) {
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
 			memcpy(centerAxis, replacement, sizeof(centerAxis));
 #endif
@@ -24974,8 +25026,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			originRedirected = BuildVRWorldProjectileOrigin(origin,
 				replacementOrigin);
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
-			if (originRedirected && playerOwner && !aiming)
-				AlignTrackedHipOrigin(centerAxis, replacementOrigin);
+			if (originRedirected && playerOwner && ref.valid)
+				TrackedLaserOrigin::AlignReference(ref, centerAxis, replacementOrigin,
+					true, originalOrigin, groupCenter);
 #endif
 		}
 
@@ -25004,10 +25057,21 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 				replacement[0], replacement[1], replacement[2]);
 		}
 
+#if defined(METRO_PHYSICAL_THROWABLES)
+		const TrackedSubmission pair{replacementOrigin, replacement, ref.grouped && ref.valid};
+		const auto* previous = sTrackedSubmission;
+		sTrackedSubmission = localShot && redirected && originRedirected
+			&& IsTrackedProjectileModel(nativeType)
+			? &pair : nullptr;
+		__try {
+#endif
 		return trampoline_ProjectileCreate(owner,
 			originRedirected ? replacementOrigin : origin,
 			redirected ? replacement : direction, arg4, arg5, arg6, arg7,
 			arg8, arg9, arg10);
+#if defined(METRO_PHYSICAL_THROWABLES)
+		} __finally { sTrackedSubmission = previous; }
+#endif
 	}
 
 	static __int64 Hooked_BallisticCollision(void *owner, void *shot, void *outHits,
@@ -25701,6 +25765,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					projectileErr);
 			else
 				LogInfo("VRPose fire: PROJECTILE CREATE hook installed at +0x3D7FF0\n");
+#if defined(METRO_PHYSICAL_THROWABLES)
+			if (!projectileErr && trampoline_ProjectileCreate)
+				InstallSharedProjectileConstructor();
+#endif
 		}
 
 		// Retired diagnostic hooks. +0x4F48F0 was proven to consume a
@@ -29286,9 +29354,12 @@ static bool ManualReloadHandsBusy(){
 
     bool GetLegacyWeaponRotationDelta(float out[9]);
     bool GetWeaponRotationDelta(float out[9]) {
+        return ResolveWeaponRotationDelta(out,nullptr);
+    }
+    static bool ResolveWeaponRotationDelta(float out[9],HipReference* ref) {
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
         float affine[12];
-        if(GetControllerWeaponAffine(affine,1.f)){
+        if(ResolveControllerWeaponAffine(affine,1.f,nullptr,ref)){
             const float units=GetTrackingWorldScale();
             for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)out[r*3+c]=affine[r*4+c]/units;
             return true;

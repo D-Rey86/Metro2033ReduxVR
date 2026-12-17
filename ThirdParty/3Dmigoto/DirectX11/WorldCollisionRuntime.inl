@@ -484,3 +484,53 @@ static bool WorldHandTrackingEyeParent(bool right,const EquipmentSnapshot& snaps
     }
     ReleaseSRWLockShared(&lock);return valid;
 }
+
+// Render-thread only. Both eyes share one query and the matching view.
+// Movement sweeps have different origins and cannot supply reticle depth.
+// A miss, stale pose or unsupported scene retains the directional fallback.
+bool GetTrackedSurface(float head[3]) {
+    using namespace WorldCollisionRuntime;
+    static unsigned frame=~0u;
+    static bool found=false;
+    static float point[3];
+    if(frame==G->frame_no) {
+        if(found)memcpy(head,point,sizeof(point));
+        return found;
+    }
+    frame=G->frame_no;
+    found=false;
+    if(!TrackedGameplayAllowed() || IsNativePrimaryEmptyForFreeHand()
+        || MountedTurretControllerHandsActive())return false;
+    HipReference ref;
+    ref.sighted=IsAiming();
+    float axis[3];
+    if(!BuildVRWorldBarrelDirection(axis,&ref)||(!ref.sighted&&!ref.valid))return false;
+    AcquireSRWLockShared(&sNativeWeaponAffineLock);
+    const auto view=sTrackedView;
+    ReleaseSRWLockShared(&sNativeWeaponAffineLock);
+    float inverse[12];
+    if(!view.Current(frame)||!NativeVisualReplay::MountInverse(view.matrix,inverse))return false;
+    const float center[]={-view.eye[0],-view.eye[1],-view.eye[2]};
+    float start[4]={};
+    TrackedLaserOrigin::Point(inverse,center,start);
+    if(ref.valid&&!TrackedLaserOrigin::AlignReference(ref,axis,start,true))return false;
+    WorldCollisionNative::Context source{};
+    AcquireSRWLockShared(&lock);
+    const bool available=contextFrame==frame&&contextValid;
+    if(available)source=native;
+    ReleaseSRWLockShared(&lock);
+    static const auto* image=reinterpret_cast<const BYTE*>(GetModuleHandleA(nullptr));
+    static const auto* px=reinterpret_cast<const BYTE*>(GetModuleHandleA("PhysX3_x64.dll"));
+    if(!px||(!available&&!WorldCollisionNative::Read(source,image,px)))return false;
+    const auto cast=reinterpret_cast<WorldCollisionQuery::Raycast>(const_cast<BYTE*>(px)+0x76170);
+    float depth=0;
+    if(!WorldCollisionQuery::FirstSurface(source.scene,cast,source.filter,
+        {start[0],start[1],start[2]}, {axis[0],axis[1],axis[2]},1000.f,depth))return false;
+    for(unsigned i=0;i<3;++i)start[i]+=axis[i]*depth;
+    TrackedLaserOrigin::Point(view.matrix,start,point);
+    for(unsigned i=0;i<3;++i)point[i]+=view.eye[i];
+    if(!NativeVisualReplay::MountFinite(point,3)||point[2]<0.001f)return false;
+    memcpy(head,point,sizeof(point));
+    found=true;
+    return true;
+}
