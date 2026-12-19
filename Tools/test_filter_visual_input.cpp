@@ -68,7 +68,7 @@ int main(int argc,char** argv){
  const float h[12]={1,0,0,0,0,1,0,1.7f,0,0,1,0};memcpy(sample.head,h,sizeof(h));chest();SetFilterVisualReady(true);
  check(!tick(false));
  check(FilterTakesGrip(sample,true,false)&&!FilterTakesGrip(sample,true,true));
- // The mask wins a tie and loses when the filter lies deeper.
+ // The mask wins a tie and loses when the filter is closer.
  check(MaskWinsFilterContact(sample,true,contactDepth));
  check(!MaskWinsFilterContact(sample,true,contactDepth+.01f));
  check(tick(true));bool held=false;float pose[12];check(GetFilterVisualTransform(pose,&held)&&held);

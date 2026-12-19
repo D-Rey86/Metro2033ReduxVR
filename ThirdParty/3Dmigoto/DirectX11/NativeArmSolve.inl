@@ -67,6 +67,19 @@ static bool Body(const float identity[12]){
     }
     ARM_DIAGNOSTIC(memcpy(bodyHead,head,sizeof(head)));memcpy(bodyView,view,sizeof(view));bodyEpoch=epoch;trackedHands=hands;bodyReady=true;return true;
 }
+// Solve in bind metres about the torso origin. A hand palette is local
+// to its scaled instance, while separate sleeves and watches need the
+// inverse conversion on their submission. Reflection fixes this origin.
+static float RigScale(){
+    return VRPose::GetTrackingWorldScale()*VRMenu::GetSettings().handScale;
+}
+static void ScaleAboutBody(float pose[12],float factor){
+    if(factor==1.f)return;
+    for(unsigned i=0;i<12;i+=4){
+        for(unsigned j=0;j<3;++j)pose[i+j]*=factor;
+        pose[i+3]=bodyView[i+3]+factor*(pose[i+3]-bodyView[i+3]);
+    }
+}
 static bool Allowed(){
     const unsigned steps=unsigned(sizeof(kWeaponScaleSteps)/sizeof(kWeaponScaleSteps[0]));
     return ArmProbe::requested && VRPose::IsGameplayModeActive() && !VRPose::IsNativeMainMenuCached()
@@ -76,7 +89,6 @@ static bool Allowed(){
         && !VRPose::IsJournalPresented()
         && !VRMenu::GetSettings().gamepadMode
         && kWeaponScaleSteps[unsigned(VRPose::GetWeaponScaleStep())%steps]==1.f
-        && HandArmEligibility::DefaultTrackingScale(VRPose::GetTrackingWorldScale())
         && G->vrCachedViewValid && sWeaponFirstEyeCorrectionValid;
 }
 
@@ -135,6 +147,8 @@ static void FitCorpseGripToArm(bool left,unsigned family,float parent[12],
         float canonical[12];NativeVisualReplay::MountMultiply(bodyReflection,submitted,canonical);
         memcpy(submitted,canonical,sizeof(submitted));
     }
+    const float scale=RigScale();
+    ScaleAboutBody(submitted,1.f/scale);
     NativeVisualReplay::MountMultiply(submitted,wristFromModel,wrist);
     if(!HandFingerPose::Rigid(ArmGeometryCore06::A(wrist)))return;
     const float* clavicle=claviclesView[side];const float* shoulder=shouldersView[side];
@@ -149,7 +163,7 @@ static void FitCorpseGripToArm(bool left,unsigned family,float parent[12],
     else memcpy(eyeFromSubmitted,correction,sizeof(eyeFromSubmitted));
     for(unsigned axis=0;axis<3;++axis){
         const float* row=eyeFromSubmitted+axis*4;
-        const float shift=float(row[0]*adjust.x+row[1]*adjust.y+row[2]*adjust.z);
+        const float shift=scale*float(row[0]*adjust.x+row[1]*adjust.y+row[2]*adjust.z);
         parent[axis*4+3]+=shift;
         delta[axis*4+3]+=shift;
     }
@@ -158,9 +172,9 @@ static void FitCorpseGripToArm(bool left,unsigned family,float parent[12],
     NativeVisualReplay::MountMultiply(worldFromEye,eyeFromSubmitted,worldFromSubmitted);
     float worldOffset[3];
     for(unsigned axis=0;axis<3;++axis){const float* row=worldFromSubmitted+axis*4;
-        worldOffset[axis]=float(row[0]*offset.x+row[1]*offset.y+row[2]*offset.z);
+        worldOffset[axis]=scale*float(row[0]*offset.x+row[1]*offset.y+row[2]*offset.z);
     }
-    VRPose::RecordCorpseGripReach(left,worldOffset,std::nextafter(float(reach),0.f));
+    VRPose::RecordCorpseGripReach(left,worldOffset,std::nextafter(scale*float(reach),0.f));
 }
 #endif
 static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[1024]){
@@ -177,6 +191,13 @@ static bool Hand(bool left,const float parent[12],ID3D11Buffer* bound,float out[
     const bool reflected=VRMenu::LeftHandedActive()&&NativeVisualReplay::ReversesWinding(parent);
     float canonical[12];
     if(reflected){NativeVisualReplay::MountMultiply(bodyReflection,parent,canonical);parent=canonical;}
+    const float scale=RigScale();
+    float normalized[12];
+    if(scale!=1.f){
+        memcpy(normalized,parent,sizeof(normalized));
+        ScaleAboutBody(normalized,1.f/scale);
+        parent=normalized;
+    }
     if(!(readyMask&bit)){
         ARM_DIAGNOSTIC(++attempts[side]);const unsigned generation=VRPose::GetControllerRecenterGeneration();
         if(previousFrame[side]+1u!=G->frame_no||previousGeneration[side]!=generation||previousEpoch[side]!=bodyEpoch)twistValid[side]=false;
@@ -219,6 +240,7 @@ static bool Sleeve(float out[1024],float parent[12],unsigned* sides){
     if(raw==sBonePaletteCPUSnapshots.end()||raw->second.frame!=G->frame_no||raw->second.data.size()!=3856||!bytes||sIAStrides[1]!=64)return false;
     memcpy(out,raw->second.data.data(),3856);memcpy(parent,bytes,48);
     if(!ArmGeometryCore06::Skin(targets,parent,true,false,readyMask,out))return false;
+    ScaleAboutBody(parent,RigScale());
     *sides=readyMask;return true;
 }
 }

@@ -72,7 +72,7 @@ enum ButtonId {
     steamButton = 100, openXRButton, stereoButton, aerButton,
     lowButton, mediumButton, defaultButton, qualityButton, maxButton,
     rightHandButton, leftHandButton, swapButton, seatedButton, reloadButton, ofxrButton, ofxrSettingsButton,
-    visibilityButton, gamepadButton, diagnosticsButton, reportIssuesButton, sendLogsButton, playButton,
+    visibilityButton, gamepadButton, diagnosticsButton, reportIssuesButton, sendLogsButton, playButton, skipIntroButton,
 #ifndef METRO_VR_DEV_SAVE_PICKER
     updateButton, reinstallButton, uninstallButton,
 #endif
@@ -554,6 +554,7 @@ void UpdateChoice(Launcher& ui, int id)
     case seatedButton: options.seated = !options.seated; break;
     case reloadButton: options.manualReload = !options.manualReload; break;
     case visibilityButton: options.expandedVisibility = !options.expandedVisibility; break;
+    case skipIntroButton: options.skipIntro = !options.skipIntro; break;
     case gamepadButton: options.gamepadHeadAim = !options.gamepadHeadAim; break;
     case ofxrButton: options.ofxr = !options.ofxr; break;
     default:
@@ -774,6 +775,7 @@ bool Selected(const Launcher& ui, UINT id)
     case seatedButton: return options.seated;
     case reloadButton: return options.manualReload;
     case visibilityButton: return options.expandedVisibility;
+    case skipIntroButton: return options.skipIntro;
     case gamepadButton: return options.gamepadHeadAim;
     case diagnosticsButton: return ui.diagnostics != VRDiagnostics::Mode::Off;
     case ofxrButton: return options.ofxr && IsWindowEnabled(ui.Button(ofxrButton));
@@ -791,7 +793,8 @@ void DrawButton(const Launcher& ui, const DRAWITEMSTRUCT& item)
         || (item.CtlID == updateButton && !ui.maintenance.available.empty())
 #endif
         ;
-    const bool toggle = item.CtlID >= swapButton && item.CtlID <= visibilityButton && item.CtlID != ofxrSettingsButton;
+    const bool toggle = item.CtlID == skipIntroButton ||
+        (item.CtlID >= swapButton && item.CtlID <= visibilityButton && item.CtlID != ofxrSettingsButton);
     const bool selected = Selected(ui, item.CtlID);
     const auto enabledText = ui.Color(ivory, COLOR_WINDOWTEXT);
     const auto mutedText = ui.Color(muted, COLOR_GRAYTEXT);
@@ -992,7 +995,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         button(reloadButton, L"Manual reload", 368, 355, 283);
         button(gamepadButton, L"Gamepad head aim", 368, 395, 283);
 
-        label(L"Advanced", 40, 466, 130, 24, ui->headingFont);
+        button(skipIntroButton, L"Skip intro", 40, 460, 134);
         button(visibilityButton, L"Expanded visibility", 188, 460, 184);
         label(L"Can lower FPS.", 380, 466, 116, 24);
         button(diagnosticsButton, L"Diagnostics…", 508, 460, 143);

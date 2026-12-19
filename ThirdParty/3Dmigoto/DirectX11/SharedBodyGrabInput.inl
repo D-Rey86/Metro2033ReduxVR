@@ -27,16 +27,16 @@ static bool UpdateSharedBodyRightRoute(bool grip,bool leftGrip,bool blocked){
             float throwableDistance=0.f;
             const bool throwableContact=AvailableBodyThrowablePickup(snapshot,1,&throwableDistance)>=0;
 #endif
-            float filterDistance=0.f,maskDepth=1e30f,filterDepth=1e30f;
-            // Whichever visible item holds the palm more deeply wins a press
-            // that touches both: the same rule the support hand uses.
-            const bool maskTouch=!sGasMaskVisualWorn&&TouchesVisibleGasMask(snapshot,true,&maskDepth);
-            const bool filterTouch=TouchesVisibleFilter(snapshot,true,false,&filterDistance,&filterDepth)
+            float maskDistance=0.f,filterDistance=0.f;
+            bool maskTouch=!sGasMaskVisualWorn&&TouchesVisibleGasMask(snapshot,true,&maskDistance);
+            bool filterTouch=TouchesVisibleFilter(snapshot,true,false,&filterDistance);
 #if defined(METRO_PHYSICAL_THROWABLES)
-                &&(!throwableContact||filterDistance<=throwableDistance)
+            if(throwableContact){
+                if(throwableDistance<maskDistance)maskTouch=false;
+                if(throwableDistance<filterDistance)filterTouch=false;
+            }
 #endif
-                ;
-            if(maskTouch&&(!filterTouch||maskDepth<=filterDepth))pickup=SharedBodyGrab::Pickup::Mask;
+            if(maskTouch&&(!filterTouch||maskDistance<=filterDistance))pickup=SharedBodyGrab::Pickup::Mask;
             else if(filterTouch)pickup=SharedBodyGrab::Pickup::Filter;
             else if(RightLighterContact(snapshot))pickup=SharedBodyGrab::Pickup::Lighter;
             else if(RightChargerContact(snapshot))pickup=SharedBodyGrab::Pickup::Charger;

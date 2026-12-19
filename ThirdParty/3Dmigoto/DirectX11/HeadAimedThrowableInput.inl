@@ -67,8 +67,8 @@ static int FindThrowablePickupUncached(const EquipmentSnapshot& snapshot,unsigne
         float item[12],relative[12];
         if(!EquipmentMount(EquipmentLayout::Knife+i,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::Knife+i),item))continue;
         if(hand){float inverse[12];if(!MountInverse(item,inverse))continue;
-            MountMultiply(inverse,box,relative);for(float& value:relative)value*=scale;}
-        else{float mount[12];if(!TrackingItemToHead(snapshot.head,item,scale,mount)
+            MountMultiply(inverse,box,relative);}
+        else{float mount[12];if(!TrackingModelToHead(snapshot.head,item,scale,mount)
             ||!ChargerHandleGrab::ContactInHandle(controller,left.controllerFromModel,mount,left.eyeOffset,relative,left.prologue))continue;}
         if(!EquipmentGrabHit(EquipmentLayout::Knife+i,relative,half))continue;
         // Native grenade meshes have different authored origins. Rank actual
@@ -133,7 +133,6 @@ static bool ThrowableWinsSyringeContact(const EquipmentSnapshot& snapshot,unsign
         float inverse[12],local[12];
         if(!NativeVisualReplay::MountInverse(mount,inverse))return false;
         NativeVisualReplay::MountMultiply(inverse,grip,local);
-        for(unsigned axis=0;axis<3;++axis)local[4*axis+3]*=scale;
         return GripCentreInsideItem(id,local,scale);
     };
     if(containsGrip(EquipmentLayout::Syringes,item)){
@@ -143,12 +142,12 @@ static bool ThrowableWinsSyringeContact(const EquipmentSnapshot& snapshot,unsign
     }
     if(hand){float inverse[12],box[12];
         if(!SharedRightHandBox(snapshot,box,half)||!NativeVisualReplay::MountInverse(item,inverse))return false;
-        NativeVisualReplay::MountMultiply(inverse,box,relative);for(float& v:relative)v*=scale;
+        NativeVisualReplay::MountMultiply(inverse,box,relative);
     }else{HandContactDescriptor contact;
         AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
         float controller[12],mount[12];
         if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller)
-            ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
+            ||!NativeVisualReplay::TrackingModelToHead(snapshot.head,item,scale,mount)
             ||!ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue))return false;
     }
     const float syringeDistance=relative[3]*relative[3]+relative[7]*relative[7]+relative[11]*relative[11];
@@ -167,10 +166,6 @@ static bool TouchesHeldThrowable(const EquipmentSnapshot& snapshot,unsigned reci
     EquipmentBody::Point half;
     if(recipient){
         if(!SharedRightHandBox(snapshot,box,half))return false;
-        // This contact box uses metres, whereas its measured extents use game units.
-        const float scale=TrackingWorldScale();
-        if(!std::isfinite(scale)||scale<=0.f)return false;
-        for(unsigned r=0;r<3;++r)for(unsigned axis=0;axis<3;++axis)box[r*4+axis]/=scale;
     }else{
         HandContactDescriptor contact;
         AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);

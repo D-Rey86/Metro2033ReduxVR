@@ -276,7 +276,7 @@ static void Weapon(float affine[12],const float palm[12],unsigned long long gene
             if(generation&&NativeVisualReplay::MountInverse(G->vrViewCorrection3x4,inverse.m)
                 &&WorldCollisionRig::WorldFromHeadChart(G->vrCachedView3x4,G->vrCachedViewEyeOffset,worldFromHead)){
                 nativeView=Product(inverse,view);
-                const float units=GetTrackingWorldScale();
+                const float units=GetTrackingWorldScale()*sNativeWeaponAffineGunScale;
                 const void* excludedAttachment=nullptr;const std::uint32_t* excludedBones=nullptr;
                 const float* overrideSkin=nullptr;unsigned overrideBones=0;
                 WorldCollisionNative::AttachmentSkin attachmentSkins[ManualReloadDuplet::BarrelAttachmentSlots];unsigned attachmentCount=0;
@@ -288,10 +288,17 @@ static void Weapon(float affine[12],const float palm[12],unsigned long long gene
 #endif
                 bool geometry=WorldCollisionNative::BindGun(native,catalogue,hud,&nativeView,gun,minimum,maximum,excludedAttachment,excludedBones,overrideSkin,overrideBones,attachmentSkins,attachmentCount);
                 if(geometry&&handBounds){
+                    // BindGun returns gun-local bounds. Convert the hand to
+                    // that same scale before taking the union at the grip.
+                    const auto& size=VRMenu::GetSettings();
+                    const float ratio=size.handScale/sNativeWeaponAffineGunScale;
+                    const auto fit=[ratio](float v,float centre){
+                        return ratio==1.f?v:centre+(v-centre)*ratio;
+                    };
                     const float handMinX=separateHandMirror?2.f*anchor.x-handBounds[3]:handBounds[0];
                     const float handMaxX=separateHandMirror?2.f*anchor.x-handBounds[0]:handBounds[3];
-                    minimum={(std::min)(minimum.x,handMinX),(std::min)(minimum.y,handBounds[1]),(std::min)(minimum.z,handBounds[2])};
-                    maximum={(std::max)(maximum.x,handMaxX),(std::max)(maximum.y,handBounds[4]),(std::max)(maximum.z,handBounds[5])};
+                    minimum={(std::min)(minimum.x,fit(handMinX,anchor.x)),(std::min)(minimum.y,fit(handBounds[1],anchor.y)),(std::min)(minimum.z,fit(handBounds[2],anchor.z))};
+                    maximum={(std::max)(maximum.x,fit(handMaxX,anchor.x)),(std::max)(maximum.y,fit(handBounds[4],anchor.y)),(std::max)(maximum.z,fit(handBounds[5],anchor.z))};
                 }
                 const auto identity=gun.identity^(excludedAttachment?std::uintptr_t(0x6d61674d616e7561ull):0)
                     ^(separateHandMirror?std::uintptr_t(0x6f72696767756e73ull):0);

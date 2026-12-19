@@ -77,11 +77,12 @@ inline Card Describe(Tip tip, bool leftDominant, bool immersiveWeaponAmmo = true
                 "Choose a weapon, then select ATTACHMENTS to customize it.",
                 "To leave, open VR Menu and choose Exit under Reload."};
     case Tip::GasMask:
-        return {"Put on your gas mask", "Pull out your backpack and hold Grip on the gas mask.",
-                "Bring the mask to your face to put it on."};
+        return {"Gas mask", "Hold Grip on the backpack mask and bring it to your face.",
+                "To remove it, grip at your face and pull about 9 cm.",
+                "Bring it back to wear it again or release Grip to stow."};
     case Tip::PrologueMask:
         return {"Gas mask and filters", "Grip the mask on your backpack and bring it to your face.",
-                "Grip a spare filter on your backpack, bring it up to the mask, and twist.",
+                "Grip a spare on your pack or chest, bring it to the mask and twist.",
                 "Check your watch for the new filter time."};
     case Tip::Syringe:
         return {"Use a syringe", "Grip a syringe from your chest.",
@@ -94,21 +95,23 @@ inline Card Describe(Tip tip, bool leftDominant, bool immersiveWeaponAmmo = true
         return {"Loot a body", "Look at a body and tap Grip with an empty hand.",
                 "If it carries ammo, the ammo goes into your inventory."};
     case Tip::Flashlight:
-        return {"Flashlight", leftDominant ? "Tap Right Trigger with an empty hand beside your head." :
-                                             "Tap Left Trigger with an empty hand beside your head.", nullptr};
+        return {"Flashlight", "Raise either empty hand beside your temple.",
+                "Tap that hand's Trigger to switch the light on or off."};
     case Tip::Filter:
         return {"Replace a gas mask filter", "Hold Grip on a spare filter on your pack or chest.",
                 "Bring it to your worn mask and twist. Check the time on your watch.",
                 "With the pack out, release a spare at the chest or pack cue to move it."};
     case Tip::Charger:
-        return {"Charge your gear", "Grip the charger on your backpack with your dominant hand.",
-                "Squeeze that hand's Trigger to pump. Release your grips to stow."};
+        return {"Charge your gear", "Grip the charger on your backpack with your right hand.",
+                "Squeeze Right Trigger to pump. Release your grips to stow."};
     case Tip::Pump:
         return {"Pump your weapon", "Hold the free-hand Trigger on the pump handle and move it.",
-                "On the Hellbreath, hold the bars and squeeze Grip."};
+                "On the Hellbreath, hold Trigger at the bars and squeeze Grip."};
     case Tip::TrolleyAim:
-        return {"Aim the mounted gun", leftStick ? "Turn the gun with the left thumbstick." :
-                                                   "Turn the gun with the right thumbstick.", nullptr};
+        return {"Aim the mounted gun", leftStick ? "Turn the seat with the left thumbstick." :
+                                                   "Turn the seat with the right thumbstick.",
+                "With Trolley Body Turn on, turn both hands together.",
+                "Adjust hand response and stick speed under Controls."};
     case Tip::Stealth:
         return {"Stay out of sight", "Switch off your flashlight.",
                 "Move through the shadows to avoid being spotted."};
@@ -188,16 +191,15 @@ inline const char* NativeText(const char* key, std::size_t size, const Controls&
         return KeyMatches(key, size, name);
     };
     if (is("$turret_control_hint") && controls.mountedTrolley)
-        return controls.swapSticks ? "Use the left thumbstick to turn the mounted gun." :
-                                     "Use the right thumbstick to turn the mounted gun.";
+        return controls.swapSticks ? "Use the left thumbstick or turn both hands together with Trolley Body Turn on." :
+                                     "Use the right thumbstick or turn both hands together with Trolley Body Turn on.";
     if (is("hint_ingame_lantern") || is("hint_ingame_lantern_2") || is("$flashlight"))
-        return controls.leftDominant ? "Tap Right Trigger with an empty hand beside your head to toggle the flashlight." :
-                                       "Tap Left Trigger with an empty hand beside your head to toggle the flashlight.";
+        return "Raise either empty hand beside your temple and tap Trigger to toggle the flashlight.";
     if (is("$nightvision") || is("$nightvision_popup"))
         return controls.leftDominant ? "Hold Right Trigger in front of your face. Pull down to put on night vision or up to remove it." :
                                        "Hold Left Trigger in front of your face. Pull down to put on night vision or up to remove it.";
     if (is("$gasmask_hint") || is("$gasmask_fast_hint") || is("hint_ingame_gasmask") || is("hint_ingame_mask"))
-        return "Grip the gas mask on your backpack and bring it to your face.";
+        return "Grip the backpack mask and bring it to your face. Grip at your face and pull about 9 cm to remove it.";
     if (is("hint_ingame_gasmask_filter") || is("$gas_hint_2"))
         return "Hold Grip on a fresh filter, bring it to your worn mask, and twist to replace it.";
     if (is("$npc_hint_6") || is("$medkit_hint") || is("$medkit_easy_hint"))
@@ -206,13 +208,13 @@ inline const char* NativeText(const char* key, std::size_t size, const Controls&
         return controls.leftDominant ? "Reach over your right shoulder and hold Grip to bring out your backpack." :
                                        "Reach over your left shoulder and hold Grip to bring out your backpack.";
     if (is("$charger_hint") || is("$charger_hint_2") || is("$charger_hint_2_popup"))
-        return "Grip the charger on your backpack with your dominant hand.";
+        return "Grip the charger on your backpack with your right hand.";
     if (is("hint_ingame_charger_popup"))
-        return "Squeeze your dominant Trigger to pump. Release your grips to stow.";
+        return "Squeeze Right Trigger to pump. Release your grips to stow.";
     if (is("$weapon_use_hint") && controls.immersiveItems)
         return Describe(Tip::WeaponAmmo, controls.leftDominant).first;
     if ((is("pheumatics") || is("$pheumatics") || is("$npc_hint_4")) && controls.manualReload)
-        return "Hold the support-hand Trigger on the pump handle and move it. On the Hellbreath, hold the bars and squeeze Grip to charge.";
+        return "Hold the support-hand Trigger on the pump handle and move it. On the Hellbreath, hold Trigger at the bars and squeeze Grip.";
     return nullptr;
 }
 

@@ -2,25 +2,34 @@
 // tests lifecycle/collision/lease integration, not GPU or headset acceptance.
 #define NOMINMAX
 #include <windows.h>
+#pragma comment(lib,"user32.lib")
 #include <intrin.h>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#include <atomic>
+#include "../ThirdParty/3Dmigoto/DirectX11/MetroCrashDump.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/MountedTurretNative.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/WorldCollisionRig.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/EquipmentBodyFrame.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/GameplayHaptics.h"
 #define require(x) do{if(!(x)){std::fprintf(stderr,"line %d: %s\n",__LINE__,#x);std::abort();}}while(0)
+struct TestSystem {
+    bool available=true;
+    bool IsInputAvailable()const{return available;}
+} fixtureSystem;
+static TestSystem* sVRSystem=&fixtureSystem;
 struct TestGlobals {
+    HWND hWnd=nullptr;
     unsigned frame_no=0;bool vrCachedViewValid=true,vrStereoParamsValid=true;
     float vrCachedView3x4[12]={},vrCachedViewEyeOffset[3]={};
 } globals;
 static TestGlobals* G=&globals;
 namespace StereoTwin {static LONG gViewGeneration=1;}
-namespace VRMenu {struct Settings {bool gamepadMode=false,leftHandedMode=false;};
+namespace VRMenu {struct Settings {bool gamepadMode=false,leftHandedMode=false,trolleyBodyTurn=true;int trolleyTurnPercent=100,trolleyStickPercent=100;};
 static Settings settings;static const Settings& GetSettings(){return settings;}
 static bool LeftHandedActive(){return settings.leftHandedMode;}}
-struct EquipmentSnapshot {EquipmentBody::Frame body;bool leftValid=true,rightValid=true;};
+struct EquipmentSnapshot {EquipmentBody::Frame body;float head[12]={},left[12]={},right[12]={};bool leftValid=true,rightValid=true;};
 static unsigned sChargerInputLeftIndex=1,sHealingInputRightIndex=2;
 static std::vector<BYTE> game(0xd10000),fixturePlayer(0x1600),gun(0x900),visual(0x110),resource(0x100),fixtureUsable(0x190),skin(19*144),name(64);
 static void *gunRef=nullptr,*fixturePlayerRef=nullptr,*usableRef=nullptr;
@@ -66,6 +75,7 @@ static unsigned pairFirst=~0u;
 static bool GetAlternateEyeActorPairFrame(unsigned* first){
     *first=pairFirst;return pairFirst!=~0u;
 }
+static float ReadVestHealth(const void*){return 1.f;}
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeMountedTurretRuntime.inl"
 static unsigned presses=0,releases=0,shots=0;
 static unsigned aims=0,publishes=0,aimsAtPublish=0;
@@ -110,6 +120,15 @@ static unsigned Tick(bool left,bool right,unsigned dt=16){
     DispatchMountedTurretInput();return mask;
 }
 int main(){
+    // A fixture must never arm the unhandled-exception filter. Check that
+    // event wrap preserves the newest entry and never waits on a producer.
+    require(!MetroCrashDump::Install());
+    for(unsigned i=0;i<513;++i)MetroCrashDump::Record("mount",i,3);
+    require(MetroCrashDump::used==512&&MetroCrashDump::history[0].frame==512);
+    AcquireSRWLockShared(&MetroCrashDump::historyLock);
+    MetroCrashDump::Record("busy",514,0);
+    ReleaseSRWLockShared(&MetroCrashDump::historyLock);
+    require(MetroCrashDump::cursor==1);
     using namespace MountedTurretRuntime;
     const auto identity=HandFingerPose::Identity();std::memcpy(G->vrCachedView3x4,identity.m,48);
     gunRef=gun.data()+0xa0;fixturePlayerRef=fixturePlayer.data()+0xa0;usableRef=fixtureUsable.data()+0x88;
@@ -260,6 +279,18 @@ int main(){
     const auto usesBeforeTrolley=presses;
     Tick(false,false);require(trolley&&grips.Mask()==3&&MountedTurretTrolleyControlsActive()&&trolleyHands==3);
     require(!preserveHolster&&presses==usesBeforeTrolley&&!wantsUnmount);
+    {
+        TrolleyFocus f;
+        require(!f.Update(false,true,true));
+        require(f.Update(true,true,true));
+        require(!f.Update(true,false,true));
+        require(f.Update(true,true,true));
+        require(!f.Update(true,true,true));
+        require(!f.Update(true,false,false));
+        require(!f.Update(true,true,false));
+        require(f.Update(true,true,true));
+        require(f.serial==4);
+    }
     // Render publication can precede the next simulation transform. Both
     // hands must follow the published visual, including rotation, while
     // the controller point uses the draw that supplied its view.
@@ -298,10 +329,222 @@ int main(){
     require(!input.trolleyLocal);
     require(!ApplyMountedTurretHandPose(0,true,nullptr,0,parent));
     put(renderPacket,0x138,unsigned(2));put(gun,0xf0,0.f);Tick(false,false);
+    // Sweep sub-degree steps through the angle wrap, then combine a
+    // physical turn with stick input. Only the hands affect compensation.
+    auto pairAt=[](float degrees){
+        EquipmentSnapshot frame{};
+        const float a=degrees*EquipmentBody::Pi/180.f,c=cosf(a),s=sinf(a);
+        for(int i=0;i<2;++i){
+            float* h=i?frame.right:frame.left;
+            const float x=i?.23f:-.23f;
+            h[3]=x*c+.58f*s;h[11]=x*s-.58f*c;
+        }
+        return frame;
+    };
+    for(int percent:{10,50,100}){
+        VRMenu::settings.trolleyTurnPercent=percent;
+        SeatSteering fine;
+        float angle=-179.f;
+        const auto advance=[&](unsigned ms){
+            const float speed=fine.Command(platform.data(),false,true,ms);
+            const float before=angle;
+            angle=SeatSteering::Wrap(angle-speed*(.001f*ms));
+            fine.Complete(before,angle);
+            return speed;
+        };
+        fine.Sample(pairAt(0),true,false);
+        require(advance(11)==0);
+        for(int i=1;i<=80;++i){
+            fine.Sample(pairAt(.05f*i),true,false);
+            require(advance(11)>0);
+            if(percent==100)require(fabsf(fine.travel-.05f*i)<.002f);
+        }
+        for(int n=0;n<110;++n)advance(11);
+        require(fabsf(fine.travel-4.f)<.002f&&fabsf(fine.viewYaw-4.f)<.002f);
+        // Complete revolutions through both wrap points at varying game
+        // update intervals. Smoothing must never change the final angle.
+        for(int direction:{1,-1}){
+            float total=0;
+            for(int i=1;i<=90;++i){
+                fine.Sample(pairAt(4+direction*i*4.f),true,false);
+                float before=angle;
+                advance(5+(i%23));
+                total+=SeatSteering::Wrap(before-angle);
+                if(percent==100)require(fabsf(total-direction*i*4.f)<.003f);
+                if(i==1&&percent<100)require(fabsf(total)<4.f);
+            }
+            for(int n=0;n<120;++n){
+                float before=angle;advance(11);total+=SeatSteering::Wrap(before-angle);
+            }
+            require(fabsf(total-direction*360.f)<.004f);
+        }
+        fine.Sample(pairAt(14),true,false);
+        require(advance(0)==0);
+        require(fine.Command(platform.data(),true,true,10)==0);
+        require(advance(10)==0&&fabsf(fine.viewYaw-14.f)<.002f);
+        fine.Sample(pairAt(0),true,false);
+        require(advance(10)<0);
+        for(int n=0;n<120;++n)advance(11);
+        require(fabsf(fine.viewYaw)<.002f);
+    }
+    VRMenu::settings.trolleyTurnPercent=100;
+    // SteamVR starts at a narrower, closer grip. Extending both hands
+    // must neither steer nor suppress the following fine correction.
+    for(float skew:{0.f,.02f}){
+        SeatSteering reach;
+        auto close=pairAt(0);
+        close.left[3]=-.2f;close.right[3]=.2f;
+        close.left[11]=close.right[11]=-.4f;
+        reach.Sample(close,true,false);
+        require(reach.Command(platform.data(),false,true,10)==0);
+        reach.Sample(pairAt(skew),true,false);
+        // An actual change in bearing during extension, however small,
+        // must be applied immediately.
+        require(fabsf(reach.Command(platform.data(),false,true,10)*.01f-skew)<.001f);
+        reach.Sample(pairAt(.25f),true,false);
+        require(reach.Command(platform.data(),false,true,10)>0);
+        require(fabsf(reach.physical-.25f)<.001f);
+    }
+    // Sweep the common hand centre without rotating the line between
+    // controllers. Include staggered wrists, nonzero head position and
+    // head-only glances, then repeat with swapped physical hand roles.
+    for(bool mirrored:{false,true}){
+        SeatSteering parallel;
+        auto sweep=[&](float degrees,float stagger){
+            const float a=degrees*EquipmentBody::Pi/180.f;
+            EquipmentSnapshot frame{};
+            frame.head[3]=.23f;frame.head[11]=-.12f;
+            for(int side=0;side<2;++side){
+                auto hand=(bool(side)!=mirrored)?frame.right:frame.left;
+                hand[3]=frame.head[3]+.58f*sinf(a)+(side?.19f:-.19f);
+                hand[11]=frame.head[11]-.58f*cosf(a)+(side?stagger:-stagger);
+            }
+            return frame;
+        };
+        float angle=0.f;
+        auto move=[&](const EquipmentSnapshot& frame){
+            parallel.Sample(frame,true,mirrored);
+            const float speed=parallel.Command(platform.data(),false,true,10);
+            const float before=angle;
+            angle=SeatSteering::Wrap(angle-speed*.01f);
+            parallel.Complete(before,angle);
+            return speed;
+        };
+        require(move(sweep(0,0))==0);
+        for(float degrees:{.05f,20.f,-20.f,0.f,75.f,145.f,210.f,285.f,360.f}){
+            move(sweep(degrees,degrees*.0001f));
+            require(fabsf(SeatSteering::Wrap(angle+degrees))<.002f);
+        }
+        auto glance=sweep(0,0);
+        glance.head[2]=.5f;glance.head[10]=.8660254f;
+        require(move(glance)==0);
+        glance.left[3]+=.15f;
+        require(move(glance)==0);
+        require(move(sweep(0,0))==0);
+    }
+    // SteamVR can publish the last two controller updates one sample
+    // apart. Reproduce the native 31.56 -> 35.22 -> 36 degree trace.
+    {
+        SeatSteering moving;
+        auto p=pairAt(31.56f);
+        moving.Sample(p,true,false);
+        require(!moving.Command(platform.data(),false,true,10));
+        p=pairAt(36);
+        auto partial=pairAt(34.44f);
+        memcpy(partial.left,p.left,sizeof(p.left));
+        moving.Sample(partial,true,false);
+        const float first=moving.Command(platform.data(),false,true,10)*.01f;
+        moving.Complete(0,-first);
+        moving.Sample(p,true,false);
+        const float last=moving.Command(platform.data(),false,true,10)*.01f;
+        require(fabsf(first+last-4.44f)<.002f);
+    }
+    // A changed tracking origin can look exactly like a rapid hand
+    // swing. Restore only the most recent measured platform motion.
+    for(unsigned delay:{0u,1u,2u}){
+        SeatSteering reset;
+        reset.Sample(pairAt(60),true,false);
+        require(!reset.Command(platform.data(),false,true,10,20));
+        reset.Sample(pairAt(0),true,false);
+        require(reset.Command(platform.data(),false,true,10,21)<0);
+        reset.Complete(150,175,21);
+        reset.Complete(175,-150,21);
+        reset.Rebase(21+delay);
+        reset.Sample(pairAt(0),true,false);
+        auto stickReset=reset,otherReset=reset;
+        require(!stickReset.Command(platform.data(),true,true,10,21+delay));
+        require(!stickReset.Command(platform.data(),false,true,10,21+delay));
+        require(!otherReset.Command(platformVisual.data(),false,true,10,21+delay));
+        const float speed=reset.Command(platform.data(),false,true,10,21+delay);
+        require(fabsf(speed*.01f-(delay<=1?60.f:0.f))<.001f);
+        if(speed)reset.Complete(-150,150,21+delay);
+        require(fabsf(reset.viewYaw)<.001f);
+        require(!reset.Command(platform.data(),false,true,10,22+delay));
+        reset.Sample(pairAt(20),true,false);
+        require(fabsf(reset.Command(platform.data(),false,true,10,22+delay)*.01f-20.f)<.001f);
+    }
+    SeatSteering seatTest;
+    EquipmentSnapshot sample{};
+    // The OpenXR simulator delivers the two tracked poses separately
+    // after resetting both to the floor. Neither transient may steer.
+    sample.left[3]=-.007f;sample.right[3]=.007f;
+    seatTest.Sample(sample,true,false);require(!seatTest.tracked);
+    sample.left[3]=-.237f;sample.left[7]=1.246f;sample.left[11]=-.676f;
+    sample.right[7]=-.034f;sample.right[11]=-.096f;
+    seatTest.Sample(sample,true,false);require(!seatTest.tracked);
+    sample={};sample.left[3]=-.2f;sample.right[3]=.2f;sample.left[11]=sample.right[11]=-.6f;
+    seatTest.Sample(sample,true,false);
+    require(seatTest.Command(platform.data(),false,true,10)==0);
+    const auto neutral=sample;
+    sample.right[11]=-.2f;
+    seatTest.Sample(sample,true,false);
+    require(seatTest.Command(platform.data(),false,true,10)==0);
+    sample.left[3]=.2f;sample.right[3]=.6f;sample.left[11]=-.6f;
+    seatTest.Sample(sample,true,false);
+    require(seatTest.Command(platform.data(),false,true,10)>0);
+    seatTest.Complete(-170,145);
+    require(seatTest.Command(platform.data(),false,true,10)==0&&seatTest.travel==45);
+    require(seatTest.Command(platform.data(),true,true,10)==0);
+    require(seatTest.Command(platform.data(),false,true,10)==0&&seatTest.travel==45);
+    sample=neutral;
+    seatTest.Sample(sample,true,false);
+    require(seatTest.Command(platform.data(),false,true,10)<0);
+    seatTest.Complete(175,-140);
+    require(seatTest.Command(platform.data(),false,true,10)==0&&seatTest.travel==0);
+    seatTest.Sample(sample,false,false);require(seatTest.Command(platform.data(),false,true,10)==0);
+    seatTest.Sample(sample,true,true);require(seatTest.Command(platform.data(),false,true,10)==0);
+    require(seatTest.Command(platform.data(),false,false,10)==0);
+    // Exercise the actual update adapter with a live script command,
+    // a transferred mount, and a platform other than the local one.
+    originalPlatformUpdate=[](void*,unsigned){};
+    bodyPlatform.store(platform.data());
+    seat.Sample(pairAt(0),true,false);
+    HookPlatformUpdate(platform.data(),11);
+    require(seat.anchored);
+    put(platform,0x608,BYTE(1));
+    seat.Sample(pairAt(20),true,false);
+    HookPlatformUpdate(platform.data(),11);
+    require(seat.physical>19.f&&seat.desired==seat.travel);
+    put(platform,0x608,BYTE(0));
+    seat.Sample(pairAt(35),true,false);
+    put(gun,0x4c0,&usableRef);
+    HookPlatformUpdate(platform.data(),11);
+    put(gun,0x4c0,&fixturePlayerRef);
+    HookPlatformUpdate(platformVisual.data(),11);
+    require(!platformNegative&&!platformPositive&&!platformStops);
+    HookPlatformUpdate(platform.data(),11);
+    require(platformNegative==1&&fabsf(lastPlatformSpeed-15000.f/11.f)<.01f);
+    ResetSeat();platformNegative=0;
     fixtureTurn=.8f;Tick(false,false);require(platformNegative==1&&platformTurning);
     require(fabsf(lastPlatformSpeed-150.f*(.8f-.35f)/.65f)<.001f);
     fixtureTurn=-.8f;Tick(false,false);require(platformPositive==1);
     fixtureTurn=0;Tick(false,false);require(platformStops==1&&!platformTurning&&!platformReference.cell);
+    VRMenu::settings.trolleyStickPercent=200;
+    fixtureTurn=.35f;Tick(false,false);require(!platformTurning);
+    fixtureTurn=-1.f;Tick(false,false);require(platformPositive==2&&fabsf(lastPlatformSpeed-300.f)<.001f);
+    VRMenu::settings.trolleyStickPercent=10;
+    fixtureTurn=.675f;Tick(false,false);require(platformNegative==2&&fabsf(lastPlatformSpeed-7.5f)<.001f);
+    VRMenu::settings.trolleyStickPercent=100;
     fixtureTurn=.9f;Tick(false,false);require(platformTurning);
     fixtureAllowed=false;Tick(false,false);require(platformStops==2&&!platformTurning);
     fixtureAllowed=true;fixtureTurn=0;Tick(false,false);require(grips.Mask()==3);
@@ -313,6 +556,7 @@ int main(){
     tracking[0]=tracking[1]=true;Tick(false,false);require(grips.Mask()==3);
     NativeState(3,true);Tick(false,false);require(!trolley&&!grips.Mask()&&!wantsUnmount);
     require(presses==usesBeforeTrolley);
+    require(!TrolleyViewGeneration());
     // Returning to a normal stationary mount restores explicit grip behavior.
     put(gun,0x118,static_cast<void*>(nullptr));NativeState(81,true);
     put(fixtureUsable,0x168,-.6f);put(fixtureUsable,0x16c,.6f);

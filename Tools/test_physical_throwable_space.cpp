@@ -35,6 +35,31 @@ int main(){
         check(std::abs(rendered[11]-.08f)<1e-6f&&std::abs(native[14]-.08f)<1e-6f);
         check(std::abs(physical[0]+.16f)<1e-6f&&std::abs(physical[2]+.08f)<1e-6f);
     }
+    // The visible grip scales with the hand. Native physics keeps a rigid
+    // orientation at that very same scaled grip, even for mirrored hands.
+    for(float units:{.5f,1.f,2.f})for(float size:{.75f,1.f,1.25f})for(float sign:{-1.f,1.f}){
+        const float s=units*size,eye[3]={};
+        float parent[12]={sign*s,0,0,.2f,0,s,0,0,0,0,s,.3f};
+        const float child[12]={1,0,0,.16f,0,1,0,0,0,0,1,.08f};
+        HandFrame frame;
+        auto store=[&](float scale){
+            return frame.Store(parent,identity,identity,identity,eye,units,100,3,2,7,11,identity,nullptr,scale);
+        };
+        check(store(s));
+        float render[12],native[16],physical[3],tracking[12];
+        check(frame.ItemFromReference(child,render,native,physical,tracking));
+        const float x=.2f+sign*s*.16f,z=.3f+s*.08f;
+        const float expected[3]={x/units,0,-z/units};
+        close(physical,expected,3);
+        check(std::abs(render[0]-sign*s)<1e-6f&&std::abs(render[3]-x)<1e-6f);
+        check(std::abs(native[12]-x)<1e-6f&&std::abs(native[14]-z)<1e-6f&&RigidNativePose(native));
+        check(std::abs(tracking[10]+1/units)<1e-6f&&std::abs(tracking[3]-expected[0])<1e-6f);
+        check(!store(s*1.1f)&&!store(0)&&!store(-s)&&!store(std::numeric_limits<float>::infinity()));
+        parent[1]=.05f*s;
+        check(!store(s)&&!frame.valid);
+        parent[1]=0;parent[5]*=.95f;
+        check(!store(s)&&!frame.valid);
+    }
     const float worldItem[12]={0,0,1,-45.11f,1,0,0,2.19f,0,1,0,147.34f};
     const float eyeOffsets[2][3]={{-.032f,.003f,-.002f},{.029f,-.001f,.004f}};
     float expected[16]={};expected[15]=1;

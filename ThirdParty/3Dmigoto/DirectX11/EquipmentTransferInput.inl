@@ -18,7 +18,7 @@ static void PublishStorageCue(const EquipmentSnapshot& snapshot, const Equipment
     unsigned item)
 {
     EquipmentGrabBox box{};
-    if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,destination.pose,TrackingWorldScale(),box.mount))return;
+    if(!NativeVisualReplay::TrackingModelToHead(snapshot.head,destination.pose,TrackingWorldScale(),box.mount))return;
     box.item=item;
     constexpr float halfWidth=.035f;
     box.low[0]=box.low[1]=-halfWidth;box.high[0]=box.high[1]=halfWidth;

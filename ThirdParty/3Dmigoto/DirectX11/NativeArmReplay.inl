@@ -168,12 +168,19 @@ static bool Flush(ID3D11DeviceContext1* context){
      nullptr,reflected,cuff,positionPS);
  };
  const unsigned reflected=(unsigned(ArmGeometry06::reflectedArm[0])|(unsigned(ArmGeometry06::reflectedArm[1])<<1))&sides;
+ float scaledParent[16];
+ const float scale=ArmGeometry06::RigScale();
+ if(scale!=1.f){
+  memcpy(scaledParent,nativeParent,sizeof(scaledParent));
+  ArmGeometry06::ScaleAboutBody(scaledParent,scale);
+  for(auto& eye:eyes)eye.instance=scaledParent;
+ }
  if(!replay(sides&~reflected,false))return false;
  if(reflected){
   // The palette was solved in the authored torso chart. Use the same chart
   // conversion as the hand and combined-sleeve draws.
   float parent[16];memcpy(parent,nativeParent,sizeof(parent));
-  NativeVisualReplay::MountMultiply(ArmGeometry06::bodyReflection,nativeParent,parent);
+  NativeVisualReplay::MountMultiply(ArmGeometry06::bodyReflection,eyes[0].instance,parent);
   for(auto& eye:eyes)eye.instance=parent;
   if(!replay(reflected,true))return false;
  }

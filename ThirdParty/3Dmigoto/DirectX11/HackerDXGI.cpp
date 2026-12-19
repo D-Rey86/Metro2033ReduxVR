@@ -751,6 +751,7 @@ STDMETHODIMP HackerSwapChain::Present(THIS_
 			if (SUCCEEDED(hr) && VRPose::WelcomeAvailable())
 				VRPose::WaitAtWelcome(mOrigSwapChain1, mHackerDevice->GetPassThroughOrigDevice1(),
 					mHackerDevice->GetPassThroughOrigContext1(), mHackerContext->DrawWelcome());
+            if (SUCCEEDED(hr)) VRPose::SkipStartupVideoIfRequested();
 		}
 	}
 

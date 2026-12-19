@@ -42,10 +42,11 @@ int main(){for(auto driver:{D3D_DRIVER_TYPE_HARDWARE,D3D_DRIVER_TYPE_WARP}){
     check(!renderer.Draw(c1.Get(),targets,viewport,eyes,boxes,EquipmentGrab::MaxBoxes+1));
     c->IAGetPrimitiveTopology(&topology);check(topology==D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
     for(unsigned e=0;e<2;++e)c->ClearRenderTargetView(views[e].Get(),clear);
-    VRPose::ThrowableHolder holders[4]={};holders[0].counter=true;holders[0].count=4294967295u;
-    holders[0].mount[3]=-.1f;holders[0].mount[7]=-.1f;holders[0].mount[11]=.5f;
+    VRPose::ThrowableHolder holders[4]={};holders[0].counter=true;holders[0].count=10;holders[0].item=true;
+    holders[0].mount[2]=holders[0].mount[5]=holders[0].mount[8]=1.f;
+    holders[0].mount[3]=0;holders[0].mount[7]=-.1f;holders[0].mount[11]=.5f;
     // Magnify the metre-sized glyphs for this offscreen pixel test only.
-    for(unsigned e=0;e<2;++e){eyes[e][0]=eyes[e][5]=6.f;eyes[e][3]=e?.25f:0.f;}
+    for(unsigned e=0;e<2;++e){eyes[e][0]=eyes[e][5]=10.f;eyes[e][3]=e?.25f:0.f;}
     check(renderer.DrawCounts(c1.Get(),targets,viewport,eyes,holders));
     c->IAGetPrimitiveTopology(&topology);check(topology==D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
     restored.Reset();c->OMGetRenderTargets(1,restored.GetAddressOf(),nullptr);check(restored.Get()==targets[0]);

@@ -27,16 +27,11 @@ inline bool RightModelGrip(const float* palette,unsigned floats,bool late,float 
     return RightModelGripAtPalm(palette,floats,late?126u:105u,out);
 }
 // Same inverse head/eye/world-scale convention as the accepted left grip.
-// ControllerPoint undoes scale for geometry bounds; item bases stay native-sized.
-inline bool RightControllerGrip(const float controllerModel[12],const float modelGrip[12],float scale,float out[12]){
-    if(!out||!std::isfinite(scale)||scale<=0||!NativeVisualReplay::MountFinite(modelGrip,12)
+// ControllerPoint undoes scale for geometry bounds; keep the item in tracking metres too.
+inline bool RightControllerGrip(const float controllerModel[12],const float modelGrip[12],float out[12]){
+    if(!out||!NativeVisualReplay::MountFinite(modelGrip,12)
         ||!NativeVisualReplay::MountFinite(controllerModel,12))return false;
     NativeVisualReplay::MountMultiply(controllerModel,modelGrip,out);
-    for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)out[r*4+c]*=scale;
     return NativeVisualReplay::MountFinite(out,12);
-}
-inline EquipmentBody::Point RightTrackingTip(const float pose[12],float scale){
-    const auto tip=Tip(pose);
-    return {pose[3]+(tip.x-pose[3])/scale,pose[7]+(tip.y-pose[7])/scale,pose[11]+(tip.z-pose[11])/scale};
 }
 }

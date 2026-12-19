@@ -43,6 +43,11 @@ treating them as permission to restart.
 
 ## VR runtime testing
 
+For every gun with a removable magazine or tube, test grabbing and pulling
+it out by hand first. Verify pickup from the pouch, insertion, any required
+closure or cycling, and firing. Test R3 ejection separately. An R3 pass
+does not establish that hand removal works.
+
 For haptics-only changes, use one representative gameplay replay to check the
 event timing, the affected vest or controller output, and nearby cues. Repeat a
 configuration only when the change depends on its runtime, render mode,
@@ -91,8 +96,10 @@ before handing back to Dustin. Update it after substantive changes, test
 results, or installations, including work in progress. Record the working
 branch, diagnosis, affected files, what passed and what remains, the exact
 installed build and rollback when relevant, and the next concrete action.
-Start with [the Beta 2 handoff](docs/HANDOFF_BETA_2_2026-12-07.md) for the
-current release, input changes, embedded resources, package verification, and
+Start with [the Beta 10 handoff](docs/HANDOFF_BETA_10_2026-12-18.md) for the staged update,
+performance evidence, pending checks and rollback. See [Beta 9](docs/HANDOFF_BETA_9_2026-12-16.md)
+for the previous public baseline. For historical context see [the Beta 2 handoff](docs/HANDOFF_BETA_2_2026-12-07.md) for the
+original release, input changes, embedded resources, package verification, and
 rollback. Continue with [the December 6 pre-release handoff](docs/HANDOFF_PRE_RELEASE_BUGS_2026-12-06.md)
 for the local integration, embedded and external assets, installed rollback
 receipt, Firing Range and dev saves, verification, and remaining release work.

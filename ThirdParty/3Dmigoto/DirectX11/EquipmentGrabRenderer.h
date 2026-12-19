@@ -29,7 +29,7 @@ class EquipmentGrabRenderer {
     bool fuseAttempted_=false,fuseReady_=false;
 #endif
 #if defined(METRO_SHARED_BODY_GRAB)
-    BodyThrowableCounter::Glyph glyphs_[4];
+    BodyThrowableCounter::Glyph knifeCount_;
 #endif
 public:
     bool Init(ID3D11Device1* device){
@@ -135,8 +135,11 @@ public:
     bool DrawCounts(ID3D11DeviceContext1* context,ID3D11RenderTargetView* const targets[2],
         const D3D11_VIEWPORT& viewport,const float eyeMatrix[2][16],const VRPose::ThrowableHolder holders[4],unsigned eyeCount=2){
         if(!ready_||!holders||(eyeCount!=1&&eyeCount!=2)||!targets[0]||(eyeCount==2&&!targets[1]))return false;
-        bool any=false;for(unsigned i=0;i<4;++i)if(holders[i].counter){glyphs_[i].Set(holders[i].count);any=true;}
-        if(!any)return true;
+        const auto& knife=holders[BodyThrowableDisplay::Knife];
+        if(!knife.counter)return true;
+        knifeCount_.Set(knife.count);
+        BodyThrowableCounter::Label label;
+        label.Place(knife.mount,knife.item,knifeCount_.Width());
         NativeVisualReplay::Scope scope(context,state_);if(!scope.Active())return false;
         context->VSSetShader(vs_.Get(),nullptr,0);context->PSSetShader(ps_.Get(),nullptr,0);
         context->GSSetShader(nullptr,nullptr,0);context->HSSetShader(nullptr,nullptr,0);context->DSSetShader(nullptr,nullptr,0);
@@ -145,17 +148,12 @@ public:
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context->OMSetDepthStencilState(depth_.Get(),0);context->OMSetBlendState(nullptr,nullptr,~0u);
         context->RSSetState(raster_.Get());context->RSSetViewports(1,&viewport);
-        for(unsigned e=0;e<eyeCount;++e){Vertex vertices[4*426];unsigned n=0;
-            for(unsigned i=0;i<4;++i)if(holders[i].counter){
-                // Head-facing label, fixed to its holder's 3D position. Both
-                // eyes retain independent projection and their relative offset.
-                const auto& h=holders[i];const auto& glyph=glyphs_[i];
-                for(unsigned j=0;j<glyph.Size();++j){const auto p=glyph.Points()[j];
-                    const float point[3]={h.mount[3]+p.x,h.mount[7]+p.y+.09f,h.mount[11]};
-                    auto& v=vertices[n++];for(unsigned r=0;r<4;++r)v.p[r]=eyeMatrix[e][r*4]*point[0]
-                        +eyeMatrix[e][r*4+1]*point[1]+eyeMatrix[e][r*4+2]*point[2]+eyeMatrix[e][r*4+3];
-                    const float color=j<6?.025f:.92f;v.color[0]=v.color[1]=v.color[2]=color;v.color[3]=1;
-                }
+        for(unsigned e=0;e<eyeCount;++e){Vertex vertices[426];const unsigned n=knifeCount_.Size();
+            for(unsigned j=0;j<n;++j){
+                float point[3];label.Transform(knifeCount_.Points()[j],point);
+                auto& v=vertices[j];for(unsigned r=0;r<4;++r)v.p[r]=eyeMatrix[e][r*4]*point[0]
+                    +eyeMatrix[e][r*4+1]*point[1]+eyeMatrix[e][r*4+2]*point[2]+eyeMatrix[e][r*4+3];
+                const float color=j<6?.025f:.92f;v.color[0]=v.color[1]=v.color[2]=color;v.color[3]=1;
             }
             D3D11_MAPPED_SUBRESOURCE mapped={};if(FAILED(context->Map(vertices_.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped)))return false;
             memcpy(mapped.pData,vertices,sizeof(Vertex)*n);context->Unmap(vertices_.Get(),0);

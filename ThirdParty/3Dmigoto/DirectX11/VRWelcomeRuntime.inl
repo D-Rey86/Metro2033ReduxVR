@@ -1,4 +1,53 @@
 // Included inside VRPose after the normal submission and input paths.
+// Let the map loader finish before requesting the native video thread's
+// normal exit. An earlier request can render partially loaded resources.
+// Forward the real result until Metro has finished its own shutdown.
+static bool (*sStartupMoviePlaying)(const void*) = nullptr;
+static BYTE* sStartupImage = nullptr;
+static bool StartupMoviePlaying(const void* player)
+{
+    const bool playing = sStartupMoviePlaying(player);
+    BYTE* const base = sStartupImage;
+    if (playing && _ReturnAddress() == base + 0x67f26b) {
+        volatile BYTE* state = base + 0xd03b3a;
+        if (!state[0] && !state[2] && state[3] == 1 && !state[4]
+            && *reinterpret_cast<const volatile DWORD*>(base + 0xd366f4) == 1
+            && *reinterpret_cast<const volatile WORD*>(base + 0xd278a0) == 0)
+            _InterlockedCompareExchange8(reinterpret_cast<volatile char*>(base + 0xd03b3b), 1, 0);
+    }
+    return playing;
+}
+
+void SkipStartupVideoIfRequested()
+{
+    if (!sVRSystem || !IsStartupIntro() || !VRMenu::GetSettings().skipStartupVideo) return;
+    auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+    if (!base) return;
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    const auto size = nt->OptionalHeader.SizeOfImage;
+    if (size != 0x013ca000 && size != 0x01358000) return;
+    // Both Legacy builds use the same stop request, polling loop and
+    // initial 2033\legal selector. Do not touch other videos or builds.
+    static constexpr BYTE stop[] = {0xc6,0x05,0x15,0xb9,0x4e,0,1,0x0f,0xb6,5,0x10,0xb9,0x4e,0};
+    static constexpr BYTE poll[] = {0x0f,0xb6,0x0d,0x57,0xb0,0x4e,0,0x84,0xc9,0x0f,0x84,0x44};
+    static constexpr BYTE legal[] = {0x4c,0x8d,5,0x6a,0x34,0x3f,0,0x48,0x8d,0x8d,0x90,3};
+    if (memcmp(base+0x81821f,stop,sizeof(stop)) || memcmp(base+0x818add,poll,sizeof(poll))
+        || memcmp(base+0x818337,legal,sizeof(legal))) return;
+    // Only the startup wait loop calls this site, after maploader_resources.
+    static constexpr BYTE wait[] = {0x48,0x8b,0x0d,0xae,0x2b,0x68,0,0x48,0x8b,0x01,
+        0xff,0x90,0xc0,0x01,0,0,0x84,0xc0,0x75,0x91};
+    static constexpr BYTE predicate[] = {0x83,0x3d,0x49,0x8d,0x4e,0,0,0x75,0x27,0x80,0x3d,0x0a,0xb4,0x4e,0,0};
+    if (memcmp(base + 0x67f25b, wait, sizeof(wait)) ||
+        memcmp(base + 0x819090, predicate, sizeof(predicate)) ||
+        *reinterpret_cast<BYTE* const*>(base + 0xc084f0) != base + 0x819090 ||
+        base[0xd03b3d] != 1 || base[0xd03b3e] || sStartupImage) return;
+    sStartupImage = base;
+    SIZE_T hook = 0;
+    cHookMgr.Hook(&hook, reinterpret_cast<LPVOID*>(&sStartupMoviePlaying),
+        base + 0x819090, StartupMoviePlaying);
+}
+
 bool WelcomeAvailable()
 {
     if (!sVRSystem || !IsStartupIntro() || IsOpenXRSelected() || sCompositorGivenUp ||

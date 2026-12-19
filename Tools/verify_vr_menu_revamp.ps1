@@ -41,8 +41,8 @@ if ($LensOnly) {
 
 foreach ($required in @(
     'static const int kTabCount = 5;',
-    'static const int rows[] = { 11, 13, 8, 16, 9, 3 };',
-    'static const int rows[] = { 11, 13, 8, 16, 6, 3 };',
+    'static const int rows[] = { 14, 13, 8, 16, 9, 3 };',
+    'static const int rows[] = { 14, 13, 8, 16, 6, 3 };',
     'sTipsSelection.store((tip+VRTips::Count+(leftY>0?-1:1))%VRTips::Count',
     'static const int kTabCount = 6;',
     'sSettings.renderMode = RenderMode::TrueStereo;',
@@ -92,6 +92,9 @@ foreach ($required in @(
 	'VRPose::PresentMenuOverlay(mVRMenuTexture)',
 	'sliderAt("HORIZONTAL AIM"',
 	'sliderAt("VERTICAL AIM"',
+    'sliderAt("HAND AND GUN SIZE",-0.66f,ys[10]',
+    'sliderAt("GUN SIZE",-0.66f,ys[11]',
+    'sliderAt("HAND SIZE",-0.66f,ys[12]',
     'EXPANDED VISIBILITY',
     'FIXES EDGE POP IN  MAY LOWER FRAMERATE',
     'RESET ALL VALUES',
@@ -285,11 +288,11 @@ function Assert-MenuOrder([string]$name, [int[]]$expected, [int]$reset) {
         throw "Missing, repeated or misplaced menu command in $name"
     }
 }
-Assert-MenuOrder picture (0..10) 9
-Assert-MenuOrder control ((0..2) + (5..15) + (17..23)) 13
+Assert-MenuOrder picture (0..13) 9
+Assert-MenuOrder control ((0..2) + (5..15) + (17..26)) 13
 Assert-MenuOrder ui (0..7) 7
 Assert-MenuOrder body (0..9) 9
-Assert-MenuOrder reload (0..7) 2
+Assert-MenuOrder reload (0..8) 2
 # Advance widths measured on Metro's 768-unit notebook with its option font.
 # Each line uses the same left margin as the title. Leave room at the fold.
 $glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789.!?-/',%"
@@ -310,8 +313,11 @@ $entries = [regex]::Match($menuSource, '(?s)kNativeOptions\[6\]\[nativeRowCapaci
 $helpPattern = '\{\s*"([^"]+)",\s*"([^"]+)",\s*(?:"([^"]+)"|nullptr)\s*\}'
 $descriptions = [regex]::Matches($entries, $helpPattern)
 # Includes direct and scrollable settings, diagnostic capture and practice rows.
-if ($descriptions.Count -ne 77) { throw "Expected 77 native setting descriptions, found $($descriptions.Count)" }
+if ($descriptions.Count -ne 84) { throw "Expected 84 native setting descriptions, found $($descriptions.Count)" }
 $titles = @($descriptions | ForEach-Object { $_.Groups[1].Value })
+foreach ($title in 'HAND AND GUN SIZE','GUN SIZE','HAND SIZE','TROLLEY BODY TURN','TROLLEY TURN SENSITIVITY','TROLLEY STICK SPEED','TRIGGER RELOAD GRABS') {
+    if (@($titles -ceq $title).Count -ne 1) { throw "Missing or duplicate setting $title" }
+}
 foreach ($prefix in 'LEFT HAND','RIGHT HAND') {
     foreach ($axis in 'POSITION X','POSITION Y','POSITION Z','PITCH','YAW','ROLL') {
         if (@($titles -ceq "$prefix $axis").Count -ne 1) { throw "Missing or duplicate calibration row $prefix $axis" }

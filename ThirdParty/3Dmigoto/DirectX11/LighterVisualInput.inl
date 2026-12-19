@@ -100,7 +100,7 @@ bool GetLighterVisualTransform(float out[12]){
     ReleaseSRWLockShared(&sLighterVisualLock);
     if(!IsEquipmentCalibrationActive()&&(!visible||IsLighterBodyRecentlyActive()))return false;
     float item[12];return EquipmentMount(EquipmentLayout::Lighter,snapshot.body,LighterVisual::Anchor(),item)
-        &&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out);
+        &&NativeVisualReplay::TrackingModelToHead(snapshot.head,item,TrackingWorldScale(),out);
 }
 static bool TouchesVisibleLighter(const EquipmentSnapshot& snapshot){
     HandContactDescriptor contact;
@@ -110,7 +110,7 @@ static bool TouchesVisibleLighter(const EquipmentSnapshot& snapshot){
         &&contact.recenter==snapshot.recenter&&contact.device==sChargerInputLeftIndex
         &&NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,TrackingWorldScale(),controller)
         &&EquipmentMount(EquipmentLayout::Lighter,snapshot.body,LighterVisual::Anchor(),item)
-        &&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),mount)
+        &&NativeVisualReplay::TrackingModelToHead(snapshot.head,item,TrackingWorldScale(),mount)
         &&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue)){
         return EquipmentGrabHit(EquipmentLayout::Lighter,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue));
     }

@@ -98,7 +98,7 @@ release 34 and preserves the 16-bit eye output at higher render scales.
 
 ## Manual installation
 
-1. Download the Metro2033ReduxVR-v0.1.0-beta.9.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
+1. Download the Metro2033ReduxVR-v0.1.0-beta.10.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
    your headset runtime as described above. Close Metro and remove any
    previous mod installation. For a fresh game installation, run Legacy once
    to create its profile and close it again.
@@ -160,6 +160,21 @@ or change **Controls → Left Dominant** and restart. By default, the left stick
 moves and the right stick turns. **Swap Sticks** exchanges those roles and their
 clicks. Click the movement stick to sprint. Use **Seated Mode** for a seated setup.
 
+In **Trolley Combat**, turn both hands together as if you were rotating the
+mounted gun. You can look around freely while keeping your hands still.
+The turn stick still works and takes priority while you use it. For stick-only
+steering, switch off **VR Menu → Controls → Trolley Body Turn**. It starts on.
+
+**Trolley Turn Sensitivity** controls how quickly the seat follows your hands.
+The default **100%** responds on the next game update. Lower it in 5% steps
+to a minimum of **10%** for smoother motion. A 30° turn still moves the seat
+30° at every setting. You can turn through a full circle in either direction.
+
+Use **Controls → Trolley Stick Speed** to adjust the mounted gun's turn stick
+independently, even with body turning off. The default **100%** keeps the
+original speed. Try **50%** for finer aim or **150%** for quicker turns.
+The range is 10% to 200% in 5% steps. On-foot turning stays the same.
+
 Enable **Controls → Cosmetic Two-Hand Grip** to keep the support hand visible
 while the dominant controller alone sets the direction. The option is off by
 default. The Revolver always uses the cosmetic grip. You can bring your hands
@@ -205,9 +220,13 @@ headset reference.
 
 ### Welcome screen
 
-Press **A** on the right controller to continue to the intro. Gamepad **A**
+Press **A** on the right controller to continue. Gamepad **A**
 and **Enter** in the game window also work. The automatic Firing Range
 restarts skip this screen.
+
+To skip the startup video, check **Skip intro** in the VR launcher before
+pressing **Play**. This option starts off. The welcome screen and story
+videos still play.
 
 ### In-game tips
 
@@ -219,8 +238,9 @@ settings. The other pages cover gestures, equipment, movement and setup.
 
 ### Motion controllers
 
-- Tap **Grip** with an empty hand to use an interaction prompt. Physical
-  grabs and equipment gestures get first use of the input.
+- For a scripted **Grip** prompt, press, hold or tap either grip as shown.
+  Physical grabs and equipment gestures still take priority. For dialogue,
+  use the left or right grip named beside your choice.
 - At a vendor, select an item and press **X** on the left controller to sell
   or **A** on the right controller to buy. Both layouts use the same buttons.
 - To pause, hold the support-hand **Trigger** and click the turning stick.
@@ -270,7 +290,7 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
 | Action | Gesture |
 | --- | --- |
 | Backpack and journal | Reach over your support-side shoulder with an empty hand, hold **Grip**, and pull the backpack forward. Tap **Trigger** on the hand holding the pack to switch between objectives on page 1 and reserve ammo on page 2. The journal remembers the last page you viewed, even when you stow the backpack. Restarting the game returns it to objectives. The underline marks the active ammo type. To read up close, take the journal with a free hand and use that hand’s **Trigger** to turn the page. |
-| Gas mask | Hold **Grip** on the mask on your backpack and bring it to your face. To remove a worn mask, grip it at your face and pull it away. Wipe across the worn mask with an empty hand to clear it. Wearing the mask with no filter time left does not protect you from toxic air. |
+| Gas mask | Hold **Grip** on the mask on your backpack and bring it to your face. To take it off, hold **Grip** at your face with either free hand and pull about 9 cm. Keep holding to carry it. Bring it back to your face to put it on again, or release to stow it. Wipe across the worn mask with an empty hand to clear it. Wearing the mask with no filter time left does not protect you from toxic air. |
 | New filter | Hold **Grip** on a spare filter on the backpack or your chest. Bring it to the worn mask and twist your wrist while holding Grip. Check the watch for the new filter time. |
 | Charger | Grip the charger on the backpack with your **right** hand to take the pump grip, in both right- and left-handed mode. The charger stays visible at full charge so you can read the gauge. Squeeze the right **Trigger** to pump one-handed. To transfer it, grip the fixed carrying loop with the left hand before releasing the pump grip. To pump again, grip the levers with the right hand. Release both grips to stow it. |
 | Syringe | Grip a syringe from your chest. Touch it to your body or other arm and press that hand's **Trigger**. |
@@ -288,7 +308,8 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
 - To move a grenade between the pack and a body slot, hold the pack out, grip
   the grenade with your free hand, and release it at the destination slot.
   To throw a stored grenade or knife, hold **Grip** to carry it, look toward
-  the target, and release Grip during the throw. Ignite a grenade with the
+  the target, and release Grip during the throw. The throwing knife count
+  appears on the handle or the empty holder. Ignite a grenade with the
   holding hand's **Trigger** or by touching its wick to the lighter flame.
 - To keep your spare filter within reach while carrying a gun, pull the pack
   forward, grip the filter with your free hand, and release it at the chest
@@ -307,6 +328,20 @@ Under **Controls**, both **World Items** and **Dropped Weapon Ammo** offer
   play the exact areas the game tests for each worn item, including the gas
   mask, filter, grenades and journal on a held backpack, plus white boxes for
   your hands. An item is grabbed where your hand's box overlaps its outline.
+- In **Picture**, start with all sizes at **1.00 X**. Raise **World Scale**
+  to make the surroundings look larger or lower it to make them look smaller
+  (0.50–2.00 X).
+- **Gun Size** changes the held weapon around its grip. **Hand Size** changes
+  both hands and arms. Each goes from 0.75 to 1.25 X in 0.05 steps. Keep
+  the sizes close for a natural grip. At opposite extremes fingers can
+  overlap the grip or leave a gap.
+- At **Gun Size** 1.00 X, the standard Kalash is 12% larger and the Tikhar
+  10% smaller than before. The AKSU and Kalash 2012 are unchanged.
+- **Hand and Gun Size** shows the average and moves both by the same amount.
+  For example, one step takes 0.90 hands and a 1.10 gun to 0.95 and 1.15.
+  When either reaches a limit, use the individual controls to adjust further.
+  An existing combined setting initializes both sizes. Saved calibrations
+  and gear placements stay unchanged.
 - During play, open **Calibration** and choose **Calibrate Left Hand** or
   **Calibrate Right Hand**. Hold that hand in view, empty or holding a gun
   one-handed. Press **A** to freeze the model. Move your controller to line
@@ -345,9 +380,13 @@ about 0.4 seconds to reload. For automatic reload on empty, switch off
 
 - Pull the magazine free or click the turning stick. The stick click works
   in both layouts. On left-dominant layouts with X/Y you can also tap **X**.
-  For a fresh magazine or round, hold **Grip** at the ammo pouch.
+  For a fresh magazine or round, hold the support hand's **Grip** at the ammo pouch.
+- To grab magazines, rounds and reload mechanisms with the support hand's
+  **Trigger**, turn on **Reload → Trigger Reload Grabs**. Release Trigger to
+  let go. This takes effect immediately. The weapon hand still fires normally.
 - On the Bastard, Kalash, Kalash 2012, and VSV, hold the free hand's **Trigger**
-  as you grip at the pouch to select military-grade ammo.
+  as you grip at the pouch to select military-grade ammo. With Trigger Reload
+  Grabs on, hold **Grip** first and squeeze **Trigger** on the same hand.
 - Use the turning stick click or the same left-dominant **X** tap to open
   or close the Revolver cylinder or Duplet barrels. To disable hand opening
   and flick closing, turn on **Controls → Button-Only Open / Close**.
@@ -424,6 +463,17 @@ a `-private.zip` privately. If the server cannot accept the dump, the
 launcher sends the text report and shows where to find the private ZIP.
 To remove local copies, delete `MetroVR-last.dmp` in the game folder and
 the corresponding ZIP in `vr_reports`.
+
+Beta 10 also keeps two local files beside the game. The launcher
+does not include them in reports. Match their timestamps to the crash before
+using them. Delete either file to remove it.
+
+- `MetroVR-last-events.txt` holds up to 512 recent changes from the last
+  30 seconds, including health, loading screens, controller resets, turret
+  controls and equipment. A loading screen can mean a checkpoint, a saved
+  game or a chapter change. Health can be unavailable during a transition.
+- `MetroVR-debug.dmp` holds thread stacks and registers from across the
+  process (up to 16 MB). Treat it as private. It can contain personal data.
 
 For a more detailed report, choose **Diagnostics** before starting each run.
 

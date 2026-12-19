@@ -8,6 +8,10 @@ struct Hand {
     unsigned device;
     bool down;
     bool empty;
+    // Only the native Use prompt can admit a fresh weapon-hand squeeze
+    // while carrying a gun. Physical claims still revoke it immediately.
+    bool prompted = false;
+    bool available = false;
 };
 
 // The render input thread reserves a squeeze until the native game thread
@@ -72,6 +76,7 @@ class Button {
         unsigned device = NoDevice;
         bool armed = false;
         bool active = false;
+        bool promptHold = false;
 
         bool Update(Hand hand) {
             if (hand.device == NoDevice || device != hand.device) {
@@ -82,11 +87,14 @@ class Button {
                 return false;
             if (!hand.down) {
                 armed = true;
-                active = false;
+                active = promptHold = false;
             } else {
                 // This squeeze can acquire the native button only once. An
                 // item released mid-squeeze cannot turn a grab into a Use.
-                active = hand.empty && (armed || active);
+                // A prompt can disappear as soon as Metro starts timing
+                // the hold. Keep that press until release or ownership loss.
+                promptHold = hand.available && (armed ? hand.prompted : promptHold);
+                active = (hand.empty || promptHold) && (armed || active);
                 armed = false;
             }
             return active;

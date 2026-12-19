@@ -19,7 +19,13 @@ int main(){
         body.rightX=c;body.rightZ=s;body.origin={.4f,1.1f,-.6f};
         float waist[12],removed[12],headWaist[12],headRemoved[12],nativeWaist[12],nativeRemoved[12];
         check(body.ItemTransform({0,0,0},waist));
-        ControllerAttachment attachment;check(BeginRemovedGasMask(attachment,controller,7));
+        // Deliberately hold either wrist sideways relative to the headset.
+        const float head[12]={c,0,-s,0,0,1,0,1.6f,s,0,c,0};
+        const float side=i%2?1.f:-1.f;
+        const float wrist[12]={0,-side,0,0,side,0,0,0,0,0,1,0};
+        MountMultiply(head,wrist,controller);
+        controller[3]=.4f;controller[7]=1.1f;controller[11]=-.6f;
+        ControllerAttachment attachment;check(BeginRemovedGasMask(attachment,controller,head,7));
         check(attachment.Pose(controller,7,removed));same(waist,removed);
         check(determinant(removed)<-.999f);
         check(TrackingItemToHead(identity,waist,1,headWaist));
@@ -34,6 +40,10 @@ int main(){
         // while its basis stays reflected once (no accumulation or double flip).
         const float moved[12]={0,-1,0,-.2f,1,0,0,.8f,0,0,1,-.3f};
         check(attachment.Pose(moved,7,removed));
+        float inverse[12],delta[12],expected[12];
+        check(MountInverse(controller,inverse));
+        MountMultiply(moved,inverse,delta);MountMultiply(delta,waist,expected);
+        same(removed,expected);
         check(determinant(removed)<-.999f);
         for(unsigned r=0;r<3;++r)check(std::abs(removed[r*4+3]-moved[r*4+3])<.0001f);
         check(!attachment.Pose(moved,8,removed));

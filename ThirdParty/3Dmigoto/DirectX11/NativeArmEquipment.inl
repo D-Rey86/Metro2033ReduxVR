@@ -29,6 +29,16 @@ static void PublishArmEquipment(unsigned side){
                 memcpy(point,physical,sizeof(physical));
             }
         }
+        const float scale=RigScale();
+        if(scale!=1.f){
+            ScaleAboutBody(output.deformed.m,scale);
+            for(unsigned r=0;r<3;++r){
+                const float origin=bodyView[4*r+3];
+                for(auto* point : {output.start,output.end})
+                    point[r]=origin+scale*(point[r]-origin);
+                output.rigid.m[4*r+3]=output.deformed.m[4*r+3];
+            }
+        }
     }
     VRPose::PublishArmEquipmentFrame(side,sample);
 }

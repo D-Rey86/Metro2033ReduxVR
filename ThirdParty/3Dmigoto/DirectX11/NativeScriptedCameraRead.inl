@@ -82,11 +82,16 @@ static NativeScriptedAssembly::CameraOwner ReadNativeScriptedCameraOwner(void *p
                 // These performances bind a separate animated rig to an ordinary
                 // camera. Its hands can leave the frame before the camera detaches.
                 const auto *name = *(const BYTE *const *)(actor + 0x1B0);
-                handPerformanceDummy = separatePerformanceHands && joint == 0
+                // In Archives, dumm joint 1 carries the D6 search camera.
+                // Its animated Stealth sleeves replace the player's Ranger
+                // sleeves even when the two suit names cannot match.
+                handPerformanceDummy = separatePerformanceHands && (joint == 0 || joint == 1)
                     && *(const void *const *)actor == base + 0xA102C0
                     && NativeEntityNameEquals(model, "dynamic\\objects\\box\\dummy_01")
-                    && ((NativeEntityNameEquals(name, "cut_dummy") && IsConnectedCampaignWorld("2033\\l11_dry"))
-                        || (NativeEntityNameEquals(name, "dummy_first_scene") && IsConnectedCampaignWorld("2033\\l19_defence")));
+                    && (joint == 1
+                        ? NativeEntityNameEquals(name, "dumm") && IsConnectedCampaignWorld("2033\\l27_archives")
+                        : (NativeEntityNameEquals(name, "cut_dummy") && IsConnectedCampaignWorld("2033\\l11_dry"))
+                            || (NativeEntityNameEquals(name, "dummy_first_scene") && IsConnectedCampaignWorld("2033\\l19_defence")));
                 const auto* server = *reinterpret_cast<const BYTE *const *>(base + 0xD01EA8);
                 const bool cavePerformanceDummy = server && *(const void *const *)actor == base + 0xA102C0
                     && NativeEntityNameEquals(*(const BYTE *const *)(actor + 0x1B0), "player_camera_dummy")

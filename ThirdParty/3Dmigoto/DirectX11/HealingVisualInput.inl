@@ -174,7 +174,7 @@ bool GetHealingVisualTransforms(float out[5][12],unsigned* visible,int* held,boo
         if(int(i)==grabbed){if(!(rightHand?snapshot.rightValid:snapshot.leftValid)
             ||!attachment.Pose(rightHand?snapshot.right:snapshot.left,snapshot.body.epoch,item))continue;}
         else if(!EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(i),item))continue;
-        if(NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),out[i]))*visible|=1u<<i;
+        if(NativeVisualReplay::TrackingModelToHead(snapshot.head,item,TrackingWorldScale(),out[i]))*visible|=1u<<i;
     }
     return true;
 }
@@ -188,9 +188,10 @@ static bool HealingFixedGrip(const EquipmentSnapshot& snapshot,float out[12]){
     if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller))return false;
     NativeVisualReplay::MountMultiply(controller,contact.controllerFromModel,model);
     NativeVisualReplay::MountMultiply(model,HealingVisual::ModelFromGripForHand(contact.prologue),grip);
-    // Inverse of TrackingItemToHead, including the shared first-eye offset.
+    // Inverse of TrackingModelToHead, including the shared first-eye offset.
     for(unsigned r=0;r<3;++r){
-        grip[r*4+3]=(grip[r*4+3]+contact.eyeOffset[r])/scale;
+        grip[r*4+3]+=contact.eyeOffset[r];
+        for(unsigned c=0;c<4;++c)grip[r*4+c]/=scale;
         if(r==2)for(unsigned c=0;c<4;++c)grip[r*4+c]=-grip[r*4+c];
     }
     NativeVisualReplay::MountMultiply(snapshot.head,grip,out);
@@ -211,7 +212,6 @@ static bool GripCentreInsideItem(unsigned id,const float relative[12],float scal
 static float HealingGripDistance(const float grip[12],const float inverse[12],float scale,bool* onBarrel=nullptr){
     float relative[12];
     NativeVisualReplay::MountMultiply(inverse,grip,relative);
-    for(float& value:relative)value*=scale;
     constexpr float fingertip=.020f;
     if(onBarrel)*onBarrel=GripCentreInsideItem(EquipmentLayout::Syringes,relative,scale);
     if(!EquipmentGrabHit(EquipmentLayout::Syringes,relative,{fingertip,fingertip,fingertip}))return 1e9f;
@@ -246,7 +246,7 @@ static int FindHealingPickup(const EquipmentSnapshot& snapshot,unsigned count)
         float item[12],inverse[12],mount[12],relative[12];
         if(!EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(i),item)
             ||!NativeVisualReplay::MountInverse(item,inverse)
-            ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
+            ||!NativeVisualReplay::TrackingModelToHead(snapshot.head,item,scale,mount)
             ||!ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue))continue;
         bool onBarrel=false;
         const float gripHit=HealingGripDistance(snapshot.left,inverse,scale,&onBarrel);
@@ -266,7 +266,7 @@ static SharedBodyGrab::Contact sHealingRightGripIdentity;
 static float sHealingRightControllerGrip[12]={};
 static bool StoreHealingRightGrip(const SharedBodyGrab::Contact& contact,const float controllerModel[12],const float modelGrip[12],float scale){
     auto identity=contact;float grip[12]={};
-    identity.valid=contact.valid&&HealingVisual::RightControllerGrip(controllerModel,modelGrip,scale,grip);
+    identity.valid=contact.valid&&std::isfinite(scale)&&scale>0&&HealingVisual::RightControllerGrip(controllerModel,modelGrip,grip);
     AcquireSRWLockExclusive(&sHealingRightGripLock);
     sHealingRightGripIdentity=identity;memcpy(sHealingRightControllerGrip,grip,sizeof(grip));
     ReleaseSRWLockExclusive(&sHealingRightGripLock);return identity.valid;
@@ -317,9 +317,6 @@ static int FindSharedHealingPickup(const EquipmentSnapshot& snapshot,unsigned co
         if(!EquipmentMount(EquipmentLayout::Syringes,snapshot.body,HealingVisual::Anchor(i),item)
             ||!NativeVisualReplay::MountInverse(item,inverse))continue;
         NativeVisualReplay::MountMultiply(inverse,box,relative);
-        // Submitted hand geometry scales with the hand's existing instance.
-        // Item bounds stay in native visual metres, as in the left SAT path.
-        for(float& v:relative)v*=scale;
         bool onBarrel=false;
         const float gripHit=HealingGripDistance(snapshot.right,inverse,scale,&onBarrel);
         if(onBarrel&&gripHit<1e9f)return int(i);
@@ -362,8 +359,7 @@ static bool HealingLeftContact(const EquipmentSnapshot& snapshot,EquipmentBody::
         box[r*4+3]+=contact.eyeOffset[r];
         // Bounds are native mesh units. Undo world scale for every model-space
         // direction as well as translation; otherwise fingers miss at non-1 scale.
-        if(contact.prologue)box[r*4+3]/=scale;
-        else for(unsigned c=0;c<4;++c)box[r*4+c]/=scale;
+        for(unsigned c=0;c<4;++c)box[r*4+c]/=scale;
         if(r==2)for(unsigned c=0;c<4;++c)box[r*4+c]=-box[r*4+c];
     }
     NativeVisualReplay::MountMultiply(snapshot.head,box,tracking);
@@ -455,9 +451,6 @@ static bool UpdateHealingVisualInput(bool grip,bool blocked,bool trigger,int pic
             poseKnown=poseKnown&&sHealingAttachment.Begin(hand,pose,epoch);
             if(poseKnown){
                 auto tip=HealingVisual::Tip(pose);
-#if defined(METRO_SHARED_BODY_GRAB)
-                if(rightHand)tip=HealingVisual::RightTrackingTip(pose,TrackingWorldScale());
-#endif
                 const auto local=snapshot.body.ToLocal(tip);
                 EquipmentBody::Point rightPalm{};bool rightContact=false;
                 const bool rightKnown=!rightHand&&HealingRightPalm(snapshot,rightPalm,&tip,&rightContact);

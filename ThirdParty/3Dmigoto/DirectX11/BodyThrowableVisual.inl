@@ -94,13 +94,13 @@ bool GetThrowableHolders(ThrowableHolder out[4]){
         bool onBackpack=false;
         const bool mounted=EquipmentMount(EquipmentLayout::Knife+i,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::Knife+i),item,true,nullptr,&onBackpack);
         out[i].onBackpack=onBackpack;
-        out[i].valid=mounted&&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,out[i].mount);
+        out[i].valid=mounted&&NativeVisualReplay::TrackingModelToHead(snapshot.head,item,scale,out[i].mount);
         if(!out[i].valid){nearMask&=~(1u<<i);continue;}
         const EquipmentBody::Point p={item[3],item[7],item[11]};
         float relative[12];
         const bool leftClose=leftValid&&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,
             out[i].mount,contact.eyeOffset,relative,contact.prologue)
-            &&BodyThrowableGeometry::Near({relative[3]/scale,relative[7]/scale,relative[11]/scale},{},(nearMask&(1u<<i))!=0);
+            &&BodyThrowableGeometry::Near({relative[3],relative[7],relative[11]},{},(nearMask&(1u<<i))!=0);
         const bool close=leftClose||(rightValid&&BodyThrowableGeometry::Near(rightPalm,p,(nearMask&(1u<<i))!=0));
         if(close||(i&&onBackpack))nearMask|=1u<<i;else nearMask&=~(1u<<i);
     }

@@ -56,6 +56,15 @@ inline bool SupportRotationDelta(bool active,const float supported[9],
 // named aim orientation and move its origin to the supplied anatomical/grasp
 // point. A missing palm component may use an advertised grip point, never the
 // tip's remote ray origin or a captured controller angle.
+// Only change the draw copy for the hand. Its native palm must still
+// land on the same point of the weapon, including after wall pushback.
+inline void ResizeAtPalm(float m[12],float x,float y,float z,float ratio) {
+    for (unsigned r=0;r<3;++r) {
+        float* row=m+r*4;
+        row[3]+=(1.f-ratio)*(row[0]*x+row[1]*y+row[2]*z);
+        for (unsigned c=0;c<3;++c) row[c]*=ratio;
+    }
+}
 inline bool AtGripPoint(const float headAim[12],const float headGrip[12],float out[12]) {
     if(!out||!ControllerGripPose::Rigid(headAim)||!ControllerGripPose::Rigid(headGrip))return false;
     float result[12];std::memcpy(result,headAim,48);

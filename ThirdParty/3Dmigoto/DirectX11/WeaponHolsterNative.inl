@@ -413,7 +413,7 @@ unsigned GetHolsteredWeaponVisuals(HolsteredWeaponVisual (&out)[4]){
         float local[12],tracking[12];
         HolsteredWeaponAssets::Mount(side,point,HolsteredWeaponAssets::Models[model].grip,local);
         NativeVisualReplay::MountMultiply(parent,local,tracking);
-        if(!NativeVisualReplay::TrackingItemToHead(snapshot.head,tracking,TrackingWorldScale(),out[count].mount))continue;
+        if(!NativeVisualReplay::TrackingModelToHead(snapshot.head,tracking,TrackingWorldScale(),out[count].mount))continue;
         out[count].model=model;
         out[count++].stowed=kind!=loadout.drawn;
     }

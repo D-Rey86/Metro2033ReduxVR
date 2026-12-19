@@ -18,7 +18,7 @@ int main(){
         check(EquipmentGrab::Hit(3,m,h,1,s)==HealingVisual::PickupOverlap(m,h));
         const float scale=.5f+value()*1.5f;
         check(EquipmentGrab::Hit(1,m,h,scale,s)==(fabsf(m[3])<=.1012573242f+.025f&&fabsf(m[7])<=.1777954102f+.025f&&fabsf(m[11])<=.1948242188f+.025f));
-        check(EquipmentGrab::Hit(2,m,h,scale,s)==(fabsf(m[3])<=.08660888671875f+.025f&&fabsf(m[7])<=.08660888671875f+.025f&&m[11]>=-(.05181884765625f+.025f)&&m[11]<=.05181884765625f+.025f+.05f*scale));
+        check(EquipmentGrab::Hit(2,m,h,scale,s)==(fabsf(m[3])<=.08660888671875f+.025f&&fabsf(m[7])<=.08660888671875f+.025f&&m[11]>=-(.05181884765625f+.025f)&&m[11]<=.05181884765625f+.025f+.05f));
         check(EquipmentGrab::Hit(4,m,h,scale,s)==(fabsf(m[3])<=44.5f*3/8192+.025f&&fabsf(m[7])<=233.f*3/8192+.025f&&m[11]>=-(60.f*3/8192+.025f)&&m[11]<=60.f*3/8192+.075f));
     }
     for(unsigned id=0;id<EquipmentGrab::Count;++id)for(unsigned axis=0;axis<3;++axis){

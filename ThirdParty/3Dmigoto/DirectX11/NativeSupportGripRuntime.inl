@@ -311,7 +311,7 @@ bool HasNativeSupportHand(unsigned family)
     return receiver.frame == G->frame_no && (receiver.duplet || (pose.ready && pose.family == family));
 }
 
-bool ApplyNativeSupportHand(unsigned family, const float weaponAffine[12], float* palette, float out[12])
+bool ApplyNativeSupportHand(unsigned family, const float weaponAffine[12], float gunScale, float* palette, float out[12])
 {
     using namespace NativeSupportGripRuntime;
     if (!HasNativeSupportHand(family)) return false;
@@ -379,6 +379,13 @@ bool ApplyNativeSupportHand(unsigned family, const float weaponAffine[12], float
     }
     if (UsesOriginalLeftHandWeaponOrientation() && !ReversesWinding(hand))
         ReflectLocalX(hand, pose.modelGrip[3]);
+    // The authored support hand inherits the receiver scale. Keep its
+    // socket and animation, but restore hand size around the same palm.
+    // Duplet above already captures the scaled tracked hand at contact.
+    const auto& size = VRMenu::GetSettings();
+    if (size.handScale != gunScale)
+        ControllerWeaponMount::ResizeAtPalm(hand,pose.modelGrip[3],pose.modelGrip[7],
+            pose.modelGrip[11],size.handScale/gunScale);
     memcpy(out, hand, 48);
     memcpy(palette + 4, pose.palette, pose.rows * 4 * sizeof(float));
     return true;

@@ -62,11 +62,11 @@ static unsigned char playerStorage[4096]={};
 static bool fixtureWorn=true,filterHit=true,maskHit=false;
 static unsigned queries=0,maskQueries=0,maskActions=0;
 static bool ResolveMetroPlayer(void** out){*out=playerStorage;return true;}
-static bool QueryNativeGasMaskWorn(void*,bool* out,unsigned* state){*out=fixtureWorn;*state=fixtureWorn?1:255;return true;}
-static bool InvokeNativeGasMaskPlayerAction(const char*,bool=false){++maskActions;fixtureWorn=!fixtureWorn;return true;}
+static bool transitioning=false;
+static bool QueryNativeGasMaskWorn(void*,bool* out,unsigned* state){if(transitioning)return false;*out=fixtureWorn;*state=fixtureWorn?1:255;return true;}
+static bool InvokeNativeGasMaskPlayerAction(const char*,bool,void* currentPlayer){if(currentPlayer!=playerStorage)return false;++maskActions;fixtureWorn=!fixtureWorn;return true;}
 static bool IsLeftHandNearWeapon(){return false;}
 static bool IsLeftHandNearHead(){return false;}
-static bool IsLeftHandPulledAwayFromHead(){return true;}
 static bool IsLeftHandNearChest(){return false;}
 static bool IsLeftHandBesideHead(){return false;}
 static bool UpdateNativeFilterGesture(bool){return false;}
@@ -90,7 +90,11 @@ static bool fixtureHealing=false;static int fixtureSyringe=-1;
 static bool ReadHealingInventory(void*,unsigned* bits){*bits=fixtureHealing?31:0;return fixtureHealing;}
 static int FindSharedHealingPickup(const EquipmentSnapshot&,unsigned){return fixtureSyringe;}
 static bool fixtureThrowable=false,fixtureThrowableCloser=false;
-static int AvailableBodyThrowablePickup(const EquipmentSnapshot&,unsigned,float*){return fixtureThrowable?0:-1;}
+static float fixtureDistance=0.f;
+static int AvailableBodyThrowablePickup(const EquipmentSnapshot&,unsigned,float* distance){
+    if(distance)*distance=fixtureDistance;
+    return fixtureThrowable?0:-1;
+}
 static bool ThrowableWinsSyringeContact(const EquipmentSnapshot&,unsigned,int){return fixtureThrowable&&fixtureThrowableCloser;}
 static bool fixtureLighter=false,fixtureCharger=false;
 static auto fixtureHeld=SharedBodyGrab::Pickup::None;
@@ -127,12 +131,44 @@ int main(){
     // A new unoccupied front-face press retains removal after leaving the face.
     filterHit=false;sample.right[3]=.1f;sample.right[7]=-.1f;sample.right[11]=-.15f;
     check(!tick(true));check(sSharedBodyRightOwns&&SharedBodyRightPickup()==SharedBodyGrab::Pickup::Face);
-    sample.right[11]=-.65f;check(!tick(true));check(maskActions==1&&!fixtureWorn);check(!tick(false));
+    sample.head[11]=.18f;check(!tick(true));check(!maskActions); // leaning away alone
+    sample.head[11]=0;sample.right[11]=-.21f;check(!tick(true));check(!maskActions);
+    check(!tick(false));sample.right[11]=-.42f;check(!tick(false));check(!maskActions);
+    sample.right[11]=-.15f;check(!tick(true));
+    // Cross the pull threshold inside the normal 32 cm equip zone.
+    sample.right[11]=-.275f;check(!tick(true));check(maskActions==1&&!fixtureWorn);
+    float mount[12];bool held=false,right=false;
+    check(GetGasMaskVisualTransform(mount,&held,nullptr,&right,nullptr)&&held&&right);
+    transitioning=true;check(!tick(true));check(!sGasMaskVisualKnown);
+    check(GetGasMaskVisualTransform(mount,&held,nullptr,&right,nullptr)&&held&&right);
+    transitioning=false;check(!tick(true));check(!tick(true));check(maskActions==1&&sGasMaskVisualHeld);
+    sample.right[11]=-.25f;check(!tick(true));check(maskActions==1);
+    sample.right[11]=-.15f;check(!tick(true));check(maskActions==2&&fixtureWorn);
+    check(!tick(true));check(!sGasMaskVisualHeld);check(!tick(false));
+    // A recenter while gripping invalidates the start of a pull.
+    check(!tick(true));++sample.recenter;sample.right[11]=-.65f;
+    check(!tick(true));check(maskActions==2&&fixtureWorn);check(!tick(false));
+    sample.right[11]=-.15f;check(!tick(true));
+    sample.right[11]=-.65f;check(!tick(true));check(maskActions==3&&!fixtureWorn);check(!tick(false));
     // The next mask acquisition shares its measured contact without querying twice.
     useContactFixture=true;maskHit=true;sample.right[7]=-.5f;sample.right[11]=-.2f;const auto before=queries,beforeMask=maskQueries;
     check(!tick(true));check(sGasMaskVisualHeld&&sGasMaskHandRight);check(queries==before+1&&maskQueries==beforeMask+1);
     check(!tick(true,true));check(!sSharedBodyRightOwns&&!sGasMaskVisualHeld);
     check(!tick(true));check(!sSharedBodyRightOwns);check(!tick(false));
+    // Only stocked, closer throwables can preempt a visible mask/filter.
+    fixtureThrowable=true;fixtureDistance=.0025f;
+    check(!MaskWinsFilterContact(sample,false,.01f));
+    check(!FilterWinsMaskContact(sample,false,.01f));
+    check(MaskWinsFilterContact(sample,false,.0025f));
+    check(MaskWinsFilterContact(sample,false,.001f));
+    fixtureThrowable=false;
+    check(MaskWinsFilterContact(sample,false,.01f));
+    const EquipmentGrab::Box bounds={{-.1f,-.15f,-.1f},{.1f,.15f,.2f}};
+    float relative[12];std::memcpy(relative,identity,sizeof(relative));relative[11]=.05f;
+    check(EquipmentGrab::CentreDistanceSquared(bounds,relative)<1e-10f);
+    relative[3]=.12f;
+    check(std::abs(EquipmentGrab::CentreDistanceSquared(bounds,relative)-.0144f)<1e-6f);
+    fixtureDistance=0.f;
     // A visible filter remains a physical pickup with the mask stowed. Its
     // press cannot turn into a mask pickup while being carried past the face.
     useContactFixture=false;maskHit=false;filterHit=true;fixtureWorn=false;

@@ -122,6 +122,14 @@ struct Settings {
 	int seenTutorials;
 	int headBobPercent;
 	bool buttonOnlyHinges;
+	float handGunScale; // Midpoint for the linked slider and older settings files.
+    float handScale;
+    float gunScale;
+    bool trolleyBodyTurn;
+    bool skipStartupVideo;
+    int trolleyTurnPercent;
+    bool reloadTriggerGrab;
+    int trolleyStickPercent;
 };
 
 void Initialize();

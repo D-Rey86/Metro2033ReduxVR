@@ -19,6 +19,7 @@ struct HandFrame {
     float worldHeadOrigin[3]={};
     float trackingFromHeadPose[12]={};
     float trackingFromControllerPose[12]={};
+    float modelScale=1.f;
     bool Matches(unsigned current,unsigned origin,unsigned controller,std::uint64_t bodyEpoch,
         std::uint64_t renderGeneration)const{
         return valid&&current-frame<=1&&origin==recenter&&controller==device
@@ -27,7 +28,7 @@ struct HandFrame {
     bool Store(const float submitted[12],const float firstEyeView[12],const float correction[12],
         const float head[12],const float firstEyeOffset[3],float gameUnitsPerMetre,
         unsigned renderFrame,unsigned origin,unsigned controller,std::uint64_t bodyEpoch,
-        std::uint64_t renderGeneration,const float* reference=nullptr,const float* trackingEyeParent=nullptr){
+        std::uint64_t renderGeneration,const float* reference=nullptr,const float* trackingEyeParent=nullptr,float renderScale=1.f){
         valid=false;referenceValid=false;
         using namespace NativeVisualReplay;
         if(!bodyEpoch||!renderGeneration||controller==~0u||!RigidAffine(head)
@@ -35,7 +36,18 @@ struct HandFrame {
         float native[16],world[12],eyeFromModel[12],tracking[12],worldFromEye[12];
         // This frame also carries render geometry. Native release poses below
         // still require a proper rotation before crossing into engine physics.
-        if(!SubmittedItemToWorld(firstEyeView,correction,submitted,native,worldFromEye,true))return false;
+        // Validate against the configured rig size, never a length inferred
+        // from potentially malformed geometry. The origin is already placed.
+        if(!std::isfinite(renderScale)||renderScale<=0||!submitted)return false;
+        float unscaled[12];
+        if(renderScale!=1.f){
+            std::memcpy(unscaled,submitted,sizeof(unscaled));
+            for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)unscaled[r*4+c]/=renderScale;
+        }
+        if(!SubmittedItemToWorld(firstEyeView,correction,renderScale==1.f?submitted:unscaled,native,worldFromEye,true))return false;
+        modelScale=renderScale;
+        if(modelScale!=1.f)
+            for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c)native[c*4+r]*=modelScale;
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)world[r*4+c]=native[c*4+r];
         // Contact can move a visible hand without physical controller motion.
         // Qualifying a melee stroke/throw must retain the unblocked tracking
@@ -86,6 +98,14 @@ struct HandFrame {
         MountMultiply(worldFromModel,modelFromItem,world);
         MountMultiply(trackingFromModel,modelFromItem,tracking);
         for(unsigned r=0;r<3;++r)for(unsigned c=0;c<4;++c)native[c*4+r]=world[r*4+c];
+        // Compose the scaled grip first. Native bodies and their local
+        // offsets retain game units, so remove only the rig basis scale.
+        if(modelScale!=1.f){
+            for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){
+                native[c*4+r]/=modelScale;
+                if(trackingFromItem)tracking[r*4+c]/=modelScale;
+            }
+        }
         // Keep the item's origin and forward axis on release. Remove the
         // reflection from the lateral axis before sending the native pose.
         const bool reflected=ReversesWinding(world);
