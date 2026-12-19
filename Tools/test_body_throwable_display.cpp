@@ -2,6 +2,7 @@
 #include "../ThirdParty/3Dmigoto/DirectX11/BodyThrowableCounter.h"
 #include "../ThirdParty/3Dmigoto/DirectX11/BodyThrowableGeometry.h"
 #include <cstdio>
+#include <initializer_list>
 #include <cstdlib>
 #include <cstring>
 static unsigned checks=0;
@@ -41,6 +42,22 @@ int main(){
     for(unsigned i=1;i<4;++i)check(BodyThrowableGeometry::HolderBacking(i)-92.5f*3.f/8192.f>71.5f*3.f/8192.f);
     float knife[12];BodyThrowableGeometry::MeshToMount(0,knife);
     check(knife[6]<0&&knife[9]>0); // measured +Z tip down; right-handed basis
+    for(float sign : {1.f,-1.f}){
+        float m[12]={0,0,sign,0,0,1,0,0,sign,0,0,.4f};
+        for(unsigned count : {0u,1u,10u,4294967295u}){
+            glyph.Set(count);
+            BodyThrowableCounter::Label surface;
+            const float holder[12]={sign,0,0,0,0,1,0,0,0,0,1,.4f};
+            surface.Place(count?m:holder,count!=0,glyph.Width());
+            check(surface.right[0]>0 && surface.up[1]>0);
+            for(unsigned i=0;i<glyph.Size();++i){
+                float p[3];surface.Transform(glyph.Points()[i],p);
+                check(std::abs(p[0]-surface.centre[0])<.014f);
+                if(count)check(p[1]>.043f && p[1]<.071f && std::abs(p[2]-(.4f-9.5f*3/8192))<.00001f);
+                else check(p[2]>.4f && std::abs(p[1])<.013f);
+            }
+        }
+    }
     BodyThrowableDisplay::Stock empty;
     auto calibration=BodyThrowableDisplay::Evaluate(empty,15,true,true);
     check(calibration.items==15&&calibration.counters==0&&empty.known==0);

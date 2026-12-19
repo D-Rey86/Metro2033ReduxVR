@@ -33,12 +33,12 @@ static int FindMeleePickupUncached(const EquipmentSnapshot& snapshot,unsigned h,
     if(!std::isfinite(scale)||scale<=0||!EquipmentMount(EquipmentLayout::MeleeKnife,snapshot.body,
         EquipmentLayout::Anchor(EquipmentLayout::MeleeKnife),item))return -1;
     if(h){float box[12],inverse[12];if(!SharedRightHandBox(snapshot,box,half)||!NativeVisualReplay::MountInverse(item,inverse))return -1;
-        NativeVisualReplay::MountMultiply(inverse,box,relative);for(float& v:relative)v*=scale;
+        NativeVisualReplay::MountMultiply(inverse,box,relative);
     }else{HandContactDescriptor contact;AcquireSRWLockShared(&sRenderedContactLock);contact=sRenderedContact;ReleaseSRWLockShared(&sRenderedContactLock);
         float controller[12],mount[12];
         if(!contact.valid||snapshot.frame-contact.frame>1||contact.epoch!=snapshot.body.epoch||contact.recenter!=snapshot.recenter
             ||contact.device!=sChargerInputLeftIndex||!NativeVisualReplay::TrackingItemToHead(snapshot.head,snapshot.left,scale,controller)
-            ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
+            ||!NativeVisualReplay::TrackingModelToHead(snapshot.head,item,scale,mount)
             ||!ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue))return -1;
         half=ChargerHandleGrab::ContactHalfSize(contact.prologue);
     }
@@ -106,5 +106,5 @@ bool GetMeleeKnifePoses(float stored[12],float held[12],bool* holding){
             &&hand.epoch==state.identity.epoch&&hand.recenter==state.identity.recenter;
     }
     float item[12];return EquipmentMount(EquipmentLayout::MeleeKnife,snapshot.body,EquipmentLayout::Anchor(EquipmentLayout::MeleeKnife),item,true)
-        &&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,TrackingWorldScale(),stored);
+        &&NativeVisualReplay::TrackingModelToHead(snapshot.head,item,TrackingWorldScale(),stored);
 }

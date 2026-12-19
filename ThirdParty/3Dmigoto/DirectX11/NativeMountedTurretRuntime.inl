@@ -39,9 +39,154 @@ static float requestedAngles[3]={};
 static MountedTurretNative::AngularBounds bounds[2];
 static bool preserveHolster=false,ownsMount=false,wasMounted=false;
 static bool trolley=false;
+// The renderer only needs a change token. Never query the native mount
+// or the headset from a draw call. Zero means outside the trolley.
+static std::atomic<unsigned> trolleyView{0};
+struct TrolleyFocus {
+    unsigned serial=1;
+    bool desktop=false,vr=false;
+    bool Update(bool mounted,bool foreground,bool available){
+        const bool returning=mounted&&available&&(!vr||(foreground&&!desktop));
+        desktop=mounted&&foreground;
+        vr=mounted&&available;
+        if(returning){
+            ++serial;
+            if(!serial)++serial;
+        }
+        return returning;
+    }
+};
+static TrolleyFocus trolleyFocus;
 static MountedTurretNative::Reference platformReference;
 static float platformTurn=0;
 static bool platformTurning=false;
+// Aim the platform along the horizontal ray from the HMD to the midpoint
+// of both tracked controllers. Neither wrist rotation nor the direction
+// across the two grips defines where the player is pointing.
+struct SeatSteering {
+    const BYTE* platform=nullptr;
+    struct Pair {
+        float yaw=0,x[2]={},z[2]={};
+        bool BothMoved(const Pair& from)const{
+            // Defer a single-controller update until its partner arrives.
+            // Compare tracking positions so looking around cannot steer.
+            for(unsigned i=0;i<2;++i)
+                if(x[i]==from.x[i]&&z[i]==from.z[i])return false;
+            return true;
+        }
+    } hands,accepted;
+    float desired=0,travel=0,physical=0,viewYaw=0;
+    bool tracked=false,anchored=false;
+    bool paired=false,finishingPair=false;
+    // A runtime may publish the new controller coordinates one frame
+    // before the origin notification. Remember only body-driven motion
+    // from that frame. Stick and scripted turns never enter this history.
+    unsigned motionFrame=0;
+    float motion=0;
+    bool restoring=false;
+    void Rebase(unsigned frame){
+        const auto parent=platform;
+        const float step=frame-motionFrame<=1?motion:0.f;
+        *this={};
+        if(parent&&step!=0.f){
+            platform=parent;
+            travel=step;
+            restoring=true;
+            motionFrame=frame;
+        }
+    }
+    static float Wrap(float angle){
+        if(angle>180.f)angle-=360.f;
+        if(angle< -180.f)angle+=360.f;
+        return angle;
+    }
+    void Sample(const EquipmentSnapshot& sample,bool both,bool /*mirrored*/){
+        const bool previousValid=tracked;
+        const Pair previous=hands;
+        tracked=false;
+        if(!both)return;
+        // Some runtimes temporarily report both controllers on the floor
+        // or restore one before the other. Do not take a bearing then.
+        const float x=sample.right[3]-sample.left[3],z=sample.right[11]-sample.left[11];
+        const float y=sample.right[7]-sample.left[7],span=x*x+z*z;
+        if(!std::isfinite(span)||!std::isfinite(y)||span<.01f||y*y>span)return;
+        for(unsigned i=0;i<2;++i){
+            const float* controller=i?sample.right:sample.left;
+            hands.x[i]=controller[3];
+            hands.z[i]=controller[11];
+        }
+        const float dx=.5f*(hands.x[0]+hands.x[1])-sample.head[3];
+        const float dz=.5f*(hands.z[0]+hands.z[1])-sample.head[11];
+        const float reach=dx*dx+dz*dz;
+        if(!std::isfinite(reach)||reach<.01f)return;
+        hands.yaw=atan2f(dx,-dz)*(180.f/EquipmentBody::Pi);
+        // One tracking sample can contain the final left pose and the
+        // penultimate right pose (or vice versa). Accept the trailing
+        // update for one sample, even if the motor runs multiple times.
+        finishingPair=previousValid&&paired&&
+            (hands.x[0]!=previous.x[0]||hands.z[0]!=previous.z[0]||
+             hands.x[1]!=previous.x[1]||hands.z[1]!=previous.z[1]);
+        // Changing grip width or stagger without turning must not arm it.
+        paired=previousValid&&hands.BothMoved(previous)&&fabsf(Wrap(hands.yaw-previous.yaw))>.001f;
+        tracked=true;
+    }
+    // Body rotation is always one-to-one. Only the time to reach the
+    // target varies. A full response covers the error in this native tick.
+    float Command(const BYTE* parent,bool stick,bool allowed,unsigned ms,unsigned frame=0){
+        if(parent!=platform||!allowed||!tracked||stick||frame-motionFrame>1){
+            if(restoring)travel=0;
+            restoring=false;
+            motion=0;
+        }
+        if(parent!=platform){platform=parent;anchored=false;travel=physical=viewYaw=0;}
+        if(!allowed||!tracked){
+            anchored=false;
+            return 0;
+        }
+        if(!anchored){
+            accepted=hands;desired=restoring?0.f:travel;physical=viewYaw;anchored=true;
+        }
+        if(finishingPair||hands.BothMoved(accepted)){
+            const float change=Wrap(hands.yaw-accepted.yaw);
+            physical=Wrap(physical+change);
+            desired=Wrap(desired+change);
+            accepted=hands;
+        }
+        // The stick owns the motor but does not erase physical rotation.
+        // Discard pending motor motion so it cannot resume on release.
+        if(stick){
+            desired=travel;viewYaw=physical;
+            return 0;
+        }
+        const float error=Wrap(desired-travel);
+        if(!ms||fabsf(error)<=.001f)return 0;
+        const float response=restoring?100.f:float(VRMenu::GetSettings().trolleyTurnPercent);
+        // First-order smoothing in simulation milliseconds. No velocity
+        // prediction, minimum gesture, or frame-rate dependent speed cap.
+        const float lagMs=10.f*(100.f-response)/response;
+        return error*1000.f/(float(ms)+lagMs);
+    }
+    void Complete(float before,float after,unsigned frame=0){
+        // Positive player turns decrease the native platform angle.
+        const float step=Wrap(before-after);
+        motion=restoring?0.f:Wrap((frame==motionFrame?motion:0.f)+step);
+        motionFrame=frame;
+        restoring=false;
+        travel=Wrap(travel+step);
+        viewYaw=Wrap(physical-Wrap(desired-travel));
+    }
+};
+using PlatformUpdate=void (*)(void*,unsigned);
+static PlatformUpdate originalPlatformUpdate=nullptr;
+static std::atomic<const BYTE*> bodyPlatform{nullptr};
+static SeatSteering seat;
+static std::atomic<float> seatYaw{0.f};
+static void ResetSeat(bool recenter=false,unsigned frame=0){
+    bodyPlatform.store(nullptr,std::memory_order_relaxed);
+    if(recenter)seat.Rebase(frame);
+    else seat={};
+    seatYaw.store(0.f,std::memory_order_relaxed);
+}
 static bool wantsMount=false,wantsUnmount=false,fireSent=false,triggerNeutral=false;
 static bool stopNativeFire=false;
 static unsigned usePhase=0,useTime=0,mountTime=0;
@@ -75,6 +220,7 @@ static Point GripPoint(const MountedTurretNative::Target& t,unsigned side){
 static void Cancel(bool unmount){
     grips.Cancel(input.down);anchorMask=0;anchor.valid=false;triggerNeutral=false;wantsMount=false;
     platformTurn=0;
+    bodyPlatform.store(nullptr,std::memory_order_relaxed);
     if(unmount&&ownsMount&&!trolley)wantsUnmount=true;
     InterlockedExchangePointer(&aimEntity,nullptr);
 }
@@ -225,6 +371,44 @@ static uintptr_t HookDisperseShot(void* weapon,const float* origin,const float* 
     return originalDisperseShot(weapon,origin,use?barrel:direction,basis,spread,
         ammunition,fireData,owner,source,flag10,flag11,flag12);
 }
+// Only the platform's own update knows how many milliseconds Metro will
+// integrate. Submit a one-tick native rotation and stop it before returning.
+// All other platforms, scripted motor commands and stick input pass through.
+static void HookPlatformUpdate(void* object,unsigned ms){
+    auto parent=static_cast<const BYTE*>(object);
+    if(bodyPlatform.load(std::memory_order_relaxed)!=parent){
+        originalPlatformUpdate(object,ms);
+        return;
+    }
+    float before=0,speed=0;unsigned sampleFrame=0,sampleOrigin=0;
+    AcquireSRWLockExclusive(&lock);
+    const bool local=bodyPlatform.load(std::memory_order_relaxed)==parent
+        &&trolley&&input.allowed&&Fresh()&&MountedTurretNative::StillMounted(api,target)
+        &&MountedTurretNative::TrolleyPlatform(api,target)==parent;
+    if(local&&MountedTurretNative::PlatformAngle(parent,before)){
+        const bool other=platformTurning||platformTurn!=0.f||parent[0x608]!=0;
+        sampleFrame=input.frame;sampleOrigin=input.recenter;
+        speed=seat.Command(parent,other,true,ms,sampleFrame);
+        seatYaw.store(seat.viewYaw*(EquipmentBody::Pi/180.f),std::memory_order_relaxed);
+    }
+    ReleaseSRWLockExclusive(&lock);
+    if(!speed){
+        originalPlatformUpdate(object,ms);
+        return;
+    }
+    (speed>0?api.rotateNegative:api.rotatePositive)(object,fabsf(speed),0);
+    originalPlatformUpdate(object,ms);
+    // Do not cancel a scripted command that took over during the update.
+    if(parent[0x608]==(speed>0?2:1)&&*reinterpret_cast<const float*>(parent+0x5fc)==fabsf(speed))
+        api.rotateButtons(object,false,false);
+    float after=0;
+    AcquireSRWLockExclusive(&lock);
+    if(seat.platform==parent&&sampleOrigin==input.recenter&&MountedTurretNative::PlatformAngle(parent,after)){
+        seat.Complete(before,after,sampleFrame);
+        seatYaw.store(seat.viewYaw*(EquipmentBody::Pi/180.f),std::memory_order_relaxed);
+    }
+    ReleaseSRWLockExclusive(&lock);
+}
 static void Initialize(){
     if(attempted)return;attempted=true;
     const auto base=reinterpret_cast<const BYTE*>(GetModuleHandleA(nullptr));
@@ -267,6 +451,13 @@ static void Initialize(){
     if(!error)error=cHookMgr.Hook(ids+4,reinterpret_cast<LPVOID*>(&originalPublishPose),
         const_cast<BYTE*>(base)+0x376d00,HookPublishPose);
     if(error){for(auto id:ids)if(id)cHookMgr.Unhook(id);return;}
+    // Independent of gun and stick controls. An unrecognized update must
+    // never prevent mounting or using the original thumbstick path.
+    static const BYTE step[]={0x48,0x89,0x5c,0x24,0x08,0x57,0x48,0x83,0xec,0x30,0x8b,0xfa,0x48,0x8b,0xd9};
+    SIZE_T stepId=0;
+    if(!memcmp(base+0x372510,step,sizeof(step)))
+        cHookMgr.Hook(&stepId,reinterpret_cast<LPVOID*>(&originalPlatformUpdate),
+            const_cast<BYTE*>(base)+0x372510,HookPlatformUpdate);
     InterlockedExchange(&ready,1);
     LogInfo("VRPose mounted turret: authored DSHK grips and native controls ready\n");
 }
@@ -320,6 +511,12 @@ static void RefreshDraw(){
 }
 }
 
+unsigned TrolleyViewGeneration(){
+    return MountedTurretRuntime::trolleyView.load(std::memory_order_relaxed);
+}
+float TrolleyBodyYaw(){
+    return MountedTurretRuntime::seatYaw.load(std::memory_order_relaxed);
+}
 static void ConfirmMountedTrolleyGameplay(){MountedTurretRuntime::ConfirmGameplay();}
 
 static void ObserveMountedTurretAngular(void* controller,float* pending,float reference,float factor,
@@ -360,11 +557,22 @@ static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftD
         if(next.valid[side])next.point[side]=Transform(worldFromHead.m,
             {grip[3]*next.units,grip[7]*next.units,-grip[11]*next.units});
     }
+    // Poll once per input frame on the cart, outside the native lock.
+    const bool onCart=TrolleyViewGeneration()!=0;
+    const bool foreground=onCart&&G->hWnd&&GetForegroundWindow()==G->hWnd;
+    const bool available=onCart&&sVRSystem&&sVRSystem->IsInputAvailable();
     next.holstered=WeaponHolsterSuppressFire()||IsNativePrimaryEmptyForFreeHand();
     next.allowed=context&&!blocked&&NativeAllowed(next.player)&&IsGameplayModeActive()
         &&!VRMenu::GetSettings().gamepadMode;
     AcquireSRWLockExclusive(&lock);
     if(!SameInput(input,next)){
+        if(seat.platform){
+            const bool recenter=next.recenter!=input.recenter&&trolley&&next.allowed&&input.allowed
+                &&input.player==next.player&&next.frame-input.frame<=1&&input.generation==next.generation
+                &&next.device[0]==input.device[0]&&next.device[1]==input.device[1]
+                &&VRMenu::GetSettings().trolleyBodyTurn&&!platformTurning;
+            ResetSeat(recenter,next.frame);
+        }
         Cancel(true);bounds[0].valid=bounds[1].valid=false;
         if(!ownsMount&&!fireSent&&!usePhase&&!wantsUnmount){
             reference.Set(api,nullptr);target={};wasMounted=false;preserveHolster=false;
@@ -379,9 +587,16 @@ static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftD
     else preserveHolster=false;
     const bool nextTrolley=currentValid&&MountedTurretNative::TrolleyMounted(api,current);
     if(trolley!=nextTrolley){
+        ResetSeat();
         Cancel(false);ownsMount=false;preserveHolster=false;wantsUnmount=false;
         trolley=nextTrolley;
     }
+    // Head tracking can continue while the hands are unavailable. Start
+    // both references together on return, leaving Metro's motor alone.
+    const bool returning=trolleyFocus.Update(trolley,foreground,available);
+    if(returning)ResetSeat();
+    if(returning||trolley!=onCart)
+        trolleyView.store(trolley?trolleyFocus.serial:0u,std::memory_order_relaxed);
     if(wasMounted&&(!currentValid||!current.mounted)){
         Cancel(false);ownsMount=false;wantsUnmount=false;
         // flags3 is the native exit animation, still locally owned. Keep the
@@ -443,8 +658,14 @@ static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftD
     if((held&2)&&!(before&2))triggerNeutral=false;
     if(trigger<.1f)triggerNeutral=true;
     platformTurn=0;
-    if(trolley&&next.allowed&&std::isfinite(turn)&&fabsf(turn)>.35f)
-        platformTurn=(turn>0?1.f:-1.f)*((std::min)(fabsf(turn),1.f)-.35f)/.65f;
+    if(trolley)seat.Sample(snapshot,available&&held==3&&next.allowed&&VRMenu::GetSettings().trolleyBodyTurn,
+        VRMenu::LeftHandedActive());
+    if(trolley&&next.allowed&&std::isfinite(turn)&&fabsf(turn)>.35f){
+        // Scale only stick speed after the dead zone. Two-hand steering
+        // supplies its own command to the same motor later in dispatch.
+        const float axis=(turn>0?1.f:-1.f)*((std::min)(fabsf(turn),1.f)-.35f)/.65f;
+        platformTurn=axis*(.01f*VRMenu::GetSettings().trolleyStickPercent);
+    }
     // Gloves lock as soon as a physical grip is accepted. Native Use can take
     // over a second to attach the actor; that animation must not reclaim them.
     // Entry-phase aim runs at native pose publication; firing still waits for
@@ -457,6 +678,28 @@ static unsigned UpdateMountedTurretInput(bool haveLeft,bool haveRight,bool leftD
     InterlockedExchange(&contextActive,active?1:0);
     InterlockedExchangePointer(&aimEntity,held&&active?const_cast<BYTE*>(current.entity):nullptr);
     InterlockedExchange(&needsDispatch,held||ownsMount||wantsMount||wantsUnmount||fireSent||usePhase||stopNativeFire||platformTurning);
+    // Reuse the player and tick from this input sample. A missing player
+    // during loading is not evidence of death.
+    static DWORD healthTick=0;
+    static int alive=-1;
+    if(!next.player){
+        if(alive>=0)MetroCrashDump::Record("player_unavailable",next.frame,alive);
+        alive=-1;
+    }else if(next.tick-healthTick>=100){
+        healthTick=next.tick;
+        const float hp=ReadVestHealth(next.player);
+        const int state=hp>0.f;
+        if(state!=alive){
+            alive=state;
+            MetroCrashDump::Record("positive_health",next.frame,state);
+        }
+    }
+    static unsigned previousMount=0;
+    const unsigned mount=held|(trolley?4u:0u)|(ownsMount?8u:0u)|(currentValid&&current.mounted?16u:0u);
+    if(previousMount!=mount){
+        previousMount=mount;
+        MetroCrashDump::Record("mount",next.frame,mount);
+    }
     if(trolleyHands&&trolley&&active&&current.mounted)*trolleyHands=held;
     const unsigned consumed=(held|before)&~(supportReachingSyringes?1u:0u);
     ReleaseSRWLockExclusive(&lock);return consumed;
@@ -488,6 +731,10 @@ static void DispatchMountedTurretInput(){
     const bool allowed=Fresh()&&input.allowed&&nativeAllowed;
     const auto platform=valid&&trolley&&current.mounted?MountedTurretNative::TrolleyPlatform(api,current):nullptr;
     turn=allowed&&platform?platformTurn:0.f;
+    if(!platform){
+        if(seat.platform)ResetSeat();
+    }else if(!allowed||!seat.tracked)seat.anchored=false;
+    bodyPlatform.store(allowed&&seat.tracked?platform:nullptr,std::memory_order_relaxed);
     if(turn!=0&&api.rotatePositive&&api.rotateNegative&&api.rotateButtons){
         if(!platformReference.cell)platformReference.Set(api,const_cast<BYTE*>(platform));
         steeringLease.Set(api,const_cast<BYTE*>(platform));platformTurning=true;
@@ -505,9 +752,11 @@ static void DispatchMountedTurretInput(){
     if(stopNativeFire&&usable&&current.mounted){releaseFire=true;stopNativeFire=false;}
     if(!valid)stopNativeFire=false;
     if(!Fresh()){Cancel(true);InterlockedExchange(&contextActive,0);}
+    const bool wasFiring=fireSent;
     if(fireSent&&(!usable||!allowed||!grips.held[1]||input.trigger<=.5f)){releaseFire=usable;fireSent=false;}
     if(usable&&allowed&&current.mounted&&grips.held[1]&&triggerNeutral&&input.valid[1]
         &&input.trigger>.5f&&!fireSent){fire=true;fireSent=true;}
+    if(wasFiring!=fireSent)MetroCrashDump::Record("fire",input.frame,fireSent);
     if(usePhase&&time-useTime>=150){releaseUse=valid;usePhase=0;}
     if(nativeAllowed&&usable&&!usePhase&&!releaseUse){
         if(wantsUnmount&&current.mounted){pressUse=true;wantsUnmount=false;ownsMount=false;}
@@ -528,7 +777,7 @@ static void DispatchMountedTurretInput(){
         void* parent=const_cast<BYTE*>(MountedTurretNative::Pointer(steeringLease.cell)-0xa0);
         if(stopPlatform)api.rotateButtons(parent,false,false);
         else{
-            // The authored trolley rotation uses150 degrees/second. The stick
+            // The authored trolley rotation uses 150 degrees/second. The stick
             // supplies analog speed; native simulation time integrates motion.
             // duration0 selects the native immediate-speed form, so repeatedly
             // refreshing analog input cannot restart a scripted acceleration.

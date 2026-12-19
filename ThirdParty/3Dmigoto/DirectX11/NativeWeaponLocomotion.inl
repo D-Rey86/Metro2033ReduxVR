@@ -40,6 +40,7 @@ static void QuietVisualMovement(void* object) {
             ||entry.definitions!=definitions||entry.count!=count){
             entry.hud=hud;entry.model=model;entry.skeleton=skeleton;
             entry.definitions=definitions;entry.count=count;entry.index=~0u;
+            if(weapon)RefreshGunSizeFactor(model);
             // Resolve this asset's named input once. Parameter order is not a
             // controller profile, weapon ID, or assumed fixed slot number.
             for(unsigned i=0;i<count;++i)

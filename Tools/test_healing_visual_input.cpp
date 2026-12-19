@@ -119,7 +119,7 @@ int main(){
         testScale=scale;sRenderedContact.eyeOffset[0]=.032f;
         float grip[12],headGrip[12],controller[12],expected[12];
         check(HealingFixedGrip(sample,grip));
-        check(NativeVisualReplay::TrackingItemToHead(sample.head,grip,scale,headGrip));
+        check(NativeVisualReplay::TrackingModelToHead(sample.head,grip,scale,headGrip));
         check(NativeVisualReplay::TrackingItemToHead(sample.head,sample.left,scale,controller));
         NativeVisualReplay::MountMultiply(controller,HealingVisual::ModelFromGrip(),expected);
         for(unsigned r=0;r<3;++r)expected[r*4+3]+=sRenderedContact.eyeOffset[r];
@@ -129,7 +129,7 @@ int main(){
         sRenderedContact.prologue=true;
         float grip[12],headGrip[12],controller[12],prologueHand[12],expected[12];
         check(HealingFixedGrip(sample,grip));
-        check(NativeVisualReplay::TrackingItemToHead(sample.head,grip,testScale,headGrip));
+        check(NativeVisualReplay::TrackingModelToHead(sample.head,grip,testScale,headGrip));
         check(NativeVisualReplay::TrackingItemToHead(sample.head,sample.left,testScale,controller));
         NativeVisualReplay::MountMultiply(controller,PrologueHandContact::ModelFromNormalPalm(),prologueHand);
         NativeVisualReplay::MountMultiply(prologueHand,HealingVisual::ModelFromGrip(),expected);
@@ -287,13 +287,13 @@ int main(){
         float expectedTip[3]={actualTip.x-sample.head[3],actualTip.y-sample.head[7],-(actualTip.z-sample.head[11])};
         for(unsigned r=0;r<3;++r){
             const float displayedTip=poses[0][r*4]*anchorTip[0]+poses[0][r*4+1]*anchorTip[1]+poses[0][r*4+2]*anchorTip[2]+poses[0][r*4+3];
-            // Mesh geometry stays native-sized; world scaling affects translation.
-            const float expected=expectedTip[r]+(scale-1)*((r==2?-heldItem[11]:heldItem[r*4+3])-(r==2?-sample.head[11]:sample.head[r*4+3]));
+            // Anchor and needle must move together in tracking metres.
+            const float expected=scale*expectedTip[r];
             check(fabsf(displayedTip-expected)<1e-5f);
         }
         float untouched[12],headUntouched[12];
         check(EquipmentMount(EquipmentLayout::Syringes,sample.body,HealingVisual::Anchor(1),untouched));
-        check(NativeVisualReplay::TrackingItemToHead(sample.head,untouched,scale,headUntouched));
+        check(NativeVisualReplay::TrackingModelToHead(sample.head,untouched,scale,headUntouched));
         for(unsigned j=0;j<12;++j)check(fabsf(poses[1][j]-headUntouched[j])<1e-5f);
     }
     testScale=1;
@@ -399,7 +399,7 @@ int main(){
             testScale=scale;
             check(PublishHealingRightGrip(submittedParent,modelGrip));
             float trackingGrip[12];check(HealingFixedRightGrip(sample,trackingGrip));
-            const auto needle=HealingVisual::RightTrackingTip(trackingGrip,scale);
+            const auto needle=HealingVisual::Tip(trackingGrip);
             const float actual[3]={needle.x,needle.y,needle.z};
             for(unsigned r=0;r<3;++r){
                 const float expected=sample.head[r*4+3]+(sample.head[r*4]*headTip[0]+sample.head[r*4+1]*headTip[1]-sample.head[r*4+2]*headTip[2])/scale;
@@ -407,7 +407,7 @@ int main(){
             }
             // Inverse input conversion also reproduces the full submitted grip.
             float headGrip[12],renderGrip[12];const float noMesh[12]={1,0,0,0,0,1,0,0,0,0,1,0};
-            check(NativeVisualReplay::TrackingItemToHead(sample.head,trackingGrip,scale,headGrip));
+            check(NativeVisualReplay::TrackingModelToHead(sample.head,trackingGrip,scale,headGrip));
             check(NativeVisualReplay::ComposeHeadCenteredMount(headGrip,correction,G->vrEyeOffsetView[0],noMesh,renderGrip));
             for(unsigned j=0;j<12;++j)check(fabsf(renderGrip[j]-meshGrip[j])<1e-5f);
         }

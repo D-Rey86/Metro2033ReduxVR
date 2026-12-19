@@ -181,6 +181,14 @@ inline const unsigned char* TrolleyPlatform(const Api& api,const Target& target)
         return name&&std::memcmp(name+0x14,model,sizeof(model))==0?platform:nullptr;
     }__except(1){return nullptr;}
 }
+// The qualified bashnya update integrates and wraps this angle in degrees.
+inline bool PlatformAngle(const unsigned char* platform,float& angle){
+    if(!platform)return false;
+    __try {
+        angle=*reinterpret_cast<const float*>(platform+0x5f0);
+        return std::isfinite(angle)&&std::abs(angle)<=360.f;
+    }__except(1){return false;}
+}
 inline bool TrolleyMounted(const Api& api,const Target& target){return target.mounted&&TrolleyPlatform(api,target)!=nullptr;}
 inline bool ReadFocusedStationary(const Api& api,const unsigned char* player,Target& focused){
     if(!api.base||!player)return false;

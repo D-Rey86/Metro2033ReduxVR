@@ -15,6 +15,7 @@ static const BYTE* sNativeOptionsBase = nullptr;
 static const BYTE* sNativeDialogueBase = nullptr;
 static thread_local bool sDialogueHintText = false;
 static GripInteract::Button sDialogueGripChoices;
+static std::atomic<unsigned> sUsePromptFrame{~0u};
 
 static bool IsDialogueHint(const BYTE* key) {
     return WorldCollisionNative::ModelPrefix(key,"$dialog_hint_");
@@ -389,6 +390,10 @@ static int __fastcall ResolveVRGameplayPrompt(const wchar_t** text, const wchar_
     const wchar_t* label = VRGameplayPrompt::GripLabel(token, size);
 #endif
     if (!label) return original;
+    // Dialogue choices returned above have fixed physical sides. Reuse
+    // Metro's own hint expansion for the door and subsequent timed Use.
+    if (VRGameplayPrompt::GripLabel(token, size) && G && IsGameplayModeActive())
+        sUsePromptFrame.store(G->frame_no, std::memory_order_relaxed);
     std::memcpy(expansion, label, (std::wcslen(label) + 1) * sizeof(wchar_t));
     return 0x112; // Native literal text, also used by timer and localized action expansions.
 }

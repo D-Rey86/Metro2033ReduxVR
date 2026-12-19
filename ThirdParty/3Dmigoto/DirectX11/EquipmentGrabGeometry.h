@@ -32,7 +32,7 @@ inline Box Base(unsigned id,float worldScale){
     if(id==Mask)return {{-(.1012573242f+.025f),-(.1777954102f+.025f),-(.1948242188f+.025f)},{.1012573242f+.025f,.1777954102f+.025f,.1948242188f+.025f}};
     if(id==Filter){
         constexpr float r=.11160888671875f,d=RadioBackpackGeometry::FilterHalfDepth+.025f;
-        return {{-r,-r,-d},{r,r,d+.05f*worldScale}};
+        return {{-r,-r,-d},{r,r,d+(worldScale>0.f?.05f:0.f)}};
     }
     if(id==Syringes)return {{-.0062255859375f*HealingVisual::Scale,-.0399169921875f*HealingVisual::Scale,-.00531005859375f*HealingVisual::Scale},
         {.0062255859375f*HealingVisual::Scale,.0399169921875f*HealingVisual::Scale,.00531005859375f*HealingVisual::Scale}};
@@ -68,16 +68,15 @@ inline bool VolumeHit(const Box& b,const float relative[12],EquipmentBody::Point
     const float bounds[]={b.low[0],b.low[1],b.low[2],b.high[0],b.high[1],b.high[2]};
     return BodyThrowableGrab::HitBounds(bounds,relative,handHalf);
 }
-// Signed distance from the palm centre to the box surface; negative inside.
-// When one press touches two items, the smaller value is the item held.
-inline float PalmDepth(const Box& b,const float relative[12]){
-    float outside=0.f,inside=-1e30f;
+// Rank only overlapping, available pickups. Use the same squared centre
+// distance as BodyThrowableGrab so a large mask cannot win on size alone.
+inline float CentreDistanceSquared(const Box& b,const float relative[12]){
+    float result=0.f;
     for(unsigned a=0;a<3;++a){
-        const float q=fabsf(relative[a*4+3]-(b.low[a]+b.high[a])*.5f)-(b.high[a]-b.low[a])*.5f;
-        if(q>0.f)outside+=q*q;
-        inside=q>inside?q:inside;
+        const float delta=relative[a*4+3]-(b.low[a]+b.high[a])*.5f;
+        result+=delta*delta;
     }
-    return outside>0.f?sqrtf(outside):inside;
+    return result;
 }
 inline bool BackpackFilterHit(const float relative[12],EquipmentBody::Point handHalf){
     // Use the whole physical canister and the rendered hand volume. The

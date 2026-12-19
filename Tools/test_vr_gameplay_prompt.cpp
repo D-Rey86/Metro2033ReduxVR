@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cwchar>
+#include <initializer_list>
 
 using namespace VRGameplayPrompt;
 
@@ -77,17 +78,21 @@ int main() {
         return result && std::strstr(result, words);
     };
     assert(hasText("$turret_control_hint", "right thumbstick"));
-    assert(hasText("hint_ingame_lantern_2_xbox", "Left Trigger"));
+    assert(hasText("hint_ingame_lantern_2_xbox", "either empty hand"));
     assert(hasText("$nightvision", "Pull down"));
     assert(hasText("$weapon_use_hint", "Look at the gun and tap Grip with an empty hand."));
     assert(hasText("$medkit_easy_hint", "press Trigger"));
     tutorial.leftDominant = true;
     tutorial.swapSticks = true;
     assert(hasText("$turret_control_hint_xbox", "left thumbstick"));
-    assert(hasText("$flashlight_xbox", "Right Trigger"));
+    assert(hasText("$flashlight_xbox", "either empty hand"));
     assert(hasText("$nightvision_popup", "Right Trigger"));
     assert(replacement("$trolley_forward_xbox") == nullptr);
     assert(replacement("$dialog_hint_1") == nullptr);
+    assert(hasText("$turret_control_hint", "both hands"));
+    assert(hasText("$charger_hint", "right hand"));
+    assert(hasText("hint_ingame_charger_popup", "Right Trigger"));
+    assert(hasText("$gasmask_fast_hint", "9 cm"));
     tutorial.mountedTrolley = false;
     tutorial.manualReload = false;
     assert(replacement("$turret_control_hint") == nullptr);
@@ -114,6 +119,12 @@ int main() {
     assert(card("new_gasmask_hint") == Tip::GasMask);
     assert(card("gasmask_small_hint") == Tip::PrologueMask);
     assert(card("$gasmask_small_hint") == Tip::PrologueMask);
+    for(bool left : {false,true}) {
+        assert(std::strstr(VRTutorials::Describe(Tip::Charger, left).first, "right hand"));
+        assert(std::strstr(VRTutorials::Describe(Tip::Charger, left).second, "Right Trigger"));
+        assert(std::strstr(VRTutorials::Describe(Tip::GasMask, left).second, "9 cm"));
+        assert(std::strstr(VRTutorials::Describe(Tip::TrolleyAim, left).second, "both hands"));
+    }
     const auto prologueMask = VRTutorials::Describe(Tip::PrologueMask, false);
     assert(std::strstr(prologueMask.first, "backpack"));
     assert(std::strstr(prologueMask.first, "face"));

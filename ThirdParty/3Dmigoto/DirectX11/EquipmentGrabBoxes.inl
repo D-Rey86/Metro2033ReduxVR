@@ -27,7 +27,7 @@ unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity){
             bool onBackpack=false;
             const bool mounted=EquipmentMount(id,snapshot.body,anchor,item,true,nullptr,&onBackpack);
             if(!mounted
-                ||!NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,b.mount))continue;
+                ||!NativeVisualReplay::TrackingModelToHead(snapshot.head,item,scale,b.mount))continue;
             // The filter on the pack is tested as its whole canister against
             // the hand volume (EquipmentGrab::BackpackFilterHit).
             const auto shown=id==EquipmentLayout::Filter&&onBackpack?EquipmentGrab::Base(EquipmentLayout::Filter,0.f):bounds;
@@ -45,7 +45,7 @@ unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity){
         const float local[12]={1,0,0,Center.x, 0,PitchCos,-PitchSin,Center.y, 0,PitchSin,PitchCos,Center.z};
         float journal[12];NativeVisualReplay::MountMultiply(pack.pose.m,local,journal);
         auto& b=boxes[count];
-        if(NativeVisualReplay::TrackingItemToHead(snapshot.head,journal,scale,b.mount)){
+        if(NativeVisualReplay::TrackingModelToHead(snapshot.head,journal,scale,b.mount)){
             constexpr float reach=.075f;
             b.low[0]=-HalfSize.x-reach;b.low[1]=-HalfSize.y-reach;b.low[2]=-HalfSize.z-reach;
             b.high[0]=HalfSize.x+reach;b.high[1]=HalfSize.y+reach;b.high[2]=HalfSize.z+reach;
@@ -60,7 +60,7 @@ unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity){
         const float side=VRMenu::LeftHandedActive()?-1.f:1.f;
         auto& b=boxes[count];float zone[12];
         if(snapshot.body.ItemTransform({side*.05f,-.66f,.275f},zone)
-            &&NativeVisualReplay::TrackingItemToHead(snapshot.head,zone,scale,b.mount)){
+            &&NativeVisualReplay::TrackingModelToHead(snapshot.head,zone,scale,b.mount)){
             b.low[0]=-.17f;b.low[1]=-.34f;b.low[2]=-.275f;b.high[0]=.17f;b.high[1]=.34f;b.high[2]=.275f;
             b.item=EquipmentLayout::Charger;b.selected=false;++count;
         }
@@ -81,7 +81,7 @@ unsigned GetEquipmentGrabBoxes(EquipmentGrabBox* boxes,unsigned capacity){
     float rightBox[12];EquipmentBody::Point rightHalf;
     if(RightCalibrationBox(snapshot,rightBox,rightHalf)){
         auto& b=boxes[count];
-        if(NativeVisualReplay::TrackingItemToHead(snapshot.head,rightBox,scale,b.mount)){
+        if(NativeVisualReplay::TrackingModelToHead(snapshot.head,rightBox,scale,b.mount)){
             b.low[0]=-rightHalf.x;b.low[1]=-rightHalf.y;b.low[2]=-rightHalf.z;
             b.high[0]=rightHalf.x;b.high[1]=rightHalf.y;b.high[2]=rightHalf.z;
             b.item=EquipmentGrab::HandBoxItem;b.selected=false;++count;

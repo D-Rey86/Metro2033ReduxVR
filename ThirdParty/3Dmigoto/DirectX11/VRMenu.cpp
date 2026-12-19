@@ -56,26 +56,34 @@ namespace {
     SRWLOCK sNativeOptionTextLock=SRWLOCK_INIT;
     std::atomic<bool> sNativeOptionTextDirty{true};
     constexpr int captureRow = 16, smoothTurnRow = 17, stickJumpRow = 18, autoHolsterRow = 19;
-    constexpr int originalLeftHandGunsRow = 20, cosmeticGripRow = 21, headBobRow = 22, buttonOnlyRow = 23;
-    constexpr int nativeRowCapacity = CalibrationRows::Capacity;
-    static_assert(nativeRowCapacity > buttonOnlyRow, "Native option storage must fit controls");
+    constexpr int originalLeftHandGunsRow = 20, cosmeticGripRow = 21, headBobRow = 22, buttonOnlyRow = 23, trolleyTurnRow = 24;
+    constexpr int trolleySensitivityRow = 25, trolleyStickRow = 26;
+    constexpr int minTrolleyPercent = 10, maxTrolleyPercent = 200;
+    constexpr int nativeRowCapacity = trolleyStickRow + 1;
+    static_assert(nativeRowCapacity >= CalibrationRows::Capacity, "Native option storage must fit calibration");
     constexpr int scriptedSceneViewRow = 10;
+    constexpr int handGunScaleRow = 11, gunScaleRow = 12, handScaleRow = 13;
+    static float SizeSetting(float value, float low, float high) {
+        if (!std::isfinite(value)) return 1.f;
+        if (fabsf(value - 1.f) < .000001f) return 1.f;
+        return max(low, min(high, value));
+    }
     constexpr int minSmoothTurnPercent = 10, maxSmoothTurnPercent = 200;
     // Presentation order only. Native labels, values and commands use stable IDs.
     constexpr int pictureOrder[] = {
         0, 1, 3, 2, 8, 7, // rendering, stereo, resolution, AA and visibility
-        5, 6, 4, scriptedSceneViewRow, 9 // lighting, scale, camera, reset
+        5, 6, 4, handGunScaleRow, gunScaleRow, handScaleRow, scriptedSceneViewRow, 9 // lighting, scale, camera, reset
     };
     constexpr int controlOrder[] = {
         7, originalLeftHandGunsRow, 2, stickJumpRow, // hands and sticks
-        0, smoothTurnRow, 1, 5, 6, headBobRow, // turning and movement
+        0, smoothTurnRow, 1, trolleyTurnRow, trolleySensitivityRow, trolleyStickRow, 5, 6, headBobRow, // turning and movement
         8, 9, 10, // pickup mode and its two categories
         autoHolsterRow, cosmeticGripRow, buttonOnlyRow, // weapon handling
         11, 12, 14, 15, 13 // vest, gamepad, gameplay-only recenter, reset
     };
     constexpr int uiOrder[] = {0, 5, 3, 1, 2, 6, 4, 7}; // reticle, reflex, ammo, reset
     constexpr int bodyOrder[] = {7, 0, 1, 8, 2, 3, 4, 5, 6, 9}; // placement, grab areas, body, reset
-    constexpr int reloadOrder[] = {0, 1, 3, 4, 5, 6, 7, 2}; // booth tools precede reset
+    constexpr int reloadOrder[] = {0, 1, 8, 3, 4, 5, 6, 7, 2}; // booth tools precede reset
     wchar_t sNativeOptionText[6][nativeRowCapacity][48]{};
     enum class RestartNotice { None, Required, Pending };
     RestartNotice sNativeRestartNotice[6][nativeRowCapacity]{};
@@ -147,9 +155,9 @@ namespace {
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[] = { 11, 13, 8, 16, 9, 3 };
+		static const int rows[] = { 14, 13, 8, 16, 9, 3 };
 #else
-		static const int rows[] = { 11, 13, 8, 16, 6, 3 };
+		static const int rows[] = { 14, 13, 8, 16, 6, 3 };
 #endif
 		return rows[sCurrentTab];
 	}
@@ -162,7 +170,7 @@ namespace {
 		// the player reach Low through Max without using the confirm button.
 		// Leave radio buttons and checkboxes confirm-only for now.
 		if (sCurrentTab == 0)
-			return sSelectedRow >= 1 && sSelectedRow <= 5;
+			return (sSelectedRow >= 1 && sSelectedRow <= 5) || (sSelectedRow >= 10 && sSelectedRow <= 12);
 		if (sCurrentTab == 1)
 			return sSelectedRow == (sSettings.gamepadMode ? 3 : 10);
 #if defined(METRO_MANUAL_RELOAD)
@@ -199,7 +207,20 @@ namespace {
 				static const float presetScale[5] = { 0.50f, 0.75f, 1.00f, 1.50f, 2.00f };
 				s.resolutionScale = presetScale[s.resolutionPreset];
 			}
-			else if (row == 4) s.worldScale = max(0.5f, min(2.0f, s.worldScale + direction * 0.05f));
+			else if (row == 4) s.worldScale = SizeSetting(s.worldScale + direction * .05f, .5f, 2.f);
+            else if (row >= (nativeOptions ? handGunScaleRow : 10) && row <= (nativeOptions ? handScaleRow : 12)) {
+                const int id = nativeOptions ? row : row + 1;
+                float change = direction * .05f;
+                if (id == handGunScaleRow) {
+                    // Stop together at either limit so a reverse step preserves the fit.
+                    const float low = min(s.handScale, s.gunScale);
+                    const float high = max(s.handScale, s.gunScale);
+                    change = max(.75f - low, min(1.25f - high, change));
+                }
+                if (id != gunScaleRow) s.handScale = SizeSetting(s.handScale + change, .75f, 1.25f);
+                if (id != handScaleRow) s.gunScale = SizeSetting(s.gunScale + change, .75f, 1.25f);
+                s.handGunScale = (s.handScale + s.gunScale) * .5f;
+            }
 			else if (row == 5) s.brightness = max(0.0f, min(1.0f, s.brightness + direction * 0.05f));
 			else if (row == 6) s.brightnessCorrection = !s.brightnessCorrection;
 			else if (row == 7) s.expandedVisibility = !s.expandedVisibility;
@@ -239,6 +260,11 @@ namespace {
 			else if (row == stickJumpRow) s.stickJumpCrouch = !s.stickJumpCrouch;
 			else if (row == autoHolsterRow) s.autoHolster = !s.autoHolster;
 			else if (row == originalLeftHandGunsRow) s.originalLeftHandGuns = !s.originalLeftHandGuns;
+			else if (row == trolleySensitivityRow || row == trolleyStickRow) {
+                int& percent = row == trolleyStickRow ? s.trolleyStickPercent : s.trolleyTurnPercent;
+                percent = max(minTrolleyPercent, min(row == trolleyStickRow ? maxTrolleyPercent : 100, percent + (direction > 0 ? 5 : -5)));
+            }
+            else if (row == trolleyTurnRow) s.trolleyBodyTurn = !s.trolleyBodyTurn;
 			else if (row == buttonOnlyRow) s.buttonOnlyHinges = !s.buttonOnlyHinges;
 			else if (row == cosmeticGripRow) s.cosmeticSupportGrip = !s.cosmeticSupportGrip;
 			else if (row == headBobRow) s.headBobPercent = HeadBob::Next(s.headBobPercent, direction > 0);
@@ -364,6 +390,7 @@ namespace {
         case 5:
             if(row==0)s.manualReload=!s.manualReload;
             else if(row==1)s.reloadHelp=!s.reloadHelp;
+            else if(row==8)s.reloadTriggerGrab=!s.reloadTriggerGrab;
             else if(row==2)ResetCategory(tab);
             else if(row>=3){
                 if (!VRPose::PracticeRangeAtBooth()) return;
@@ -406,6 +433,7 @@ namespace {
 		s.aerPhase = AERPhase::AutoCapSync;
 		s.stereoSeparationMm = 63.5f;
 		s.worldScale = 1.0f;
+		s.handGunScale = s.handScale = s.gunScale = 1.f;
 		s.resolutionScale = 1.0f;
 		s.resolutionPreset = 2; // Default compatibility setting (1.0x)
 		s.brightness = 0.5f;
@@ -419,6 +447,7 @@ namespace {
 		s.vestStrength = 100;
         s.manualReload = true;
         s.reloadHelp = false;
+        s.reloadTriggerGrab = false;
         s.reloadPouch[0]=-.16f;s.reloadPouch[1]=-.55f;s.reloadPouch[2]=.17f;
 		s.turning = TurningMode::Smooth;
 		s.snapAngle = 30;
@@ -429,6 +458,10 @@ namespace {
 		s.originalLeftHandGuns = false;
 		s.cosmeticSupportGrip = false;
 		s.buttonOnlyHinges = false;
+		s.trolleyBodyTurn = true;
+        s.trolleyTurnPercent = 100;
+        s.trolleyStickPercent = 100;
+		s.skipStartupVideo = false;
 		s.equipmentTurnDegrees = 55.f;
 #if defined(METRO_IK_ARMS)
         s.ikArms = true;
@@ -534,6 +567,9 @@ static bool WriteSettings(const Settings &s)
 	if (_wfopen_s(&f, temporary.c_str(), L"w") || !f) return false;
 	fprintf(f, "render_mode=%d\naer_phase=%d\nstereo_separation_mm=%.4f\nworld_scale=%.4f\n",
 		(int)s.renderMode, (int)s.aerPhase, s.stereoSeparationMm, s.worldScale);
+	fprintf(f, "hand_gun_scale=%.4f\n", s.handGunScale);
+    fprintf(f, "gun_scale=%.4f\n", s.gunScale);
+    fprintf(f, "hand_scale=%.4f\n", s.handScale);
 	fprintf(f, "resolution_scale=%.4f\nresolution_preset=%d\nbrightness=%.4f\nbrightness_correction=%d\nexpanded_visibility=%d\n",
 		s.resolutionScale, s.resolutionPreset, s.brightness,
 		s.brightnessCorrection ? 1 : 0, s.expandedVisibility ? 1 : 0);
@@ -549,6 +585,7 @@ static bool WriteSettings(const Settings &s)
 	fprintf(f, "vest_haptics=%d\nvest_strength=%d\n", s.vestHaptics ? 1 : 0, s.vestStrength);
 	fprintf(f, "manual_reload=%d\n", s.manualReload ? 1 : 0);
 	fprintf(f, "reload_help=%d\n", s.reloadHelp ? 1 : 0);
+	fprintf(f, "reload_trigger_grab=%d\n", s.reloadTriggerGrab ? 1 : 0);
 	fprintf(f, "seen_vr_tutorials=%d\n", s.seenTutorials);
     fprintf(f,"reload_pouch_x=%.4f\nreload_pouch_y=%.4f\nreload_pouch_z=%.4f\n",s.reloadPouch[0],s.reloadPouch[1],s.reloadPouch[2]);
 	fprintf(f, "turning=%d\nsnap_angle=%d\nreticle_enabled=%d\nammo_counter_enabled=%d\nhud_size=%.4f\n",
@@ -560,7 +597,10 @@ static bool WriteSettings(const Settings &s)
 	fprintf(f, "per_gun_sight_zero=%d\n", s.perGunSightZero ? 1 : 0);
 	fprintf(f, "original_left_hand_guns=%d\n", s.originalLeftHandGuns ? 1 : 0);
 	fprintf(f, "head_bob_percent=%d\n", s.headBobPercent);
-	fprintf(f, "button_only_hinges=%d\n", s.buttonOnlyHinges ? 1 : 0);
+	fprintf(f, "trolley_turn_percent=%d\n", s.trolleyTurnPercent);
+	fprintf(f, "trolley_stick_percent=%d\n", s.trolleyStickPercent);
+	fprintf(f, "trolley_body_turn=%d\nskip_startup_video=%d\n", s.trolleyBodyTurn ? 1 : 0, s.skipStartupVideo ? 1 : 0);
+    fprintf(f, "button_only_hinges=%d\n", s.buttonOnlyHinges ? 1 : 0);
 	fprintf(f, "cosmetic_support_grip=%d\n", s.cosmeticSupportGrip ? 1 : 0);
 	fprintf(f, "reticle_style=%d\n", static_cast<int>(s.reticleStyle));
 	fprintf(f, "custom_aa=%d\n", static_cast<int>(s.customAA));
@@ -621,14 +661,18 @@ static void SaveMenuEdit(int tab, int row)
 		saved.resolutionPreset = s.resolutionPreset;
 		saved.expandedVisibility = s.expandedVisibility;
 	} else if (tab == 1 && (row == 5 || row == 7 || row == 14 || row == originalLeftHandGunsRow
-			|| row == buttonOnlyRow || row == 13)) {
+			|| row == buttonOnlyRow || row == trolleyTurnRow || row == trolleySensitivityRow || row == trolleyStickRow || row == 13)) {
 		saved.seatedMode = s.seatedMode;
 		saved.leftHandedMode = s.leftHandedMode;
 		saved.originalLeftHandGuns = s.originalLeftHandGuns;
 		saved.gamepadModeNextLaunch = s.gamepadModeNextLaunch;
 		saved.buttonOnlyHinges = s.buttonOnlyHinges;
-	} else if (tab == 5 && (row == 0 || row == 2)) {
+		saved.trolleyBodyTurn = s.trolleyBodyTurn;
+        saved.trolleyTurnPercent = s.trolleyTurnPercent;
+        saved.trolleyStickPercent = s.trolleyStickPercent;
+	} else if (tab == 5 && (row == 0 || row == 2 || row == 8)) {
 		saved.manualReload = s.manualReload;
+		saved.reloadTriggerGrab = s.reloadTriggerGrab;
 	} else return;
 	sSaveFailed.store(!WriteSettings(saved), std::memory_order_relaxed);
 }
@@ -716,6 +760,14 @@ void Initialize()
 		ReadInt(f, "aer_phase", (int *)&sSettings.aerPhase);
 		ReadFloat(f, "stereo_separation_mm", &sSettings.stereoSeparationMm);
 		ReadFloat(f, "world_scale", &sSettings.worldScale);
+        ReadFloat(f, "hand_gun_scale", &sSettings.handGunScale);
+        sSettings.worldScale = SizeSetting(sSettings.worldScale, .5f, 2.f);
+        sSettings.handScale = sSettings.gunScale = SizeSetting(sSettings.handGunScale, .75f, 1.25f);
+        ReadFloat(f, "gun_scale", &sSettings.gunScale);
+        ReadFloat(f, "hand_scale", &sSettings.handScale);
+        sSettings.gunScale = SizeSetting(sSettings.gunScale, .75f, 1.25f);
+        sSettings.handScale = SizeSetting(sSettings.handScale, .75f, 1.25f);
+        sSettings.handGunScale = (sSettings.handScale + sSettings.gunScale) * .5f;
 		ReadFloat(f, "resolution_scale", &sSettings.resolutionScale);
 		ReadInt(f, "resolution_preset", &sSettings.resolutionPreset);
 		int customAA = 0;
@@ -730,6 +782,7 @@ void Initialize()
 		ReadBool(f, "gamepad_head_aim", &sSettings.gamepadModeNextLaunch);
 		ReadBool(f, "manual_reload", &sSettings.manualReload);
 		ReadBool(f, "reload_help", &sSettings.reloadHelp);
+		ReadBool(f, "reload_trigger_grab", &sSettings.reloadTriggerGrab);
 		ReadInt(f, "seen_vr_tutorials", &sSettings.seenTutorials);
         ReadFloat(f,"reload_pouch_x",sSettings.reloadPouch);ReadFloat(f,"reload_pouch_y",sSettings.reloadPouch+1);ReadFloat(f,"reload_pouch_z",sSettings.reloadPouch+2);
         const float pouchDefaults[]={-.16f,-.55f,.17f};for(unsigned i=0;i<3;++i)
@@ -756,7 +809,11 @@ void Initialize()
 		ReadBool(f, "auto_holster", &sSettings.autoHolster);
 		ReadBool(f, "original_left_hand_guns", &sSettings.originalLeftHandGuns);
 		ReadInt(f, "head_bob_percent", &sSettings.headBobPercent);
-		ReadBool(f, "button_only_hinges", &sSettings.buttonOnlyHinges);
+		ReadBool(f, "skip_startup_video", &sSettings.skipStartupVideo);
+        ReadInt(f, "trolley_turn_percent", &sSettings.trolleyTurnPercent);
+        ReadInt(f, "trolley_stick_percent", &sSettings.trolleyStickPercent);
+        ReadBool(f, "trolley_body_turn", &sSettings.trolleyBodyTurn);
+        ReadBool(f, "button_only_hinges", &sSettings.buttonOnlyHinges);
 		ReadBool(f, "cosmetic_support_grip", &sSettings.cosmeticSupportGrip);
 		ReadFloat(f, "equipment_turn_degrees", &sSettings.equipmentTurnDegrees);
 		ReadBool(f, "ik_arms", &sSettings.ikArms);
@@ -790,6 +847,8 @@ void Initialize()
 	sSettings.resolutionScale = max(0.5f, min(2.0f, sSettings.resolutionScale));
 	sSettings.resolutionPreset = max(0, min(4, sSettings.resolutionPreset));
 	sSettings.headBobPercent = HeadBob::Validated(sSettings.headBobPercent);
+	sSettings.trolleyTurnPercent = max(minTrolleyPercent, min(100, sSettings.trolleyTurnPercent));
+	sSettings.trolleyStickPercent = max(minTrolleyPercent, min(maxTrolleyPercent, sSettings.trolleyStickPercent));
 	sSettings.smoothTurnPercent = max(minSmoothTurnPercent, min(maxSmoothTurnPercent, sSettings.smoothTurnPercent));
 	sSettings.equipmentTurnDegrees = std::isfinite(sSettings.equipmentTurnDegrees)
 		? max(25.f, min(80.f, sSettings.equipmentTurnDegrees)) : 55.f;
@@ -1058,6 +1117,9 @@ static void ResetCategory(int tab)
 		sSettings.resolutionScale = defaults.resolutionScale;
 		sSettings.resolutionPreset = defaults.resolutionPreset;
 		sSettings.worldScale = defaults.worldScale;
+		sSettings.handGunScale = defaults.handGunScale;
+        sSettings.handScale = defaults.handScale;
+        sSettings.gunScale = defaults.gunScale;
 		sSettings.brightness = defaults.brightness;
 		sSettings.brightnessCorrection = defaults.brightnessCorrection;
 		sSettings.expandedVisibility = defaults.expandedVisibility;
@@ -1083,6 +1145,9 @@ static void ResetCategory(int tab)
 		sSettings.originalLeftHandGuns = defaults.originalLeftHandGuns;
 		sSettings.cosmeticSupportGrip = defaults.cosmeticSupportGrip;
 		sSettings.buttonOnlyHinges = defaults.buttonOnlyHinges;
+		sSettings.trolleyBodyTurn = defaults.trolleyBodyTurn;
+        sSettings.trolleyTurnPercent = defaults.trolleyTurnPercent;
+        sSettings.trolleyStickPercent = defaults.trolleyStickPercent;
 		sSettings.headBobPercent = defaults.headBobPercent;
 		break;
 	case 2:
@@ -1111,6 +1176,7 @@ static void ResetCategory(int tab)
     case 5:
         sSettings.manualReload=defaults.manualReload;
         sSettings.reloadHelp=defaults.reloadHelp;
+        sSettings.reloadTriggerGrab=defaults.reloadTriggerGrab;
         memcpy(sSettings.reloadPouch,defaults.reloadPouch,sizeof(sSettings.reloadPouch));
         break;
 #endif
@@ -1302,13 +1368,16 @@ static constexpr NativeOptionText kNativeOptions[6][nativeRowCapacity] = {
         {"STEREO SEPARATION", "SET THE DISTANCE BETWEEN THE TWO VIEWS.", "USE YOUR EYE SPACING IN MILLIMETERS."},
         {"RESOLUTION SCALE", "FINE-TUNE THE RESOLUTION OF EACH EYE.", "HIGHER VALUES ADD DETAIL AND GPU LOAD."},
         {"RESOLUTION PRESET", "CHOOSE A RESOLUTION FOR BOTH EYES.", "LOWER PRESETS CAN IMPROVE FRAME RATE."},
-        {"WORLD SCALE", "ADJUST HOW LARGE THE WORLD FEELS", "RELATIVE TO YOUR BODY."},
+        {"WORLD SCALE", "HIGHER VALUES MAKE THE WORLD LARGER.", "YOUR HANDS AND GUNS KEEP THEIR SIZE."},
         {"BRIGHTNESS", "LIGHTEN OR DARKEN THE SCENE.", "THIS ALSO CHANGES METRO'S GAMMA SLIDER."},
         {"ENHANCED BLACKS", "DEEPEN DARK AREAS FOR MORE CONTRAST", "IN THE HEADSET."},
         {"EXPANDED VISIBILITY", "KEEP MORE SCENERY VISIBLE AT THE EDGES.", "THIS CAN INCREASE GPU LOAD."},
         {"ANTI-ALIASING", "SMOOTH JAGGED EDGES. FXAA USES ONE FRAME.", "TEMPORAL AA BLENDS SEVERAL FRAMES."},
         {"RESTORE PICTURE DEFAULTS", "RESET THE SETTINGS ON THE PICTURE PAGE.", nullptr},
         {"SCRIPTED SCENE VIEW", "CHOOSE HOW THE CAMERA MOVES IN STORY", "SCENES. FREE LOOK KEEPS THE HORIZON LEVEL."},
+        {"HAND AND GUN SIZE", "MOVE BOTH SIZES TOGETHER.", "THE VALUE SHOWS THEIR AVERAGE."},
+        {"GUN SIZE", "RESIZE THE HELD GUN AROUND THE GRIP.", "YOUR HANDS STAY THE SAME SIZE."},
+        {"HAND SIZE", "RESIZE BOTH HANDS AND ARMS.", "KEEP CLOSE TO GUN SIZE FOR A NATURAL GRIP."},
     },
     { // Controls
         {"TURNING", "TURN CONTINUOUSLY WITH THE STICK OR", "ROTATE IN FIXED STEPS WITH SNAP."},
@@ -1335,6 +1404,9 @@ static constexpr NativeOptionText kNativeOptions[6][nativeRowCapacity] = {
         {"COSMETIC TWO-HAND GRIP", "SHOW THE SUPPORT HAND ON THE MODEL", "WHILE ONLY THE MAIN HAND SETS DIRECTION."},
         {"HEAD BOB", "SET HOW MUCH THE VIEW MOVES WITH EACH", "FOOTSTEP. CHOOSE OFF FOR A STEADIER VIEW."},
         {"BUTTON-ONLY OPEN / CLOSE", "DISABLE OPEN AND CLOSE GESTURES FOR", "THE REVOLVER AND DUPLET. USE THE BUTTON."},
+        {"TROLLEY BODY TURN", "TURN WITH BOTH HANDS TO STEER THE SEAT.", "YOU CAN STILL USE THE TURN STICK."},
+        {"TROLLEY TURN SENSITIVITY", "100% FOLLOWS YOUR HANDS IMMEDIATELY.", "LOWER TO SMOOTH THE SAME TURN."},
+        {"TROLLEY STICK SPEED", "ADJUST HOW FAST THE STICK TURNS THE SEAT.", "100% IS THE ORIGINAL SPEED."},
     },
     { // UI
         {"RETICLE", "SHOW OR HIDE THE ON-SCREEN AIMING MARK.", nullptr},
@@ -1390,9 +1462,10 @@ static constexpr NativeOptionText kNativeOptions[6][nativeRowCapacity] = {
         {"REFILL RESERVE", "TOP UP SPARE AMMO FOR RANGE PRACTICE.", nullptr},
         {"EMPTY WEAPON", "START WITH AN EMPTY WEAPON TO PRACTICE", "RELOADING AT THE RANGE."},
         {"FIRING RANGE", "RESTART METRO IN THE PRACTICE RANGE.", "YOUR CAMPAIGN SAVE STAYS SEPARATE."},
+        {"TRIGGER RELOAD GRABS", "USE SUPPORT TRIGGER INSTEAD OF GRIP.", "HOLD GRIP FOR MILITARY AMMO."},
     },
 };
-static constexpr int kNativeOptionCounts[] = {11, buttonOnlyRow+1, 9, CalibrationRows::Capacity, 10, 8};
+static constexpr int kNativeOptionCounts[] = {ARRAYSIZE(pictureOrder), trolleyStickRow+1, 9, CalibrationRows::Capacity, 10, 9};
 static std::atomic<int> sNativeScrollStart[ARRAYSIZE(kNativeOptionCounts)]{};
 
 static int NativeOptionCount(int tab) {
@@ -1400,7 +1473,7 @@ static int NativeOptionCount(int tab) {
         return static_cast<int>(ARRAYSIZE(controlOrder)) +
             (VRPose::IsNativeMainMenuActive() ? -1 : VRDiagnostics::CaptureAvailable() ? 1 : 0);
     if (tab == 5 && !VRPose::PracticeRangeAtBooth())
-        return 3;
+        return 4;
     if(VRPose::IsNativeMainMenuActive()){
         if(tab==2)return 8;
     }
@@ -1428,7 +1501,7 @@ static int NativeOptionRowAt(int tab,int index) {
         return uiOrder[index];
     case 3: return CalibrationRows::Order[index];
     case 4: return bodyOrder[index];
-    case 5: return index == 2 && !VRPose::PracticeRangeAtBooth() ? 2 : reloadOrder[index];
+    case 5: return index == 3 && !VRPose::PracticeRangeAtBooth() ? 2 : reloadOrder[index];
     default: return index;
     }
 }
@@ -1522,10 +1595,15 @@ static bool RepeatNativeAdjustment(int tab, int row, int direction) {
         if (row == 2) return room(s.resolutionScale, .5f, 2);
         if (row == 3) return room(float(s.resolutionPreset), 0, 4);
         if (row == 4) return room(s.worldScale, .5f, 2);
+        if (row == handGunScaleRow) return room(s.handScale, .75f, 1.25f) && room(s.gunScale, .75f, 1.25f);
+        if (row == handScaleRow) return room(s.handScale, .75f, 1.25f);
+        if (row == gunScaleRow) return room(s.gunScale, .75f, 1.25f);
         if (row == 5) return room(s.brightness, 0, 1);
         break;
     case 1:
         if (row == 12) return room(float(s.vestStrength), 0, 100);
+        if (row == trolleySensitivityRow || row == trolleyStickRow)
+            return room(float(row == trolleyStickRow ? s.trolleyStickPercent : s.trolleyTurnPercent), minTrolleyPercent, row == trolleyStickRow ? maxTrolleyPercent : 100);
         if (row == smoothTurnRow)
             return room(float(s.smoothTurnPercent), minSmoothTurnPercent, maxSmoothTurnPercent);
         break;
@@ -1549,9 +1627,9 @@ bool AdjustNativeOption(const char *label,int direction,bool& repeatable) {
     repeatable = false;
     int tab=0,row=0;
     if (!ParseNativeOptionLabel(label,tab,row)) return false;
-    constexpr unsigned pictureRows = 0x1ff | (1u << scriptedSceneViewRow);
+    constexpr unsigned pictureRows = 0x1ff | (1u << scriptedSceneViewRow) | (1u << handGunScaleRow) | (1u << handScaleRow) | (1u << gunScaleRow);
     constexpr unsigned adjustable[]={pictureRows,0x5fe7 | (1u << smoothTurnRow) | (1u << stickJumpRow)
-        | (1u << autoHolsterRow) | (1u << originalLeftHandGunsRow) | (1u << cosmeticGripRow) | (1u << headBobRow) | (1u << buttonOnlyRow),0x27f,CalibrationRows::AxisMask,0xf0,0x1b};
+        | (1u << autoHolsterRow) | (1u << originalLeftHandGunsRow) | (1u << cosmeticGripRow) | (1u << headBobRow) | (1u << buttonOnlyRow) | (1u << trolleyTurnRow) | (1u << trolleySensitivityRow) | (1u << trolleyStickRow),0x27f,CalibrationRows::AxisMask,0xf0,0x11b};
     if (!(adjustable[tab]&(1u<<row))) return false;
     Initialize();
     Adjust(tab,row,direction,false,true);
@@ -1674,6 +1752,9 @@ static void RefreshNativeOptionText() {
     restart(0,2,resolutionPending);
     restart(0,3,resolutionPending);
     format(0,4,L"%.2f X",s.worldScale);
+    format(0,handGunScaleRow,L"%.3f X",s.handGunScale);
+    format(0,gunScaleRow,L"%.2f X",s.gunScale);
+    format(0,handScaleRow,L"%.2f X",s.handScale);
     format(0,5,L"%.0f%%",s.brightness*100);
     toggle(0,6,s.brightnessCorrection);
     toggle(0,7,s.expandedVisibility);
@@ -1707,6 +1788,9 @@ static void RefreshNativeOptionText() {
     toggle(1,originalLeftHandGunsRow,s.originalLeftHandGuns);
     toggle(1,cosmeticGripRow,s.cosmeticSupportGrip);
     toggle(1,buttonOnlyRow,s.buttonOnlyHinges);
+    toggle(1,trolleyTurnRow,s.trolleyBodyTurn);
+    format(1,trolleySensitivityRow,L"%d%%",s.trolleyTurnPercent);
+    format(1,trolleyStickRow,L"%d%%",s.trolleyStickPercent);
     if (s.headBobPercent) format(1,headBobRow,L"%d%%",s.headBobPercent);
     else label(1,headBobRow,L"OFF");
     restart(1,originalLeftHandGunsRow,s.originalLeftHandGuns!=sAppliedOriginalLeftHandGuns);
@@ -1740,6 +1824,7 @@ static void RefreshNativeOptionText() {
     toggle(5,0,s.manualReload);
     restart(5,0,ManualReloadChangePending());
     toggle(5,1,s.reloadHelp);
+    toggle(5,8,s.reloadTriggerGrab);
     if (VRPose::PracticeRangeAtBooth()) {
         format(5,3,L"%.40hs",VRPose::PracticeRangeWeaponLabel());
         format(5,4,L"%.40hs",VRPose::PracticeRangeAttachmentLabel());

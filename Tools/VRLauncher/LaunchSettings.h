@@ -29,6 +29,7 @@ struct LaunchOptions {
     bool manualReload = true;
     bool expandedVisibility = true;
     bool gamepadHeadAim = false;
+    bool skipIntro = false;
     bool ofxr = false;
 
     bool OfxrCompatible() const { return backend == Backend::OpenXR && !alternateEye; }
@@ -98,6 +99,7 @@ inline LaunchOptions ReadLaunchOptions(const std::filesystem::path& directory, c
     options.seated = toggle("seated_mode", false);
     options.manualReload = toggle("manual_reload", true);
     options.expandedVisibility = toggle("expanded_visibility", true);
+    options.skipIntro = toggle("skip_startup_video", false);
     options.gamepadHeadAim = toggle("gamepad_head_aim", false);
     return options;
 }
@@ -134,6 +136,7 @@ inline std::string UpdateMenuFile(std::string file, const LaunchOptions& options
     SetMenuValue(file, "seated_mode", options.seated ? "1" : "0");
     SetMenuValue(file, "manual_reload", options.manualReload ? "1" : "0");
     SetMenuValue(file, "expanded_visibility", options.expandedVisibility ? "1" : "0");
+    SetMenuValue(file, "skip_startup_video", options.skipIntro ? "1" : "0");
     SetMenuValue(file, "gamepad_head_aim", options.gamepadHeadAim ? "1" : "0");
     return file;
 }

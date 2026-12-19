@@ -2,6 +2,13 @@
 
 ## Next version
 
+- [x] Add bounded crash history and extra thread context for Beta 10.
+  [Measurements and limits](docs/HANDOFF_BETA_10_2026-12-18.md#crash-recorder).
+- [ ] Investigate the next checkpoint crash with matching event history and symbols.
+  Check recorder cost on discrete AMD hardware when available.
+- [ ] Carry forward desktop mirror fitting and the standard, low and ultrawide
+  display comparison. Keep headset settings and SSAA fixed across restarts.
+
 - [x] Give Metro's game window a one-time focus handoff at launch. Wait for the
   game window to appear, then request foreground focus if the launcher still
   has it. Verify that campaign firing works on Steam and GOG without clicking
@@ -59,6 +66,15 @@
 - [x] Keep tutorial windows visible longer. Players reported that some
   tutorials disappeared before they could finish reading. Verify that the
   longer instructions can be read comfortably at a normal pace in VR.
+
+## After the upcoming release
+
+- [ ] Investigate accumulated camera offset during roomscale play. Check whether
+  game movement can be counted as blocked headset movement. Explore limiting
+  new lean to the part of physical movement that collision actually blocked.
+  Verify walking, wall leaning, crouching, stairs, slopes, moving platforms
+  and scripted scenes without forced recentering. The checkpoint reset covers
+  reloads. The link to the Lost Tunnels jump remains unconfirmed.
 
 ## Highest priority
 

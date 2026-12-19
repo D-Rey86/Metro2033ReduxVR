@@ -51,11 +51,9 @@ static bool SharedRightBodyVolumeHit(const EquipmentSnapshot& snapshot,unsigned 
     if(!SharedRightHandBox(snapshot,box,half)||!EquipmentMount(item,snapshot.body,anchor,mount)
         ||!NativeVisualReplay::MountInverse(mount,inverse))return false;
     NativeVisualReplay::MountMultiply(inverse,box,relative);
-    const float scale=TrackingWorldScale();
-    for(float& value:relative)value*=scale;
     return EquipmentGrabHit(item,relative,half);
 }
-static bool SharedRightBodyContactHit(const EquipmentSnapshot& snapshot,unsigned item,EquipmentBody::Point anchor,float* depth=nullptr){
+static bool SharedRightBodyContactHit(const EquipmentSnapshot& snapshot,unsigned item,EquipmentBody::Point anchor,float* distance=nullptr){
     if(!snapshot.rightValid)return false;
     SharedBodyGrab::Contact contact;
     AcquireSRWLockShared(&sSharedRightContactLock);contact=sSharedRightContact;ReleaseSRWLockShared(&sSharedRightContactLock);
@@ -66,13 +64,13 @@ static bool SharedRightBodyContactHit(const EquipmentSnapshot& snapshot,unsigned
     for(unsigned r=0;r<3;++r)trackingPoint[r]=snapshot.right[r*4]*contact.point[0]+snapshot.right[r*4+1]*contact.point[1]
         +snapshot.right[r*4+2]*contact.point[2]+snapshot.right[r*4+3];
     const float scale=TrackingWorldScale();if(!std::isfinite(scale)||scale<=0)return false;
-    for(unsigned r=0;r<3;++r)relative[r*4+3]=scale*(inverse[r*4]*trackingPoint[0]+inverse[r*4+1]*trackingPoint[1]
+    for(unsigned r=0;r<3;++r)relative[r*4+3]=(inverse[r*4]*trackingPoint[0]+inverse[r*4+1]*trackingPoint[1]
         +inverse[r*4+2]*trackingPoint[2]+inverse[r*4+3]);
     // Mask, filter and lighter all use the centre of the measured hand.
     if(item!=EquipmentLayout::Mask&&item!=EquipmentLayout::Filter&&item!=EquipmentLayout::Lighter)return false;
-    if(depth){
+    if(distance){
         AcquireSRWLockShared(&sEquipmentGrabLock);const auto settings=sEquipmentGrabSettings;ReleaseSRWLockShared(&sEquipmentGrabLock);
-        *depth=EquipmentGrab::PalmDepth(EquipmentGrab::ContactBounds(item,scale,settings),relative);
+        *distance=EquipmentGrab::CentreDistanceSquared(EquipmentGrab::ContactBounds(item,scale,settings),relative);
     }
     return EquipmentGrabHit(item,relative,{});
 }

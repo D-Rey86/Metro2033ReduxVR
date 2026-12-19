@@ -104,6 +104,7 @@ static bool MountWatchOnForearm(float instance[16],bool analog){
             mounted.m[row*4+3]+=mounted.m[row*4+1]*clearance;
     }
     if(reflectedArm[0])NativeVisualReplay::MountMultiply(bodyReflection,mounted.m,mounted.m);
+    ScaleAboutBody(mounted.m,RigScale());
     memcpy(instance,mounted.m,sizeof(mounted.m));return true;
 }
 }

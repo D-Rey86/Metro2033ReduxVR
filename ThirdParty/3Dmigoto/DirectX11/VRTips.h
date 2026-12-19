@@ -9,18 +9,20 @@ struct Block { const char* heading; const char* body; };
 struct Page { const char* name; const char* section; Block a, b, c; };
 struct Preferences {
     bool left, swap, stickJump, autoStow, cosmetic, manual, guide, physical, loose, dropped, pad;
+    bool triggerGrab = false, bodyTurn = true, buttonOnly = false;
 };
 inline Preferences Current() {
     const auto& s=VRMenu::GetSettings();
     return {VRMenu::LeftHandedActive(),s.swapAnalogSticks,s.stickJumpCrouch,s.autoHolster,
         s.cosmeticSupportGrip,VRMenu::ManualReloadActive(),s.reloadHelp,VRMenu::ImmersivePickupsActive(),
         VRMenu::ActiveWorldItemsMode()==VRMenu::PickupMode::Immersive,
-        VRMenu::ActiveWeaponAmmoMode()==VRMenu::PickupMode::Immersive,s.gamepadMode};
+        VRMenu::ActiveWeaponAmmoMode()==VRMenu::PickupMode::Immersive,s.gamepadMode,s.reloadTriggerGrab,
+        s.trolleyBodyTurn,s.buttonOnlyHinges};
 }
 
 // Keep the two controller diagrams first. Reading either reference never
 // changes the active layout. All remaining topics follow the player's hand.
-constexpr int Count=41;
+constexpr int Count=45;
 inline Page Topic(int index,const Preferences& p) {
     switch(index) {
     case 0: return {"Right-hand controls","CONTROLLER BINDINGS",{},{},{}};
@@ -38,20 +40,20 @@ inline Page Topic(int index,const Preferences& p) {
          {"Crouch",p.stickJump?"Push the turning stick down to toggle crouch. Center the stick before the next input.":"Press B on the right controller to toggle crouch. You can also crouch physically."},
          {"Change the shortcut","Choose Controls > Jump / Crouch to switch between buttons and vertical stick movement. Release the support trigger first."}};
     case 5: return {"Recenter & seating","CONTROLS",
-         {"Reset your view","Face forward and choose Controls > Recenter. You can also hold the pause combination to reset your aim or use your headset's recenter command."},
+         {"Reset your view","Face forward. Use Controls > Recenter, hold the pause shortcut or use headset recenter. A dedicated right Menu button also works when held."},
          {"Play sitting down","Choose Controls > Seated Mode for seated play. Follow the restart notice when changing a setting."},
          {"Check your reach","After recentering, check the position of the backpack and chest items. Adjust them under Body from the pause menu."}};
     case 6: return {"Use & collect","INTERACTIONS",
-         {"Interact","Look at a prompt and tap Grip with an empty hand. Use this for doors, switches and items handed to you by a character."},
+         {"Interact","Use either Grip when prompted for a door, switch or item handed to you by a character."},
          {"Loose supplies",p.loose?"Hold Grip on a supply, bring it to your chest and release to collect. Release away from your body to set it down.":"Quick Grip is active. Point at the supply and tap Grip when its prompt appears."},
          {"At a distance","Look or point at an item until the prompt appears. Tap Grip with an empty hand. Change the collection style under Controls > World Items."}};
     case 7: return {"Doors & containers","INTERACTIONS",
          {"Find the edge","For a movable lid or door, hold Grip along its edge. Move your hand with the lid to open it. Push it back to close it."},
-         {"Use the prompt","For a scripted door or switch, wait for the interaction prompt and tap Grip with a free hand."},
+         {"Scripted scenes","For a Grip prompt, press, hold or tap either Grip as shown. Move clear of equipment first. For dialogue, use the side named on screen."},
          {"Locked safes","Collect the matching key first. Return to the safe and use its Grip prompt."}};
     case 8: return {"Scavenging","INTERACTIONS",
          {"Collect supplies","Look at a body and tap Grip with an empty hand. Available supplies move into your inventory."},
-         {"Dropped items",p.dropped?"Look at a dropped weapon and tap Grip to collect available ammo. With Immersive selected, grabbing it also works.":"Quick Grip is active for dropped weapon ammo. Look at the item and tap Grip. A full reserve cannot take more."},
+         {"Dropped items",p.dropped?"Look at a dropped gun and tap Grip to collect ammo. Grabbing the gun also works. You can only take what fits in reserve.":"In Quick Grip mode, look at a dropped gun and tap Grip to collect ammo. A full reserve cannot take more."},
          {"Move a body",p.physical?"Hold Grip on the torso or a limb and move your hand. Use both hands for a steadier lift.":"Turn on Immersive Pickups under Controls to move bodies with Grip."}};
     case 9: return {"Dialogue choices","INTERACTIONS",
          {"Read the prompt","In a conversation, look for the choices marked Left Grip and Right Grip. They refer to your physical hands in both hand modes."},
@@ -64,15 +66,15 @@ inline Page Topic(int index,const Preferences& p) {
     case 11: return {"Backpack","EQUIPMENT",
          {"Reach",p.left?"Reach over your right shoulder with an empty hand. Hold Grip and pull the backpack forward.":"Reach over your left shoulder with an empty hand. Hold Grip and pull the backpack forward."},
          {"Use your free hand","Keep holding the pack while you take an item. The pack holds the journal, gas mask, spare filters and other gear."},
-         {"Put it away","Release the hand holding the pack to stow it. If an item is hard to reach, see Body placement and Grab areas."}};
+         {"Put it away","Release Grip to stow the pack. If grab areas overlap, aim for the center of the mask, filter or throwable you want."}};
     case 12: return {"Journal & ammo","EQUIPMENT",
          {"Two pages","Pull your backpack forward. Page 1 shows your objectives. Page 2 shows reserve ammo. The red line marks the active ammo type."},
          {"Switch pages","Press Trigger on the hand holding the pack to switch pages. Stowing the pack keeps your place. Restarting the game opens page 1."},
          {"Read up close","Hold Grip to lift the journal. Use Trigger on the hand holding the journal to switch pages. Release Grip to put it back."}};
     case 13: return {"Gas mask & wiping","EQUIPMENT",
-         {"Put it on","Hold Grip on the gas mask on your backpack and bring it to your face. Check the filter time on your watch."},
-         {"Clear the view","Move an empty hand across the front of the worn mask to wipe it."},
-         {"Take it off","Grip the mask at your face and pull it away. In Metro, a mask with no filter time left gives no protection from toxic air."}};
+         {"Put it on","Hold Grip on the backpack mask and bring it to your face. Release Grip once it is on. Check your watch for filter time."},
+         {"Wipe the visor","Swipe an empty hand across the worn mask. Replace the filter before time runs out to stay protected in toxic air."},
+         {"Take it off","Hold Grip at your face with either free hand. Pull about 9 cm. Keep holding to carry it. Bring it back to wear or release to stow."}};
     case 14: return {"Filters & watch","EQUIPMENT",
          {"Replace a filter","Hold Grip on a spare filter on your backpack or chest. Bring it to the worn mask and twist your wrist while holding Grip."},
          {"Check the timer","Look at your watch to confirm that the filter time changed."},
@@ -86,7 +88,7 @@ inline Page Topic(int index,const Preferences& p) {
          {"Put them on",p.left?"Hold Right Trigger in front of your face and pull down.":"Hold Left Trigger in front of your face and pull down."},
          {"Lift them off","Hold the same trigger in front of your face and lift your hand up. Use the backpack charger to restore power."}};
     case 17: return {"Charger","EQUIPMENT",
-         {"Take the charger","Use your right hand to grip the pump handle on the backpack in either hand mode."},
+         {"Take the charger","Grip the pump handle on the backpack with your right hand in either layout. You can still check the gauge at full charge."},
          {"Restore power","Squeeze Right Trigger to pump. You can do this one-handed. To pass it over, grip the fixed loop with the left hand before releasing the right."},
          {"Stow it","Grip the levers again with the right hand to resume pumping. Release both grips to put the charger away."}};
     case 18: return {"Medkits","EQUIPMENT",
@@ -108,30 +110,30 @@ inline Page Topic(int index,const Preferences& p) {
     case 22: return {"Reload controls","INVENTORY",
          {"Current mode",p.manual?"Manual Reload is active. Under Reload, enable Reload Help for the next available action.":"Manual Reload is off. Metro can reload automatically on empty. Change the mode under Reload and restart the game."},
          {"Buttons",p.manual?(p.left?"Tap X to drop a magazine or toggle open / closed. Hold X for a button reload. The turning stick click also works for manual actions.":"Click the turning stick to drop a magazine or toggle open / closed. Press X for a button reload."):"Use X for a button reload. The manual interaction guide requires Manual Reload."},
-         {"On-screen guide",p.guide?"Reload Help is on. Follow the colored highlight and moving outline. The guide advances as the game accepts each action.":"Reload Help is off. Turn it on under Reload for the step-by-step overlay."}};
+         {"On-screen guide",!p.manual?"Reload Help needs Manual Reload. You can practice manual reloads in the Firing Range without changing your campaign settings.":p.guide?"Reload Help is on. Follow the colored highlight and moving outline. The guide advances as the game accepts each action.":"Reload Help is off. Turn it on under Reload for the step-by-step overlay."}};
     case 23: return {"Pouch & prompts","INVENTORY",
-         {"Find the pouch","With Manual Reload active, use Grip at the ammo pouch when the guide highlights it. Adjust the pouch location under Body."},
-         {"Context actions","The manual action changes with the selected model. Watch the highlighted part and use the free controller. Help closes when you finish or switch slots."},
-         {"Practice","Open the Firing Range and use Refill Reserve or Empty Weapon to repeat the tutorial. Practice has its own inventory."}};
+         {"Grab and release",!p.manual?"Manual Reload is off. Turn it on under Reload and restart Metro to grab magazines, rounds and moving parts.":p.triggerGrab?"Hold the support Trigger to grab magazines, rounds or moving parts. Release to let go. Grip still steadies the gun.":"Hold the support Grip to grab magazines, rounds or moving parts. Release Grip to let go."},
+         {"Switch buttons","Use Reload > Trigger Reload Grabs to switch the grab button. Your weapon hand still fires with Trigger."},
+         {"Find the pouch","Take fresh ammo from the pouch. Adjust its position under Body. Enable Reload Help to highlight the next step."}};
     case 24: return {"Ammo selection","INVENTORY",
          {"Inventory choice","The Bastard, Kalash, Kalash 2012 and VSV support a second ammo type in Metro."},
-         {"Pouch shortcut","With Manual Reload on, hold the support Trigger while using Grip at the pouch to select military-grade ammo."},
-         {"Watch your balance","Military-grade rounds are also your currency at vendors. Release the trigger for the ordinary pouch selection."}};
+         {"Pouch shortcut",p.triggerGrab?"With Trigger Reload Grabs on, hold the support Grip first. Squeeze Trigger on that hand at the pouch for military-grade ammo.":"With Manual Reload on, hold the support Trigger while using Grip at the pouch to select military-grade ammo."},
+         {"Watch your balance","Military-grade rounds are also your currency at vendors. Use the grab button alone for ordinary ammo."}};
     case 25: return {"Special gestures","INVENTORY",
-         {"Pump gesture","On the Tikhar, Helsing and Flamethrower, the game reads the support Trigger at the highlighted handle. Move that controller with the outline."},
-         {"Charge gesture","On the Hellbreath, hold the support Trigger at the charge bars. Press and release the same Grip for each game charge."},
-         {"Flick gesture","The Revolver and Duplet support a flick to close the open animation. The manual action button works too."}};
+         {"Pump gesture","On the Tikhar, Helsing and Flamethrower, hold the support Trigger at the pump handle and move it through a full stroke."},
+         {"Charge gesture","On the Hellbreath, hold the support Trigger at the charge bars. Squeeze and release Grip on that hand for each charge."},
+         {"Revolver and Duplet",p.buttonOnly?"Button-Only Open / Close is on under Controls. Click the turn stick to open or close. Load rounds or shells by hand.":"Flick to close or click the turn stick. For buttons only, turn on Controls > Button-Only Open / Close."}};
     case 26: return {"Throwable slots","INVENTORY",
-         {"Move an item","Hold the backpack out and use free-hand Grip on a throwable. Let go at a highlighted body slot. Reverse the gesture to store it on the pack."},
-         {"Hand gestures","Keep Grip held to carry a selected throwable. The game uses controller motion and the Grip release for its throw gesture."},
-         {"Melee pose","Grip the equipped melee item with a free hand. The dominant trigger switches the virtual grip pose. Release Grip to stow it."}};
+         {"Move an item","Hold the pack out. Grip a throwable and release at a body slot or back on the pack. Read the throwing knife count on its handle or empty holder."},
+         {"Throw","Hold Grip to carry and release as you throw. For a grenade, use the holding hand's Trigger or touch the wick to the lighter flame."},
+         {"Melee knife","Grip with either free hand and release to stow. When holding it in your weapon hand, tap that Trigger to flip the knife."}};
     case 27: return {"Scopes & reticle","INVENTORY",
          {"Lens view","Supported 2x and 4x optics magnify the lens automatically. The surrounding scene stays at normal size."},
          {"Reticle","Use UI to change the reticle style, size and position. Preview UI in Game is available from the pause menu."},
          {"Reflex brightness","Adjust the marker under UI > Reflex Brightness. The marker can disappear outside the visible glass."}};
     case 28: return {"Firing Range","PRACTICE",
          {"From the title","Choose Chapters > Firing Range to enter without restarting. As a backup, Options > VR Menu > Reload > Firing Range restarts Metro with a temporary profile."},
-         {"At the bench","Tap Grip with an empty hand at Loadout. Select an item, then Attachments to customize it. Use Refill Reserve or Empty Weapon for practice."},
+         {"At the bench","Tap Grip at Loadout with an empty hand. Choose a gun and attachments. Use Refill Reserve or Empty Weapon to practice manual reloads."},
          {"Leave practice","Open Options > VR Menu > Reload and select the Firing Range row marked Exit. The backup route restarts Metro again. Your campaign stays separate."}};
     case 29: return {"Body placement","SETUP",
          {"Choose a destination","Pause in game. In VR Menu > Body, choose Item Placement and enable Move Body Items. Arm mounts use IK Arms."},
@@ -161,10 +163,10 @@ inline Page Topic(int index,const Preferences& p) {
          {"Render mode","True Stereo renders both eyes together. AER alternates eyes. Try True Stereo if motion looks different between eyes."},
          {"Resolution","Higher Resolution Scale increases detail and GPU work. If movement looks uneven, lower the scale and check the same scene again."},
          {"Brightness","Picture > Brightness and Metro's Gamma slider control the same setting. Use Snap turning under Controls if smooth turns feel uncomfortable."}};
-    case 36: return {"Vehicle controls","CONTROLS",
-         {"Mounted view","Some vehicle scenes use a fixed position. Follow the on-screen prompts while the story controls movement."},
-         {"Trolley",p.swap?"Use the left stick for the mounted view on the trolley.":"Use the right stick for the mounted view on the trolley."},
-         {"Return to play","When Metro returns control, your normal movement and turning settings apply again."}};
+    case 36: return {"Trolley Combat","CONTROLS",
+         {"Trolley Body Turn",p.bodyTurn?"Turn both hands together to steer the gun. Keep them still to look around. Turn off Trolley Body Turn under Controls for stick only.":"Stick only is active. Turn on Controls > Trolley Body Turn to steer with both hands together and still look around freely."},
+         {"Trolley Turn Sensitivity","Under Controls, 100% follows your hands immediately. Lower values smooth the motion. The turn angle stays the same."},
+         {"Trolley Stick Speed",p.swap?"The left stick takes priority. Lower Trolley Stick Speed under Controls for finer aim or raise it for faster turns.":"The right stick takes priority. Lower Trolley Stick Speed under Controls for finer aim or raise it for faster turns."}};
     case 37: return {"Haptics","SETUP",
          {"Controllers","Watch for vibration when your hand reaches an interactive area. Other cues include pickups, impacts and landings."},
          {"Optional vest","Pair a bHaptics TactSuit and keep bHaptics Player running. Enable bHaptics Vest under Controls."},
@@ -173,12 +175,28 @@ inline Page Topic(int index,const Preferences& p) {
          {"Switch input","Choose Controls > Gamepad Mode and follow the restart notice. Use a compatible gamepad for Metro's standard actions."},
          {"Look and move","Use your headset to look around. Use the gamepad sticks to move and turn. Physical hand gestures require motion controllers."},
          {"Read these tips","The D-pad or left stick selects topics. Press B to go back. The two diagrams show motion controller bindings."}};
-    case 39: return {"OFXR frame generation","PERFORMANCE",
+    case 39: return {"World & model size","PICTURE",
+         {"World Scale","In Picture, raise World Scale to make the surroundings look larger or lower it to make them smaller. Hands and guns keep their size."},
+         {"Hand and Gun Size","This slider shows the average. Moving it changes both sizes by the same amount and keeps the difference between them."},
+         {"At a limit","If either size reaches 0.75x or 1.25x, use the individual sliders to adjust further. Choose 1.00x on both to start over."}};
+    case 40: return {"Hands & guns","PICTURE",
+         {"Gun Size","Picture > Gun Size resizes the held gun around your grip. Hand Size changes both hands and arms independently of the gun."},
+         {"Model sizes","At 1.00x, the standard Kalash is now 12% larger and the Tikhar 10% smaller. The AKSU and Kalash 2012 keep their original sizes."},
+         {"Grip fit","Keep the two sizes close if fingers overlap the grip or leave a gap. To shift or rotate a hand, use Calibration."}};
+    case 41: return {"Starting Metro","SETUP",
+         {"Skip intro","Check Skip intro in the VR launcher before pressing Play to skip the startup video. The welcome screen and story videos still play."},
+         {"Find these tips","Open Options > VR Menu > Tips at the main menu or while paused. Hold up or down to scroll. Press B to go back."},
+         {"Practice","With motion controllers, choose Chapters > Firing Range at the main menu. The range always uses manual reloads and has its own inventory."}};
+    case 42: return {"After a crash","SUPPORT",
+         {"Send a report","Reopen the VR launcher and choose Send Logs. Include the time and what you were doing. No diagnostic mode is needed in advance."},
+         {"Include minidump","If the time matches, you can check Include minidump. A dump may contain private data. Keep the ZIP out of public channels."},
+         {"Debug files","If present, MetroVR-last-events.txt and MetroVR-debug.dmp are local files beside the game. Send Logs leaves them out."}};
+    case 43: return {"OFXR frame generation","PERFORMANCE",
          {"Smoother motion","If the game looks choppy, OFXR can generate extra frames between rendered frames to make movement look smoother."},
          {"How to enable it","In the VR launcher, select OpenXR and True Stereo. Check OFXR frame generation, then press Play."},
          {"Compare the result","Try the same area with OFXR on and off. If you see ghosting or feel more input delay, turn it off before your next launch."}};
-    case 40: return {"Diagnostics","SUPPORT",
-         {"Headset and GPU compatibility","Before Play, choose this mode in launcher Diagnostics for startup and display issues. After a crash, reopen the launcher and use Send Logs. Sharing a minidump is optional."},
+    case 44: return {"Diagnostics","SUPPORT",
+         {"Headset and GPU compatibility","Choose this mode in launcher Diagnostics before Play for startup or display issues. For a crash, reopen the launcher and use Send Logs."},
          {"Frame pacing","For stutter, pause near the problem. Go to Options > VR Menu > Controls > Capture Now. Resume and play for 10 seconds."},
          {"Input and tracking","For grip or tracking issues, use Controls > Start Capture. Resume, repeat the issue, then Stop Capture. Wait for Saved. Exit and use Send Logs in the launcher."}};
     default: return {};

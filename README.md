@@ -4,7 +4,7 @@ An experimental 6DOF VR mod for **Metro 2033 Redux Legacy** on Windows. It adds 
 
 ## Download and install
 
-**[Download Metro 2033 Redux VR Beta 9](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.9/Metro2033ReduxVR-v0.1.0-beta.9.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.9)
+**[Download the latest published ZIP](https://github.com/D-Rey86/Metro2033ReduxVR/releases/latest)**
 
 You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 or 11**, and a working **SteamVR or OpenXR** setup. Select `metro_2033_redux_legacy` in your store before installing. [Steam and GOG setup instructions](Packaging/Tester/README.md#requirements)
 
@@ -15,14 +15,13 @@ You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 o
 
 For setup without the installer, use the [manual File Explorer installation and removal instructions](Packaging/Tester/README.md#manual-installation).
 
-## New in Beta 9
+## New in Beta 10
 
-- Calibrate each physical hand once, empty or armed. The same adjustment follows that hand when you draw or holster. Existing Beta 8 starting poses carry over.
-- Hip fire and sighted shots follow the weapon more closely with and without a laser. The update also corrects displaced firing effects and doubled cooling smoke on the Bastard.
-- In **Options → VR Menu**, hold up or down to scroll and left or right to move a slider.
-- The retail launcher shows **Update available** on its main page and supports updating, reinstalling and uninstalling installer-managed copies. Beta 8 and earlier need the ZIP steps above once.
+- Turn the Trolley Combat seat with both hands. Adjust hand response and stick speed independently.
+- Set world, hand and gun size, grab equipment more reliably and pull the mask directly into either hand.
+- Use either grip for scripted prompts, choose Trigger for manual reload grabs and skip the intro from the launcher.
 
-Read the [Beta 9 release notes](docs/RELEASE_NOTES_BETA_9.md), [controls guide](Packaging/Tester/README.md#vr-controls) and [launcher instructions](Packaging/Tester/README.md#manage-the-mod-from-the-launcher).
+Read the [Beta 10 release notes](docs/RELEASE_NOTES_BETA_10.md), [controls guide](Packaging/Tester/README.md#vr-controls) and [launcher instructions](Packaging/Tester/README.md#manage-the-mod-from-the-launcher).
 
 ## Features
 

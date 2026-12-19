@@ -299,7 +299,7 @@ bool GetBackpackVisualTransform(float out[12], bool* held)
     if (IsEquipmentCalibrationActive() || !BackpackAvailable()
         || !GetEquipmentSnapshot(snapshot) || !GetBackpackSample(snapshot.body,pack)) return false;
     if (held) *held = pack.owner >= 0;
-    return NativeVisualReplay::TrackingItemToHead(snapshot.head, pack.pose.m, TrackingWorldScale(), out);
+    return NativeVisualReplay::TrackingModelToHead(snapshot.head, pack.pose.m, TrackingWorldScale(), out);
 }
 
 static bool GetAccessibleBackpack(const EquipmentBody::Frame& body,float out[12])

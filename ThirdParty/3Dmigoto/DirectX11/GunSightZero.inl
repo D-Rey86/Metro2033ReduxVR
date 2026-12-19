@@ -73,6 +73,16 @@ void NoteCollimatedSightDraw(int sight)
     InterlockedExchange(&GunSightZero::sightFrame, LONG(G->frame_no));
 }
 
+// Only resolve the held receiver on a HUD asset change. Attachments and
+// other members of the Kalash family keep their original proportions.
+static void RefreshGunSizeFactor(const void* model)
+{
+    const char* name = GunSightZero::ResolveModel(model);
+    const float factor = name && !strcmp(name, "dynamic/hud/weapon/ak/ak") ? 1.12f
+        : name && !strcmp(name, "dynamic/hud/weapon/tihar/tihar") ? 0.90f : 1.f;
+    sGunSizeFactor.store(factor, std::memory_order_relaxed);
+}
+
 static const char* CurrentHudSightModel()
 {
     using namespace GunSightZero;

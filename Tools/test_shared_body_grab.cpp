@@ -46,6 +46,33 @@ int main(){
     }
     assert(!submittedHand.Get(10,stored));palm[0]=std::numeric_limits<float>::quiet_NaN();
     assert(!submittedHand.Store(native,palm,10));assert(!submittedHand.Get(10,stored));
+    // A worn item's socket and the same mesh vertex must project to
+    // identical positions in either eye, including at the slider limits.
+    for(float units : {.5f,.8f,1.f,1.25f,2.f}){
+        float head[12],pack[12],socket[12],item[12],parent[12],child[12];
+        pose(.37f,.03f,1.6f,-.05f,head);
+        pose(-.82f,-.09f,1.65f,-.58f,pack);
+        pose(.44f,.199f,-.14f,-.152f,socket);
+        NativeVisualReplay::MountMultiply(pack,socket,item);
+        assert(NativeVisualReplay::TrackingModelToHead(head,pack,units,parent));
+        assert(NativeVisualReplay::TrackingModelToHead(head,item,units,child));
+        float composed[12],inverse[12],relative[12];
+        NativeVisualReplay::MountMultiply(parent,socket,composed);
+        assert(NativeVisualReplay::MountInverse(parent,inverse));
+        NativeVisualReplay::MountMultiply(inverse,child,relative);
+        for(unsigned i=0;i<12;++i){
+            assert(std::abs(composed[i]-child[i])<1.e-6f);
+            assert(std::abs(relative[i]-socket[i])<1.e-6f);
+        }
+        for(float eyeX : {-.0315f,.0315f}){
+            float correction[12],submitted[12],local[3];
+            pose(.17f,.04f,-.03f,.06f,correction);
+            const float eye[]={eyeX*units,0.f,0.f},vertex[]={.003f,-.03f,.01f};
+            assert(NativeVisualReplay::ComposeHeadCenteredMount(parent,correction,eye,socket,submitted));
+            assert(ControllerPoint(item,head,correction,eye,units,submitted,vertex,local));
+            for(unsigned i=0;i<3;++i)assert(std::abs(local[i]-vertex[i])<1.e-6f);
+        }
+    }
     // Independent forward shader/camera point chain, then rigid-controller
     // transpose inverse. Vary head/controller/native orientation, eye and scale.
     for(unsigned n=0;n<512;++n){

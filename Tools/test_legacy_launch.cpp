@@ -13,6 +13,14 @@ int main()
         MetroVR::LaunchOptions controls;
         controls.leftDominant = left;
         assert(controls.MoveWithLeftStick());
+        assert(!controls.skipIntro);
+        controls.skipIntro = left;
+        auto menu = MetroVR::UpdateMenuFile("trolley_body_turn=0\n", controls, false);
+        assert(menu.find("trolley_body_turn=0") != std::string::npos);
+        assert(MetroVR::ReadLaunchOptions(L".", menu).skipIntro == left);
+        controls.skipIntro = !left;
+        menu = MetroVR::UpdateMenuFile(menu, controls, false);
+        assert(MetroVR::ReadLaunchOptions(L".", menu).skipIntro != left);
         controls.swapSticks = true;
         assert(!controls.MoveWithLeftStick());
     }

@@ -6292,7 +6292,7 @@ void HackerContext::DrawVRMenu()
 			sprintf_s(current,"HEADSET OUTPUT  %u X %u",headsetWidth,headsetHeight);
 		else sprintf_s(current,"HEADSET OUTPUT  UNKNOWN");
 		menuText(current,-0.72f,0.525f,0.0054f,caption);
-		const float ys[11]={0.45f,0.345f,0.235f,0.115f,-0.005f,-0.11f,-0.21f,-0.31f,-0.415f,-0.505f,-0.60f};
+		const float ys[14]={.46f,.38f,.30f,.19f,.08f,0.f,-.075f,-.15f,-.235f,-.31f,-.39f,-.47f,-.55f,-.63f};
 		row(-0.76f,ys[0],0.76f,0.040f);
 		menuText("RENDER MODE",-0.66f,ys[0]+0.012f,0.0058f,ink);
 		buttonAt("TRUE STEREO",-0.12f,ys[0],0.32f,ms.renderMode==VRMenu::RenderMode::TrueStereo,true);
@@ -6318,7 +6318,10 @@ void HackerContext::DrawVRMenu()
 		menuText("SCRIPTED SCENE VIEW",-0.66f,ys[9]+0.012f,0.0058f,ink);
 		buttonAt(ms.scriptedSceneView==VRMenu::ScriptedSceneView::FollowCam ? "FOLLOW CAM" :
 			ms.scriptedSceneView==VRMenu::ScriptedSceneView::FreeLook ? "FREE LOOK" : "ORIGINAL",-0.12f,ys[9],0.44f,true,true);
-		row(-0.76f,ys[10],0.76f,0.038f); resetAt("RESET PICTURE",ys[10]);
+		row(-0.76f,ys[10],0.76f,0.045f); sliderAt("HAND AND GUN SIZE",-0.66f,ys[10],1.22f,ms.handGunScale,.75f,1.25f,true);
+        row(-0.76f,ys[11],0.76f,0.038f); sliderAt("GUN SIZE",-0.66f,ys[11],1.22f,ms.gunScale,.75f,1.25f,true);
+        row(-0.76f,ys[12],0.76f,0.038f); sliderAt("HAND SIZE",-0.66f,ys[12],1.22f,ms.handScale,.75f,1.25f,true);
+        row(-0.76f,ys[13],0.76f,0.038f); resetAt("RESET PICTURE",ys[13]);
 	} else if (tab == 1 && ms.gamepadMode) {
 		row(-0.76f,0.49f,0.76f,0.044f);
 		checkAt("GAMEPAD HEAD AIM",-0.66f,0.49f,ms.gamepadModeNextLaunch,true);
@@ -11468,6 +11471,7 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 	// currently faces, which is what it should always have been. Yaw
 	// behaviour is unchanged, since those rotations commute.
 	float deltaT[9], R[9];
+	const unsigned trolleyView = nativeGamepad ? 0 : VRPose::TrolleyViewGeneration();
 	VRPose::Transpose3x3(G->vrHeadRotation3x3, deltaT);
 	VRPose::Multiply3x3(deltaT, origR, R);
 
@@ -11527,7 +11531,24 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 			const bool headYawReady = hHoriz > 1e-5f;
 			const float trackedYaw = headYawReady ? atan2f(hf[0], hf[2]) : 0.0f;
 			float headTurn = trackedYaw;
-			if (nativeAuthoredView && !VRPose::CraneGameplayCameraActive()) {
+			// Mounted combat uses the gameplay camera. Keep its forward
+			// reference local to the cart, independent of scripted shots
+			// and of the player's on-foot tracking calibration.
+			if (trolleyView) {
+				static thread_local unsigned view = 0, origin = 0;
+				static thread_local float forward = 0;
+				const unsigned recenter = VRPose::GetControllerRecenterGeneration();
+				if (view != trolleyView || origin != recenter) {
+					if (headYawReady && G->vrReferenceRotationCaptured) {
+						forward = trackedYaw;
+						view = trolleyView;
+						origin = recenter;
+					}
+					headTurn = 0;
+				} else {
+					headTurn -= forward;
+				}
+			} else if (nativeAuthoredView && !VRPose::CraneGameplayCameraActive()) {
 				// Recenter can invalidate the reference before the next pose
 				// poll. Anchor only when the new reference and scene are visible.
 				headTurn = heading.RelativeAngle(trackedYaw, G->frame_no,
@@ -11535,7 +11556,11 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 					G->vrReferenceRotationCaptured, authoredSceneVisible, headYawReady);
 			}
 
-			// Log-only: how far the head has moved since the pose this view
+			// Metro already rotated the native camera with the platform.
+            // Keep head-only glances and stick rotation additive.
+            headTurn -= VRPose::TrolleyBodyYaw();
+
+            // Log-only: how far the head has moved since the pose this view
 			// is being built from. Measures the vertical drag directly.
 			VRPose::LogPoseStaleness();
 
@@ -11869,7 +11894,12 @@ void HackerContext::PatchMappedVRCameraData(void *mappedData)
 		const bool haveHeadDelta = !nativeAuthoredView && !IsViewmodelPass()
 			? VRPose::GetCameraHeadTranslationDelta(headDelta, renderedCameraPos, renderedBodyYaw)
 			: VRPose::GetHeadTranslationDelta(headDelta);
-		if (haveHeadDelta) {
+		if (haveHeadDelta && trolleyView) {
+			// Metro already rotates the seat around the gun. Applying the
+			// headset's horizontal arc again slides the player off the seat.
+			// Keep vertical tracking and the per-eye offsets applied below.
+			renderedCameraPos[1] += headDelta[1];
+		} else if (haveHeadDelta) {
 			// Map the levelled tracking reference to the game world with the
 			// same body yaw as capsule movement. The camera pitch leaves
 			// vertical head movement unchanged.
@@ -19926,8 +19956,15 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 #endif
                     // The stock receiver and reload references stay in the
                     // authored chart. Mirror the hand alone around its palm.
-                    separateWeaponHand=dominantWeaponHand&&weaponHand.active;
-                    if(separateWeaponHand)NativeVisualReplay::ReflectLocalX(affine,weaponHand.palmX);
+                    if (dominantWeaponHand && weaponHand.valid) {
+                        const auto& settings = VRMenu::GetSettings();
+                        if (weaponHand.active)
+                            NativeVisualReplay::ReflectLocalX(affine,weaponHand.palmX);
+                        separateWeaponHand = weaponHand.active || settings.handScale != weaponHand.gunScale;
+                        if (settings.handScale != weaponHand.gunScale)
+                            ControllerWeaponMount::ResizeAtPalm(affine,weaponHand.palmX,weaponHand.palmY,
+                                weaponHand.palmZ,settings.handScale/weaponHand.gunScale);
+                    }
                     mirroredWeapon=VRMenu::LeftHandedActive()&&NativeVisualReplay::ReversesWinding(affine);
                     float* rows[3]={p.d0,p.d1,p.d2};
                     for(unsigned r=0;r<3;++r){
@@ -20294,7 +20331,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
                     if (sWeaponFirstEyeCorrectionValid
                         && VRPose::GetFreeHandPreviewPose(false, headGrip)
                         && ControllerHandMount::HeadParent(headGrip, controllerHandModelGrip,
-                            VRPose::GetTrackingWorldScale(), weaponScale, headParent,
+                            VRPose::GetTrackingWorldScale(), weaponScale * VRMenu::GetSettings().handScale, headParent,
                             VRMenu::LeftHandedActive())) {
                         // Same head/first-eye chart as the existing equipment
                         // publisher. Material row four remains native payload.
@@ -20363,7 +20400,7 @@ bool HackerContext::SubstituteWeaponInstanceBuffer(UINT indexCount, bool classif
 #endif
                 }
 #endif
-                if(rightHandOnly){memcpy(sHealingRightInstance,modernInst,sizeof(modernInst));sHealingRightInstanceFrame=G->frame_no;}
+                if(rightHandOnly||separateWeaponHand){memcpy(sHealingRightInstance,modernInst,sizeof(modernInst));sHealingRightInstanceFrame=G->frame_no;}
                 if(pumpHandSource)
                     VRPose::UpdateTikharPumpHandParent(indexCount,modernInst);
                 #if defined(METRO_IK_ARMS)
@@ -26335,7 +26372,7 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
             prologueSkeleton?54u:lateVisibleSkeleton?57u:51u,true,absoluteModelGrip)
         && VRPose::GetFreeHandPreviewPose(true,absoluteHeadGrip)
         && ControllerHandMount::HeadParent(absoluteHeadGrip,absoluteModelGrip,
-            VRPose::GetTrackingWorldScale(),1.f,absoluteGripHand,VRMenu::LeftHandedActive());
+            VRPose::GetTrackingWorldScale(),VRMenu::GetSettings().handScale,absoluteGripHand,VRMenu::LeftHandedActive());
 #endif
 	if (nativeValid && submittedValid && ((haveControllerD && haveControllerDelta)
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
@@ -26500,19 +26537,24 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
         if(!haveAbsoluteGripHand)
             VRPose::PreviewSupportWrist(prologueSkeleton,controllerPosition,controllerR);
 #endif
+        // The opening and late outfits use a wrist anchor instead of an
+        // absolute palm. Keep the saved controller offset in physical metres.
+        const float wristUnits=VRPose::GetTrackingWorldScale();
+        const float wristSize=wristUnits*VRMenu::GetSettings().handScale;
 		for (unsigned r = 0; r < 3; ++r) {
 			for (unsigned c = 0; c < 3; ++c) {
 				desiredInstance[r * 4 + c] = controllerR[r * 3 + 0] * adjustedLocal[c + 0]
 					+ controllerR[r * 3 + 1] * adjustedLocal[c + 3]
 					+ controllerR[r * 3 + 2] * adjustedLocal[c + 6];
+				desiredInstance[r * 4 + c] *= wristSize;
 				desiredWatchInstance[r * 4 + c] = desiredInstance[r * 4 + c];
 			}
 			// Exact anatomical constraint: the captured live wrist centroid lands
 			// at the controller plus a small controller-local calibration offset.
 			const float targetWrist = controllerPosition[r]
-				+ controllerR[r * 3 + 0] * savedOffset[0]
-				+ controllerR[r * 3 + 1] * savedOffset[1]
-				+ controllerR[r * 3 + 2] * savedOffset[2];
+				+ controllerR[r * 3 + 0] * (wristUnits * savedOffset[0])
+				+ controllerR[r * 3 + 1] * (wristUnits * savedOffset[1])
+				+ controllerR[r * 3 + 2] * (wristUnits * savedOffset[2]);
 			desiredInstance[r * 4 + 3] = targetWrist
 				- desiredInstance[r * 4 + 0] * wristPoint[0]
 				- desiredInstance[r * 4 + 1] * wristPoint[1]
@@ -26767,9 +26809,10 @@ bool HackerContext::BeginLeftHandBonePalette(bool rigidInstanceOnly,
                     float weapon[12];
                     const float scale = kWeaponScaleSteps[VRPose::GetWeaponScaleStep() % ARRAYSIZE(kWeaponScaleSteps)];
                     memcpy(supportRawHand, desiredInstance, 48);
-                    if (ViewmodelWeaponPlacement(mOrigContext1, scale, weapon)
+                    VRPose::WeaponHandReflection mount;
+                    if (ViewmodelWeaponPlacement(mOrigContext1, scale, weapon, &mount)
                         && ControllerWeaponMount::InFirstEyeChart(weapon, G->vrEyeOffsetView[VRPose::PrimaryRenderEye()], weapon)) {
-                        weaponSupportAttached = VRPose::ApplyNativeSupportHand(family, weapon,
+                        weaponSupportAttached = VRPose::ApplyNativeSupportHand(family, weapon, mount.gunScale,
                             palette.data(), desiredInstance);
                         if (weaponSupportAttached) {
                             evaluatePalettePoint(palette, wristCoeffs, wristCoeffCount, wristPoint);
@@ -31136,7 +31179,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
                 if(!left&&IndexCountPerInstance==12132&&healingHandFrame!=G->frame_no){
                     healingHandFrame=G->frame_no;
                     float parent[16];bool parentOK=false;
-                    if(independentRightHand&&sHealingRightInstanceFrame==G->frame_no){
+                    if((independentRightHand||VRPose::GetHeldGunScale()!=VRMenu::GetSettings().handScale)&&sHealingRightInstanceFrame==G->frame_no){
                         memcpy(parent,sHealingRightInstance,sizeof(parent));parentOK=true;
                     }else if(!independentRightHand&&sWeaponParamsFrame==G->frame_no){
                         const auto* bytes=ViewDynamicShadowRange(sPendingWeaponVB,sPendingWeaponOffset,sizeof(parent));

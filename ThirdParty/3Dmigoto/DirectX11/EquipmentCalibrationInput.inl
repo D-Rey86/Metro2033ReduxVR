@@ -49,10 +49,9 @@ static int FindRightCalibrationPickup(const EquipmentSnapshot& snapshot,bool siz
             if(!EquipmentMount(i,snapshot.body,anchor,item)||!NativeVisualReplay::MountInverse(item,inverse))continue;
             NativeVisualReplay::MountMultiply(inverse,box,relative);
             // Same native visual units and SAT policy as right-hand syringe pickup.
-            for(float& v:relative)v*=scale;
             if(i<EquipmentLayout::Knife||i==EquipmentLayout::AmmoPouch||sizing){if(!EquipmentGrabHit(i,relative,half))continue;}
 #if METRO_SHARED_BODY_GRAB
-            else if(!BodyThrowableGeometry::Near({relative[3]/scale,relative[7]/scale,relative[11]/scale},{},false))continue;
+            else if(!BodyThrowableGeometry::Near({relative[3],relative[7],relative[11]},{},false))continue;
 #endif
             float distance=0;const auto bounds=EquipmentGrab::Base(i,scale);
             for(unsigned r=0;r<3;++r){const float d=relative[r*4+3]-(i>=EquipmentLayout::Knife?(bounds.low[r]+bounds.high[r])*.5f:0.f);distance+=d*d;}
@@ -202,12 +201,12 @@ static void UpdateEquipmentCalibration(bool grip,bool rightGrip,float width,floa
 #endif
                 float item[12],mount[12],relative[12];
                 if(EquipmentMount(i,snapshot.body,EquipmentLayout::Anchor(i),item)
-                    &&NativeVisualReplay::TrackingItemToHead(snapshot.head,item,scale,mount)
+                    &&NativeVisualReplay::TrackingModelToHead(snapshot.head,item,scale,mount)
                     &&ChargerHandleGrab::ContactInHandle(controller,contact.controllerFromModel,mount,contact.eyeOffset,relative,contact.prologue)){
 #if METRO_SHARED_BODY_GRAB
                     if(i>=EquipmentLayout::Knife){
                         if(sizing||i==EquipmentLayout::AmmoPouch){if(!EquipmentGrabHit(i,relative,ChargerHandleGrab::ContactHalfSize(contact.prologue)))continue;}
-                        else if(!BodyThrowableGeometry::Near({relative[3]/scale,relative[7]/scale,relative[11]/scale},{},false))continue;
+                        else if(!BodyThrowableGeometry::Near({relative[3],relative[7],relative[11]},{},false))continue;
                     }
 #endif
                     float d=0;const auto bounds=EquipmentGrab::Base(i,scale);

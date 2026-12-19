@@ -86,6 +86,17 @@ inline bool TrackingItemToHead(const float trackingFromHead[12],const float trac
     for(unsigned i=0;i<12;++i)headFromItem[i]=result[i];
     return true;
 }
+// TrackingItemToHead returns a rigid pose for a controller or a joint.
+// An equipment mesh also has dimensions in metres. Convert its local axes
+// once so every child offset and the inverse used by contact tests agree.
+inline bool TrackingModelToHead(const float head[12], const float item[12],
+    float unitsPerMetre, float out[12]) {
+    if (!TrackingItemToHead(head, item, unitsPerMetre, out)) return false;
+    if (unitsPerMetre != 1.f)
+        for (unsigned r=0; r<3; ++r)
+            for (unsigned c=0; c<3; ++c) out[4*r+c] *= unitsPerMetre;
+    return true;
+}
 class ControllerAttachment {
     float controllerFromItem_[12]={};
     unsigned long long epoch_=0;

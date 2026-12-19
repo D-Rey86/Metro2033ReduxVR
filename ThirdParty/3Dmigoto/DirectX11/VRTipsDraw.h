@@ -157,11 +157,11 @@ void Paint(int selected,const Preferences& p,Measure measure,Label label,Vertex 
         point(left?"Menu":"System",-212,117,-83,77);
         const char* turn=p.stickJump?"Turn / up jump / down crouch":"Turn";
         // L3/R3 name the physical sticks. Swap Sticks moves their actions.
-        const char* action=p.manual?"Drop clip / open or close gun":"Manual reload off";
+        const char* action=p.manual?"Drop mag / open or close gun":"Manual reload off";
         const bool splitX=left && leftMode && p.manual;
         float y=1030;
         const auto row=[&](const char* button,const char* value,const char* second=nullptr) {
-            const float height=splitX?68.f:77.f;
+            const float height=(splitX||(!main&&p.manual&&!p.triggerGrab))?68.f:77.f;
             box(cx-300,y,600,2,rule);
             fit(button,cx-289,y+(second?32.f:12.f),133,44,rust);
             fit(value,cx-143,y+(second?6.f:12.f),437,44,ink);
@@ -171,9 +171,9 @@ void Paint(int selected,const Preferences& p,Measure measure,Label label,Vertex 
         row("Stick",move?"Move":turn);
         row(left?"L3":"R3",move?"Sprint":action);
         if(main)row("Trigger","Fire / use item in hand");
-        else row("Trigger","Night vision gesture","Pump Grab");
+        else row("Trigger","Night vision gesture",p.manual&&p.triggerGrab?"Pump / reload grab":"Pump Grab");
         if(main)row("Grip","Use / holster /","Unholster / grab");
-        else row("Grip","Use / grab / support");
+        else row("Grip","Use / grab / support",p.manual&&!p.triggerGrab?"Reload grab":nullptr);
         if(splitX) {
             row("X tap",action);
             row("X hold","Auto reload");

@@ -40,6 +40,30 @@ int main() {
     support.down = false;
     assert(button.UpdateHands(true, support, weapon) == 2);
 
+    // Armed door interaction, hold after the text disappears, repeated
+    // taps, physical ownership, blocked presses and tracking recovery.
+    button.Cancel();
+    support={3,false,true}; weapon={4,false,false,false,true};
+    assert(!button.Update(true,support,weapon));
+    weapon.down=true;
+    assert(!button.Update(true,support,weapon));
+    weapon.prompted=true;
+    assert(!button.Update(true,support,weapon));
+    for(int i=0;i<6;++i){
+        weapon.down=false;
+        assert(!button.Update(true,support,weapon));
+        weapon.down=weapon.prompted=true;
+        assert(button.UpdateHands(true,support,weapon)==2);
+        weapon.prompted=false;
+        assert(button.UpdateHands(true,support,weapon)==2);
+    }
+    weapon.available=false;
+    assert(!button.Update(true,support,weapon));
+    weapon.available=weapon.prompted=true;
+    assert(!button.Update(true,support,weapon));
+    weapon.device=5;
+    assert(!button.Update(true,support,weapon));
+
     GripInteract::WorldPress world;
     assert(!world.Update({3, true, true}, true)); // Tracking connected with the grip down.
     assert(!world.Update({3, false, true}, true));

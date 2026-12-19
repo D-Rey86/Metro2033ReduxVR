@@ -177,6 +177,7 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	// flat-screen play is completely unaffected. See Notes/11.
 	void SubmitFrameToCompositor(IDXGISwapChain *swapChain, ID3D11Device *device, ID3D11DeviceContext *context, bool welcome = false);
     bool WelcomeAvailable();
+    void SkipStartupVideoIfRequested();
     void WaitAtWelcome(IDXGISwapChain*, ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture2D*);
 	bool CanRenderAlternateEye();
 	unsigned PrimaryRenderEye();
@@ -590,9 +591,12 @@ bool PrologueOutdoorScreenTrackActive();
 	bool GetWeaponRotationDelta(float out[9]);
 #if defined(METRO_CONTROLLER_GRIP_HANDS)
     void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long generation,const float* bounds=nullptr);
+    float GetHeldGunScale();
     struct WeaponHandReflection {
         bool active = false;
-        float palmX = 0.f;
+        float palmX = 0.f, palmY = 0.f, palmZ = 0.f;
+        bool valid = false;
+        float gunScale = 1.f;
     };
     bool GetControllerWeaponAffine(float out[12],float meshScale,WeaponHandReflection* weaponHand=nullptr);
     void NoteTrackedView(const float view[12],const float eye[3]);
@@ -602,7 +606,7 @@ bool PrologueOutdoorScreenTrackActive();
     bool UsesOriginalLeftHandWeaponOrientation();
     void ObserveNativeSupportHand(unsigned family, const float parent[12], const float* palette);
     bool HasNativeSupportHand(unsigned family);
-    bool ApplyNativeSupportHand(unsigned family, const float weaponAffine[12], float* palette, float out[12]);
+    bool ApplyNativeSupportHand(unsigned family, const float weaponAffine[12], float gunScale, float* palette, float out[12]);
 #endif
     void SetWorldCollisionWeaponScale(float scale);
     bool UseTrackedViewmodelWorldDepth();
@@ -773,11 +777,15 @@ bool PrologueOutdoorScreenTrackActive();
 	bool NativeCameraUsesSeparateHands();
 	bool NativeUnarmedControllerHands();
 #if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
+    unsigned TrolleyViewGeneration();
+    float TrolleyBodyYaw();
     bool MountedTurretControllerHandsActive();
     bool MountedTurretOwnsDetachedHandRig(const void* parent);
     bool MountedTurretHandHeld(bool left);
     bool ApplyMountedTurretHandPose(unsigned family,bool left,float* palette,unsigned floats,float* parent);
 #else
+    inline unsigned TrolleyViewGeneration(){return 0;}
+    inline float TrolleyBodyYaw(){return 0.f;}
     inline bool MountedTurretControllerHandsActive(){return false;}
     inline bool MountedTurretOwnsDetachedHandRig(const void*){return false;}
     inline bool MountedTurretHandHeld(bool){return false;}

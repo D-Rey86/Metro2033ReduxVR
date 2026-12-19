@@ -19,6 +19,19 @@ static void turn(unsigned axis,float angle,float out[12]){
 int main(int argc,char** argv){
     using namespace NativeVisualReplay;using namespace ControllerWeaponMount;
     require(argc==1||argc==3||argc==4);
+    for(bool mirror:{false,true})for(float units:{.5f,1.f,2.f})
+    for(float handSize:{.75f,1.f,1.25f})for(float gunSize:{.75f,1.f,1.25f}){
+        float native[12],barrel[12],support[12],gun[12],hand[12],expected[12];
+        turn(1,.2f,native);turn(2,-.72f,barrel);turn(0,.54f,support);
+        native[3]=.08f;native[7]=-.12f;native[11]=.25f;
+        barrel[3]=-.21f;barrel[7]=-.09f;barrel[11]=.44f;
+        const float rot[]={support[0],support[1],support[2],support[4],support[5],support[6],support[8],support[9],support[10]};
+        require(FromBarrelPose(barrel,native,rot,units,gunSize,gun,mirror));
+        require(FromBarrelPose(barrel,native,rot,units,handSize,expected,mirror));
+        std::memcpy(hand,gun,sizeof(hand));
+        ResizeAtPalm(hand,native[3],native[7],native[11],handSize/gunSize);
+        for(int i=0;i<12;++i)close(hand[i],expected[i]);
+    }
     // The gun and fist animations have different bind poses. Compare the
     // rendered anatomical anchors, not the numbers in two slider groups.
     for(bool left:{false,true})for(float units:{.8f,1.f,1.4f}){
