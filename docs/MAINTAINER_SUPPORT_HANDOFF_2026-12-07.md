@@ -16,6 +16,10 @@ Started on December 7, 2026, after the publication of **0.1.0 Beta 2**. This han
 
 ## Current local work
 
+December 18, 2026 · **[Beta 10](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.10) published** at 2026-12-19T01:45:37Z UTC with Dustin's authorization. Annotated tag v0.1.0-beta.10 points to 3b5481e32f90d8423982db6d81aa17935fb71b23. The follow-up on main updates only the download link and this receipt. The earlier staging status below is superseded.
+
+Verified public ZIP 285902176 bytes, SHA-256 `c9f83dd644d89a8f989b46a8237a27c8da3d4199dd3b77630f065450aea1863b`, by anonymous download. Verified release body, published prerelease status, tag, source and both launcher update and reinstall selections. See Builds/beta-20261218-v0.1.0-beta.10 for public-verification.json and launcher-check.log. Installed scopeface1, rollback and pending checks remain as documented in the [engineering handoff](HANDOFF_BETA_10_2026-12-18.md). Use the direct ZIP or release page for this beta.
+
 December 18, Beta 10 release preparation on codex/beta-10-work for local integration into main over Beta 9 (8b72dff). [Engineering handoff](HANDOFF_BETA_10_2026-12-18.md) and [player notes](RELEASE_NOTES_BETA_10.md). Dustin reported the latest test looked good. Retain the expanded local crash recorder. Carry forward mirror fitting and display checks. Leave global roomscale, train investigation and rejected AMD experiment parked. No publication authorized.
 
 Steam remains on scopeface1 with seat11 launcher. Exact fingerprints and recovery follow below. Verified installed settings, backup, 358 payloads, PDB source checks, embedded reload assets and launcher scripts before packaging. Release files and post-merge results belong in Builds/beta-20261218-v0.1.0-beta.10/verification.md. Check that receipt for final archive identity and install results before distribution. The entries below are chronological evidence, newest first. Earlier installed builds and proposed next actions are historical.
