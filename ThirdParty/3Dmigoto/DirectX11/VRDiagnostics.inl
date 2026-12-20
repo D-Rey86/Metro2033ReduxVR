@@ -1,12 +1,18 @@
 // Included by VRPose.cpp. The render/input producer owns the history until
 // it publishes it to a single background writer.
+#include <dxgi1_4.h>
+#include <psapi.h>
+#include <winternl.h>
+#include <d3dkmthk.h>
+#include "VRFrameProbes.h"
 namespace VRDiagnostics {
+Counter probes[ProbeCount];
+std::atomic<unsigned> draws{0};
+std::atomic<bool> collecting{false};
+#include "VRFrameResources.inl"
 namespace {
 
 enum class State { Armed, Requested, Recording, StopRequested, Saving, Saved, NoGameplay, Failed };
-// Captures keep only gameplay after the player resumes from the menu where
-// they were requested; pause-menu time and the frames before the request are
-// never saved.
 constexpr ULONGLONG frameCaptureMs = 10000;
 constexpr ULONGLONG inputCaptureMs = 25000;
 constexpr ULONGLONG giveUpWaitingMs = 25000;
@@ -14,6 +20,10 @@ constexpr unsigned capacity = 4096;
 std::atomic<State> state{State::Armed};
 
 struct FrameSample {
+    unsigned scene{}, calls[ProbeCount]{}, draws{}, baseW{}, baseH{}, width{}, height{}, eyeW{}, eyeH{};
+    double at{}, interval{-1}, cpu{-1}, span{-1}, submit{-1}, present{-1}, ms[ProbeCount]{};
+    float scale{};
+    bool expanded{}, background{}, dof{};
     ULONGLONG time{};
     unsigned frame{}, mode{}, eye{}, dropped{}, presents{}, reprojection{};
     int submitLeft{}, submitRight{}, waitResult{};
@@ -51,12 +61,10 @@ const wchar_t* reportPath(const wchar_t* name)
     return name;
 }
 
-const char* SampleHeader(FrameSample)
-{
-    return "relative_ms,frame,render_mode,render_eye,paused,pose_valid,submit_left,submit_right,"
-        "wait_result,wait_ms,runtime_timing_valid,runtime_presents,runtime_dropped,"
-        "runtime_reprojection_flags,compositor_gpu_ms,total_gpu_ms,xr_period_ms,xr_should_render";
-}
+} // namespace
+#include "VRGpuSpan.inl"
+namespace {
+#include "VRFrameReport.inl"
 
 const char* SampleHeader(InputSample)
 {
@@ -64,14 +72,6 @@ const char* SampleHeader(InputSample)
         "left_device,left_packet,left_input_valid,left_pose_valid,left_pressed,left_touched,left_stick_x,left_stick_y,left_trigger,left_grip,"
         "right_device,right_packet,right_input_valid,right_pose_valid,right_pressed,right_touched,right_stick_x,right_stick_y,right_trigger,right_grip,"
         "head_valid,head_x,head_y,head_z,scriptCameraYield,script_camera,roomscale_blocked,blocked_x,blocked_z";
-}
-
-void WriteSample(FILE* file, const FrameSample& s)
-{
-    fprintf(file, "%u,%u,%u,%d,%d,%d,%d,%d,%.3f,%d,%u,%u,%u,%.3f,%.3f,%.3f,%d\n", s.frame, s.mode, s.eye,
-        s.paused, s.poseValid, s.submitLeft, s.submitRight, s.waitResult, s.waitMs,
-        s.hasCompositorTiming, s.presents, s.dropped, s.reprojection, s.compositorGpuMs, s.totalGpuMs,
-        s.predictedPeriodMs, s.xrShouldRender);
 }
 
 void WriteHand(FILE* file, const HandSample& h)
@@ -93,10 +93,10 @@ template<class Sample>
 DWORD WINAPI SaveHistory(void* data)
 {
     const auto& history = *static_cast<History<Sample>*>(data);
-    constexpr bool frames = std::is_same<Sample, FrameSample>::value;
-    const wchar_t* path = reportPath(frames ? L"vr_diagnostics\\frame-pacing.csv"
+    constexpr bool isFrameReport = std::is_same<Sample, FrameSample>::value;
+    const wchar_t* path = reportPath(isFrameReport ? L"vr_diagnostics\\frame-pacing.csv"
         : L"vr_diagnostics\\input-tracking.csv");
-    const wchar_t* temp = frames ? L"vr_diagnostics\\frame-pacing.csv.tmp"
+    const wchar_t* temp = isFrameReport ? L"vr_diagnostics\\frame-pacing.csv.tmp"
         : L"vr_diagnostics\\input-tracking.csv.tmp";
     FILE* file = path ? _wfsopen(temp, L"wb", _SH_DENYRW) : nullptr;
     bool saved = false;
@@ -106,7 +106,7 @@ DWORD WINAPI SaveHistory(void* data)
         const unsigned start = (history.next + capacity - history.count) % capacity;
         for (unsigned n = 0; n < history.count; ++n) {
             const auto& sample = history.samples[(start + n) % capacity];
-            if (!history.resumed || sample.time < history.resumed || sample.paused)
+            if (!history.resumed || sample.time < history.resumed || (!isFrameReport && sample.paused))
                 continue;
             fprintf(file, "%lld,", static_cast<long long>(sample.time) - static_cast<long long>(history.resumed));
             WriteSample(file, sample);
@@ -117,6 +117,7 @@ DWORD WINAPI SaveHistory(void* data)
         if (!saved)
             DeleteFileW(temp);
     }
+    if (saved && isFrameReport) saved = Summary();
     state.store(saved ? State::Saved : State::Failed, std::memory_order_release);
     return 0;
 }
@@ -133,15 +134,67 @@ ULONGLONG SampleTime()
     return GetTickCount64();
 }
 
+static std::atomic<bool> started{false};
+History<FrameSample>& Buffer(FrameSample&) { return frames; }
+History<InputSample>& Buffer(InputSample&) { static History<InputSample> input; return input; }
+
+bool Ready(const InputSample& s) { return !s.paused; }
+bool Ready(const FrameSample& s) { return !s.paused || s.scene == 1; }
+bool Pending()
+{
+    const auto value = state.load(std::memory_order_acquire);
+    return value == State::Requested || value == State::Recording;
+}
+void ConsumePresentation(FrameSample& s, unsigned index)
+{
+    // The preceding Present may have ended a different recording.
+    if (index) {
+        s.submit = submitMs;
+        s.present = presentMs;
+    } else {
+        s.eyeW = s.eyeH = 0;
+    }
+    submitMs = presentMs = -1;
+}
+
+void Measure(InputSample&, unsigned) {}
+void Measure(FrameSample& s, unsigned index)
+{
+    s.at = ClockMs();
+    if (index) s.interval = s.at - frames.samples[index-1].at;
+    FILETIME a,b,k,u;
+    if (GetThreadTimes(GetCurrentThread(),&a,&b,&k,&u)) {
+        auto t = [](FILETIME f) { return (LONGLONG(f.dwHighDateTime)<<32) + f.dwLowDateTime; };
+        auto total = t(k)+t(u);
+        if (index && threadCpu && total >= threadCpu) s.cpu = (total-threadCpu)/10000.0;
+        threadCpu = total;
+    } else threadCpu = 0;
+    ConsumePresentation(s, index);
+    s.draws = draws.exchange(0);
+    for (unsigned i=0; i<ProbeCount; ++i) {
+        s.calls[i] = probes[i].calls.exchange(0);
+        s.ms[i] = probes[i].ticks.exchange(0) * ticksToMs();
+    }
+    if (!index) {
+        collecting.store(true);
+        started.store(true);
+        activeCapture.store(frames.marker);
+        QueueUserWorkItem(Monitor,reinterpret_cast<void*>(frames.marker),WT_EXECUTEDEFAULT);
+    }
+}
+
 template<class Sample>
 void Record(Sample& sample)
 {
-    static History<Sample> history;
+    auto& history = Buffer(sample);
+    constexpr bool pacing = std::is_same<Sample, FrameSample>::value;
     auto current = state.load(std::memory_order_acquire);
-    if (current == State::Saving)
+    if (current != State::Requested && current != State::Recording && current != State::StopRequested)
         return;
     const auto now = SampleTime();
     if (current == State::Requested) {
+        history.count = history.next = 0;
+        history.last = 0;
         history.marker = now;
         history.resumed = 0;
         history.gameplayCount = 0;
@@ -150,26 +203,34 @@ void Record(Sample& sample)
         current = State::Recording;
     }
     if (current == State::Recording || current == State::StopRequested) {
-        if (!sample.paused && !history.resumed)
+        if (Ready(sample) && !history.resumed)
             history.resumed = now;
-        constexpr bool frames = std::is_same<Sample, FrameSample>::value;
-        constexpr auto duration = frames ? frameCaptureMs : inputCaptureMs;
+        constexpr auto duration = pacing ? frameCaptureMs : inputCaptureMs;
         const bool waitExpired = !history.resumed && now - history.marker >= giveUpWaitingMs;
         const bool expired = waitExpired || (history.resumed && now - history.resumed >= duration)
             || history.gameplayCount == capacity;
         if (current == State::StopRequested || expired) {
             const auto next = history.gameplayCount ? State::Saving : State::NoGameplay;
-            if (!state.compare_exchange_strong(current, next, std::memory_order_acq_rel) || next != State::Saving)
+            if (!state.compare_exchange_strong(current, next, std::memory_order_acq_rel))
                 return;
+            if (pacing) {
+                collecting.store(false);
+                started.store(false);
+                activeCapture.store(0);
+                for (auto& span : ring) span.clear();
+                unavailable = false;
+            }
+            if (next != State::Saving) return;
             if (!QueueUserWorkItem(SaveHistory<Sample>, &history, WT_EXECUTEDEFAULT))
                 state.store(State::Failed, std::memory_order_release);
             return;
         }
-        if (sample.paused)
+        if (!history.resumed || (!pacing && sample.paused))
             return;
     }
-    if (now - history.last < 4)
+    if (!pacing && now - history.last < 4)
         return;
+    Measure(sample, history.next);
     history.last = sample.time = now;
     history.samples[history.next] = sample;
     history.next = (history.next + 1) % capacity;
@@ -203,7 +264,11 @@ Mode SessionMode()
 {
     static const auto mode = [] {
         const auto requested = ConsumeRequest();
-        SetEnvironmentVariableW(compatibilityVariable, requested == Mode::Compatibility ? L"1" : nullptr);
+        // The bridge caches this at instance creation. Include its bounded
+        // runtime and headset properties in a requested pacing session.
+        const bool detail = requested == Mode::Compatibility || requested == Mode::FramePacing;
+        if (detail) CreateDirectoryW(reportFolder, nullptr);
+        SetEnvironmentVariableW(compatibilityVariable, detail ? L"1" : nullptr);
         SetEnvironmentVariableW(L"METRO_VR_FRAME_CAPTURE", requested == Mode::FramePacing ? L"1" : nullptr);
         return requested;
     }();
@@ -252,7 +317,7 @@ const char* CaptureStatus()
 {
     switch (state.load(std::memory_order_relaxed)) {
     case State::Requested: return "RESUME PLAY";
-    case State::Recording: return SessionMode() == Mode::InputTracking ? "CAPTURING" : "RESUME PLAY";
+    case State::Recording: return started.load() || SessionMode() == Mode::InputTracking ? "CAPTURING" : "RESUME PLAY";
     case State::StopRequested:
     case State::Saving: return "SAVING";
     case State::Saved: return "SAVED";

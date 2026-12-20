@@ -4,6 +4,31 @@
 #include "HandFingerPose.h"
 
 namespace ControllerWeaponMount {
+// Stereo triangulation, Dec 19, range 142158 (bare and suppressed).
+// In unmounted model space, project the front dot onto the rear plane.
+// Accept only a dot inside the radius set by the two rear dot centres.
+inline bool RevolverIronsAligned(const float mount[12],const float palm[12],
+    const float eyes[2][3]) {
+    float inv[12];
+    if(!NativeVisualReplay::MountInverse(mount,inv))return false;
+    const float rear[3]={palm[3]-.0019f,palm[7]+.1007f,palm[11]+.033f};
+    constexpr float gap=.206f,radius=.0047f;
+    for(unsigned i=0;i<2;++i){
+        float eye[3];
+        for(unsigned j=0;j<3;++j){
+            const float* r=inv+4*j;
+            eye[j]=r[0]*eyes[i][0]+r[1]*eyes[i][1]+r[2]*eyes[i][2]+r[3]-rear[j];
+        }
+        const float depth=-eye[2];
+        if(!(depth>0))continue;
+        const float dx=gap*eye[0]-.0002f*depth;
+        const float dy=gap*eye[1]+.0026f*depth;
+        const float bound=radius*(depth+gap);
+        if(dx*dx+dy*dy<=bound*bound)return true;
+    }
+    return false;
+}
+
 constexpr float SupportReach = .080f; // Palm-to-palm reach in tracked metres.
 constexpr float DupletSupportReach = .055f; // Shared by its fore-end and reload routing.
 inline bool SupportContact(const float hand[3],const float grip[3])
@@ -134,6 +159,16 @@ inline bool FromBarrelPose(const float headBarrel[12],const float nativePalm[12]
 // A gun trim is aim-local, whereas a free hand is palm-local. Recover the
 // anatomical grip from the one-handed mount before solving the free-hand fit.
 // Use metres and exclude temporary wall pushback and support-hand rotation.
+// Keep the open palm axes. Only its origin follows the one-hand weapon
+// grasp, before applying the common palm edit. Never sample animated bones.
+inline bool OpenPalmBase(const float palm[12],const float aim[12],
+    const SharedWeaponCalibration::Offset& gun,float out[12]) {
+    float barrel[12],base[12];
+    if(!out||!AtGripPoint(aim,palm,barrel)||!gun.Apply(barrel,base))return false;
+    std::memcpy(out,palm,sizeof(base));
+    for(unsigned i:{3u,7u,11u})out[i]=base[i];
+    return true;
+}
 inline bool EmptyHandFromGun(const float palm[12],const float aim[12],
     const float nativePalm[12],const SharedWeaponCalibration::Offset& gun,
     bool left,ControllerGripCalibration::Offset& fit) {

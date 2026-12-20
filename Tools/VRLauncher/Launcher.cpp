@@ -65,14 +65,15 @@ constexpr int savePickerId = 200;
 constexpr int renameSaveId = 201;
 constexpr int deleteSaveId = 202;
 #endif
-constexpr int playOffset = 60;
+constexpr int optionsExtra = 40;
+constexpr int playOffset = 60 + optionsExtra;
 constexpr int designHeight = 570 + playOffset;
 
 enum ButtonId {
     steamButton = 100, openXRButton, stereoButton, aerButton,
     lowButton, mediumButton, defaultButton, qualityButton, maxButton,
     rightHandButton, leftHandButton, swapButton, seatedButton, reloadButton, ofxrButton, ofxrSettingsButton,
-    visibilityButton, gamepadButton, diagnosticsButton, reportIssuesButton, sendLogsButton, playButton, skipIntroButton,
+    visibilityButton, gamepadButton, diagnosticsButton, reportIssuesButton, sendLogsButton, playButton, skipIntroButton, backgroundButton, dofButton,
 #ifndef METRO_VR_DEV_SAVE_PICKER
     updateButton, reinstallButton, uninstallButton,
 #endif
@@ -111,6 +112,7 @@ struct Launcher {
     HFONT headingFont = nullptr;
     HFONT titleFont = nullptr;
     UINT layoutDpi = 96;
+    bool extractedPayload = false;
     bool resolutionSelected = false;
     bool highContrast = false;
     bool handoffFocus = false;
@@ -126,7 +128,8 @@ struct Launcher {
 
 constexpr VRDiagnostics::Mode diagnosticChoices[] = {
     VRDiagnostics::Mode::Off, VRDiagnostics::Mode::Compatibility,
-    VRDiagnostics::Mode::FramePacing, VRDiagnostics::Mode::InputTracking
+    VRDiagnostics::Mode::FramePacing, VRDiagnostics::Mode::InputTracking,
+    VRDiagnostics::Mode::StereoAlignment
 };
 
 INT_PTR CALLBACK DiagnosticsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam)
@@ -137,7 +140,7 @@ INT_PTR CALLBACK DiagnosticsDialog(HWND dialog, UINT message, WPARAM wparam, LPA
         SetWindowLongPtrW(dialog, DWLP_USER, lparam);
         for (int n = 0; n < static_cast<int>(std::size(diagnosticChoices)); ++n) {
             if (diagnosticChoices[n] == ui->diagnostics)
-                CheckRadioButton(dialog, IDC_DIAGNOSTICS_OFF, IDC_DIAGNOSTICS_INPUT, IDC_DIAGNOSTICS_OFF + n);
+                CheckRadioButton(dialog, IDC_DIAGNOSTICS_OFF, IDC_DIAGNOSTICS_STEREO, IDC_DIAGNOSTICS_OFF + n);
         }
         return TRUE;
     }
@@ -178,15 +181,17 @@ std::string LogReportSummary(const Launcher& ui)
     const char* status = "ready";
     switch (legacy.status) {
     case MetroVR::LegacyLaunchStatus::Ready: break;
-    case MetroVR::LegacyLaunchStatus::SteamInstallMissing: status = "Steam install not found"; break;
-    case MetroVR::LegacyLaunchStatus::SelectLegacy: status = "Legacy branch not selected"; break;
-    case MetroVR::LegacyLaunchStatus::AwaitLegacy: status = "Legacy branch selected, download pending"; break;
-    case MetroVR::LegacyLaunchStatus::UnsupportedExecutable: status = "metro.exe is not Legacy 1.0.0.3"; break;
+    case MetroVR::LegacyLaunchStatus::MissingGame: status = "metro.exe missing from launcher folder"; break;
+    case MetroVR::LegacyLaunchStatus::UnreadableGame: status = "metro.exe unreadable"; break;
+    case MetroVR::LegacyLaunchStatus::MissingContent: status = "content.vfx unavailable"; break;
+    case MetroVR::LegacyLaunchStatus::UnsupportedExecutable: status = "Legacy graphics layout missing"; break;
     }
     const auto manifest = ActiveOpenXRManifest();
     std::string text;
     text += "Launcher build: " __DATE__ " " __TIME__ "\r\n";
-    text += std::string("Store: ") + (legacy.store == MetroVR::LegacyStore::Gog ? "GOG" : "Steam") +
+    if (MetroVR::InExtractedPayload(ui.directory))
+        text += "Launcher location: extracted Payload folder\r\n";
+    else text += std::string("Store: ") + (legacy.store == MetroVR::LegacyStore::Gog ? "GOG" : "Steam") +
         " (" + status + ")\r\n";
     text += std::string("Launcher runtime: ") + (options.backend == MetroVR::Backend::OpenXR ? "OpenXR" : "SteamVR") + "\r\n";
     text += "Active OpenXR runtime: " + (manifest.empty() ? std::string("none")
@@ -526,7 +531,7 @@ void RefreshControls(Launcher& ui)
         EnableWindow(ui.Button(id), !ui.launchStarted &&
 #ifndef METRO_VR_DEV_SAVE_PICKER
             !ui.maintenance.Busy() &&
-            (id < updateButton || (!ui.uploadingLogs && !ui.maintenance.checking &&
+            (id < updateButton || (!ui.extractedPayload && !ui.uploadingLogs && !ui.maintenance.checking &&
                 (id == updateButton || !ui.maintenance.installed.empty()))) &&
 #endif
             (!motionOption || !ui.options.gamepadHeadAim) &&
@@ -554,6 +559,8 @@ void UpdateChoice(Launcher& ui, int id)
     case seatedButton: options.seated = !options.seated; break;
     case reloadButton: options.manualReload = !options.manualReload; break;
     case visibilityButton: options.expandedVisibility = !options.expandedVisibility; break;
+    case backgroundButton: options.runInBackground = !options.runInBackground; break;
+    case dofButton: options.disableDepthOfField = !options.disableDepthOfField; break;
     case skipIntroButton: options.skipIntro = !options.skipIntro; break;
     case gamepadButton: options.gamepadHeadAim = !options.gamepadHeadAim; break;
     case ofxrButton: options.ofxr = !options.ofxr; break;
@@ -607,6 +614,16 @@ void Launch(HWND window, Launcher& ui)
         SetWindowTextW(ui.status, L"Exit Metro before starting another VR session.");
         return;
     }
+    if (MetroVR::InExtractedPayload(ui.directory)) {
+        MessageBoxW(window,
+            L"You opened the launcher inside the extracted Payload folder.\n\n"
+            L"Already installed? In Steam, choose Manage > Browse local files. In GOG GALAXY, "
+            L"choose Manage installation > Show folder. Open Metro 2033 Redux VR.exe beside metro.exe.\n\n"
+            L"If the VR launcher is missing there, close this window and run Install.cmd "
+            L"one folder above Payload. Then open the installed launcher in the game folder.",
+            L"Open the installed VR launcher", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     const auto legacy = MetroVR::CheckLegacyInstall(ui.directory.wstring());
     const bool gog = legacy.store == MetroVR::LegacyStore::Gog;
     const auto backend = ui.options.backend;
@@ -619,9 +636,8 @@ void Launch(HWND window, Launcher& ui)
     }
 #endif
     if (legacy.status != MetroVR::LegacyLaunchStatus::Ready) {
-        SetWindowTextW(ui.status, gog ? L"Select the Legacy version in GOG GALAXY to play in VR."
-                                     : L"Select the Legacy version in Steam to play in VR.");
-        MetroVR::ShowLegacyLaunchBlock(window, legacy);
+        SetWindowTextW(ui.status, MetroVR::LegacyLaunchMessage(legacy.status));
+        MetroVR::ShowLegacyLaunchBlock(window, legacy, ui.directory.wstring());
         return;
     }
     if (backend == MetroVR::Backend::OpenXR && ActiveOpenXRManifest().empty()) {
@@ -743,11 +759,11 @@ void PaintBackground(HWND window, const Launcher& ui)
     const auto rim = ui.Color(border, COLOR_WINDOWTEXT);
     Fill(dc, ps.rcPaint, base);
     for (const auto box : {Area(ui, 24, 118, 316, 323), Area(ui, 352, 118, 316, 323),
-            Area(ui, 24, 453, 644, 48)}) {
+            Area(ui, 24, 453, 644, 48 + optionsExtra)}) {
         Fill(dc, box, card);
         Frame(dc, box, rim);
     }
-    const auto pickerPanel = Area(ui, 24, 513, 644, 48);
+    const auto pickerPanel = Area(ui, 24, 513 + optionsExtra, 644, 48);
     Fill(dc, pickerPanel, card);
     Frame(dc, pickerPanel, rim);
     Fill(dc, Area(ui, 0, 0, designWidth, 102), ui.Color(RGB(36, 38, 36), COLOR_WINDOW));
@@ -775,6 +791,8 @@ bool Selected(const Launcher& ui, UINT id)
     case seatedButton: return options.seated;
     case reloadButton: return options.manualReload;
     case visibilityButton: return options.expandedVisibility;
+    case backgroundButton: return options.runInBackground;
+    case dofButton: return options.disableDepthOfField;
     case skipIntroButton: return options.skipIntro;
     case gamepadButton: return options.gamepadHeadAim;
     case diagnosticsButton: return ui.diagnostics != VRDiagnostics::Mode::Off;
@@ -793,7 +811,7 @@ void DrawButton(const Launcher& ui, const DRAWITEMSTRUCT& item)
         || (item.CtlID == updateButton && !ui.maintenance.available.empty())
 #endif
         ;
-    const bool toggle = item.CtlID == skipIntroButton ||
+    const bool toggle = item.CtlID == skipIntroButton || item.CtlID == backgroundButton || item.CtlID == dofButton ||
         (item.CtlID >= swapButton && item.CtlID <= visibilityButton && item.CtlID != ofxrSettingsButton);
     const bool selected = Selected(ui, item.CtlID);
     const auto enabledText = ui.Color(ivory, COLOR_WINDOWTEXT);
@@ -998,27 +1016,36 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         button(skipIntroButton, L"Skip intro", 40, 460, 134);
         button(visibilityButton, L"Expanded visibility", 188, 460, 184);
         label(L"Can lower FPS.", 380, 466, 116, 24);
+        button(dofButton, L"Disable Depth of Field", 40, 500, 230);
+        button(backgroundButton, L"Run in Background", 368, 500, 283);
         button(diagnosticsButton, L"Diagnostics…", 508, 460, 143);
         button(reportIssuesButton, L"Report Issues", 508, 16, 143);
         button(sendLogsButton, L"Send Logs…", 508, 56, 143);
 #ifdef METRO_VR_DEV_SAVE_PICKER
-        label(L"Continue from", 40, 524, 142, 24, ui->headingFont);
+        label(L"Continue from", 40, 524 + optionsExtra, 142, 24, ui->headingFont);
         ui->savePicker = control(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
-            savePickerId, 188, 523, 290, 240, ui->font);
+            savePickerId, 188, 523 + optionsExtra, 290, 240, ui->font);
         SendMessageW(ui->savePicker, CB_SETDROPPEDWIDTH, ui->Scale(463), 0);
-        ui->renameSave = control(L"BUTTON", L"Rename…", WS_TABSTOP | BS_OWNERDRAW, renameSaveId, 485, 521, 80, 30, ui->font);
-        ui->deleteSave = control(L"BUTTON", L"Delete…", WS_TABSTOP | BS_OWNERDRAW, deleteSaveId, 571, 521, 80, 30, ui->font);
+        ui->renameSave = control(L"BUTTON", L"Rename…", WS_TABSTOP | BS_OWNERDRAW, renameSaveId, 485, 521 + optionsExtra, 80, 30, ui->font);
+        ui->deleteSave = control(L"BUTTON", L"Delete…", WS_TABSTOP | BS_OWNERDRAW, deleteSaveId, 571, 521 + optionsExtra, 80, 30, ui->font);
         PopulateSavePicker(*ui);
 #else
-        ui->version = label(L"Checking for updates…", 40, 517, 216, 41);
-        button(updateButton, L"Check for updates", 264, 521, 151);
-        button(reinstallButton, L"Reinstall…", 423, 521, 110);
-        button(uninstallButton, L"Uninstall…", 541, 521, 110);
+        ui->version = label(L"Checking for updates…", 40, 517 + optionsExtra, 216, 41);
+        button(updateButton, L"Check for updates", 264, 521 + optionsExtra, 151);
+        button(reinstallButton, L"Reinstall…", 423, 521 + optionsExtra, 110);
+        button(uninstallButton, L"Uninstall…", 541, 521 + optionsExtra, 110);
 #endif
-        ui->status = label(L"Settings apply on launch.", 24, 526 + playOffset, 294, 40);
+        ui->status = label(L"Settings apply on launch.", 24, 526 + playOffset, 484, 40);
         button(playButton, L"Play", 516, 515 + playOffset, 152, 39);
 #ifndef METRO_VR_DEV_SAVE_PICKER
-        BeginMaintenance(window, *ui, updateButton);
+        ui->extractedPayload = MetroVR::InExtractedPayload(ui->directory);
+        if (ui->extractedPayload) {
+            SetWindowTextW(ui->version, L"Extracted Payload folder");
+            SetWindowTextW(ui->status, L"Open the launcher beside metro.exe.");
+            SetWindowTextW(ui->Button(playButton), L"Setup help");
+        } else {
+            BeginMaintenance(window, *ui, updateButton);
+        }
 #endif
         RefreshControls(*ui);
         return 0;

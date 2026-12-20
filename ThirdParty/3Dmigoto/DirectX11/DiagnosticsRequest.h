@@ -4,7 +4,7 @@
 
 namespace VRDiagnostics {
 
-enum class Mode : char { Off = 0, Compatibility = 'c', FramePacing = 'f', InputTracking = 'i' };
+enum class Mode : char { Off = 0, Compatibility = 'c', FramePacing = 'f', InputTracking = 'i', StereoAlignment = 's' };
 constexpr wchar_t requestFile[] = L"vr_diagnostics_next.txt";
 constexpr wchar_t reportFolder[] = L"vr_diagnostics";
 constexpr wchar_t compatibilityVariable[] = L"METRO_VR_COMPATIBILITY_CAPTURE";
@@ -39,6 +39,7 @@ inline Mode ConsumeRequest()
     case 'c': return Mode::Compatibility;
     case 'f': return Mode::FramePacing;
     case 'i': return Mode::InputTracking;
+    case 's': return Mode::StereoAlignment;
     default: return Mode::Off;
     }
 }

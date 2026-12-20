@@ -91,6 +91,8 @@ static bool sFrameRenderPosesValid = true;
 static struct TestGlobals { unsigned frame_no = 100; } globals;
 static TestGlobals* G = &globals;
 static unsigned testOrigin = 0;
+// This fixture uses the default right-dominant controller roles.
+static bool PhysicalHandIsLeft(bool support) { return support; }
 namespace VRPose { unsigned GetControllerRecenterGeneration() { return testOrigin; } }
 #include "../ThirdParty/3Dmigoto/DirectX11/ControllerGripPoseRuntime.inl"
 #undef GetTickCount64

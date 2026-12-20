@@ -484,10 +484,9 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
         memcpy(heldInstance,heldInstances[nativeSlot],16*sizeof(float));
         return true;
     }
-    // Only the measured scale is enabled for this pilot. Do not silently claim
-    // alternate world-scale settings before their geometry policy is verified.
-    const bool eligible=ready&&(!cold||sceneUpdate.replay)&&known&&!out&&away&&now-away>=1000&&generation==current
-        &&std::abs(VRMenu::GetSettings().worldScale-1.f)<.00001f;
+    // The stowed mount already converts both its axes and its translation
+    // through TrackingModelToHead. Keep the held replacement policy separate.
+    const bool eligible=ready&&(!cold||sceneUpdate.replay)&&known&&!out&&away&&now-away>=1000&&generation==current;
     for(unsigned i=0;i<3;++i)textures[i].Begin(baseDevice.Get(),i==2?D3D11_SRV_DIMENSION_TEXTURE2D:
         D3D11_SRV_DIMENSION_TEXTURECUBE,frame,i==0?1:2,current);
     if(!boundary){

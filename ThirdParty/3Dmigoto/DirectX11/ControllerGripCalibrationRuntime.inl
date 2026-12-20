@@ -15,6 +15,8 @@ struct PhysicalHandFit {
     float empty[12]={1,0,0,0,0,1,0,0,0,0,1,0};
 };
 static PhysicalHandFit sHandFits[2];
+// Imported profiles predate the shared palm origin. Preserve their exact positions.
+static bool sImportedHandProfile=false;
 static SharedWeaponCalibration::Offset sLegacyGun=SharedWeaponCalibration::Defaults();
 static const auto sDefaultGun=SharedWeaponCalibration::Defaults();
 static std::atomic<unsigned> sHandRevision{0};
@@ -37,15 +39,17 @@ static void LoadGripCalibration() {
     AcquireSRWLockExclusive(&sGripCalibrationLock);
     if(!sGripCalibrationLoaded) {
         if(FILE* file=OpenHandFit(L"vr_controller_hand_palm_v2.txt",true)){
-            sGripCalibration.Load(file);std::fclose(file);
+            sImportedHandProfile=sGripCalibration.Load(file);std::fclose(file);
         }
         if(FILE* file=OpenHandFit(L"vr_weapon_aim_v1.txt",true)){
-            SharedWeaponCalibration::Read(file,sLegacyGun);std::fclose(file);
+            sImportedHandProfile=SharedWeaponCalibration::Read(file,sLegacyGun)||sImportedHandProfile;std::fclose(file);
         }
         if(FILE* file=OpenHandFit(L"vr_empty_hand_fit_v1.txt",true)){
             ControllerGripCalibration::Offset old[2];
-            if(ControllerGripCalibration::Read(file,old))
+            if(ControllerGripCalibration::Read(file,old)){
+                sImportedHandProfile=true;
                 for(unsigned i=0;i<2;++i)sHandFits[i].legacyEmpty=old[i];
+            }
             std::fclose(file);
         }
         if(FILE* file=OpenHandFit(kHandFile,false)){

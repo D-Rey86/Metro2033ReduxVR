@@ -114,6 +114,7 @@ static unsigned EquipmentEyeCount()
 #endif
 #include "StereoCensus.h"
 #include "VRPerf.h"
+#include "VRFrameProbes.h"
 #include "MetroPatchVisibility.h"
 #include "StereoSinglePass.h"
 #include "StereoBatch.h"
@@ -4142,7 +4143,8 @@ void HackerContext::BeginUniversalUICB(bool matches, UINT indexCount, bool watch
 		mUIPreserveMode = false;
 		const float *eyeOff0 = G->vrEyeOffsetView[G->vrCurrentEye & 1];
 		float planeAffine0[12];
-		BuildUIPlaneAffine(eyeOff0, planeAffine0);
+		if (!VRPose::GetPausePlane(eyeOff0, kUIPlaneDistance, planeAffine0))
+			BuildUIPlaneAffine(eyeOff0, planeAffine0);
 
 		// DO NOT AVERAGE THE EYE FRUSTA HERE. Tried, and it was wrong twice
 		// over: it pushed the UI too far LEFT, and it doubled the pause menu.
@@ -7922,6 +7924,7 @@ static bool GetTemporalSceneSource(VRPose::TemporalSceneSource &source);
 
 void HackerContext::BeforeDraw(DrawContext &data)
 {
+    if (VRDiagnostics::Recording()) VRDiagnostics::draws.fetch_add(1, std::memory_order_relaxed);
 	sArmHighResolutionOverlays = false;
 	sArmUILayer = false;
 	if (sDrawingWatchDisplay)
@@ -13359,7 +13362,12 @@ STDMETHODIMP HackerContext::Map(THIS_
 
 	// Driver time and hook body time (no-ops unless kHookSplitTimingEnabled).
 	const LONGLONG mapEnter = TicksNow();
-	hr = mOrigContext1->Map(pResource, Subresource, MapType, MapFlags, pMappedResource);
+	const auto readStart = MapType == D3D11_MAP_READ && VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
+    hr = mOrigContext1->Map(pResource, Subresource, MapType, MapFlags, pMappedResource);
+    if (readStart) {
+        static const auto base = (uintptr_t)GetModuleHandleW(nullptr);
+        VRDiagnostics::Count(uintptr_t(_ReturnAddress())-base == 0x7e8fba ? VRDiagnostics::DepthMap : VRDiagnostics::ReadMap, readStart);
+    }
 	const LONGLONG mapDriverDone = TicksNow();
 	StereoTwin::gMapDriverTicks += mapDriverDone - mapEnter;
 	StereoTwin::gMapDriverCalls++;
@@ -13620,6 +13628,15 @@ STDMETHODIMP_(void) HackerContext::Unmap(THIS_
 	if (sMappedPS3Buffer == (ID3D11Buffer *)pResource && sMappedPS3Data) {
 		LaserLightCBSnapshot &snapshot = sPS3Snapshots[sMappedPS3Buffer];
 		snapshot.bytes = min((UINT)sizeof(snapshot.data), sMappedPS3Bytes);
+		// Legacy cb_misc_0 at PS b3. Both the downsample and composite
+		// use 1 - saturate(depth*w-x) - saturate(depth*z-y). Make it
+		// zero at every depth, keeping the separate bloom output intact.
+		// Apply after any shadow flush and before taking the CPU snapshot.
+		if (sMappedPS3Bytes == sizeof(sUILastCB) && VRMenu::GetSettings().disableDepthOfField) {
+			static const float neutralFocus[4] = { -1.f, 0.f, 0.f, 0.f };
+			memcpy(static_cast<unsigned char *>(sMappedPS3Data) + 5 * sizeof(neutralFocus),
+				neutralFocus, sizeof(neutralFocus));
+		}
 		memcpy(snapshot.data, sMappedPS3Data, snapshot.bytes);
 		snapshot.frame = G->frame_no;
 		snapshot.valid = true;
@@ -17070,7 +17087,8 @@ bool HackerContext::BeginTwinPass(bool instanced, bool nativeDraw)
 		GetEye1Projection4x4(eye1Proj);
 		const float *eyeOff1 = G->vrEyeOffsetView[1];
 		float planeAffine1[12];
-		BuildUIPlaneAffine(eyeOff1, planeAffine1);
+		if (!VRPose::GetPausePlane(eyeOff1, kUIPlaneDistance, planeAffine1))
+			BuildUIPlaneAffine(eyeOff1, planeAffine1);
 		float F1[16];
 		VRPose::Multiply4x4Affine3x4(eye1Proj, planeAffine1, F1);
 		float cb[68];
@@ -21709,7 +21727,20 @@ STDMETHODIMP HackerContext::GetData(THIS_
 	/* [annotation] */
 	__in  UINT GetDataFlags)
 {
-	HRESULT hr = mOrigContext1->GetData(pAsync, pData, DataSize, GetDataFlags);
+	LONGLONG pollStart{};
+    bool occlusion = false;
+    if (VRDiagnostics::Recording()) {
+        ID3D11Query* q = nullptr;
+        if (pAsync && SUCCEEDED(pAsync->QueryInterface(IID_PPV_ARGS(&q)))) {
+            D3D11_QUERY_DESC desc{};
+            q->GetDesc(&desc);
+            q->Release();
+            occlusion = desc.Query == D3D11_QUERY_OCCLUSION || desc.Query == D3D11_QUERY_OCCLUSION_PREDICATE;
+        }
+        pollStart = VRDiagnostics::Ticks();
+    }
+    HRESULT hr = mOrigContext1->GetData(pAsync, pData, DataSize, GetDataFlags);
+    if (pollStart) VRDiagnostics::Count(occlusion ? VRDiagnostics::Occlusion : VRDiagnostics::Poll, pollStart);
 
 	// OCCLUSION QUERIES: report everything as fully visible.
 	//
@@ -25379,7 +25410,9 @@ STDMETHODIMP_(void) HackerContext::DrawIndexed(THIS_
 		// is transformed once instead of twice, which is the entire point:
 		// measured, the second geometry pass costs 33.7 ms of a 47.6 ms frame.
 		if (!sky && !decalDepthVS && !wallMaterial && BeginSinglePass(false)) {
+			const auto sharedStart = VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 			mOrigContext1->DrawIndexedInstanced(IndexCount, 2, StartIndexLocation, BaseVertexLocation, 0);
+			if (sharedStart) VRDiagnostics::Count(VRDiagnostics::Shared, sharedStart);
 			EndSinglePass();
 			drawSec(StereoTwin::kDrawSecFold);
 			if (!StereoSinglePass::gVerifyByRedraw) {
@@ -25395,10 +25428,12 @@ STDMETHODIMP_(void) HackerContext::DrawIndexed(THIS_
 			drawSec(StereoTwin::kDrawSecFold);
 		}
 
+		const auto primaryStart = drawPrimary && VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 		if (drawPrimary &&
 			(!wallMaterial || !DrawGhostsWallMaterial(mOrigContext1, wallMaterial, mCurrentPixelShaderHandle,
 				IndexCount, StartIndexLocation, BaseVertexLocation, primaryEye)))
 			mOrigContext1->DrawIndexed(IndexCount, StartIndexLocation, BaseVertexLocation);
+		if (primaryStart) VRDiagnostics::Count(VRDiagnostics::Primary, primaryStart);
 		drawSec(StereoTwin::kDrawSecGame);
 		// Batched when it can be; a draw the batch refuses - anything
 		// reading a buffer the engine recycles between draws - falls
@@ -25409,9 +25444,11 @@ STDMETHODIMP_(void) HackerContext::DrawIndexed(THIS_
 			vrBatched = HoldForSecondEye(0, IndexCount, StartIndexLocation, (UINT)BaseVertexLocation, 0, 0);
 		const bool twinPassOk = drawTwin && !vrBatched && BeginTwinPass(false, !sky && !wallMaterial && !decalDepthVS);
 		if (twinPassOk) {
+			const auto twinStart = VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 			if (!wallMaterial || !DrawGhostsWallMaterial(mOrigContext1, wallMaterial, mCurrentPixelShaderHandle,
 					IndexCount, StartIndexLocation, BaseVertexLocation, 1))
 				mOrigContext1->DrawIndexed(IndexCount, StartIndexLocation, BaseVertexLocation);
+			if (twinStart) VRDiagnostics::Count(VRDiagnostics::Twin, twinStart);
 			EndTwinPass();
 		}
 		if (drawTwin && !vrBatched && ScopeMirrorActive() && BeginScopePass()) {
@@ -25477,7 +25514,9 @@ STDMETHODIMP_(void) HackerContext::Draw(THIS_
 		RestoreEye0IfNeeded();
 
 		if (BeginSinglePass(false)) {
+			const auto sharedStart = VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 			mOrigContext1->DrawInstanced(VertexCount, 2, StartVertexLocation, 0);
+			if (sharedStart) VRDiagnostics::Count(VRDiagnostics::Shared, sharedStart);
 			EndSinglePass();
 			if (!StereoSinglePass::gVerifyByRedraw) {
 				AfterDraw(c);
@@ -25486,7 +25525,9 @@ STDMETHODIMP_(void) HackerContext::Draw(THIS_
 			}
 		}
 
+		const auto primaryStart = VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 		mOrigContext1->Draw(VertexCount, StartVertexLocation);
+		if (primaryStart) VRDiagnostics::Count(VRDiagnostics::Primary, primaryStart);
 		// Batched when it can be; a draw the batch refuses - anything
 		// reading a buffer the engine recycles between draws - falls
 		// back to issuing it inline, which is slower but always right.
@@ -25494,7 +25535,9 @@ STDMETHODIMP_(void) HackerContext::Draw(THIS_
 		if (StereoBatch::gEnabled && WantsSecondEye())
 			vrBatched = HoldForSecondEye(1, VertexCount, StartVertexLocation, 0, 0, 0);
 		if (!vrBatched && BeginTwinPass(false)) {
+			const auto twinStart = VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 			mOrigContext1->Draw(VertexCount, StartVertexLocation);
+			if (twinStart) VRDiagnostics::Count(VRDiagnostics::Twin, twinStart);
 			EndTwinPass();
 		}
 		if (!vrBatched && ScopeMirrorActive() && BeginScopePass()) {
@@ -31574,8 +31617,10 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		// upload is needed to tell it how - which a "first N are the left eye"
 		// split would have required, on every draw.
 		if (!hurtAtlas && BeginSinglePass(true)) {
+			const auto sharedStart = VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount * 2,
 				StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
+			if (sharedStart) VRDiagnostics::Count(VRDiagnostics::Shared, sharedStart);
 			EndSinglePass();
 			AfterDraw(c);
 			return;
@@ -31591,7 +31636,9 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 				VRPose::IsSkinnedInputLayout(sCurrentInputLayout) && VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout))
 				actorPose.Prepare(mOrigContext1, mOrigDevice1, _ReturnAddress(), _AddressOfReturnAddress(),
 					mCurrentVertexShader, {IndexCountPerInstance, StartIndexLocation, sIAOffsets[1], BaseVertexLocation});
+			const auto primaryStart = VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 			drawEye();
+			if (primaryStart) VRDiagnostics::Count(VRDiagnostics::Primary, primaryStart);
 		}
 		// Batched when it can be; a draw the batch refuses - anything
 		// reading a buffer the engine recycles between draws - falls
@@ -31600,7 +31647,9 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		if (!hurtAtlas && StereoBatch::gEnabled && WantsSecondEye())
 			vrBatched = HoldForSecondEye(2, IndexCountPerInstance, InstanceCount, StartIndexLocation, (UINT)BaseVertexLocation, StartInstanceLocation);
 		if (!vrBatched && BeginTwinPass(true, !hurtAtlas)) {
+			const auto twinStart = VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 			drawEye();
+			if (twinStart) VRDiagnostics::Count(VRDiagnostics::Twin, twinStart);
 			EndTwinPass();
 		}
 		// Instanced world geometry also contributes to the scope's depth and color.
@@ -31645,14 +31694,18 @@ STDMETHODIMP_(void) HackerContext::DrawInstanced(THIS_
 		RestoreEye0IfNeeded();
 
 		if (BeginSinglePass(true)) {
+			const auto sharedStart = VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 			mOrigContext1->DrawInstanced(VertexCountPerInstance, InstanceCount * 2,
 				StartVertexLocation, StartInstanceLocation);
+			if (sharedStart) VRDiagnostics::Count(VRDiagnostics::Shared, sharedStart);
 			EndSinglePass();
 			AfterDraw(c);
 			return;
 		}
 
+		const auto primaryStart = VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 		mOrigContext1->DrawInstanced(VertexCountPerInstance, InstanceCount, StartVertexLocation, StartInstanceLocation);
+		if (primaryStart) VRDiagnostics::Count(VRDiagnostics::Primary, primaryStart);
 		// Batched when it can be; a draw the batch refuses - anything
 		// reading a buffer the engine recycles between draws - falls
 		// back to issuing it inline, which is slower but always right.
@@ -31660,7 +31713,9 @@ STDMETHODIMP_(void) HackerContext::DrawInstanced(THIS_
 		if (StereoBatch::gEnabled && WantsSecondEye())
 			vrBatched = HoldForSecondEye(3, VertexCountPerInstance, InstanceCount, StartVertexLocation, StartInstanceLocation, 0);
 		if (!vrBatched && BeginTwinPass(true)) {
+			const auto twinStart = VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
 			mOrigContext1->DrawInstanced(VertexCountPerInstance, InstanceCount, StartVertexLocation, StartInstanceLocation);
+			if (twinStart) VRDiagnostics::Count(VRDiagnostics::Twin, twinStart);
 			EndTwinPass();
 		}
 		if (!vrBatched && ScopeMirrorActive() && BeginScopePass()) {

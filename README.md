@@ -15,6 +15,10 @@ You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 o
 
 For setup without the installer, use the [manual File Explorer installation and removal instructions](Packaging/Tester/README.md#manual-installation).
 
+## Beta 11 candidate
+
+The [Beta 11 release notes](docs/RELEASE_NOTES_BETA_11.md) cover selectable recoil, hand and equipment fixes, background play, depth of field, setup and diagnostics. The download above stays on Beta 10 until publication.
+
 ## New in Beta 10
 
 - Turn the Trolley Combat seat with both hands. Adjust hand response and stick speed independently.

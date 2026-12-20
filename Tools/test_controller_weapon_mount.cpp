@@ -18,6 +18,21 @@ static void turn(unsigned axis,float angle,float out[12]){
 }
 int main(int argc,char** argv){
     using namespace NativeVisualReplay;using namespace ControllerWeaponMount;
+    for(bool left:{false,true})for(float scale:{.75f,1.f,1.25f}){
+        float m[12],palm[12],eyes[2][3]{};
+        turn(0,0,m);turn(0,0,palm);
+        m[0]=left?-scale:scale;m[5]=m[10]=scale;
+        m[11]=.35f*scale;
+        const int eye=left?0:1;
+        eyes[eye][0]=m[0]*(-.0019f+.0002f*.383f/.206f);
+        eyes[eye][1]=scale*(.1007f-.0026f*.383f/.206f);
+        require(RevolverIronsAligned(m,palm,eyes));
+        eyes[eye][0]+=.03f;
+        require(!RevolverIronsAligned(m,palm,eyes));
+        eyes[eye][0]-=.03f;eyes[eye][2]=.6f;
+        require(!RevolverIronsAligned(m,palm,eyes));
+        m[0]=0;require(!RevolverIronsAligned(m,palm,eyes));
+    }
     require(argc==1||argc==3||argc==4);
     for(bool mirror:{false,true})for(float units:{.5f,1.f,2.f})
     for(float handSize:{.75f,1.f,1.25f})for(float gunSize:{.75f,1.f,1.25f}){
@@ -49,6 +64,20 @@ int main(int argc,char** argv){
         require(EmptyHandFromGun(palm,aim,held,gun,left,fit));
         float barrel[12],adjusted[12],gunParent[12],hand[12],freeParent[12],a[12],b[12];
         require(AtGripPoint(aim,palm,barrel)&&gun.Apply(barrel,adjusted));
+        float open[12],freeEdit[12],heldEdit[12];
+        require(OpenPalmBase(palm,aim,gun,open));
+        ControllerGripCalibration::Offset edit;
+        edit.rotation[0]=-23.f*ControllerGripCalibration::Pi/180.f;
+        edit.position[2]=.02f;
+        require(edit.Rebuild()&&HandCalibration::Apply(palm,open,edit,freeEdit)
+            &&HandCalibration::Apply(palm,adjusted,edit,heldEdit));
+        for(int i=0;i<12;++i){
+            if(i%4==3)close(freeEdit[i],heldEdit[i]);
+            else close(open[i],palm[i]);
+        }
+        ControllerGripCalibration::Offset solved;
+        require(HandCalibration::Solve(palm,open,freeEdit,solved));
+        for(int i=0;i<12;++i)close(solved.local[i],edit.local[i]);
         require(FromBarrelPose(adjusted,held,nullptr,units,1.f,gunParent,left));
         require(fit.Apply(palm,hand)&&ControllerHandMount::HeadParent(hand,fist,units,1.f,freeParent,left));
         MountMultiply(gunParent,held,a);MountMultiply(freeParent,fist,b);
@@ -57,7 +86,7 @@ int main(int argc,char** argv){
         // the anatomical match across holster, handedness, scale and reload.
         for(bool armed:{false,true}){
             HandCalibration::Fit saved[2],loaded[2];
-            auto& edit=saved[left?0:1].edit;
+            auto& savedEdit=saved[left?0:1].edit;
             saved[left?1:0].defaults=true;
             saved[left?1:0].frame=armed?HandCalibration::Frame::Grip:HandCalibration::Frame::XRGrip;
             ControllerGripCalibration::Offset gesture;
@@ -69,7 +98,7 @@ int main(int argc,char** argv){
             MountMultiply(palm,gesture.local,delta);MountMultiply(delta,inverse,delta);
             const auto base=armed?adjusted:hand;
             MountMultiply(delta,base,target);
-            require(HandCalibration::Solve(palm,base,target,edit));
+            require(HandCalibration::Solve(palm,base,target,savedEdit));
             FILE* file=temporary();require(HandCalibration::Write(file,saved));rewind(file);
             require(HandCalibration::Read(file,loaded));fclose(file);
             const auto& restored=loaded[left?0:1].edit;

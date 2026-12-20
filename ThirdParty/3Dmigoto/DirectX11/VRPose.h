@@ -177,6 +177,7 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	// flat-screen play is completely unaffected. See Notes/11.
 	void SubmitFrameToCompositor(IDXGISwapChain *swapChain, ID3D11Device *device, ID3D11DeviceContext *context, bool welcome = false);
     bool WelcomeAvailable();
+    void ConfigureBackgroundPlay();
     void SkipStartupVideoIfRequested();
     void WaitAtWelcome(IDXGISwapChain*, ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture2D*);
 	bool CanRenderAlternateEye();
@@ -394,6 +395,7 @@ bool PrologueOutdoorScreenTrackActive();
 	bool IsInventoryMenuHeld();
 	bool IsPauseMenuExpected();
 	bool IsPauseMenuActive();
+	bool GetPausePlane(const float eye[3], float distance, float out[12]);
 
 	// The exact loading-panel shader is a stronger reload boundary than an
 	// optional gameplay HUD element.  UpdateCullingFollow uses its appearance

@@ -18,6 +18,58 @@ static bool StartupMoviePlaying(const void* player)
     return playing;
 }
 
+// Called once at first present. Keep Windows activation, cursor handling,
+// audio and explicit pauses intact. Change only the two focus decisions.
+void ConfigureBackgroundPlay()
+{
+    if (!sVRSystem) return;
+    if (!VRMenu::GetSettings().runInBackground) {
+        CompatibilityLog("run_in_background=off\n");
+        return;
+    }
+    auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+    if (!base) return;
+    // Inactive tick normally skips the renderer dispatch at vtable +0x1a0.
+    static constexpr BYTE render[] = {
+        0x40,0x38,0xb7,0xb4,0,0,0,0x75,0x1c,0x40,0x38,0x35,0xfb,0xc5,0x6b,0,
+        0x75,0x13,0x48,0x8b,0x0d,0x78,0xc0,0x6b,0,0xba,2,0,0,0,0xe8,0xbe,0xff,0x29,0,
+        0xeb,0x12,0x48,0x8b,0x0d,0x45,0x9f,0x6b,0,0x33,0xd2,0x48,0x8b,1,0xff,0x90,0xa0,1,0,0
+    };
+    // Deactivation separately requests "mainmenu". Jump past just that request.
+    static constexpr BYTE pause[] = {
+        0x84,0xc9,0x74,0x25,0x48,0x8b,0x0d,0xb3,0x8a,0x6a,0,0x48,0x85,0xc9,0x75,0x0c,
+        0xe8,0x99,0x34,0xff,0xff,0x48,0x8b,0x0d,0xa2,0x8a,0x6a,0,0x48,0x8b,1,
+        0x48,0x8d,0x15,0x68,0x30,0x58,0,0xff,0x50,0x48,0x48,0x8b,0x0d,0x56,0x8a,0x6a,0,
+        0xb2,1,0x48,0x8b,1,0xff,0x50,0x30
+    };
+    const auto matches = [base](DWORD offset, const void* expected, SIZE_T size) {
+        BYTE bytes[64];
+        return size <= sizeof(bytes) && ReadProcessMemory(GetCurrentProcess(), base + offset,
+            bytes, size, nullptr) && !memcmp(bytes, expected, size);
+    };
+    if (!matches(0x647e9f, render, sizeof(render)) || !matches(0x659372, pause, sizeof(pause))
+        || !matches(0xbdc400, "mainmenu", sizeof("mainmenu"))) {
+        CompatibilityLog("run_in_background=unavailable focus layout mismatch\n");
+        return;
+    }
+    BYTE* draw = base + 0x647ea6;
+    BYTE* menu = base + 0x659374;
+    DWORD oldDraw, oldMenu, ignored;
+    if (!VirtualProtect(draw, 1, PAGE_EXECUTE_READWRITE, &oldDraw)) {
+        CompatibilityLog("run_in_background=unavailable renderer protection\n");
+        return;
+    }
+    const bool ready = VirtualProtect(menu, 1, PAGE_EXECUTE_READWRITE, &oldMenu) != FALSE;
+    if (ready) {
+        *draw = *menu = 0xeb; // same relative targets, unconditional short jumps
+        FlushInstructionCache(GetCurrentProcess(), draw, 1);
+        FlushInstructionCache(GetCurrentProcess(), menu, 1);
+        VirtualProtect(menu, 1, oldMenu, &ignored);
+    }
+    VirtualProtect(draw, 1, oldDraw, &ignored);
+    CompatibilityLog("run_in_background=%s\n", ready ? "on" : "unavailable menu protection");
+}
+
 void SkipStartupVideoIfRequested()
 {
     if (!sVRSystem || !IsStartupIntro() || !VRMenu::GetSettings().skipStartupVideo) return;

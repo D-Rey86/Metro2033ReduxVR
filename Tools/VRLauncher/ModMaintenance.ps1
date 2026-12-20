@@ -12,8 +12,6 @@ $repository = 'D-Rey86/Metro2033ReduxVR'
 $recordName = 'Metro2033ReduxVR.install.json'
 $launcherName = 'Metro 2033 Redux VR.exe'
 $preferences = 'MetroOFXR\ofxr_bridge.ini'
-$gameHashes = @('183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15',
-                '1C67EA9FB9B13B5A17440535AC547C363EE9C9A3629BCC5870ACC3829D2B5A3F')
 $packageFiles = @('Install.cmd','Uninstall.cmd','Install-Metro2033ReduxVR.ps1',
     'Uninstall-Metro2033ReduxVR.ps1','StoreDiscovery.ps1','payload-manifest.json',
     'README.md','THIRD-PARTY-NOTICES.md','Licenses\3Dmigoto-GPL-3.0.txt',
@@ -157,8 +155,7 @@ function Expand-VerifiedPackage([string]$zip, $release, [string]$destination) {
     }
     $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath "$destination\payload-manifest.json" | ConvertFrom-Json
     if ($manifest.release -cne "Metro2033ReduxVR-$($release.tag)" -or
-        $manifest.supportedGame.metroExeSha256 -ne $gameHashes[0] -or
-        $manifest.supportedGame.gogMetroExeSha256 -ne $gameHashes[1]) { throw 'Wrong release or game version in ZIP.' }
+        $manifest.product -cne 'Metro2033ReduxVR') { throw 'Wrong release or product in ZIP.' }
     $map = Get-PayloadMap $manifest
     foreach ($name in $map.Keys) {
         $file = [IO.Path]::Combine($destination,'Payload',$name)
@@ -178,7 +175,7 @@ function Read-Installation([string]$folder, [switch]$Full) {
     $record = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
     $tag = $record.release -creplace '^Metro2033ReduxVR-',''
     if ($record.release -cne "Metro2033ReduxVR-$tag" -or !(Get-ReleaseVersion $tag) -or
-        $record.gamePath -ne $folder -or $record.gameExeSha256 -notin $gameHashes) {
+        $record.gamePath -ne $folder -or $record.gameExeSha256 -notmatch '^[0-9a-f]{64}$') {
         throw 'Local or unrecognized build. Automatic changes are disabled.'
     }
     $map = Get-PayloadMap $record
@@ -196,9 +193,6 @@ function Read-Installation([string]$folder, [switch]$Full) {
         }
     }
     if ($Full) {
-        if ((Get-FileHash -LiteralPath "$folder\metro.exe").Hash -ne $record.gameExeSha256) {
-            throw 'The installed game version has changed.'
-        }
         $backup = [IO.Path]::GetFullPath($record.backupDirectory)
         if ([IO.Path]::GetDirectoryName($backup) -ne "$folder\Metro2033ReduxVR_Backups" -or
             [IO.Path]::GetFileName($backup) -notmatch '^\d{8}-\d{6}(-\d+)?$') { throw 'Unexpected backup location.' }
@@ -256,6 +250,9 @@ function Invoke-Transaction([string]$folder, [string]$oldTag, [string]$package, 
     $folder = [IO.Path]::GetFullPath($folder)
     $old = Read-Installation $folder -Full
     if ($old.release -cne "Metro2033ReduxVR-$oldTag") { throw 'Installation changed. Reopen the launcher.' }
+    if ($manifest -and !(Test-MetroLegacyLayout "$folder\metro.exe")) {
+        throw 'Cannot read the required Legacy graphics layout in metro.exe. Verify the game files.'
+    }
     $previous = Get-PayloadMap $old
     $next = if ($manifest) { Get-PayloadMap $manifest } else { @{} }
     $names = @(@($previous.Keys) + @($next.Keys) | Sort-Object -Unique)
