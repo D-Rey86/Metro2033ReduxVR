@@ -17,23 +17,28 @@ the local executable for GOG. The dispatcher in `openvr_api.dll` loads the
 selected library the first time the VR mod calls OpenVR. OpenComposite uses the
 standard Windows OpenXR loader and its active runtime.
 
-**Play** verifies the installed Legacy executable. For Steam it also
-checks the selected branch in the Steam manifest. A blocked launch displays
-instructions for the detected store. If the launcher still has focus when
+**Play** checks the local x64 executable for the native Legacy graphics
+command layout and looks for content.vfx. The launcher, VR DLL and Firing
+Range helper share this check. Steam manifest availability and branch metadata
+do not decide compatibility. In an extracted Payload folder, Setup help
+explains how to install or open the installed launcher. If the launcher still has focus when
 Metro's game window appears, it hands focus to the game window once.
 
 ## Diagnostics
 
 Open **Diagnostics** to select an optional capture for the next Metro launch.
 The launcher resets to **Off** each time it opens. The lightweight
-`vr_compatibility_log.txt` remains automatic.
+`vr_compatibility_log.txt` automatically includes available hardware and
+Windows settings. Frame timers and resource sampling require a capture.
 
 - **Headset and GPU compatibility** writes a startup report. OpenXR also
   reports its runtime name and version, controller profiles, and D3D11
   swapchain negotiation.
 - **Frame pacing** uses **Options → VR Menu → Controls → Capture Now**.
-  Resume play and reproduce the issue. The capture finishes after five seconds
-  of recording. OpenXR reports its predicted frame period and render signal
+  At the main menu, recording starts immediately. In the pause menu, resume
+  play to start. Stay near the issue for ten seconds. Wait for **Saved** and
+  use **Send Logs** to include `frame-pacing.csv` and `frame-summary.txt`.
+  The summary separates scenes and includes CPU, memory and GPU samples. OpenXR reports its predicted frame period and render signal
   when available. SteamVR can also report compositor timing and dropped frames.
 - **Input and tracking** uses **Controls → Start Capture** in the pause menu.
   Resume play, reproduce the controls issue, then return to the same row and
@@ -216,7 +221,7 @@ Changes are saved in `MetroOFXR/ofxr_bridge.ini` for the next launch.
 
 The main window starts a background GitHub check on open. ModMaintenance.h
 extracts the embedded Windows PowerShell helper to a unique temporary folder.
-Only installer receipts matching the local launcher, mod and Legacy store build
+Only installer receipts matching the installation path, launcher and mod
 qualify. Manual or local builds stay protected. The private developer launcher
 keeps its checkpoint controls. Play stays available during the version check.
 

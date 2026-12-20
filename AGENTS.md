@@ -12,6 +12,17 @@ permanent global storage rule also applies.
 For campaign acceptance tests, enter the game through Continue, the chapter
 list, or New Game. Use a named save when a specific setup requires it.
 
+## Preserve personal settings
+
+Use isolated profiles for test overrides. Before any test or local install
+that can change Dustin's settings, save the original files under D:\Projects
+and record absent files and keys. Restore every agent-made settings change
+on completion, failure, interruption or handoff, including launcher, game,
+VR runtime, audio, bindings and calibration changes. Verify against the
+pre-test snapshot and report any discrepancy. Preserve concurrent user edits.
+Only leave a setting changed when Dustin explicitly requests that specific
+change. Installing a candidate is not permission to change his preferences.
+
 ## Named saves
 
 Every request from Dustin for a named save means saving his exact live location
@@ -42,6 +53,14 @@ direction before resuming. Answer questions about why work stopped without
 treating them as permission to restart.
 
 ## VR runtime testing
+
+Codex switches Steam to Offline Mode before Metro testing and verifies
+Offline Mode before every Steam test. Keep it offline throughout testing.
+When work ends or pauses for handoff, Codex switches Steam back online
+and verifies the connection. Do not ask Dustin to switch modes for routine tests.
+A disconnected client that can automatically reconnect is insufficient. If
+Offline Mode cannot be verified, do not launch a Steam test. Use an authorized
+isolated GOG fixture where appropriate and leave the Steam client alone.
 
 For every gun with a removable magazine or tube, test grabbing and pulling
 it out by hand first. Verify pickup from the pouch, insertion, any required
@@ -96,7 +115,8 @@ before handing back to Dustin. Update it after substantive changes, test
 results, or installations, including work in progress. Record the working
 branch, diagnosis, affected files, what passed and what remains, the exact
 installed build and rollback when relevant, and the next concrete action.
-Start with [the Beta 10 handoff](docs/HANDOFF_BETA_10_2026-12-18.md) for the staged update,
+Start with [the Beta 11 handoff](docs/HANDOFF_BETA_11_2026-12-19.md) for the current local release, performance plan and rollback.
+See [the Beta 10 handoff](docs/HANDOFF_BETA_10_2026-12-18.md) for the staged update,
 performance evidence, pending checks and rollback. See [Beta 9](docs/HANDOFF_BETA_9_2026-12-16.md)
 for the previous public baseline. For historical context see [the Beta 2 handoff](docs/HANDOFF_BETA_2_2026-12-07.md) for the
 original release, input changes, embedded resources, package verification, and

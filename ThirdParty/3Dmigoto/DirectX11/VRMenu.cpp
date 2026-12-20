@@ -57,9 +57,9 @@ namespace {
     std::atomic<bool> sNativeOptionTextDirty{true};
     constexpr int captureRow = 16, smoothTurnRow = 17, stickJumpRow = 18, autoHolsterRow = 19;
     constexpr int originalLeftHandGunsRow = 20, cosmeticGripRow = 21, headBobRow = 22, buttonOnlyRow = 23, trolleyTurnRow = 24;
-    constexpr int trolleySensitivityRow = 25, trolleyStickRow = 26;
+    constexpr int trolleySensitivityRow = 25, trolleyStickRow = 26, recoilRow = 27;
     constexpr int minTrolleyPercent = 10, maxTrolleyPercent = 200;
-    constexpr int nativeRowCapacity = trolleyStickRow + 1;
+    constexpr int nativeRowCapacity = recoilRow + 1;
     static_assert(nativeRowCapacity >= CalibrationRows::Capacity, "Native option storage must fit calibration");
     constexpr int scriptedSceneViewRow = 10;
     constexpr int handGunScaleRow = 11, gunScaleRow = 12, handScaleRow = 13;
@@ -78,7 +78,7 @@ namespace {
         7, originalLeftHandGunsRow, 2, stickJumpRow, // hands and sticks
         0, smoothTurnRow, 1, trolleyTurnRow, trolleySensitivityRow, trolleyStickRow, 5, 6, headBobRow, // turning and movement
         8, 9, 10, // pickup mode and its two categories
-        autoHolsterRow, cosmeticGripRow, buttonOnlyRow, // weapon handling
+        autoHolsterRow, cosmeticGripRow, recoilRow, buttonOnlyRow, // weapon handling
         11, 12, 14, 15, 13 // vest, gamepad, gameplay-only recenter, reset
     };
     constexpr int uiOrder[] = {0, 5, 3, 1, 2, 6, 4, 7}; // reticle, reflex, ammo, reset
@@ -129,6 +129,7 @@ namespace {
 	bool sAppliedOriginalLeftHandGuns = false;
 	std::atomic<int> sHeadBobPercent{100};
 	std::atomic<bool> sWorldCollisionActive{true};
+	std::atomic<bool> sAimRecoil{false};
 	std::atomic<bool> sImmersivePickupsActive{false};
 	std::atomic<PickupMode> sWeaponAmmoMode{PickupMode::Immersive};
 	std::atomic<PickupMode> sWorldItemsMode{PickupMode::Immersive};
@@ -265,6 +266,7 @@ namespace {
                 percent = max(minTrolleyPercent, min(row == trolleyStickRow ? maxTrolleyPercent : 100, percent + (direction > 0 ? 5 : -5)));
             }
             else if (row == trolleyTurnRow) s.trolleyBodyTurn = !s.trolleyBodyTurn;
+			else if (row == recoilRow) s.aimRecoil = !s.aimRecoil;
 			else if (row == buttonOnlyRow) s.buttonOnlyHinges = !s.buttonOnlyHinges;
 			else if (row == cosmeticGripRow) s.cosmeticSupportGrip = !s.cosmeticSupportGrip;
 			else if (row == headBobRow) s.headBobPercent = HeadBob::Next(s.headBobPercent, direction > 0);
@@ -458,10 +460,13 @@ namespace {
 		s.originalLeftHandGuns = false;
 		s.cosmeticSupportGrip = false;
 		s.buttonOnlyHinges = false;
+		s.aimRecoil = false;
 		s.trolleyBodyTurn = true;
         s.trolleyTurnPercent = 100;
         s.trolleyStickPercent = 100;
 		s.skipStartupVideo = false;
+        s.runInBackground = true;
+        s.disableDepthOfField = true;
 		s.equipmentTurnDegrees = 55.f;
 #if defined(METRO_IK_ARMS)
         s.ikArms = true;
@@ -549,6 +554,7 @@ static void RefreshLiveSettings()
 	if (!sInitialized) return;
 	sHeadBobPercent.store(sSettings.headBobPercent, std::memory_order_relaxed);
 	sWorldCollisionActive.store(sSettings.worldCollision, std::memory_order_relaxed);
+	sAimRecoil.store(sSettings.aimRecoil, std::memory_order_relaxed);
 	sImmersivePickupsActive.store(sSettings.immersivePickups, std::memory_order_relaxed);
 	sWeaponAmmoMode.store(sSettings.weaponAmmoMode, std::memory_order_relaxed);
 	sWorldItemsMode.store(sSettings.worldItemsMode, std::memory_order_relaxed);
@@ -600,6 +606,9 @@ static bool WriteSettings(const Settings &s)
 	fprintf(f, "trolley_turn_percent=%d\n", s.trolleyTurnPercent);
 	fprintf(f, "trolley_stick_percent=%d\n", s.trolleyStickPercent);
 	fprintf(f, "trolley_body_turn=%d\nskip_startup_video=%d\n", s.trolleyBodyTurn ? 1 : 0, s.skipStartupVideo ? 1 : 0);
+    fprintf(f, "run_in_background=%d\n", s.runInBackground ? 1 : 0);
+    fprintf(f, "disable_depth_of_field=%d\n", s.disableDepthOfField ? 1 : 0);
+    fprintf(f, "aim_recoil=%d\n", s.aimRecoil ? 1 : 0);
     fprintf(f, "button_only_hinges=%d\n", s.buttonOnlyHinges ? 1 : 0);
 	fprintf(f, "cosmetic_support_grip=%d\n", s.cosmeticSupportGrip ? 1 : 0);
 	fprintf(f, "reticle_style=%d\n", static_cast<int>(s.reticleStyle));
@@ -661,12 +670,13 @@ static void SaveMenuEdit(int tab, int row)
 		saved.resolutionPreset = s.resolutionPreset;
 		saved.expandedVisibility = s.expandedVisibility;
 	} else if (tab == 1 && (row == 5 || row == 7 || row == 14 || row == originalLeftHandGunsRow
-			|| row == buttonOnlyRow || row == trolleyTurnRow || row == trolleySensitivityRow || row == trolleyStickRow || row == 13)) {
+			|| row == buttonOnlyRow || row == recoilRow || row == trolleyTurnRow || row == trolleySensitivityRow || row == trolleyStickRow || row == 13)) {
 		saved.seatedMode = s.seatedMode;
 		saved.leftHandedMode = s.leftHandedMode;
 		saved.originalLeftHandGuns = s.originalLeftHandGuns;
 		saved.gamepadModeNextLaunch = s.gamepadModeNextLaunch;
 		saved.buttonOnlyHinges = s.buttonOnlyHinges;
+		saved.aimRecoil = s.aimRecoil;
 		saved.trolleyBodyTurn = s.trolleyBodyTurn;
         saved.trolleyTurnPercent = s.trolleyTurnPercent;
         saved.trolleyStickPercent = s.trolleyStickPercent;
@@ -810,9 +820,12 @@ void Initialize()
 		ReadBool(f, "original_left_hand_guns", &sSettings.originalLeftHandGuns);
 		ReadInt(f, "head_bob_percent", &sSettings.headBobPercent);
 		ReadBool(f, "skip_startup_video", &sSettings.skipStartupVideo);
+        ReadBool(f, "run_in_background", &sSettings.runInBackground);
+        ReadBool(f, "disable_depth_of_field", &sSettings.disableDepthOfField);
         ReadInt(f, "trolley_turn_percent", &sSettings.trolleyTurnPercent);
         ReadInt(f, "trolley_stick_percent", &sSettings.trolleyStickPercent);
         ReadBool(f, "trolley_body_turn", &sSettings.trolleyBodyTurn);
+        ReadBool(f, "aim_recoil", &sSettings.aimRecoil);
         ReadBool(f, "button_only_hinges", &sSettings.buttonOnlyHinges);
 		ReadBool(f, "cosmetic_support_grip", &sSettings.cosmeticSupportGrip);
 		ReadFloat(f, "equipment_turn_degrees", &sSettings.equipmentTurnDegrees);
@@ -871,6 +884,7 @@ void Initialize()
 	sAppliedOriginalLeftHandGuns = sSettings.originalLeftHandGuns;
 	sHeadBobPercent.store(sSettings.headBobPercent, std::memory_order_relaxed);
 	sWorldCollisionActive.store(sSettings.worldCollision, std::memory_order_relaxed);
+	sAimRecoil.store(sSettings.aimRecoil, std::memory_order_relaxed);
 	sImmersivePickupsActive.store(sSettings.immersivePickups, std::memory_order_relaxed);
 	sWeaponAmmoMode.store(sSettings.weaponAmmoMode, std::memory_order_relaxed);
 	sWorldItemsMode.store(sSettings.worldItemsMode, std::memory_order_relaxed);
@@ -902,6 +916,7 @@ bool SeatedModeChangePending() { return GetSettings().seatedMode != SeatedModeAc
 bool GamepadModeChangePending() { return GetSettings().gamepadModeNextLaunch != sSettings.gamepadMode; }
 int TabCount() { return GetSettings().gamepadMode ? 3 : kTabCount; }
 int HeadBobPercent() { return sHeadBobPercent.load(std::memory_order_relaxed); }
+bool AimRecoilActive() { return sAimRecoil.load(std::memory_order_relaxed); }
 bool WorldCollisionActive() { Initialize(); return sWorldCollisionActive.load(std::memory_order_relaxed); }
 bool ImmersivePickupsActive() { Initialize(); return sImmersivePickupsActive.load(std::memory_order_relaxed); }
 Settings &MutableSettings() { Initialize(); return sSettings; }
@@ -1145,6 +1160,7 @@ static void ResetCategory(int tab)
 		sSettings.originalLeftHandGuns = defaults.originalLeftHandGuns;
 		sSettings.cosmeticSupportGrip = defaults.cosmeticSupportGrip;
 		sSettings.buttonOnlyHinges = defaults.buttonOnlyHinges;
+		sSettings.aimRecoil = defaults.aimRecoil;
 		sSettings.trolleyBodyTurn = defaults.trolleyBodyTurn;
         sSettings.trolleyTurnPercent = defaults.trolleyTurnPercent;
         sSettings.trolleyStickPercent = defaults.trolleyStickPercent;
@@ -1407,6 +1423,7 @@ static constexpr NativeOptionText kNativeOptions[6][nativeRowCapacity] = {
         {"TROLLEY BODY TURN", "TURN WITH BOTH HANDS TO STEER THE SEAT.", "YOU CAN STILL USE THE TURN STICK."},
         {"TROLLEY TURN SENSITIVITY", "100% FOLLOWS YOUR HANDS IMMEDIATELY.", "LOWER TO SMOOTH THE SAME TURN."},
         {"TROLLEY STICK SPEED", "ADJUST HOW FAST THE STICK TURNS THE SEAT.", "100% IS THE ORIGINAL SPEED."},
+        {"RECOIL CONTROL", "TWO-HANDED HALVES KICK WITH A SUPPORT GRIP.", "AIM DOWN SIGHTS HALVES IT WHEN AIMING."},
     },
     { // UI
         {"RETICLE", "SHOW OR HIDE THE ON-SCREEN AIMING MARK.", nullptr},
@@ -1465,13 +1482,18 @@ static constexpr NativeOptionText kNativeOptions[6][nativeRowCapacity] = {
         {"TRIGGER RELOAD GRABS", "USE SUPPORT TRIGGER INSTEAD OF GRIP.", "HOLD GRIP FOR MILITARY AMMO."},
     },
 };
-static constexpr int kNativeOptionCounts[] = {ARRAYSIZE(pictureOrder), trolleyStickRow+1, 9, CalibrationRows::Capacity, 10, 9};
+static constexpr int kNativeOptionCounts[] = {ARRAYSIZE(pictureOrder), recoilRow+1, 9, CalibrationRows::Capacity, 10, 9};
 static std::atomic<int> sNativeScrollStart[ARRAYSIZE(kNativeOptionCounts)]{};
+
+static bool ShowCaptureRow() {
+    return VRDiagnostics::CaptureAvailable() && (!VRPose::IsNativeMainMenuActive() ||
+        VRDiagnostics::SessionMode() == VRDiagnostics::Mode::FramePacing);
+}
 
 static int NativeOptionCount(int tab) {
     if (tab == 1)
         return static_cast<int>(ARRAYSIZE(controlOrder)) +
-            (VRPose::IsNativeMainMenuActive() ? -1 : VRDiagnostics::CaptureAvailable() ? 1 : 0);
+            (ShowCaptureRow() ? 1 : 0) - (VRPose::IsNativeMainMenuActive() ? 1 : 0);
     if (tab == 5 && !VRPose::PracticeRangeAtBooth())
         return 4;
     if(VRPose::IsNativeMainMenuActive()){
@@ -1485,12 +1507,13 @@ static int NativeOptionRowAt(int tab,int index) {
     switch (tab) {
     case 0: return pictureOrder[index];
     case 1:
+        if (ShowCaptureRow()) {
+            if (!index) return captureRow;
+            --index;
+        }
         if (VRPose::IsNativeMainMenuActive()) {
             // Recenter only makes sense in gameplay. Keep Reset at the end.
             if (index == ARRAYSIZE(controlOrder) - 2) return 13;
-        } else if (VRDiagnostics::CaptureAvailable()) {
-            if (!index) return captureRow;
-            --index;
         }
         return controlOrder[index];
     case 2:
@@ -1629,7 +1652,7 @@ bool AdjustNativeOption(const char *label,int direction,bool& repeatable) {
     if (!ParseNativeOptionLabel(label,tab,row)) return false;
     constexpr unsigned pictureRows = 0x1ff | (1u << scriptedSceneViewRow) | (1u << handGunScaleRow) | (1u << handScaleRow) | (1u << gunScaleRow);
     constexpr unsigned adjustable[]={pictureRows,0x5fe7 | (1u << smoothTurnRow) | (1u << stickJumpRow)
-        | (1u << autoHolsterRow) | (1u << originalLeftHandGunsRow) | (1u << cosmeticGripRow) | (1u << headBobRow) | (1u << buttonOnlyRow) | (1u << trolleyTurnRow) | (1u << trolleySensitivityRow) | (1u << trolleyStickRow),0x27f,CalibrationRows::AxisMask,0xf0,0x11b};
+        | (1u << autoHolsterRow) | (1u << originalLeftHandGunsRow) | (1u << cosmeticGripRow) | (1u << headBobRow) | (1u << buttonOnlyRow) | (1u << trolleyTurnRow) | (1u << trolleySensitivityRow) | (1u << trolleyStickRow) | (1u << recoilRow),0x27f,CalibrationRows::AxisMask,0xf0,0x11b};
     if (!(adjustable[tab]&(1u<<row))) return false;
     Initialize();
     Adjust(tab,row,direction,false,true);
@@ -1788,6 +1811,7 @@ static void RefreshNativeOptionText() {
     toggle(1,originalLeftHandGunsRow,s.originalLeftHandGuns);
     toggle(1,cosmeticGripRow,s.cosmeticSupportGrip);
     toggle(1,buttonOnlyRow,s.buttonOnlyHinges);
+    label(1,recoilRow,s.aimRecoil ? L"AIM DOWN SIGHTS" : L"TWO-HANDED");
     toggle(1,trolleyTurnRow,s.trolleyBodyTurn);
     format(1,trolleySensitivityRow,L"%d%%",s.trolleyTurnPercent);
     format(1,trolleyStickRow,L"%d%%",s.trolleyStickPercent);
@@ -1889,8 +1913,8 @@ void CalibrationPreviewText(const char*& title,const char*& instruction,char (&v
     if(mode==Calibration::Match){
         title=row==1?"ALIGN LEFT HAND":"ALIGN RIGHT HAND";
         if(!instruction)instruction=VRPose::CalibrationWeaponPoseLocked()
-            ?"MATCH THE FROZEN GRIP OR PALM. A SAVE   B CANCEL"
-            :"LEFT STICK SWITCH HAND   A FREEZE   B CANCEL";
+            ?"ALIGN WITH FROZEN GRIP OR PALM. RIGHT A SAVE   RIGHT B CANCEL"
+            :"LEFT STICK SWITCH HAND   RIGHT A FREEZE   RIGHT B CANCEL";
         return;
     }
     if(mode==Calibration::HandFit && FitSaveFailed(row))

@@ -79,6 +79,8 @@ try {
     [IO.File]::WriteAllText("$game\d3dx.ini",'original')
     [IO.File]::WriteAllText("$game\vr_hand_fit_v1.txt",'calibration')
     Invoke-InstallerScript "$package\Install-Metro2033ReduxVR.ps1" @{GamePath=$game; UserConfigPath=$cfg; NonInteractive=$true}
+    # A storefront update can change the game digest while retaining the required layout.
+    [IO.File]::AppendAllText("$game\metro.exe", 'test overlay')
     $installedRecord = Read-Installation $game -Full
     [IO.File]::AppendAllText("$game\$preferences",";custom")
     $initial = @{}

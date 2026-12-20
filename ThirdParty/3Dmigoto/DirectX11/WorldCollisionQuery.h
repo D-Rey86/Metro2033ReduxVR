@@ -89,6 +89,7 @@ struct Filter {
     bool (*manipulation)(const void*,unsigned)=nullptr;
     unsigned manipulationRole=~0u;
     bool blade=false,knifeRig=false,gunRig=false,faulted=false;
+    bool eyeHeight=false;
     const void* ignoredActor=nullptr;
     const void* ignoredBody=nullptr;
     const void* secondIgnoredBody=nullptr;
@@ -100,7 +101,7 @@ struct Filter {
     bool (*refineProp)(void*,const void* body,const void* shape,const void* actor)=nullptr;
     Filter() : vtable(Table()) {}
     bool IgnoresCharacter(const void* reference) const {
-        return reference&&(blade||knifeRig||
+        return reference&&(eyeHeight||blade||knifeRig||
             (gunRig&&characterHostility&&characterHostility(playerReference,reference)));
     }
     static int Pre(Filter* self,const void*,const void* shape,const void* actor,std::uint16_t*) {
@@ -139,11 +140,11 @@ struct Filter {
         if(body&&self->refineProp&&self->refineProp(self->propContacts,body,shape,actor))return 0;
         // Both the controller capsule and the animated body parts can block
         // the shared grip. Resolve their managed actor before applying a rig policy.
-        if(self->blade||self->knifeRig||self->gunRig){
+        if(self->eyeHeight||self->blade||self->knifeRig||self->gunRig){
             if(body&&self->characterReference&&self->characterReference(body,self->controllerVtable)
                 &&self->IgnoresCharacter(body))return 0;
         }
-        if((self->deadHuman||self->blade||self->knifeRig||self->gunRig)
+        if((self->deadHuman||self->eyeHeight||self->blade||self->knifeRig||self->gunRig)
             &&owner&&self->controllerVtable&&self->controllerReference
             &&*static_cast<const void* const*>(owner)==self->controllerVtable){
             FilterData data;

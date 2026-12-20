@@ -18,6 +18,16 @@ inline constexpr wchar_t menuSettingsName[] = L"vr_menu_settings.txt";
 inline constexpr float resolutionScales[] = {0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
 inline constexpr const char* resolutionValues[] = {"0.5000", "0.7500", "1.0000", "1.5000", "2.0000"};
 
+// Do not treat an extracted package as a manual installation. A real game
+// directory may itself be named Payload, so always check for metro.exe first.
+inline bool InExtractedPayload(const std::filesystem::path& folder)
+{
+    if (_wcsicmp(folder.filename().c_str(), L"Payload")) return false;
+    std::error_code error;
+    return !std::filesystem::exists(folder / L"metro.exe", error) && !error &&
+        std::filesystem::is_regular_file(folder.parent_path() / L"Install.cmd", error);
+}
+
 struct LaunchOptions {
     Backend backend = Backend::SteamVR;
     bool alternateEye = false;
@@ -30,6 +40,8 @@ struct LaunchOptions {
     bool expandedVisibility = true;
     bool gamepadHeadAim = false;
     bool skipIntro = false;
+    bool runInBackground = true;
+    bool disableDepthOfField = true;
     bool ofxr = false;
 
     bool OfxrCompatible() const { return backend == Backend::OpenXR && !alternateEye; }
@@ -100,6 +112,8 @@ inline LaunchOptions ReadLaunchOptions(const std::filesystem::path& directory, c
     options.manualReload = toggle("manual_reload", true);
     options.expandedVisibility = toggle("expanded_visibility", true);
     options.skipIntro = toggle("skip_startup_video", false);
+    options.runInBackground = toggle("run_in_background", true);
+    options.disableDepthOfField = toggle("disable_depth_of_field", true);
     options.gamepadHeadAim = toggle("gamepad_head_aim", false);
     return options;
 }
@@ -137,6 +151,8 @@ inline std::string UpdateMenuFile(std::string file, const LaunchOptions& options
     SetMenuValue(file, "manual_reload", options.manualReload ? "1" : "0");
     SetMenuValue(file, "expanded_visibility", options.expandedVisibility ? "1" : "0");
     SetMenuValue(file, "skip_startup_video", options.skipIntro ? "1" : "0");
+    SetMenuValue(file, "run_in_background", options.runInBackground ? "1" : "0");
+    SetMenuValue(file, "disable_depth_of_field", options.disableDepthOfField ? "1" : "0");
     SetMenuValue(file, "gamepad_head_aim", options.gamepadHeadAim ? "1" : "0");
     return file;
 }

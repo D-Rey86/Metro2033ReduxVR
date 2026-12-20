@@ -129,3 +129,48 @@ function Get-MetroGameCandidates {
 
     return $results.ToArray()
 }
+
+# Keep this check paired with HasLegacyGraphicsLayout in LegacyLaunch.h.
+# Read only the native quality command and its name from the on-disk PE.
+function Test-MetroLegacyLayout([string]$Path) {
+    $file = $null
+    try {
+        $file = [IO.File]::OpenRead($Path)
+        $reader = [IO.BinaryReader]::new($file)
+        if ($reader.ReadUInt16() -ne 0x5a4d) { return $false }
+        $file.Position = 60
+        $nt = [long]$reader.ReadInt32()
+        if ($nt -lt 64) { return $false }
+        $file.Position = $nt
+        if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { return $false }
+        $count = $reader.ReadUInt16()
+        $file.Position = $nt + 20
+        $size = $reader.ReadUInt16()
+        if ($count -lt 1 -or $count -gt 96 -or $size -lt 240 -or
+            ($reader.ReadUInt16() -band 0x2000) -or $reader.ReadUInt16() -ne 0x20b) { return $false }
+        $file.Position = $nt + 48
+        $base = $reader.ReadUInt64()
+        $sections = $nt + 24 + $size
+        if ($sections + 40 * $count -gt $file.Length) { return $false }
+        $rva = 0xcf4188
+        foreach ($part in 'command','name') {
+            $found = $false
+            for ($i = 0; $i -lt $count; $i++) {
+                $file.Position = $sections + $i * 40 + 12
+                $delta = [long]$rva - $reader.ReadUInt32()
+                if ($delta -lt 0 -or $delta + 16 -gt $reader.ReadUInt32()) { continue }
+                $file.Position = $delta + $reader.ReadUInt32()
+                $found = $true
+                break
+            }
+            if (!$found) { return $false }
+            if ($part -eq 'command') {
+                if ($reader.ReadUInt64() -ne $base + 0xc0b470) { return $false }
+                $rva = $reader.ReadUInt64() - $base
+            } else {
+                return [Text.Encoding]::ASCII.GetString($reader.ReadBytes(16)) -ceq "r_quality_level`0"
+            }
+        }
+    } catch { return $false }
+    finally { if ($file) { $file.Dispose() } }
+}

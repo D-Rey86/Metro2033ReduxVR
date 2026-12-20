@@ -22,7 +22,7 @@ inline Preferences Current() {
 
 // Keep the two controller diagrams first. Reading either reference never
 // changes the active layout. All remaining topics follow the player's hand.
-constexpr int Count=45;
+constexpr int Count=46;
 inline Page Topic(int index,const Preferences& p) {
     switch(index) {
     case 0: return {"Right-hand controls","CONTROLLER BINDINGS",{},{},{}};
@@ -104,7 +104,7 @@ inline Page Topic(int index,const Preferences& p) {
          {"Swap with the third long weapon","With a long weapon drawn, move your dominant hand to the handle of the weapon on the backpack. Tap Grip to swap them."},
          {"Draw from the pack","With your dominant hand empty, tap Grip at the same handle to take the stored weapon."}};
     case 21: return {"Two-hand pose","INVENTORY",
-         {"Start the pose","Use support Grip at the forward hand position on the virtual model. Release it to return to one hand."},
+         {"Start the pose","Grip the fore-end to halve recoil. For reduced recoil when aiming instead, choose Controls > Recoil Control > Aim Down Sights."},
          {"Revolver","Bring your controllers side by side and hold the support Grip. The revolver pose is always cosmetic."},
          {"Cosmetic Two-Hand Grip",p.cosmetic?"On. The support hand follows the model. Only the dominant controller sets its direction.":"Off. Both hands affect direction on supported models. Turn this option on under Controls for a purely visual pose."}};
     case 22: return {"Reload controls","INVENTORY",
@@ -195,9 +195,13 @@ inline Page Topic(int index,const Preferences& p) {
          {"Smoother motion","If the game looks choppy, OFXR can generate extra frames between rendered frames to make movement look smoother."},
          {"How to enable it","In the VR launcher, select OpenXR and True Stereo. Check OFXR frame generation, then press Play."},
          {"Compare the result","Try the same area with OFXR on and off. If you see ghosting or feel more input delay, turn it off before your next launch."}};
-    case 44: return {"Diagnostics","SUPPORT",
+    case 44: return {"Stereo alignment","SUPPORT",
+         {"Double or reversed vision","In launcher Diagnostics, choose Stereo alignment for the next launch. Press Play and wait at the main menu."},
+         {"One automatic capture","The game saves both menu views and projection details once. You may notice a brief pause. Exit the game."},
+         {"Share the pair","In Diagnostics, open the folder. Review stereo-left.jpg, stereo-right.jpg and stereo.txt. Share all three together. Send Logs excludes images."}};
+    case 45: return {"Diagnostics","SUPPORT",
          {"Headset and GPU compatibility","Choose this mode in launcher Diagnostics before Play for startup or display issues. For a crash, reopen the launcher and use Send Logs."},
-         {"Frame pacing","For stutter, pause near the problem. Go to Options > VR Menu > Controls > Capture Now. Resume and play for 10 seconds."},
+         {"Frame pacing","Options > VR Menu > Controls > Capture Now. Stay at the main menu or resume play for 10 seconds. Then use Send Logs."},
          {"Input and tracking","For grip or tracking issues, use Controls > Start Capture. Resume, repeat the issue, then Stop Capture. Wait for Saved. Exit and use Send Logs in the launcher."}};
     default: return {};
     }

@@ -35,6 +35,7 @@ public:
 	void UpdateStereoParams();
 	void RunFrameActions();
 	Overlay *mOverlay;
+	HWND mPendingBorderless = nullptr;
 
 
 	/** IUnknown **/

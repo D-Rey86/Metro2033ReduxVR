@@ -96,6 +96,11 @@ int main(){
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"restrictor exception requires its verified shape flags");
     shape.owner=&npc;shape.data.words[0]=70;
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"NPC blocks ordinary hand or gun");
+    filter.eyeHeight=true;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"height ignores NPC controller");
+    shape.owner=&prop;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"height retains solid props");
+    shape.owner=&npc;filter.eyeHeight=false;
     filter.blade=true;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"blade NPC exception");
     filter.blade=false;filter.knifeRig=true;
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"knife-holding hand and grip pass NPC controller");
@@ -109,7 +114,11 @@ int main(){
     Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"local animated body cannot block the blade");
     filter.blade=false;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"local animated body cannot trap a hand or gun");
     body.reference=&npcReference;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"nonlocal body collision is preserved");
+    filter.eyeHeight=true;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"height keeps unidentified bodies solid");
     filter.characterReference=CharacterReference;
+    Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"height ignores verified NPC limbs");
+    filter.eyeHeight=false;
     filter.blade=true;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==0,"blade passes verified NPC animated body parts");
     filter.blade=false;Require(Filter::Pre(&filter,nullptr,&shape,nullptr,&flags)==2,"hands and guns still collide with NPC body parts");
     filter.deadHuman=DeadHuman;

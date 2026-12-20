@@ -183,13 +183,16 @@ try {
         New-Item -ItemType Directory -Path $gog,(Split-Path -Parent $steamCfg) -Force | Out-Null
         [IO.File]::WriteAllText((Join-Path $gog 'goggame-1436434037.info'), '{"gameId":"1436434037"}')
         [IO.File]::WriteAllText($steamCfg, "r_quality_level 3`r`n")
-        Copy-Item -LiteralPath $MetroExe -Destination (Join-Path $gog 'metro.exe')
+        # A GOG marker cannot make a malformed executable usable.
+        [IO.File]::WriteAllText((Join-Path $gog 'metro.exe'), 'invalid PE')
         $install = Join-Path $PackageRoot 'Install-Metro2033ReduxVR.ps1'
         $rejection = & $pwshPath -NoProfile -File $install -GamePath $gog -LocalAppDataRoot $localAppDataGog -NonInteractive
-        Assert-True ($LASTEXITCODE -eq 1 -and ($rejection -join ' ') -match 'GOG GALAXY.*metro_2033_redux_legacy') 'GOG must reject a different executable with GOG-specific instructions.'
+        Assert-True ($LASTEXITCODE -eq 1 -and ($rejection -join ' ') -match 'Legacy graphics layout.*metro_2033_redux_legacy.*GOG GALAXY') 'GOG must reject a missing native layout with recovery instructions.'
         Assert-True (-not (Test-Path -LiteralPath $gogCfg)) 'Rejected GOG install created a config.'
         $global:LASTEXITCODE = 0
         Copy-Item -LiteralPath $GogMetroExe -Destination (Join-Path $gog 'metro.exe') -Force
+        # A changed file digest alone must not prevent a compatible installation.
+        [IO.File]::AppendAllText((Join-Path $gog 'metro.exe'), 'test overlay')
         Add-StockIndex $gog
         & $install -SteamRoot $removedSteamLibrary -EpicManifestRoot $epicManifests -GogGamePath $gog -LocalAppDataRoot $localAppDataGog -NonInteractive
         Assert-MenuIndexes $gog

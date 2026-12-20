@@ -35,6 +35,7 @@ struct Reference {
     bool valid = false;
     bool model = false;
     bool sighted = false;
+    bool checkRevolverIrons = false;
     float modelShift[3];
     bool grouped = false;
     View draw;

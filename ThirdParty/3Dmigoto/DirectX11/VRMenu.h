@@ -127,9 +127,12 @@ struct Settings {
     float gunScale;
     bool trolleyBodyTurn;
     bool skipStartupVideo;
+    bool runInBackground;
+    bool disableDepthOfField;
     int trolleyTurnPercent;
     bool reloadTriggerGrab;
     int trolleyStickPercent;
+    bool aimRecoil;
 };
 
 void Initialize();
@@ -159,6 +162,7 @@ bool LeftHandedActive();
 bool LeftHandedChangePending();
 bool OriginalLeftHandGunsActive();
 bool WorldCollisionActive();
+bool AimRecoilActive();
 int HeadBobPercent();
 bool ImmersivePickupsActive();
 PickupMode ActiveWeaponAmmoMode();

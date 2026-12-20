@@ -64,7 +64,11 @@ ZIP steps below to get a launcher with these controls.
    instead. Skip removal on a first install.
 3. Double-click `Install.cmd` in the same extracted folder. If you have
    multiple copies of Metro, choose the same game folder for both steps.
-4. Open **Metro 2033 Redux VR.exe** in the game folder. Choose **SteamVR** or
+4. Run **Metro 2033 Redux VR.exe** beside **metro.exe**. In Steam, use
+   **Manage → Browse local files** to find it. In GOG GALAXY, use **Manage
+   installation → Show folder**. The copy in the extracted **Payload** folder
+   is for installation. Create shortcuts from the installed copy.
+   Choose **SteamVR** or
    **OpenXR**, set your VR options, and click **Play**. For OpenXR, set the
    active runtime in your headset software before launching. Both choices use
    the same saves for that store installation. Later launches use the last
@@ -98,7 +102,7 @@ release 34 and preserves the 16-bit eye output at higher render scales.
 
 ## Manual installation
 
-1. Download the Metro2033ReduxVR-v0.1.0-beta.10.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
+1. Download the Metro2033ReduxVR-v0.1.0-beta.11.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
    your headset runtime as described above. Close Metro and remove any
    previous mod installation. For a fresh game installation, run Legacy once
    to create its profile and close it again.
@@ -175,6 +179,11 @@ independently, even with body turning off. The default **100%** keeps the
 original speed. Try **50%** for finer aim or **150%** for quicker turns.
 The range is 10% to 200% in 5% steps. On-foot turning stays the same.
 
+Under **Controls → Recoil Control**, **Two-Handed** (default) halves weapon
+kick while your support hand grips the weapon. **Aim Down Sights** halves
+kick when you raise the sights to your eye, even one-handed. In this mode,
+holding the gun low with both hands gives full kick. Accuracy stays the same.
+
 Enable **Controls → Cosmetic Two-Hand Grip** to keep the support hand visible
 while the dominant controller alone sets the direction. The option is off by
 default. The Revolver always uses the cosmetic grip. You can bring your hands
@@ -224,6 +233,15 @@ Press **A** on the right controller to continue. Gamepad **A**
 and **Enter** in the game window also work. The automatic Firing Range
 restarts skip this screen.
 
+**Disable Depth of Field** is on by default. Uncheck it before launching
+to restore Metro's original focus blur.
+
+**Run in Background** is on by default. Metro keeps running when you switch
+to another desktop window. If you selected fullscreen in Metro, the VR mod
+uses a borderless window that fills the monitor. Ordinary windows stay windowed.
+Pause manually before switching away during combat. Uncheck this option before
+pressing Play to restore Metro's original display behavior and automatic pause.
+
 To skip the startup video, check **Skip intro** in the VR launcher before
 pressing **Play**. This option starts off. The welcome screen and story
 videos still play.
@@ -257,7 +275,7 @@ settings. The other pages cover gestures, equipment, movement and setup.
   use up to jump and down to toggle crouch with the standard stick layout.
   With **Swap Sticks** enabled, jump and crouch follow the turning stick to
   the left controller.
-  Hold the support-hand Trigger for the existing equipment commands.
+  Use the physical gestures below for the lighter, flashlight and filters.
 - Hold the physical right controller's dedicated **Menu** input to recenter
   when the runtime exposes it. The headset runtime's recenter function and
   **Controls → Recenter** are also available.
@@ -442,11 +460,11 @@ from text files. A copy stays in the game’s `vr_reports` folder. Include
 the reference code when you describe the problem. If the upload fails,
 you can review the local ZIP and attach it yourself.
 
-Use **Report Issues** in the launcher. Include the beta version, storefront,
-headset, controllers, connection method, GPU and driver, runtime, refresh
-rate, render mode and resolution scale, and the checkpoint and steps to
-reproduce the issue. Attach `vr_compatibility_log.txt` from the game folder.
-If the issue spans two launches, include `vr_compatibility_previous.txt` too.
+For performance issues, describe where the slowdown happens, what you were
+doing, and whether you saw it in the headset, desktop mirror or both. Include
+the connection method if you know it. **Send Logs** already includes available
+CPU, GPU, driver, memory, Windows, runtime and graphics settings. You can use
+**Report Issues** to share the reference code and steps to reproduce it.
 
 After a crash, reopen the launcher and choose **Send Logs**. Include the
 approximate time and what you were doing. No diagnostic mode needs to be
@@ -464,7 +482,7 @@ launcher sends the text report and shows where to find the private ZIP.
 To remove local copies, delete `MetroVR-last.dmp` in the game folder and
 the corresponding ZIP in `vr_reports`.
 
-Beta 10 also keeps two local files beside the game. The launcher
+The mod also keeps two local files beside the game. The launcher
 does not include them in reports. Match their timestamps to the crash before
 using them. Delete either file to remove it.
 
@@ -479,16 +497,26 @@ For a more detailed report, choose **Diagnostics** before starting each run.
 
 | Issue | Diagnostic mode | File |
 | --- | --- | --- |
+| Doubled or reversed views | **Stereo alignment** | `stereo-left.jpg`, `stereo-right.jpg`, `stereo.txt` |
 | Launch, headset, or GPU | **Headset and GPU compatibility** | `compatibility-detail.txt` |
-| Chugging or dropped frames | **Frame pacing** | `frame-pacing.csv` |
+| Chugging or dropped frames | **Frame pacing** | `frame-pacing.csv` and `frame-summary.txt` |
 | Controls or tracking | **Input and tracking** | `input-tracking.csv` |
 
-For frame pacing, pause and choose **Options → VR Menu → Controls →
-Capture Now**, then resume and play for ten seconds. Recording starts when
-you resume, so menu time is never included. For input and tracking, choose
+For **Frame pacing**, choose **Options → VR Menu → Controls → Capture Now**.
+At the main menu recording starts immediately. For gameplay, choose it from
+pause and resume play. Stay where the problem occurs for ten seconds. Wait
+for **Saved**, exit and choose **Send Logs**. This includes the latest recording
+and a summary with frame times and hardware load. A new capture replaces it.
+
+For input and tracking, choose
 **Controls → Start Capture**, resume and reproduce the issue, then return to
 **Controls → Stop Capture**. Wait for **Saved** before sending the CSV.
 An attempt marked **No gameplay captured** produces no new CSV.
+For **Stereo alignment**, wait at the main menu for a few seconds, then exit.
+A brief pause while the game saves both eye images is normal. The next stereo
+capture replaces the previous pair. **Send Logs** includes the text details
+only. Review the two JPGs and share both with `stereo.txt` if requested.
+
 Use **Open Diagnostics Folder** in the launcher to find the report. Save a
 copy of the report and compatibility log before the next run if you are
 comparing settings or runtimes. A short headset clip helps with visual issues.

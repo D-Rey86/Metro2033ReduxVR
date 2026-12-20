@@ -10,8 +10,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$expectedExeSha256 = '183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15'
-$gogExeSha256 = '1C67EA9FB9B13B5A17440535AC547C363EE9C9A3629BCC5870ACC3829D2B5A3F'
 $backupRoot = $null
 $installed = New-Object System.Collections.Generic.List[object]
 $graphicsConfigChanged = $false
@@ -45,13 +43,9 @@ function Find-MetroInstallation {
     $candidates = @(Get-MetroGameCandidates @discovery)
     $available = New-Object System.Collections.Generic.List[object]
     $supported = @(foreach ($candidate in $candidates) {
-        try {
-            $hash = (Get-FileHash -LiteralPath ([IO.Path]::Combine($candidate.Path, 'metro.exe')) -Algorithm SHA256).Hash
-        }
-        catch { continue }
         $available.Add($candidate)
-        if (($candidate.Store -eq 'Steam' -and $hash -eq $expectedExeSha256) -or
-            ($candidate.Store -eq 'GOG' -and $hash -eq $gogExeSha256)) { $candidate }
+        if ($candidate.Store -in 'Steam','GOG' -and
+            (Test-MetroLegacyLayout ([IO.Path]::Combine($candidate.Path, 'metro.exe')))) { $candidate }
     })
     if ($supported.Count -eq 1) { return $supported[0] }
     if ($supported.Count -gt 1) {
@@ -248,11 +242,8 @@ try {
     }
 
     $actualExeSha256 = (Get-FileHash -LiteralPath $metroExe -Algorithm SHA256).Hash.ToUpperInvariant()
-    if ($detectedStore -eq 'GOG' -and $actualExeSha256 -ne $gogExeSha256) {
-        Stop-WithMessage 'Only GOG Legacy Metro 2033 Redux 1.0.0.3 is supported. Open Metro in GOG GALAXY and choose Manage installation > Configure > Installation > Beta channels. Select metro_2033_redux_legacy and wait for the download to finish.'
-    }
-    if ($detectedStore -ne 'GOG' -and $actualExeSha256 -ne $expectedExeSha256) {
-        Stop-WithMessage "Only Steam Legacy Metro 2033 Redux 1.0.0.3 is supported. In Steam, right-click Metro 2033 Redux and open Properties > Game Versions & Betas (or Betas). Select metro_2033_redux_legacy and wait for the download to finish.`nExpected: $expectedExeSha256`nFound:    $actualExeSha256"
+    if (!(Test-MetroLegacyLayout $metroExe)) {
+        Stop-WithMessage 'Cannot read the required Legacy graphics layout in metro.exe. Verify the game files and select metro_2033_redux_legacy in Steam or GOG GALAXY.'
     }
 
     $payloadRoot = Join-Path $PSScriptRoot 'Payload'

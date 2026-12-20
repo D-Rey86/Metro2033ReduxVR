@@ -77,6 +77,7 @@
 #include "StereoTwin.h"
 #include "StereoSinglePass.h"
 #include "VRPerf.h"
+#include "VRFrameProbes.h"
 
 
 // -----------------------------------------------------------------------------
@@ -561,7 +562,23 @@ STDMETHODIMP HackerSwapChain::Present(THIS_
 	LogDebug("  SyncInterval = %d\n", SyncInterval);
 	LogDebug("  Flags = %d\n", Flags);
 
+	// Metro applies its window style after CreateSwapChain. Fit the
+	// mirror once per replacement, without stealing desktop activation.
+	if (mPendingBorderless && !(Flags & DXGI_PRESENT_TEST)) {
+		HWND hwnd = mPendingBorderless;
+		mPendingBorderless = nullptr;
+		MONITORINFO info = { sizeof(info) };
+		if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info)) {
+			const RECT &r = info.rcMonitor;
+			LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+			SetWindowLongPtrW(hwnd, GWL_STYLE, (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP);
+			SetWindowPos(hwnd, HWND_NOTOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top,
+				SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+		}
+	}
+
 	const bool vrPerfFrame = !(Flags & DXGI_PRESENT_TEST) && mHackerDevice;
+	if (vrPerfFrame && VRDiagnostics::Recording()) VRDiagnostics::FinishRender(mHackerDevice->GetPassThroughOrigContext1());
 	if (vrPerfFrame)
 		VRPerf::BeginPresent(mHackerDevice->GetPassThroughOrigDevice1(),
 			mHackerDevice->GetPassThroughOrigContext1());
@@ -662,7 +679,9 @@ STDMETHODIMP HackerSwapChain::Present(THIS_
 	}
 
 	get_tls()->hooking_quirk_protection = true; // Present may call D3D11CreateDevice, which we may have hooked
-	HRESULT hr = mOrigSwapChain1->Present(SyncInterval, Flags);
+	const auto startedPresent = vrPerfFrame && VRDiagnostics::Recording() ? VRDiagnostics::Ticks() : 0;
+    HRESULT hr = mOrigSwapChain1->Present(SyncInterval, Flags);
+    if (startedPresent) VRDiagnostics::Presented(startedPresent);
 	get_tls()->hooking_quirk_protection = false;
 	if (vrPerfFrame)
 		VRPerf::Stamp(VRPerf::kAfterDxgiPresent);
@@ -672,6 +691,8 @@ STDMETHODIMP HackerSwapChain::Present(THIS_
 		// here, immediately after the companion-window Present, preserves scene
 		// focus without blocking Metro before its completed frame is presented.
 		VRPose::WaitForCompositorFrame();
+        if (vrPerfFrame && VRDiagnostics::Recording())
+            VRDiagnostics::StartRender(mHackerDevice->GetPassThroughOrigDevice1(), mHackerDevice->GetPassThroughOrigContext1());
 		if (vrPerfFrame)
 			VRPerf::Stamp(VRPerf::kAfterWaitGetPoses);
 		if (profiling)
@@ -748,6 +769,7 @@ STDMETHODIMP HackerSwapChain::Present(THIS_
 		static bool welcomeChecked = false;
 		if (!welcomeChecked && mHackerContext && mHackerDevice) {
 			welcomeChecked = true;
+            if (SUCCEEDED(hr)) VRPose::ConfigureBackgroundPlay();
 			if (SUCCEEDED(hr) && VRPose::WelcomeAvailable())
 				VRPose::WaitAtWelcome(mOrigSwapChain1, mHackerDevice->GetPassThroughOrigDevice1(),
 					mHackerDevice->GetPassThroughOrigContext1(), mHackerContext->DrawWelcome());

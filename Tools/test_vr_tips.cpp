@@ -144,7 +144,10 @@ int main()
     assert(strstr(support.a.body, "crash") && strstr(support.a.body, "Send Logs"));
     assert(strstr(support.b.body, "Capture Now") && strstr(support.c.body, "Start Capture"));
     assert(strstr(support.c.body, "Stop Capture") && strstr(support.c.body, "Send Logs"));
-    const auto last = VRTips::Topic(VRTips::Count - 2, {});
+    const auto stereo = VRTips::Topic(VRTips::Count - 2, {});
+    assert(strstr(stereo.a.body, "Stereo alignment") && strstr(stereo.b.body, "once"));
+    assert(strstr(stereo.c.body, "stereo-left.jpg") && strstr(stereo.c.body, "stereo-right.jpg"));
+    const auto last = VRTips::Topic(VRTips::Count - 3, {});
     assert(strcmp(last.name, "OFXR frame generation") == 0);
     assert(strstr(last.b.body, "OpenXR and True Stereo") && strstr(last.b.body, "OFXR frame generation"));
     for (int flags = 0; flags < 16384; ++flags) {

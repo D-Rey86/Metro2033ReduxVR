@@ -465,7 +465,7 @@ static void RequireLegacyMetro()
 
 		const auto check = MetroVR::CheckLegacyInstall(MetroVR::ParentPath(path));
 		if (check.status != MetroVR::LegacyLaunchStatus::Ready) {
-			MetroVR::ShowLegacyLaunchBlock(nullptr, check);
+			MetroVR::ShowLegacyLaunchBlock(nullptr, check, MetroVR::ParentPath(path));
 			ExitProcess(ERROR_BAD_EXE_FORMAT);
 		}
 		return true;

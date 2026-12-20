@@ -449,7 +449,7 @@ static void override_factory2_swap_chain(
 void wrap_swap_chain(HackerDevice *hackerDevice,
 		IDXGISwapChain **ppSwapChain,
 		DXGI_SWAP_CHAIN_DESC *overrideSwapChainDesc,
-		DXGI_SWAP_CHAIN_DESC *origSwapChainDesc)
+		DXGI_SWAP_CHAIN_DESC *origSwapChainDesc, bool borderless)
 {
 	HackerContext *hackerContext = NULL;
 	HackerSwapChain *swapchainWrap = NULL;
@@ -476,6 +476,7 @@ void wrap_swap_chain(HackerDevice *hackerDevice,
 	if (G->SCREEN_UPSCALING == 0)		// Normal case
 	{
 		swapchainWrap = new HackerSwapChain(origSwapChain, hackerDevice, hackerContext);
+		if (borderless) swapchainWrap->mPendingBorderless = overrideSwapChainDesc->OutputWindow;
 		LogInfo("  HackerSwapChain %p created to wrap %p\n", swapchainWrap, origSwapChain);
 	}
 	else								// Upscaling case
@@ -838,6 +839,38 @@ static HRESULT(__stdcall *fnOrigCreateSwapChain)(
 // that input into an ID3D11Device1 using QueryInterface.  Leaving the original
 // code commented out at the bottom of the file, for reference.
 
+// Exclusive Metro minimizes on deactivation and can touch a missing
+// swap chain during the mode switch. Keep its popup, but select the same
+// windowed path for both Metro and DXGI before creating the chain.
+static BYTE * ConfigureMetroBackgroundWindow(DXGI_SWAP_CHAIN_DESC *desc)
+{
+	if (!desc || desc->Windowed || !desc->OutputWindow || !VRMenu::GetSettings().runInBackground)
+		return nullptr;
+
+	auto *base = reinterpret_cast<BYTE *>(GetModuleHandleW(nullptr));
+	// Check the native Windowed load, activation guard and window handle
+	// load before touching the live flag. Never edit the saved display mode.
+	static constexpr BYTE windowed[] = { 0x0f,0xb6,0x05,0x92,0x68,0x51,0,0x49,0x8b,0x8e,0x30,3,0,0 };
+	static constexpr BYTE focus[] = { 0x80,0x3d,0x3c,0xb8,0x66,0,0,0x75,0x29 };
+	static constexpr BYTE handle[] = { 0x48,0x8b,0x0d,0x72,0x75,0x51,0 };
+	const auto matches = [base](DWORD offset, const void *expected, SIZE_T size) {
+		BYTE bytes[16];
+		return size <= sizeof(bytes) && ReadProcessMemory(GetCurrentProcess(), base + offset,
+			bytes, size, nullptr) && !memcmp(bytes, expected, size);
+	};
+	HWND hwnd = desc->OutputWindow;
+	const BYTE exclusive = 0;
+	if (!base || !matches(0x7edc3c, windowed, sizeof(windowed)) ||
+		!matches(0x698c92, focus, sizeof(focus)) || !matches(0x7ecf8f, handle, sizeof(handle)) ||
+		!matches(0xd04508, &hwnd, sizeof(hwnd)) || !matches(0xd044d5, &exclusive, 1))
+		return nullptr;
+
+	BYTE *liveWindowed = base + 0xd044d5;
+	*liveWindowed = 1;
+	desc->Windowed = TRUE;
+	return liveWindowed;
+}
+
 HRESULT __stdcall Hooked_CreateSwapChain(
 	IDXGIFactory * This,
 	/* [annotation][in] */
@@ -868,9 +901,14 @@ HRESULT __stdcall Hooked_CreateSwapChain(
 	hackerDevice = sort_out_swap_chain_device_mess(&pDevice);
 
 	override_swap_chain(pDesc, &origSwapChainDesc);
+	BYTE *windowed = hackerDevice && !G->SCREEN_UPSCALING ? ConfigureMetroBackgroundWindow(pDesc) : nullptr;
 
 	get_tls()->hooking_quirk_protection = true;
 	HRESULT hr = fnOrigCreateSwapChain(This, pDevice, pDesc, ppSwapChain);
+	if (FAILED(hr) && windowed) {
+		*windowed = 0;
+		pDesc->Windowed = FALSE;
+	}
 	get_tls()->hooking_quirk_protection = false;
 	if (FAILED(hr))
 	{
@@ -882,7 +920,7 @@ HRESULT __stdcall Hooked_CreateSwapChain(
 	LogInfo("  CreateSwapChain returned handle = %p\n", retChain);
 	analyse_iunknown(retChain);
 
-	wrap_swap_chain(hackerDevice, ppSwapChain, pDesc, &origSwapChainDesc);
+	wrap_swap_chain(hackerDevice, ppSwapChain, pDesc, &origSwapChainDesc, windowed != nullptr);
 
 	LogInfo("->IDXGIFactory::CreateSwapChain return result %#x\n\n", hr);
 out_release:

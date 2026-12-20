@@ -28,6 +28,7 @@ $tests = @(
     @{ Source = 'test_legacy_launch.cpp'; Extra = @('/std:c++17') },
     @{ Source = 'test_legacy_graphics_compatibility.cpp'; Extra = @() },
     @{ Source = 'test_native_movement_axes.cpp'; Extra = @() },
+    @{ Source = 'test_frame_report.cpp'; Extra = @('/std:c++17'); Isolated = $true }
     @{ Source = 'test_vr_tips.cpp'; Extra = @() },
     @{ Source = 'test_gamepad_vr_input.cpp'; Extra = @() },
     @{ Source = 'test_vr_gameplay_prompt.cpp'; Extra = @() },
@@ -68,6 +69,7 @@ $tests = @(
     @{ Source = 'test_world_collision_query.cpp'; Extra = @() },
     @{ Source = 'test_weapon_collision_geometry.cpp'; Extra = @() },
     @{ Source = 'test_world_collision_rig.cpp'; Extra = @() },
+    @{ Source = 'test_tracked_recoil.cpp'; Extra = @() }
     @{ Source = 'test_controller_weapon_mount.cpp'; Extra = @(); Fixture = @('fixtures/weapon_native_palms_20261015.bin','fixtures/runtime_attachment_components_20261012.bin','fixtures/approved_vr_weapon_aim_2026-10-21.txt') },
     @{ Source = 'test_hand_arm_fit.cpp'; Extra = @() },
     @{ Source = 'test_lighter_fuse_ignition.cpp'; Extra = @() },

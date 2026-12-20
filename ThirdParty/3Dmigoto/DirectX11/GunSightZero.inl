@@ -105,6 +105,14 @@ static const char* CurrentHudSightModel()
     return name;
 }
 
+static bool CurrentRevolverIrons() {
+    using namespace GunSightZero;
+    const LONG drawn=InterlockedCompareExchange(&sightFrame,0,0);
+    if(drawn>=0 && unsigned(G->frame_no)-unsigned(drawn)<kSightHoldFrames)return false;
+    const char* name=CurrentHudSightModel();
+    return name&&!strcmp(name,"dynamic/hud/weapon/revolver/a_revolver");
+}
+
 static bool CurrentGunSightZero(float &yaw, float &pitch, HipReference* ref)
 {
     using namespace GunSightZero;
