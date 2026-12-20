@@ -4,7 +4,7 @@ An experimental 6DOF VR mod for **Metro 2033 Redux Legacy** on Windows. It adds 
 
 ## Download and install
 
-**[Download Metro 2033 Redux VR Beta 10](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.10/Metro2033ReduxVR-v0.1.0-beta.10.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.10)
+**[Download Metro 2033 Redux VR Beta 11](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.11/Metro2033ReduxVR-v0.1.0-beta.11.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.11)
 
 You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 or 11**, and a working **SteamVR or OpenXR** setup. Select `metro_2033_redux_legacy` in your store before installing. [Steam and GOG setup instructions](Packaging/Tester/README.md#requirements)
 
@@ -15,9 +15,9 @@ You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 o
 
 For setup without the installer, use the [manual File Explorer installation and removal instructions](Packaging/Tester/README.md#manual-installation).
 
-## Beta 11 candidate
+## New in Beta 11
 
-The [Beta 11 release notes](docs/RELEASE_NOTES_BETA_11.md) cover selectable recoil, hand and equipment fixes, background play, depth of field, setup and diagnostics. The download above stays on Beta 10 until publication.
+The [Beta 11 release notes](docs/RELEASE_NOTES_BETA_11.md) cover selectable recoil, hand and equipment fixes, background play, depth of field, setup and diagnostics.
 
 ## New in Beta 10
 
