@@ -1,9 +1,11 @@
 # Roadmap
 
-Open work for the Beta 11 candidate and beyond. See the [maintainer handoff](docs/MAINTAINER_SUPPORT_HANDOFF_2026-12-07.md#current-local-work) for test results, installed builds and rollback instructions.
+Open work for Beta 12 and beyond. See the [Beta 12 handoff](docs/HANDOFF_BETA_12_2026-12-23.md) for test results, performance comparisons and rollback instructions.
 
 ## Performance
 
+- [x] Reduce repeated CPU reads of write-combined graphics buffers. A Radeon tester reported stable 96 FPS in the opening sequence on the private comparison build.
+- [ ] Compare the integrated build against Beta 11 and the private AMD-FPS3 result on discrete Radeon hardware. Check AER lighting, sustained frame times and NVIDIA headroom in matched scenes.
 - [ ] Finish [diagnostics coverage](#performance-diagnostics) on physical runtimes. Automatic hardware reporting and menu or gameplay capture are in the local build.
 - [ ] Investigate severe low FPS reported on Virtual Desktop. Dustin recovered 90 FPS after switching access points. The other player's cause remains unknown.
 - [ ] Measure stereo rendering costs on NVIDIA and AMD, including stalls while reading the previous frame's depth. Revisit shared work between eyes only if geometry stays consistent and neither eye flickers. Keep the rejected depth experiment out of builds.
@@ -16,6 +18,10 @@ Open work for the Beta 11 candidate and beyond. See the [maintainer handoff](doc
 - [ ] Fix desktop mirror cropping. Fit one complete eye and the menus without stretching. Compare standard, very low and ultrawide desktop resolutions with headset settings, VR resolution scale and SSAA held constant. Check sharpness and menu size across headset aspect ratios.
 - [ ] Investigate water clipping at the bottom of the view in the sewers.
 - [ ] Check additional storefront builds and report actual compatibility problems clearly. A new version or unknown executable hash alone should never block a player.
+
+## Scripted scenes
+
+- [ ] Watch for other scripted scenes with frozen hands gripping an invisible gun at the bottom of the view. Beta 12 local simulator checks passed in both eyes for the armored car rescue and Tower knockdown sequence. Check any new reports against those captures, preserving the intended animations and normal hand tracking after the scene.
 
 ## Waiting for evidence
 

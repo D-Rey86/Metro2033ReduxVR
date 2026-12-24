@@ -83,6 +83,7 @@ static void TestScriptedReplacementSections()
     Owner first = {0x1200, 0x2200, 0x3200, 44};
     first.replacesPlayerHands = HandSuit::Heavy;
     first.replacementPart = HandSectionOne;
+    first.handCell = 0x4900;
     Owner second = first;
     second.section = 0x2300;
     second.replacementPart = HandSectionTwo;
@@ -92,17 +93,40 @@ static void TestScriptedReplacementSections()
         queue.Record(stream, 2 * Packet::kBytes, native[2], other);
         return queue.Take(stream);
     };
+    assert(HideParkedPlayerHands(HandSuit::Heavy, true, true));
+    assert(!HideParkedPlayerHands(HandSuit::Heavy, true, false));
+    assert(!HideParkedPlayerHands(HandSuit::Heavy, false, true));
+    assert(!HideParkedPlayerHands(HandSuit::Ranger, true, true));
+    assert(!HideParkedPlayerHands(HandSuit::None, true, true));
+    const float platform[] = {-141.706f, 7.055f, 67.430f};
+    const float seat[] = {-142.228f, 7.286f, 68.775f};
+    const float approach[] = {-135.319f, 7.055f, 61.802f};
+    const float vision[] = {15.623f, 7.055f, 1.153f};
+    assert(AtBlackStationTrolley(platform) && AtBlackStationTrolley(seat));
+    assert(!AtBlackStationTrolley(approach) && !AtBlackStationTrolley(vision));
     auto *replay = record(second);
-    assert(replay && (replay->ScriptedHandsAfter(stream, HandSuit::Heavy, false) == HandReplacement::Both));
+    HandEvidence evidence;
+    const auto observe = [&]() {
+        return replay->ScriptedHandsAfter(stream, HandSuit::Heavy, false, false,
+            HandScene::None, BothHands, &evidence);
+    };
+    assert(replay && observe() == HandReplacement::Both);
+    assert(evidence.pair && evidence.pair->handCell == first.handCell && !evidence.conflict);
     assert(replay->ScriptedHandsAfter(stream + Packet::kBytes, HandSuit::Heavy, false) == HandReplacement::None);
     assert(replay->ScriptedHandsAfter(stream, HandSuit::Stealth, false) == HandReplacement::None);
     native[2].words[4]++;
     assert(replay->ScriptedHandsAfter(stream, HandSuit::Heavy, false) == HandReplacement::None);
     queue.Release(replay);
 
+    second.handCell++;
+    replay = record(second);
+    assert(replay && observe() == HandReplacement::Both && !evidence.pair);
+    queue.Release(replay);
+    second.handCell = first.handCell;
     second.model = 0x1300;
     replay = record(second);
-    assert(replay && replay->ScriptedHandsAfter(stream, HandSuit::Heavy, false) == HandReplacement::None);
+    assert(replay && observe() == HandReplacement::None);
+    assert(!evidence.pair && evidence.conflict);
     queue.Release(replay);
 
     player.playerHands = HandSuit::Stealth;
@@ -140,6 +164,24 @@ static void TestScriptedReplacementSections()
     assert(surrender && surrender->ScriptedHandsAfter(stream, HandSuit::Stealth, false, false,
         HandScene::BlackStationSurrender) == HandReplacement::None);
     queue.Release(surrender);
+
+    // Dead City can submit the animated sleeve before an ordinary player
+    // draw. That suffix alone may corroborate a binding, never establish one.
+    first.replacesPlayerHands = HandSuit::Basic;
+    first.handScene = HandScene::DeadCity;
+    second = first;
+    second.replacementPart = HandSectionTwo;
+    replay = record(second);
+    assert(replay && replay->ScriptedHandsAfter(stream, HandSuit::Basic, false, false,
+        HandScene::DeadCity, HandSectionOne, &evidence) == HandReplacement::Both);
+    assert(evidence.pair && evidence.pair->handScene == HandScene::DeadCity);
+    assert(replay->ScriptedHandsAfter(stream + Packet::kBytes, HandSuit::Basic, false, false,
+        HandScene::DeadCity, HandSectionOne, &evidence) == HandReplacement::None);
+    assert(!evidence.pair && evidence.model == first.model);
+    assert(replay->ScriptedHandsAfter(stream, HandSuit::Basic, false, false,
+        HandScene::None, HandSectionOne, &evidence) == HandReplacement::None);
+    assert(!evidence.pair && !evidence.model);
+    queue.Release(replay);
 }
 
 static void TestScriptedMeshCoverage()

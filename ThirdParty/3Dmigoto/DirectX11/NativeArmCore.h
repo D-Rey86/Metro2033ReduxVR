@@ -130,7 +130,8 @@ inline bool SolveSide(unsigned side,const float wrist[12],const float rest[3],
 }
 inline bool OpenDominantCuff(unsigned side){
 #if defined(METRO_ARTICULATED_HANDS)
-    return side==1&&family==HandArmFamily::Kind::Normal&&VRPose::IsNativePrimaryEmptyForFreeHand();
+    return side==1&&family==HandArmFamily::Kind::Normal
+        &&(VRPose::IsNativePrimaryEmptyForFreeHand()||VRPose::NativeUnarmedControllerHands());
 #else
     return false;
 #endif
@@ -141,12 +142,11 @@ inline bool Skin(const float targets[8][12],const float parent[12],bool sleeve,b
     HandArmSkinning::Channel channels[8]{};unsigned count=0;
     for(unsigned side=0;side<2;++side){
         if(!(sides&(1u<<side))||(!sleeve&&side!=(left?0u:1u)))continue;
-        const bool followOpenPalm=OpenDominantCuff(side);
         for(unsigned i=0;i<(sleeve?4u:2u);++i){const unsigned joint=side*4+i,segment=i<2?1:0;auto& c=channels[count++];c.baseRow=sleeve?joint*3:((left?45:99)+i*3);memcpy(c.inverseBind,bindings->inverseBind[joint].m,48);
-            // The distal cuff and the open palm use the same rigid skinning.
-            // Length fitting still applies to the other forearm deformers.
+            // The normal dominant cuff is length-fitted once in ApplySide,
+            // before its optional bend correction. Both meshes share that result.
             Affine stretched=A(targets[joint]);
-            if(!(i==1&&followOpenPalm)
+            if(!(side==1&&i==1)
                 &&!StretchAtPivot(stretched,stretchAxes[side][segment],stretchFactors[side][segment],stretched))return false;
             NativeVisualReplay::MountMultiply(inverse,stretched.m,c.targetGlobal);}
     }

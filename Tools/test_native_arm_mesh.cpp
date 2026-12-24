@@ -51,8 +51,54 @@ static unsigned char *ReadBufferRange(ID3D11DeviceContext1 *, ID3D11Buffer *b, U
 }
 #include "../ThirdParty/3Dmigoto/DirectX11/NativeArmMesh.inl"
 
+static void CheckWristWeights()
+{
+    for (int16_t x = 2000; x <= 2250; ++x) {
+        for (int influences = 1; influences <= 3; ++influences) {
+            unsigned char vertex[32] = {};
+            memcpy(vertex, &x, sizeof(x));
+            auto* rows = vertex + 20;
+            auto* weights = vertex + 24;
+            rows[2] = 102;
+            weights[2] = 255;
+            if (influences >= 2) {
+                rows[1] = 105;
+                weights[1] = 84;
+                weights[2] -= 84;
+            }
+            if (influences == 3) {
+                rows[0] = 54;
+                weights[0] = 21;
+                weights[2] -= 21;
+            }
+            unsigned char before[32];
+            memcpy(before, vertex, 32);
+            FitNormalOpenCuff(vertex, 1);
+            if (x <= 2001 || x > 2249) {
+                assert(!memcmp(vertex, before, 32));
+                continue;
+            }
+            assert(!memcmp(vertex, before, 20) && !memcmp(vertex + 28, before + 28, 4));
+            // Mirror the nested branches in VS 79ba9f1ecfaf0ca1 and 03065006306540d5.
+            int seen[256] = {};
+            seen[rows[2]] += weights[2];
+            if (weights[1]) {
+                seen[rows[1]] += weights[1];
+                if (weights[0]) {
+                    seen[rows[0]] += weights[0];
+                    seen[rows[3]] += weights[3];
+                }
+            }
+            assert(seen[54] == (influences == 3 ? 21 : 0));
+            assert(seen[54] + seen[102] + seen[105] == 255);
+            assert(seen[105] == ((255 - seen[54]) * (x - 2001) + 124) / 248);
+        }
+    }
+}
+
 int main()
 {
+    CheckWristWeights();
     ID3D11DeviceContext1 first, second;
     ID3D11Buffer ib(8, D3D11_BIND_INDEX_BUFFER), vb(320, D3D11_BIND_VERTEX_BUFFER);
     sIAIndexBuffer = &ib;

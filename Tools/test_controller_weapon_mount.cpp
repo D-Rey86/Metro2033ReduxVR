@@ -79,7 +79,10 @@ int main(int argc,char** argv){
         require(HandCalibration::Solve(palm,open,freeEdit,solved));
         for(int i=0;i<12;++i)close(solved.local[i],edit.local[i]);
         require(FromBarrelPose(adjusted,held,nullptr,units,1.f,gunParent,left));
-        require(fit.Apply(palm,hand)&&ControllerHandMount::HeadParent(hand,fist,units,1.f,freeParent,left));
+        float matched[12];
+        require(MatchedOpenPalm(palm,aim,held,gun,left,matched));
+        require(fit.Apply(palm,hand)&&ControllerHandMount::HeadParent(matched,fist,units,1.f,freeParent,left));
+        for(int i=0;i<12;++i)close(matched[i],hand[i]);
         MountMultiply(gunParent,held,a);MountMultiply(freeParent,fist,b);
         for(int i=0;i<12;++i)close(a[i],b[i]);
         // Solve from either visible pose. The same rigid edit must preserve

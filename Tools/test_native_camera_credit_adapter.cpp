@@ -34,7 +34,10 @@ static bool ScriptedHandPerformanceActive() { return scriptedHandPerformance; }
 static bool scriptedCamera;
 static bool NativeScriptedReplacementCameraActive() { return scriptedCamera; }
 static LONG sDryOpeningHandsFrame = -1, sDeadCityHandsFrame = -1;
+static LONG sPrologueFinaleHandsFrame = -1;
 static LONG sBlackStationSurrenderHandsFrame = -1, sTrolleyOpeningHandsFrame = -1;
+static LONG sBlackStationBoardingFrame = -1, sBlackStationDreamFrame = -1;
+static LONG sDeadCityRescueStartFrame = -1;
 static const char *connectedLevel = "";
 template<size_t N> static bool IsConnectedCampaignWorld(const char (&level)[N]) {
     return strcmp(level, connectedLevel) == 0;
@@ -210,6 +213,31 @@ static void TestActorReplayScope()
         ReplayScope recycled(stream);
         Check(!FindAlternateEyeActorOwner(image + 0x7e294f, drawStack, draw, &actual));
     }
+    // Exercise the local grip even when the animated pair is outside the view.
+    // The camera track may lead replay by one frame. It must not leak into play.
+    auto checkTrack = [&](LONG& track, HandSuit suit, bool needsAssembly) {
+        Owner local = expected;
+        local.playerHands = suit;
+        ActorCommandAdapter::commands.Record(address, 0, packet, local);
+        ReplayScope scope(stream);
+        track = LONG(++mockGlobals.frame_no);
+        scriptedHandAssembly = false;
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) ==
+            (needsAssembly ? HandReplacement::None : HandReplacement::Both));
+        scriptedHandAssembly = true;
+        for (int age = 0; age < 2; ++age, ++mockGlobals.frame_no) {
+            Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::Both);
+            bool native = false;
+            Check(ScriptedHandReplacementForDraw(image + 0x7e294f, drawStack, draw,
+                false, &native) == HandReplacement::None);
+        }
+        Check(CheckPlayerHandDraw(image + 0x7e294f, drawStack, draw) == HandReplacement::None);
+        Check(!ScriptedHandReplacementActiveThisFrame());
+        track = -1;
+    };
+    checkTrack(sBlackStationBoardingFrame, HandSuit::Stealth, false);
+    checkTrack(sBlackStationDreamFrame, HandSuit::Stealth, true);
+    checkTrack(sDeadCityRescueStartFrame, HandSuit::Basic, true);
     Owner animated = {0x1200, 0x2200, 0x3200, 59, false, HandSuit::None, HandSuit::Basic};
     memcpy(stream + Packet::kBytes, &packet, sizeof(packet));
     ActorCommandAdapter::commands.Record(address, 0, packet, expected);

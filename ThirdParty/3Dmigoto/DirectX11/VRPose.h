@@ -230,6 +230,7 @@ void SetReloadContentsVisualReady(std::uint64_t lifetime,std::uintptr_t asset,un
 	void UpdateCinemaFrame();
 	bool IsCinemaFrame();
 	bool ScriptedSceneComfortAllowed();
+	bool HideScriptedViewmodel();
 bool PrologueOutdoorScreenTrackActive();
 	void NoteScriptedSceneScreenCamera(bool active);
 	bool ScriptedSceneScreenCameraActive();
@@ -777,6 +778,7 @@ bool PrologueOutdoorScreenTrackActive();
 	bool NativeDeadCityHandTrackActive();
 	bool NativeTrolleyBoardingHandsActive();
 	bool NativeCameraUsesSeparateHands();
+	bool DeadCityRescueCameraActive();
 	bool NativeUnarmedControllerHands();
 #if defined(METRO_CONTROLLER_GRIP_HANDS) && defined(METRO_WEAPON_HOLSTER)
     unsigned TrolleyViewGeneration();

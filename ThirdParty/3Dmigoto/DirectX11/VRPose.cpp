@@ -7394,6 +7394,7 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 	static volatile LONG sGameplayModeActive = 0;
 	static volatile LONG sHunterOpeningCameraFrame = -1;
 	static volatile LONG sPrologueOutdoorScreenFrame = -1;
+	static volatile LONG sPrologueFinaleHandsFrame = -1;
 	static std::atomic<DWORD> sPrologueKnockTick{0};
 	bool PrologueOutdoorScreenTrackActive()
 	{
@@ -16874,7 +16875,11 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	static volatile LONG sTrolleyOpeningHandsFrame = -1;
 	static volatile LONG sDryOpeningHandsFrame = -1;
 	static volatile LONG sBlackStationSurrenderHandsFrame = -1;
+	static volatile LONG sBlackStationBoardingFrame = -1;
+	static volatile LONG sBlackStationDreamFrame = -1;
+	static volatile LONG sPolisClockFrame = -1;
 	static volatile LONG sDeadCityHandsFrame = -1;
+	static volatile LONG sDeadCityRescueStartFrame = -1;
 	static const BYTE *sNativeCameraOwnershipBase = NULL;
 
 	template <size_t N>
@@ -17333,7 +17338,11 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		bool separateHands = false;
 		bool trolleyOpeningHands = false;
 		bool dryOpeningHands = false, blackStationSurrenderHands = false;
+		bool blackStationBoarding = false;
+		bool blackStationDream = false;
+		bool polisClock = false;
 		bool deadCityRestrictedHands = false;
+		bool deadCityRescueStart = false;
 		bool suffocating = false;
 		bool anomalyPassing = false;
 		bool hunterOpening = false;
@@ -17348,7 +17357,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		float chaseFallTime = -1.f;
 		float defenseFallTime = -1.f;
 		bool chaseRescue = false;
-		const bool sceneTracking = VRMenu::ActiveScriptedSceneView() != VRMenu::ScriptedSceneView::Current;
+		// The player hand rig changes even with the original scene camera.
 		const BYTE *input = nullptr;
 		__try {
 			void **entries = *(void ***)((BYTE *)manager + 0x18);
@@ -17398,7 +17407,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 								&& !HasGhostTrainSource(GetTickCount64()))
 							|| NativeEntityNameEquals(track, "motor_work_anomaly");
 				}
-				if (observedPlayerEffects && (observeVestEffects || sceneTracking)
+				if (observedPlayerEffects
 					&& (flags == 0x0C38 || flags == 0x041C || flags == 0x0C78 || flags == 0x0408)
 					&& *(const void **)effector == sNativeCameraOwnershipBase + 0x9CF8D0) {
 					const auto *track = *reinterpret_cast<const BYTE* const*>(descriptor);
@@ -17452,6 +17461,39 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					deadCityRestrictedHands = NativeEntityNameEquals(track, "no_move_rot")
 						|| NativeEntityNameEquals(track, "no_move")
 						|| NativeEntityNameEquals(track, "underwater_boloto");
+				}
+				// The first water struggle starts before both scripted
+				// sections reach the same command stream. The last track
+				// (aqua_melee_2) continues into gameplay and must be ignored.
+				if (observedPlayerEffects && (flags == 0x0C18 || flags == 0x0C58) &&
+					*(const void **)effector == sNativeCameraOwnershipBase + 0x9CF8D0) {
+					const BYTE *track = *(const BYTE **)descriptor;
+					if (flags == 0x0C18 ? NativeEntityNameEquals(track, "monsters\\aqua_melee_0")
+						: NativeEntityNameEquals(track, "monsters\\aqua_mini_melee_0"))
+						deadCityRescueStart = IsDeadCityWorld();
+				}
+				if (observedPlayerEffects && descriptor && flags == 0x0870 &&
+					*(const void **)effector == sNativeCameraOwnershipBase + 0x9CF8D0)
+					polisClock |= NativeEntityNameEquals(*(const BYTE **)descriptor,
+						"anims\\object\\drezina\\l23_clock_zoom_out");
+				// After the trolley the player can walk again, but the native
+				// grip stays parked from the black fade through the dream.
+				if (observedPlayerEffects && descriptor && (flags == 0x180C || flags == 0x000C)
+					&& *(const void **)effector == sNativeCameraOwnershipBase + 0x9CF8D0) {
+					const auto *track = *reinterpret_cast<const BYTE *const *>(descriptor);
+					blackStationDream |= flags == 0x180C ? NativeEntityNameEquals(track, "blur_l22_no_fov")
+						: NativeEntityNameEquals(track, "anims\\object\\drezina\\ztm_0_idle_heavy");
+				}
+				// The local grip freezes before the camera attaches to the
+				// trolley and before the first animated hand draw.
+				if (observedPlayerEffects && flags == 0x0C3C &&
+					*(const void **)effector == sNativeCameraOwnershipBase + 0x9CF8D0 &&
+					NativeEntityNameEquals(*(const BYTE **)descriptor, "disable_moving_rot") &&
+					IsConnectedCampaignWorld("2033\\l22_black")) {
+					void *player = nullptr;
+					blackStationBoarding = ResolveMetroPlayer(&player) && player &&
+						AlternateEyeActors::AtBlackStationTrolley(reinterpret_cast<const float *>(
+							static_cast<const BYTE *>(player) + 0xF0));
 				}
 				// These local animations use separate authored mesh sections.
 				if (observedPlayerEffects && (flags == 0x0F38 || flags == 0x0E3C || flags == 0x0F18 || flags == 0x071C)
@@ -17513,7 +17555,9 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			separateHands = false;
 			trolleyOpeningHands = false;
 			dryOpeningHands = blackStationSurrenderHands = false;
+			blackStationBoarding = false;
 			deadCityRestrictedHands = false;
+			deadCityRescueStart = false;
 			suffocating = false;
 			anomalyPassing = false;
 			hunterOpening = false;
@@ -17536,7 +17580,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			// observed gap from the last hit sample to that track was up to
 			// 422 ms. Bridge the gap on the simulation clock, not wall time.
 			const DWORD knock = sPrologueKnockTick.load(std::memory_order_relaxed);
-			const bool prologue = sceneTracking && (outdoorCarTrack || prologueFinale || prologueKnock || knock)
+			const bool prologue = (outdoorCarTrack || prologueFinale || prologueKnock || knock)
 				&& IsConnectedCampaignWorld("2033\\l00_intro");
 			bool knockdown = false;
 			if (prologue && !prologueFinale && (prologueKnock || knock)) {
@@ -17545,6 +17589,10 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 				if (prologueKnock) sPrologueKnockTick.store(now, std::memory_order_relaxed);
 			}
 			if (!knockdown && knock) sPrologueKnockTick.store(0, std::memory_order_relaxed);
+			const bool finaleHands = prologue && (knockdown || prologueFinale);
+			const LONG armFrame = finaleHands && G ? LONG(G->frame_no) : -1;
+			if (sPrologueFinaleHandsFrame != armFrame)
+				InterlockedExchange(&sPrologueFinaleHandsFrame, armFrame);
 			const bool outdoorScreen = prologue && (outdoorCarTrack || knockdown || prologueFinale);
 			outdoorCarSequence = outdoorScreen && outdoorCarTrack;
 			const LONG outdoorFrame = outdoorScreen && G ? LONG(G->frame_no) : -1;
@@ -17681,9 +17729,23 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			const LONG blackStationHandsFrame = blackStationSurrenderHands && G ? LONG(G->frame_no) : -1;
 			if (sBlackStationSurrenderHandsFrame != blackStationHandsFrame)
 				InterlockedExchange(&sBlackStationSurrenderHandsFrame, blackStationHandsFrame);
+			const LONG boardingFrame = blackStationBoarding && G ? LONG(G->frame_no) : -1;
+			if (sBlackStationBoardingFrame != boardingFrame)
+				InterlockedExchange(&sBlackStationBoardingFrame, boardingFrame);
+			const LONG dreamFrame = blackStationDream && G && IsConnectedCampaignWorld("2033\\l22_black")
+				? LONG(G->frame_no) : -1;
+			if (sBlackStationDreamFrame != dreamFrame)
+				InterlockedExchange(&sBlackStationDreamFrame, dreamFrame);
+			const LONG clockFrame = polisClock && G && IsConnectedCampaignWorld("2033\\l23_polis")
+				? LONG(G->frame_no) : -1;
+			if (sPolisClockFrame != clockFrame)
+				InterlockedExchange(&sPolisClockFrame, clockFrame);
 			const LONG deadCityHandsFrame = deadCityRestrictedHands && G && IsDeadCityWorld() ? LONG(G->frame_no) : -1;
 			if (sDeadCityHandsFrame != deadCityHandsFrame)
 				InterlockedExchange(&sDeadCityHandsFrame, deadCityHandsFrame);
+			const LONG rescueFrame = deadCityRescueStart && G ? LONG(G->frame_no) : -1;
+			if (sDeadCityRescueStartFrame != rescueFrame)
+				InterlockedExchange(&sDeadCityRescueStartFrame, rescueFrame);
 		}
 
 		if (observedPlayerEffects && G) {
@@ -17982,7 +18044,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 	}
 
 	static NativeScriptedAssembly::CameraOwner ReadNativeScriptedCameraOwner(void *player,
-		bool *authoredDryHands = nullptr);
+		bool *separatePerformanceHands = nullptr, bool restrictedHands = false);
 	static bool NativeScriptedRenderFlagsActive();
 
 	static bool TrolleyDismountUsesTrackedPitch()
@@ -18174,8 +18236,11 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		using namespace CameraCreditAdapter;
 		AcquireSRWLockShared(&lock);
 		const Credit& buffered = slots[2];
-		const bool currentView = buffered.valid && buffered.epoch == uint64_t(Epoch())
+		const LONG clockFrame = sPolisClockFrame;
+		const bool clock = clockFrame != -1 && G->frame_no - unsigned(clockFrame) <= 1;
+		const bool sameView = (buffered.valid || clock) && buffered.epoch == uint64_t(Epoch())
 			&& NativeCameraCredits::SameNativeView(buffered.nativeView, view);
+		const bool currentView = buffered.valid && sameView;
 		gameplay.valid = currentView && !buffered.authored && !buffered.freeLook && !buffered.followScene
 			&& !buffered.snapSerial && !pendingSnap;
 		gameplay.yaw = buffered.yaw;
@@ -18184,6 +18249,22 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		const float yaw = buffered.freeLookYaw;
 		const bool follow = buffered.followScene;
 		ReleaseSRWLockShared(&lock);
+		// The clock shot has a matching buffered matrix but no local camera
+		// credit. The eyes use the additive fallback, while the native frustum
+		// points up at the clock. Apply the same pitch cancellation before
+		// extracting the body heading. Widen covers both eyes and head roll.
+		if (clock && sameView && !currentView && VRMenu::ExpandedVisibilityActive()
+			&& sUpstreamCameraYieldingToScript && !HasNativeAuthoredRenderCamera()
+			&& GetScriptedPitchOffset() == 0 && G->vrReferenceRotationCaptured) {
+			const float pitch = GetCullingCancellationPitch();
+			const float c = cosf(pitch), s = sinf(pitch);
+			const float x = c * view[2] - s * view[1], z = c * view[10] - s * view[9];
+			const float heading = atan2f(x, z) - GetCullingCancellation();
+			if (isfinite(heading) && x*x + z*z > 1e-10f) {
+				NativeCameraCredits::FreeLookView(heading, G->vrHeadRotation3x3, rotation);
+				return true;
+			}
+		}
 		if (!VRMenu::TracksSceneView(VRMenu::ActiveScriptedSceneView())) return false;
 		if (match && follow) NativeCameraCredits::FollowView(view, G->vrHeadRotation3x3, rotation);
 		else if (match) NativeCameraCredits::FreeLookView(yaw, G->vrHeadRotation3x3, rotation);
@@ -18820,6 +18901,43 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 #if defined(METRO_PHYSICAL_THROWABLES) && defined(METRO_CONTROLLER_GRIP_HANDS)
 	static const float* LimitCorpseDragVelocity(const float* velocity,float dt,float limited[3]);
 #endif
+	// Both player routes pass this exact stack vector through the native
+	// controller lock. No other move (including the primary jump) owns it.
+	static thread_local const float *sPhysicalStep = nullptr;
+	struct PhysicalStepScope {
+		const float *previous = sPhysicalStep;
+		explicit PhysicalStepScope(const float *velocity) { sPhysicalStep = velocity; }
+		~PhysicalStepScope() { sPhysicalStep = previous; }
+	};
+
+	using ControllerStep = void (__fastcall *)(void *, const float *, float, float,
+		int, void *, void *, void *);
+	static ControllerStep trampoline_ControllerStep = nullptr;
+	static void __fastcall Hooked_ControllerStep(void *controller, const float *velocity,
+		float jump, float dt, int integrate, void *a6, void *a7, void *a8)
+	{
+		BYTE *body = static_cast<BYTE *>(controller);
+		if (!sPhysicalStep || velocity != sPhysicalStep || !body || integrate != 1
+			|| !(dt > .0001f && dt <= .1f)
+			|| *reinterpret_cast<const BYTE **>(body) != NativeCharacterControllerImage() + 0xbfde30
+			|| ((body[0x99] & 15) != 3)) {
+			trampoline_ControllerStep(controller, velocity, jump, dt, integrate, a6, a7, a8);
+			return;
+		}
+
+		// Air control integrates velocity as acceleration, including another
+		// gravity step. The native non-integrating route still sweeps the
+		// capsule, multiplying the input by dt twice instead of once.
+		const float step[3] = { velocity[0] / dt, 0.f, velocity[2] / dt };
+		// Metro reconciles velocity later using the last requested delta
+		// and accumulated seconds. Keep the primary move's four values
+		// under the same lock, leaving the actual collision position intact.
+		float feedback[4];
+		memcpy(feedback, body + 0x1fc, sizeof(feedback));
+		trampoline_ControllerStep(controller, step, jump, dt, 0, a6, a7, a8);
+		memcpy(body + 0x1fc, feedback, sizeof(feedback));
+	}
+
 	static void __fastcall Hooked_NativeCharacterControllerMove(void *controller,
 		const float *displacement, float a3, float a4, void *a5, void *a6,
 		void *a7, void *a8)
@@ -18842,6 +18960,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		float before[3] = {}, after[3] = {};
 		if (!ReadNativeCharacterControllerPosition(controller, before))
 			return;
+		PhysicalStepScope physical(velocity);
 		trampoline_NativeCharacterControllerMove(controller, velocity,
 			a3, a4, a5, a6, a7, a8);
 		if (ReadNativeCharacterControllerPosition(controller, after))
@@ -18871,6 +18990,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		float before[3] = {}, after[3] = {};
 		if (!ReadNativeCharacterControllerPosition(controller, before))
 			return result;
+		PhysicalStepScope physical(velocity);
 		float *roomscaleResult = trampoline_WrappedCharacterControllerMove(wrapper,
 			outPosition, velocity, a4, a5, a6, a7, a8, a9);
 		if (ReadNativeCharacterControllerPosition(controller, after))
@@ -18916,6 +19036,21 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 		const DWORD wrappedError = cHookMgr.Hook(&wrappedHookId,
 			(LPVOID *)&trampoline_WrappedCharacterControllerMove,
 			wrappedFunction, Hooked_WrappedCharacterControllerMove);
+		// Keep existing roomscale support if the collision-only route or
+		// its feedback layout is unavailable.
+		static const BYTE stepEntry[] = {0x48,0x8b,0xc4,0x48,0x89,0x58,0x10,0xf3,0x0f,0x11,0x58,0x20,0x55,0x57,0x41,0x56};
+		static const BYTE sweepScale[] = {0x0f,0x28,0xce,0x0f,0x28,0xd6,0x0f,0x28,0xde,0xf3,0x0f,0x59,0x0f};
+		static const BYTE feedbackOffset[] = {0x48,0x8d,0xb3,0xfc,0x01,0,0};
+		static const BYTE elapsedOffset[] = {0xf3,0x0f,0x11,0x83,0x08,0x02,0,0};
+		if (!nativeError && !wrappedError &&
+			!memcmp(base + 0x764740, stepEntry, sizeof(stepEntry)) &&
+			!memcmp(base + 0x76485a, sweepScale, sizeof(sweepScale)) &&
+			!memcmp(base + 0x76365f, feedbackOffset, sizeof(feedbackOffset)) &&
+			!memcmp(base + 0x76356a, elapsedOffset, sizeof(elapsedOffset))) {
+			SIZE_T stepId = 0;
+			cHookMgr.Hook(&stepId, (LPVOID *)&trampoline_ControllerStep,
+				base + 0x764740, Hooked_ControllerStep);
+		}
 		const bool installed = !nativeError && !wrappedError
 			&& trampoline_NativeCharacterControllerMove
 			&& trampoline_WrappedCharacterControllerMove;
@@ -19092,6 +19227,13 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 					|| NativeScriptedHandAssemblyActive() || NativeLadderHandsActive());
 		}
 		return allowed;
+	}
+
+	bool HideScriptedViewmodel()
+	{
+		// Limit suppression to story control. Ladders use a native camera too.
+		return VRMenu::GetSettings().hideScriptedArms && ScriptedSceneComfortAllowed()
+			&& !NativeLadderHandsActive();
 	}
 
 	LONG CALLBACK CameraWriteProbeVeh(EXCEPTION_POINTERS *ep)
@@ -28639,6 +28781,7 @@ static int AvailableMeleePickup(const EquipmentSnapshot&,unsigned,float*);
 			scriptedLoadResetArmed = true;
 			MetroCrashDump::Record("load_begin", G->frame_no, sSceneLoadGeneration.fetch_add(1, std::memory_order_relaxed)+1);
 			sPrologueKnockTick.store(0, std::memory_order_relaxed);
+			InterlockedExchange(&sPrologueFinaleHandsFrame, -1);
 			ResetPhysicalCrouchForLevelTransition();
 			// A blocked lean belongs to the old collision scene. Keep the tracking
 			// anchor so reloading cannot reapply room travel or recenter the player.

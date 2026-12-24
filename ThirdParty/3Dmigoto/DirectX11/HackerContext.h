@@ -450,6 +450,31 @@ private:
 	bool mUILayerCoverageTagged;
 	ID3D11DepthStencilState *mUILayerSavedDSS;
 	UINT mUILayerSavedStencilRef;
+	// Fixed, aligned DISCARD scratch space owned by this context.
+	struct MatrixWrite {
+		ID3D11Resource *resource = nullptr;
+		void *destination = nullptr;
+		int writeCombined = -1;
+		alignas(16) unsigned char bytes[352];
+	};
+	MatrixWrite matrixWrites[2]; // object cb0 and camera cb1
+	unsigned activeMatrixWrites = 0;
+	// One outstanding small snapshot per context. Nested maps pass through.
+	struct SnapshotWrite {
+		ID3D11Resource *resource = nullptr;
+		void *destination = nullptr;
+		UINT size = 0;
+		int writeCombined[3] = {-1, -1, -1};
+		alignas(16) unsigned char bytes[272];
+	} snapshotWrite;
+	struct PaletteWrite {
+		ID3D11Resource *resource = nullptr;
+		void *destination = nullptr;
+		alignas(16) unsigned char bytes[3856];
+	};
+	PaletteWrite paletteWrites[8];
+	int paletteWriteCombined = -1;
+	unsigned activePaletteWrites = 0;
 	// Is this the immediate context? Asked on every shadowed Map; the answer
 	// cannot change for a given context. -1 until first asked.
 	int mContextTypeImmediate;

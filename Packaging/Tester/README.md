@@ -102,7 +102,7 @@ release 34 and preserves the 16-bit eye output at higher render scales.
 
 ## Manual installation
 
-1. Download the Metro2033ReduxVR-v0.1.0-beta.11.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
+1. Download the Metro2033ReduxVR-v0.1.0-beta.12.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
    your headset runtime as described above. Close Metro and remove any
    previous mod installation. For a fresh game installation, run Legacy once
    to create its profile and close it again.
@@ -198,6 +198,12 @@ Choose **Picture → Scripted Scene View** for story sequences.
 - **Follow Cam** (default) follows Metro’s scripted turns and tilts. You can still
   look around. Choose Free Look if automatic camera motion feels uncomfortable.
 
+Turn on **Picture → Hide Scripted Arms and Guns** to hide your character’s
+arms and weapons during story scenes. It defaults to off and works with
+either dominant hand. Your normal hands return when you regain control.
+Some objects still move with the story animation. For example, the journal
+briefly floats off the desk at the start of Exhibition with this option on.
+
 **Picture → Brightness** and Metro’s Gamma slider adjust the same setting.
 Use **UI → Reflex Brightness** to adjust the red marker. The marker can
 disappear when it moves outside the visible glass.
@@ -241,6 +247,10 @@ to another desktop window. If you selected fullscreen in Metro, the VR mod
 uses a borderless window that fills the monitor. Ordinary windows stay windowed.
 Pause manually before switching away during combat. Uncheck this option before
 pressing Play to restore Metro's original display behavior and automatic pause.
+
+Motion controls use Metro’s **Preset 1** mapping for crouch and menu
+navigation. Metro can still display your saved preset. **Gamepad Head Aim**
+uses your selected preset. You can keep your existing hand calibration.
 
 To skip the startup video, check **Skip intro** in the VR launcher before
 pressing **Play**. This option starts off. The welcome screen and story

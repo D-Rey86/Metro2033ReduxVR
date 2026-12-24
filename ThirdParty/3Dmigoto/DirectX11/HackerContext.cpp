@@ -6294,7 +6294,7 @@ void HackerContext::DrawVRMenu()
 			sprintf_s(current,"HEADSET OUTPUT  %u X %u",headsetWidth,headsetHeight);
 		else sprintf_s(current,"HEADSET OUTPUT  UNKNOWN");
 		menuText(current,-0.72f,0.525f,0.0054f,caption);
-		const float ys[14]={.46f,.38f,.30f,.19f,.08f,0.f,-.075f,-.15f,-.235f,-.31f,-.39f,-.47f,-.55f,-.63f};
+		const float ys[15]={.46f,.38f,.30f,.19f,.08f,.005f,-.065f,-.135f,-.205f,-.275f,-.345f,-.415f,-.485f,-.555f,-.63f};
 		row(-0.76f,ys[0],0.76f,0.040f);
 		menuText("RENDER MODE",-0.66f,ys[0]+0.012f,0.0058f,ink);
 		buttonAt("TRUE STEREO",-0.12f,ys[0],0.32f,ms.renderMode==VRMenu::RenderMode::TrueStereo,true);
@@ -6323,7 +6323,8 @@ void HackerContext::DrawVRMenu()
 		row(-0.76f,ys[10],0.76f,0.045f); sliderAt("HAND AND GUN SIZE",-0.66f,ys[10],1.22f,ms.handGunScale,.75f,1.25f,true);
         row(-0.76f,ys[11],0.76f,0.038f); sliderAt("GUN SIZE",-0.66f,ys[11],1.22f,ms.gunScale,.75f,1.25f,true);
         row(-0.76f,ys[12],0.76f,0.038f); sliderAt("HAND SIZE",-0.66f,ys[12],1.22f,ms.handScale,.75f,1.25f,true);
-        row(-0.76f,ys[13],0.76f,0.038f); resetAt("RESET PICTURE",ys[13]);
+        row(-0.76f,ys[13],0.76f,0.038f); checkAt("HIDE SCRIPTED ARMS AND GUNS",-0.66f,ys[13],ms.hideScriptedArms,true);
+        row(-0.76f,ys[14],0.76f,0.038f); resetAt("RESET PICTURE",ys[14]);
 	} else if (tab == 1 && ms.gamepadMode) {
 		row(-0.76f,0.49f,0.76f,0.044f);
 		checkAt("GAMEPAD HEAD AIM",-0.66f,0.49f,ms.gamepadModeNextLaunch,true);
@@ -8426,7 +8427,11 @@ void HackerContext::BeforeDraw(DrawContext &data)
 		&& IsPromptTextDraw(
 			mCurrentVertexShader, mCurrentPixelShader)
 		&& GetInteractionPromptButtonCenter(mOrigContext1, data.call_info,
-			&promptCenterX, &promptCenterY);
+			&promptCenterX, &promptCenterY)
+		// The pause notebook's knockout tip draws its inline X as a
+		// standalone quad using the same cell as the use prompt. Keep
+		// the notebook transform even though the level is still active.
+		&& !VRPose::IsPauseMenuActive();
 	const bool interactionPrompt = interactionPromptIcon || interactionPromptButton;
 	const float promptTargetX = interactionPromptButton ? 2780.4f : 2562.5f;
 	const float promptTargetY = interactionPromptButton ? 1422.7f : 1424.7f;
@@ -13404,9 +13409,89 @@ STDMETHODIMP HackerContext::Map(THIS_
 			haveBufferDesc = true;
 		}
 	}
+	// Only replace a successful dynamic DISCARD. The old bytes are undefined.
+	// Hand all observers the same cached address before they capture pData.
+	if (haveBufferDesc && bd.ByteWidth == sizeof(paletteWrites[0].bytes)
+		&& bd.BindFlags == D3D11_BIND_CONSTANT_BUFFER && Subresource == 0
+		&& bd.Usage == D3D11_USAGE_DYNAMIC && bd.CPUAccessFlags == D3D11_CPU_ACCESS_WRITE
+		&& pMappedResource->pData && paletteWriteCombined != 0) {
+		if (paletteWriteCombined < 0) {
+			MEMORY_BASIC_INFORMATION page = {};
+			paletteWriteCombined = mOrigContext1->GetType() == D3D11_DEVICE_CONTEXT_IMMEDIATE
+				&& VirtualQuery(pMappedResource->pData, &page, sizeof(page))
+				&& (page.Protect & PAGE_WRITECOMBINE);
+		}
+		if (paletteWriteCombined) {
+			for (auto &slot : paletteWrites) {
+				if (slot.resource) continue;
+				slot.resource = pResource;
+				slot.destination = pMappedResource->pData;
+				pMappedResource->pData = slot.bytes;
+				++activePaletteWrites;
+				break;
+			}
+		}
+	}
 	if (!sTrackedVRSlots[1].buffer && !sBoundVSCB[1] && Subresource == 0 &&
 		haveBufferDesc && bd.ByteWidth == 352 && (bd.BindFlags & D3D11_BIND_CONSTANT_BUFFER))
 		RecoverSceneConstantBindings(mOrigContext1, pResource);
+
+	// The tracked object and camera transforms read and patch the same
+	// DISCARD allocation multiple times. Keep those reads in cached memory.
+	// Never divert another resource while that slot is in use.
+	if (haveBufferDesc && (bd.ByteWidth == 208 || bd.ByteWidth == 352)) {
+		const unsigned index = bd.ByteWidth == 352;
+		auto &write = matrixWrites[index];
+		if (write.writeCombined != 0 && !write.resource && Subresource == 0
+			&& bd.Usage == D3D11_USAGE_DYNAMIC && bd.BindFlags == D3D11_BIND_CONSTANT_BUFFER
+			&& bd.CPUAccessFlags == D3D11_CPU_ACCESS_WRITE && pMappedResource->pData
+			&& sTrackedVRSlots[index].buffer == pResource
+			&& sTrackedVRSlots[index].byteWidth == bd.ByteWidth) {
+			if (write.writeCombined < 0) {
+				MEMORY_BASIC_INFORMATION page = {};
+				write.writeCombined = mOrigContext1->GetType() == D3D11_DEVICE_CONTEXT_IMMEDIATE
+					&& VirtualQuery(pMappedResource->pData, &page, sizeof(page))
+					&& (page.Protect & PAGE_WRITECOMBINE);
+			}
+			if (write.writeCombined) {
+				write.resource = pResource;
+				write.destination = pMappedResource->pData;
+				pMappedResource->pData = write.bytes;
+				activeMatrixWrites |= 1u << index;
+			}
+		}
+	}
+
+	// These three observed dynamic buffers are read back by the CPU on
+	// Unmap. Keep the UI/DoF and light snapshots on the same cached bytes
+	// as the writer. The particle profile acquired its pointer earlier.
+	const bool ps3 = haveBufferDesc && !sObservedPS3Buffers.empty()
+		&& sObservedPS3Buffers.count((ID3D11Buffer *)pResource);
+	const bool ps12 = haveBufferDesc && sObservedPS12Buffers.count((ID3D11Buffer *)pResource);
+	if (haveBufferDesc && ((bd.ByteWidth == 272 && ps3) || (bd.ByteWidth == 256 && ps12)
+		|| (bd.ByteWidth == 112 && pResource == sFlameProfileBuffer
+			&& mOrigContext1 == sFlameProfileContext && sFlameProfileMapped))) {
+		auto &w = snapshotWrite;
+		int &wc = w.writeCombined[bd.ByteWidth == 112 ? 0 : bd.ByteWidth == 256 ? 1 : 2];
+		if (wc != 0 && !w.resource && !Subresource && pMappedResource->pData
+			&& bd.BindFlags == D3D11_BIND_CONSTANT_BUFFER && bd.Usage == D3D11_USAGE_DYNAMIC
+			&& bd.CPUAccessFlags == D3D11_CPU_ACCESS_WRITE && pResource != sFlameTrailSource) {
+			if (wc < 0) {
+				MEMORY_BASIC_INFORMATION page = {};
+				wc = mOrigContext1->GetType() == D3D11_DEVICE_CONTEXT_IMMEDIATE
+					&& VirtualQuery(pMappedResource->pData, &page, sizeof(page))
+					&& (page.Protect & PAGE_WRITECOMBINE);
+			}
+			if (wc) {
+				w.resource = pResource;
+				w.destination = pMappedResource->pData;
+				w.size = bd.ByteWidth;
+				pMappedResource->pData = w.bytes;
+				if (pResource == sFlameProfileBuffer && mOrigContext1 == sFlameProfileContext)
+					sFlameProfileMapped = w.bytes;
+			}
+		}
+	}
 
 	// Bone-palette scan: remember big dynamic constant buffers while they are
 	// mapped, so Unmap can look at what the game just wrote. Sized to catch
@@ -13449,8 +13534,7 @@ STDMETHODIMP HackerContext::Map(THIS_
 		}
 	}
 
-	if (haveBufferDesc && !sObservedPS3Buffers.empty()
-		&& sObservedPS3Buffers.count((ID3D11Buffer *)pResource)
+	if (ps3
 		&& (bd.BindFlags & D3D11_BIND_CONSTANT_BUFFER) && bd.ByteWidth >= 208
 		&& bd.ByteWidth <= 4096) {
 		sMappedPS3Buffer = (ID3D11Buffer *)pResource;
@@ -13458,7 +13542,7 @@ STDMETHODIMP HackerContext::Map(THIS_
 		sMappedPS3Bytes = bd.ByteWidth;
 	}
 
-	if (haveBufferDesc && sObservedPS12Buffers.count((ID3D11Buffer *)pResource)) {
+	if (ps12) {
 		if ((bd.BindFlags & D3D11_BIND_CONSTANT_BUFFER) && bd.ByteWidth >= 208
 			&& bd.ByteWidth <= 4096) {
 			sMappedPS12Buffer = (ID3D11Buffer *)pResource;
@@ -13761,6 +13845,36 @@ STDMETHODIMP_(void) HackerContext::Unmap(THIS_
 		TrackAndDivertUnmap(pResource, Subresource);
 		StereoTwin::gUnmapSecTicks[StereoTwin::kUnmapSecDivert] += TicksNow() - secStart;
 		StereoTwin::gUnmapSecHits[StereoTwin::kUnmapSecDivert]++;
+	}
+	// All eye patches and 3Dmigoto redirection have completed. Do not
+	// re-resolve the current bindings here as they may have changed.
+	if (activeMatrixWrites && !Subresource && pResource) {
+		for (unsigned i = 0; i != 2; ++i) {
+			auto &write = matrixWrites[i];
+			if (write.resource != pResource) continue;
+			memcpy(write.destination, write.bytes, i ? 352 : 208);
+			write.resource = nullptr;
+			write.destination = nullptr;
+			activeMatrixWrites &= ~(1u << i);
+			break;
+		}
+	}
+	if (snapshotWrite.resource == pResource && pResource && !Subresource) {
+		memcpy(snapshotWrite.destination, snapshotWrite.bytes, snapshotWrite.size);
+		snapshotWrite.resource = nullptr;
+		snapshotWrite.destination = nullptr;
+	}
+	// Preserve original and patched pose snapshots and any 3Dmigoto diversion.
+	// Only the finished bytes go to the original write-combined allocation.
+	if (activePaletteWrites && !Subresource && pResource) {
+		for (auto &slot : paletteWrites) {
+			if (slot.resource != pResource) continue;
+			memcpy(slot.destination, slot.bytes, sizeof(slot.bytes));
+			slot.resource = nullptr;
+			slot.destination = nullptr;
+			--activePaletteWrites;
+			break;
+		}
 	}
 	const LONGLONG unmapBodyDone = TicksNow();
 	StereoTwin::gUnmapBodyTicks += unmapBodyDone - unmapEnter;
@@ -29535,6 +29649,11 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		SightCaptureDraw(mOrigContext1, mCurrentVertexShader, mCurrentPixelShader,
 			IndexCountPerInstance, StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
 #endif
+	// Only native first-person instances share this depth range. Leave world
+	// actors, screen effects and the menu alone.
+	if (IsViewmodelPass() && InstanceCount == 1 && sIAStrides[1] == 64
+		&& VRPose::HideScriptedViewmodel() && VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout))
+		return;
 	// Metro already animated the complete native viewmodel against the game
 	// camera. Keep its palette, instances and depth range in both eyes.
 	if (IsViewmodelPass() && VRMenu::GetSettings().gamepadMode) {
@@ -29618,6 +29737,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 		// The native actor already owns this animated mesh. Draw it before
 		// outfit recency and controller splitting can discard its hands.
 		if (nativeHands) {
+			if (VRPose::HideScriptedViewmodel()) return;
 			RestoreEye0IfNeeded();
 			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
 				StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
@@ -29629,6 +29749,13 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 			return;
 		}
 	}
+	// The water rescue leaves the player's weapon and its attachments
+	// queued independently of the hands. The world rescue rig has its
+	// own pass. Release with the inventory lock, before weapon draw.
+	if (handViewmodel && InstanceCount == 1 && sIAStrides[1] == 64
+		&& VRPose::DeadCityRescueCameraActive()
+		&& VRPose::IsInstanceMatrixInputLayout(sCurrentInputLayout))
+		return;
 	// A verified replacement pair already owns the wrists in this frame.
 	// Its gameplay watch can still be submitted when the inventory releases
 	// controller hands before the scripted rig relinquishes the view.
@@ -30355,6 +30482,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 					BaseVertexLocation, IndexCountPerInstance, 0xFCA345E71D8E8D0Full);
 		}
 		if (trolleyBoardingHands) {
+			if (VRPose::HideScriptedViewmodel()) return;
 			RestoreEye0IfNeeded();
 			mOrigContext1->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount,
 				StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
@@ -31270,7 +31398,7 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 #if defined(METRO_IK_ARMS)
                 auto* fittedHand=!left&&IndexCountPerInstance==12132&&sBoundRTVCount==3
                     &&ArmGeometryCore06::OpenDominantCuff(1)&&ArmGeometry06::Allowed()
-                    &&ArmDeferred09::CanFitCuff(mOrigContext1)
+                    &&armBones
                     ?FittedNormalHandVertices(mOrigContext1,StartIndexLocation,BaseVertexLocation,handBase):nullptr;
 #endif
                 const auto drawHand=[&]{
@@ -31284,7 +31412,6 @@ STDMETHODIMP_(void) HackerContext::DrawIndexedInstanced(THIS_
 #if defined(METRO_IK_ARMS)
                     if(fittedHand){
                         mOrigContext1->IASetVertexBuffers(0,1,&sIAVertexBuffers[0],&sIAStrides[0],&sIAOffsets[0]);
-                        ArmDeferred09::NoteFittedHand();
                     }
 #endif
                 };

@@ -71,6 +71,7 @@ constexpr PickupMode ReadPickupModeValue(int value, PickupMode fallback)
 struct Settings {
 	RenderMode renderMode;
 	ScriptedSceneView scriptedSceneView;
+	bool hideScriptedArms;
 	AERPhase aerPhase;
 	float stereoSeparationMm;
 	float worldScale;

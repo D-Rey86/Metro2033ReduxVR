@@ -77,6 +77,14 @@ Preserve the [existing optimizations and historical benchmarks](HANDOFF_BETA_10_
 
 ## Remaining roadmap
 
+### Include both Stereo alignment screenshots in Send Logs
+
+**Requested by Dustin after Beta 11. Pending implementation.** Beta 11 sends only the text from this diagnostic. Players who contact us through YouTube comments cannot attach the images there. When a player selects **Diagnostics → Stereo alignment**, the next **Send Logs** submission must include `stereo-left.jpg`, `stereo-right.jpg` and `stereo.txt` from the same capture. The player should be able to complete the report entirely in the launcher.
+
+Verify the received report contains both readable images and matching text. Check the launcher ZIP filters and the receiving service. Test with a missing image and an older capture to rule out stale or mismatched pairs. Update the launcher instructions, tips and player guide. Ask Dustin before deciding on any new exclusions, consent steps or fallback that changes what players can submit.
+
+### Other open work
+
 - Verify physical runtime diagnostics and real headset connection reporting where available. Keep unknown fields explicit. Improve chapter identification, live SSAA target detection and GPU costs by eye only with reliable signals. Keep ordinary play free of active capture work.
 - Investigate SteamVR black screen after intro by checking actual title entry and both submitted eyes. For menu flicker or double vision, compare synchronized stereo images and projection values before changing rendering. Verify background mode through minimizing and returning, mouse targeting and DPI changes.
 - Desktop mirror crop and resolution acceptance remain outstanding. Preserve the staged candidate. Before clearing these items, fit one complete proportional eye and menus with bars and verify fullscreen and windowed. Restart at standard, very low and ultrawide Metro resolutions with fixed headset settings, VR scale and SSAA. Record internal dimensions, inspect sharpness, menus and both eyes during movement. No claim of release-wide visual acceptance.
