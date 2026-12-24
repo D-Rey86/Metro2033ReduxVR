@@ -53,7 +53,7 @@ static bool IsNumberedHandEffect(const BYTE *name,const char (&prefix)[N])
         &&digits[2]>='0'&&digits[2]<='9'&&digits[3]>='0'&&digits[3]<='9';
 }
 
-static bool RailcarLeftHandReachesForward(const BYTE *actor, uintptr_t model)
+static bool RailcarLeftHandReachesForward(const BYTE *actor, uintptr_t model, bool *valid = nullptr)
 {
     const auto *instance = *reinterpret_cast<const BYTE *const *>(actor + 0x100);
     if (!instance || reinterpret_cast<uintptr_t>(instance) != model)
@@ -71,6 +71,7 @@ static bool RailcarLeftHandReachesForward(const BYTE *actor, uintptr_t model)
     // parked poses were behind that point and needed the player's left arm.
     constexpr unsigned leftHandBone = 25, poseStride = 144, zTranslation = 11 * sizeof(float);
     const float z = *reinterpret_cast<const float *>(pose + leftHandBone * poseStride + zTranslation);
+    if (valid) *valid = std::isfinite(z);
     return std::isfinite(z) && z > -4.55f;
 }
 
@@ -79,6 +80,106 @@ static const BYTE *ManagedHandActor(const BYTE *cell)
     const auto *payload = cell ? *reinterpret_cast<const BYTE *const *>(cell) : nullptr;
     return payload && *reinterpret_cast<const BYTE *const *>(payload) == cell
         ? payload - 0xa0 : nullptr;
+}
+
+// A complete pair establishes ownership. Culling can remove either section
+// on later frames. Keep the binding, never the previous arm visibility mask.
+struct HandBinding {
+    const BYTE *player, *actor, *parent, *focus, *camera;
+    uintptr_t cell, model;
+    unsigned mode, joint, epoch;
+    HandSuit suit;
+    HandScene scene;
+    bool rail;
+
+    bool Matches(const HandBinding &b) const
+    {
+        return player == b.player && actor == b.actor && parent == b.parent &&
+            focus == b.focus && camera == b.camera && cell == b.cell && model == b.model &&
+            mode == b.mode && joint == b.joint && epoch == b.epoch && suit == b.suit &&
+            scene == b.scene && rail == b.rail;
+    }
+};
+static thread_local HandBinding binding = {};
+static thread_local unsigned bindingFrame = ~0u;
+
+static bool LocalCutsceneHandRig(const BYTE *entity);
+
+static HandReplacement ContinueHands(const HandEvidence &evidence, HandSuit suit,
+    HandReplacement decision, bool replacementCamera, HandScene activeScene)
+{
+    const auto previous = binding;
+    binding = {};
+    const auto *pair = evidence.pair;
+    const bool learn = decision != HandReplacement::None;
+    if (!G || evidence.conflict || (learn ? (!pair ||
+            (pair->handScene != HandScene::None && pair->handScene != HandScene::DeadCity))
+        : (!previous.cell || previous.suit != suit || G->frame_no - bindingFrame > 1 ||
+           (evidence.model && evidence.model != previous.model))))
+        return decision;
+
+    __try {
+        HandBinding now = {};
+        now.epoch = Epoch();
+        now.suit = suit;
+        // Dead City interleaves the scripted sections with the two player
+        // draws. Only bridge that gap while the original track still owns them.
+        now.scene = learn ? pair->handScene : previous.scene;
+        if (now.scene != HandScene::None && now.scene != activeScene)
+            return decision;
+        now.cell = learn ? pair->handCell : previous.cell;
+        now.model = learn ? pair->model : previous.model;
+        now.rail = learn ? pair->handReplacement == HandReplacement::Right : previous.rail;
+        const auto *root = *reinterpret_cast<const BYTE *const *>(module + 0xd01ea8);
+        if (!root) return decision;
+        now.player = *reinterpret_cast<const BYTE *const *>(root + 0x38);
+        now.actor = ManagedHandActor(reinterpret_cast<const BYTE *>(now.cell));
+        if (!now.player || !now.actor || now.actor == now.player ||
+            *reinterpret_cast<const BYTE *const *>(now.player) != module + 0xA28E70 ||
+            *reinterpret_cast<const uintptr_t *>(now.actor + 0x100) != now.model)
+            return decision;
+        now.parent = ManagedHandActor(*reinterpret_cast<const BYTE *const *>(now.actor + 0x118));
+        now.camera = *reinterpret_cast<const BYTE *const *>(now.player + 0x640);
+        if (!now.camera ||
+            *reinterpret_cast<const BYTE *const *>(now.camera + 0x30) != now.player)
+            return decision;
+        now.mode = *reinterpret_cast<const unsigned *>(now.camera + 0x68);
+        if (now.mode != 0 && now.mode != 5) return decision;
+        const auto *ctl = *reinterpret_cast<const BYTE *const *>(now.camera + 0x38 + now.mode * 8);
+        if (!ctl || *reinterpret_cast<const BYTE *const *>(ctl) != module + 0xB44E40)
+            return decision;
+        now.joint = *reinterpret_cast<const unsigned short *>(ctl + 0xf8);
+        now.focus = ManagedHandActor(*reinterpret_cast<const BYTE *const *>(ctl + 0xf0));
+        if (now.joint == 0xffff || !now.focus || now.focus == now.player ||
+            (!learn && !now.Matches(previous)))
+            return decision;
+        HandReplacement live = HandReplacement::Both;
+        if (!now.parent) {
+            // Depository animates an unparented pair beside a camera dummy.
+            // Recheck the live distance and camera attachment even when the
+            // renderer culled one section. Never carry this onto another rig.
+            if (now.rail || suit != HandSuit::Stealth || now.mode != 0 || now.joint != 0 ||
+                !NativeEntityNameEquals(*reinterpret_cast<const BYTE *const *>(now.focus + 0x1b0), "ent_cam_fin") ||
+                !NativeEntityNameEquals(*reinterpret_cast<const BYTE *const *>(now.actor + 0x1b0), "players_hands_0012") ||
+                !LocalCutsceneHandRig(now.actor))
+                return decision;
+        } else if (now.rail) {
+            // The rail and camera have different parents. The replacement
+            // camera releases during the vision, even while the rig animates.
+            if (!replacementCamera || now.mode != 5 || suit != HandSuit::Ranger)
+                return decision;
+            bool valid = false;
+            if (!RailcarLeftHandReachesForward(now.actor, now.model, &valid))
+                live = HandReplacement::Right;
+            if (!valid) return decision;
+        } else if (now.parent != now.focus) {
+            return decision;
+        }
+        binding = now;
+        bindingFrame = G->frame_no;
+        return learn ? decision : live;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return decision; }
 }
 
 static bool LocalCutsceneHandRig(const BYTE *entity)
@@ -117,6 +218,16 @@ static bool LocalCutsceneHandRig(const BYTE *entity)
     // while the animation moves both away from the player's gameplay capsule.
     const auto *focusType = *reinterpret_cast<const BYTE *const *>(focus);
     if (focusType != module + 0xABEFA0) {
+        // Black Station boards a moving trolley. The camera follows its
+        // seat while the unparented hands follow the player, not the origin
+        // of the vehicle. Only accept the local boarding rig during the reach.
+        if (focusType == module + 0xA102C0 && mode == 0 &&
+            *reinterpret_cast<const unsigned short *>(controller + 0xf8) == 20 &&
+            NativeEntityNameEquals(*reinterpret_cast<const BYTE *const *>(entity + 0x1b0), "stealth_suit_hands") &&
+            NativeEntityNameEquals(*reinterpret_cast<const BYTE *const *>(focus + 0x1b0), "drezina") &&
+            NearbyScriptedHandRoot(reinterpret_cast<const float *>(entity + 0xf0),
+                reinterpret_cast<const float *>(player + 0xf0)))
+            return true;
         // The seated Polis camera is bound to a static dummy. Its two
         // authored hand sections follow that dummy without being its children.
         const auto *visual = *reinterpret_cast<const BYTE *const *>(focus + 0x100);
@@ -145,6 +256,8 @@ static void ClassifyScriptedHands(const BYTE *entity, const BYTE *visual,
             return;
         const auto *name = *reinterpret_cast<const BYTE *const *>(entity + 0x1b0);
         const auto *asset = *reinterpret_cast<const BYTE *const *>(visual + 0x70);
+        if (type != module + 0xA28E70)
+            owner.handCell = *reinterpret_cast<const uintptr_t *>(entity + 0xa0);
         const bool player = type == module + 0xA28E70 && NativeEntityNameEquals(name, "player");
         if ((indexCount == 6576 && owner.bones == 8 &&
                 NativeEntityNameEquals(asset, "dynamic\\hud\\hand\\basic_suit:1")) ||
@@ -206,8 +319,9 @@ static void ClassifyScriptedHands(const BYTE *entity, const BYTE *visual,
                 const auto* root = *reinterpret_cast<const BYTE *const *>(module + 0xD01EA8);
                 const auto* local = root ? *reinterpret_cast<const BYTE *const *>(root + 0x38) : nullptr;
                 if (local && *reinterpret_cast<const BYTE *const *>(local) == module + 0xA28E70
-                    && NearbyScriptedHandRoot(reinterpret_cast<const float *>(entity + 0xF0),
-                        reinterpret_cast<const float *>(local + 0xF0)))
+                    && (ScriptedHandTrackCurrent(sPrologueFinaleHandsFrame) ||
+                        NearbyScriptedHandRoot(reinterpret_cast<const float *>(entity + 0xF0),
+                            reinterpret_cast<const float *>(local + 0xF0))))
                     owner.replacesPlayerHands = HandSuit::Heavy;
             } else if (type == module + 0xABEFA0 && LocalCutsceneHandRig(entity)) {
                 owner.replacesPlayerHands = HandSuit::Ranger;
@@ -565,7 +679,10 @@ AlternateEyeActors::HandReplacement ScriptedHandReplacementForDraw(const void *c
     }
     if (!viewmodel || owner.playerHands == HandSuit::None)
         return HandReplacement::None;
-    if (NativeCameraUsesSeparateHands()) {
+    if ((owner.playerHands == HandSuit::Stealth && ScriptedHandTrackCurrent(sBlackStationBoardingFrame)) ||
+        (owner.playerHands == HandSuit::Stealth && authoredAssembly && ScriptedHandTrackCurrent(sBlackStationDreamFrame)) ||
+        AlternateEyeActors::HideParkedPlayerHands(owner.playerHands, viewmodel,
+            ScriptedHandTrackCurrent(sPrologueFinaleHandsFrame)) || NativeCameraUsesSeparateHands()) {
         ActorCommandAdapter::replacedHandsFrame = G->frame_no;
         return HandReplacement::Both;
     }
@@ -573,10 +690,21 @@ AlternateEyeActors::HandReplacement ScriptedHandReplacementForDraw(const void *c
     // state. Its complete replacement rig supplies the additional proof.
     const bool ownsHands = authoredAssembly ||
         (owner.playerHands == HandSuit::Heavy && ScriptedHandPerformanceActive());
+    if (!authoredAssembly)
+        ActorCommandAdapter::binding = {};
     if (!ownsHands)
         return HandReplacement::None;
-    const auto replacement = replay.ScriptedHandsAfter(packet, owner.playerHands,
-        replacementCamera, trolleyOpening, activeScene, owner.playerMeshParts);
+    AlternateEyeActors::HandEvidence evidence;
+    auto replacement = replay.ScriptedHandsAfter(packet, owner.playerHands,
+        replacementCamera, trolleyOpening, activeScene, owner.playerMeshParts, &evidence);
+    if (authoredAssembly && (evidence.pair || ActorCommandAdapter::binding.cell))
+        replacement = ActorCommandAdapter::ContinueHands(evidence, owner.playerHands,
+            replacement, replacementCamera, activeScene);
+    // Still learn the rig during the opening so the following animation
+    // can bridge interleaved sleeves without extending the opening cue.
+    if (authoredAssembly && owner.playerHands == HandSuit::Basic &&
+        ScriptedHandTrackCurrent(sDeadCityRescueStartFrame))
+        replacement = HandReplacement::Both;
     if (replacement == HandReplacement::Both && owner.playerMeshParts != AlternateEyeActors::HandSectionOne)
         ActorCommandAdapter::replacedHandsFrame = G->frame_no;
     return replacement;

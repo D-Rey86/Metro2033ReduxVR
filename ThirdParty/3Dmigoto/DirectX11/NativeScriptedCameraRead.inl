@@ -2,7 +2,7 @@
 // unreadable camera never invalidates the accepted hand/inventory observation.
 static BYTE *sNativeScriptedCameraModule = NULL;
 static NativeScriptedAssembly::CameraOwner ReadNativeScriptedCameraOwner(void *player,
-    bool *separatePerformanceHands)
+    bool *separatePerformanceHands, bool restrictedHands)
 {
     using NativeScriptedAssembly::CameraOwner;
     if (separatePerformanceHands) *separatePerformanceHands = false;
@@ -89,8 +89,23 @@ static NativeScriptedAssembly::CameraOwner ReadNativeScriptedCameraOwner(void *p
                     && *(const void *const *)actor == base + 0xA102C0
                     && NativeEntityNameEquals(model, "dynamic\\objects\\box\\dummy_01")
                     && (joint == 1
-                        ? NativeEntityNameEquals(name, "dumm") && IsConnectedCampaignWorld("2033\\l27_archives")
+                        ? (NativeEntityNameEquals(name, "dumm") && IsConnectedCampaignWorld("2033\\l27_archives"))
+                            // eff_playerhands_new grabs the elevator frame while the
+                            // ordinary controller idle effect is still running.
+                            || (restrictedHands && NativeEntityNameEquals(name, "dummy_cutscene")
+                                && IsFinalTowerWorld())
                         : (NativeEntityNameEquals(name, "cut_dummy") && IsConnectedCampaignWorld("2033\\l11_dry"))
+                            // The grate and rescue rigs detach before the camera.
+                            // Dead City also keeps that camera through weapon draw.
+                            || (restrictedHands && NativeEntityNameEquals(name, "camera_0001")
+                                && IsConnectedCampaignWorld("2033\\l00_intro"))
+                            // The hood catch attaches eff_fake_hand to camera_dummy
+                            // during no_move_rot, before the water inventory lock.
+                            // The effect itself also exists during ordinary play.
+                            || (NativeEntityNameEquals(name, "camera_dummy")
+                                && IsDeadCityWorld() && NativeDeadCityHandTrackActive())
+                            || (restrictedHands && NativeEntityNameEquals(name, "dummy_water_death")
+                                && IsDeadCityWorld())
                             || (NativeEntityNameEquals(name, "dummy_first_scene") && IsConnectedCampaignWorld("2033\\l19_defence")));
                 const auto* server = *reinterpret_cast<const BYTE *const *>(base + 0xD01EA8);
                 const bool cavePerformanceDummy = server && *(const void *const *)actor == base + 0xA102C0
@@ -114,6 +129,13 @@ static NativeScriptedAssembly::CameraOwner ReadNativeScriptedCameraOwner(void *p
         const bool ladderTarget = ladderRef
             && ladderRef == *reinterpret_cast<ManagedTarget volatile *>(p + 0xF78)
             && ladder == *ladderRef;
+        // This ladder leaves the Basic suit in a fixed weapon grip in
+        // both directions. Keep other climbs (including animated ones)
+        // and the ordinary ladder camera and input paths intact.
+        if (separatePerformanceHands && coherent && ladderTarget
+            && NativeEntityNameEquals(*reinterpret_cast<const BYTE *const *>(ladder - 0xA0 + 0x1B0), "ladder_0002")
+            && IsConnectedCampaignWorld("2033\\l11_dry"))
+            *separatePerformanceHands = true;
         if (handPerformanceDummy) {
             *separatePerformanceHands = coherent && creatureJoint;
             return CameraOwner::None;

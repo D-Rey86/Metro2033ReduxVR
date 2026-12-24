@@ -169,17 +169,27 @@ inline bool OpenPalmBase(const float palm[12],const float aim[12],
     for(unsigned i:{3u,7u,11u})out[i]=base[i];
     return true;
 }
-inline bool EmptyHandFromGun(const float palm[12],const float aim[12],
+// Use the weapon's one-hand grip axes, without carrying over any world
+// position, support rotation, recoil or collision displacement.
+inline bool MatchedOpenPalm(const float palm[12],const float aim[12],
     const float nativePalm[12],const SharedWeaponCalibration::Offset& gun,
-    bool left,ControllerGripCalibration::Offset& fit) {
-    float barrel[12],adjusted[12],mount[12],target[12];
+    bool left,float target[12]) {
+    if(!target)return false;
+    float barrel[12],adjusted[12],mount[12];
     if(!AtGripPoint(aim,palm,barrel)||!gun.Apply(barrel,adjusted)
         ||!FromBarrelPose(adjusted,nativePalm,nullptr,1.f,1.f,mount,left))return false;
     NativeVisualReplay::MountMultiply(mount,nativePalm,target);
     // Undo the chart and hand reflections used by ControllerHandMount::HeadParent.
     for(unsigned i=8;i<12;++i)target[i]=-target[i];
     if(left)NativeVisualReplay::ReflectLocalX(target);
-    return SharedWeaponCalibration::MatchPose(palm,target,fit);
+    return ControllerGripPose::Rigid(target);
+}
+inline bool EmptyHandFromGun(const float palm[12],const float aim[12],
+    const float nativePalm[12],const SharedWeaponCalibration::Offset& gun,
+    bool left,ControllerGripCalibration::Offset& fit) {
+    float target[12];
+    return MatchedOpenPalm(palm,aim,nativePalm,gun,left,target)
+        &&SharedWeaponCalibration::MatchPose(palm,target,fit);
 }
 // Shared local trim on a legacy pose: conjugate it through the same aim frame,
 // then change charts once. Identity corrections leave the legacy path alone.

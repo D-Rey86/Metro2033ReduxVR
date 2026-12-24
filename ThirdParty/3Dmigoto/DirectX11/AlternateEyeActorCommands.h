@@ -11,6 +11,22 @@ enum class HandScene : unsigned char { None, DryOpening, BlackStationSurrender, 
 
 enum HandPart : unsigned char { HandSectionOne = 1, HandSectionTwo = 2, BothHands = HandSectionOne | HandSectionTwo };
 
+// The Black Station control lock also plays during the vision. Restrict
+// boarding to the measured res_drezina_use location, including the step
+// from the platform to the seat. Coordinates are in Metro world metres.
+inline bool AtBlackStationTrolley(const float player[3])
+{
+    const float x = player[0] + 141.57709f, y = player[1] - 7.63464f, z = player[2] - 68.11893f;
+    return x*x + y*y + z*z <= 2.f*2.f;
+}
+
+// The prologue finale parks the ordinary Heavy grip even when the animated
+// Ranger actor is culled. Do not require both meshes in the same replay.
+inline bool HideParkedPlayerHands(HandSuit player, bool viewmodel, bool finale)
+{
+    return finale && viewmodel && player == HandSuit::Heavy;
+}
+
 inline bool NearbyScriptedHandRoot(const float actor[3], const float player[3])
 {
     // The grate rig reaches forward from the player. The live animation
@@ -36,6 +52,7 @@ struct Owner {
     HandPart playerMeshParts = BothHands;
     HandPart replacedMeshParts = BothHands;
     uintptr_t detachedHandParent = 0;
+    uintptr_t handCell = 0;
 
     bool AllowsScriptedHands(bool scriptedCamera, bool trolleyOpening, HandScene activeScene) const
     {
@@ -47,6 +64,20 @@ struct Owner {
     {
         return model == other.model && section == other.section &&
             boneRemap == other.boneRemap && bones == other.bones;
+    }
+};
+
+// A partial submission can contradict continuity, but cannot establish it.
+struct HandEvidence {
+    const Owner *pair = nullptr;
+    uintptr_t model = 0;
+    bool conflict = false;
+
+    void Observe(const Owner &owner)
+    {
+        if (model && model != owner.model)
+            conflict = true;
+        model = owner.model;
     }
 };
 
@@ -98,8 +129,9 @@ public:
     public:
         HandReplacement ScriptedHandsAfter(uintptr_t packetAddress, HandSuit suit,
             bool scriptedCamera, bool trolleyOpening = false, HandScene activeScene = HandScene::None,
-            HandPart meshParts = BothHands) const
+            HandPart meshParts = BothHands, HandEvidence *evidence = nullptr) const
         {
+            if (evidence) *evidence = {};
             if (invalid_ || packetAddress < stream_ ||
                 packetAddress - stream_ > kStreamBytes - Packet::kBytes)
                 return HandReplacement::None;
@@ -118,6 +150,7 @@ public:
                 const auto &owner = entry.owner;
                 if (!eligible(entry))
                     continue;
+                if (evidence) evidence->Observe(owner);
                 if (owner.replacementPart == BothHands)
                     return owner.handReplacement;
                 // Unrelated or incomplete assemblies may interleave with a
@@ -129,9 +162,12 @@ public:
                     const auto &part = other.owner;
                     if (part.model == owner.model &&
                         part.replacementPart != owner.replacementPart && part.replacementPart != BothHands &&
-                        part.handReplacement == owner.handReplacement && eligible(other))
+                        part.handReplacement == owner.handReplacement && eligible(other)) {
+                        if (evidence && owner.handCell && part.handCell == owner.handCell)
+                            evidence->pair = &owner;
                         return (owner.replacesLeftHand || part.replacesLeftHand)
                             ? HandReplacement::Both : owner.handReplacement;
+                    }
                 }
             }
             return HandReplacement::None;

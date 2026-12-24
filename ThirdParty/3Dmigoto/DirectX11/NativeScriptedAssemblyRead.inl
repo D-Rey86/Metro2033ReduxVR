@@ -173,7 +173,7 @@ static const NativeScriptedAssemblySnapshot &ReadNativeScriptedAssembly()
         next = NativeScriptedAssemblySnapshot();
         weaponRestrictionWithoutTarget = false;
     }
-    const auto cameraOwner = ReadNativeScriptedCameraOwner(player, &next.separatePerformanceHands);
+    const auto cameraOwner = ReadNativeScriptedCameraOwner(player, &next.separatePerformanceHands, next.hands);
     next.scriptedCameraState = cameraOwner == NativeScriptedAssembly::CameraOwner::Replacement;
     next.ladderHands = cameraOwner == NativeScriptedAssembly::CameraOwner::Ladder;
     // Match the existing three-frame ownership handoff without carrying it into
@@ -226,6 +226,11 @@ bool NativeUnarmedControllerHands()
 bool NativeCameraUsesSeparateHands()
 {
     return ReadNativeScriptedAssembly().separatePerformanceHands;
+}
+
+bool DeadCityRescueCameraActive()
+{
+    return NativeCameraUsesSeparateHands() && IsDeadCityWorld();
 }
 
 bool NativeScriptedSeparateHandsActive()

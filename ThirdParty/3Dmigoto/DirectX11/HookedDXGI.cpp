@@ -13,6 +13,7 @@
 // IDXGISwapChain4					1.5
 
 #include <d3d11_1.h>
+#include <intrin.h>
 
 #include "HookedDXGI.h"
 #include "HackerDXGI.h"
@@ -839,11 +840,41 @@ static HRESULT(__stdcall *fnOrigCreateSwapChain)(
 // that input into an ID3D11Device1 using QueryInterface.  Leaving the original
 // code commented out at the bottom of the file, for reference.
 
+// Metro passes the presentation dimensions to its display setup, then
+// replaces them with GetClientRect for a managed window. The OS can clamp
+// that rect to the work area before the first Present. For our converted
+// chain the wrapper owns window sizing. Use Metro's unmanaged-window path
+// for this call so its own aspect and SSAA calculations see the original
+// dimensions. Leave the live windowed/focus flag and real client rect alone.
+static HWND sMetroBorderlessWindow;
+static void (*sMetroSetDisplay)(BYTE *, unsigned, unsigned);
+
+static void MetroSetDisplay(BYTE *display, unsigned width, unsigned height)
+{
+	const HWND window = sMetroBorderlessWindow;
+	BYTE *base = (BYTE *)GetModuleHandleW(nullptr);
+	if (window && display == base + 0xd044b0 &&
+		_ReturnAddress() == base + 0x7ed30d &&
+		*(HWND *)(display + 0x58) == window && display[0x25] &&
+		display[0x31] == 1 && width == 2560 && height == 1440) {
+		display[0x31] = 0;
+		__try {
+			sMetroSetDisplay(display, width, height);
+		} __finally {
+			display[0x31] = 1;
+		}
+		return;
+	}
+	sMetroSetDisplay(display, width, height);
+}
+
 // Exclusive Metro minimizes on deactivation and can touch a missing
 // swap chain during the mode switch. Keep its popup, but select the same
 // windowed path for both Metro and DXGI before creating the chain.
 static BYTE * ConfigureMetroBackgroundWindow(DXGI_SWAP_CHAIN_DESC *desc)
 {
+	if (desc && desc->OutputWindow == sMetroBorderlessWindow)
+		sMetroBorderlessWindow = nullptr;
 	if (!desc || desc->Windowed || !desc->OutputWindow || !VRMenu::GetSettings().runInBackground)
 		return nullptr;
 
@@ -854,7 +885,7 @@ static BYTE * ConfigureMetroBackgroundWindow(DXGI_SWAP_CHAIN_DESC *desc)
 	static constexpr BYTE focus[] = { 0x80,0x3d,0x3c,0xb8,0x66,0,0,0x75,0x29 };
 	static constexpr BYTE handle[] = { 0x48,0x8b,0x0d,0x72,0x75,0x51,0 };
 	const auto matches = [base](DWORD offset, const void *expected, SIZE_T size) {
-		BYTE bytes[16];
+		BYTE bytes[32];
 		return size <= sizeof(bytes) && ReadProcessMemory(GetCurrentProcess(), base + offset,
 			bytes, size, nullptr) && !memcmp(bytes, expected, size);
 	};
@@ -865,6 +896,23 @@ static BYTE * ConfigureMetroBackgroundWindow(DXGI_SWAP_CHAIN_DESC *desc)
 		!matches(0xd04508, &hwnd, sizeof(hwnd)) || !matches(0xd044d5, &exclusive, 1))
 		return nullptr;
 
+	if (!sMetroSetDisplay) {
+		static const BYTE setup[] = {
+			0x48,0x89,0x5c,0x24,8,0x57,0x48,0x83,0xec,0x60,0x80,0x79,0x31,0,
+			0x48,0x8b,0xd9,0x89,0x11,0x44,0x89,0x41,4,0x0f,0x84,0xa4,0,0,0 };
+		static const BYTE useClient[] = {
+			0x80,0x7b,0x25,0,0x74,0x17,0x80,0x7b,0x31,0,0x74,0x11,
+			0x8b,0x43,0x50,0x2b,0x43,0x48,0x89,3,0x8b,0x43,0x54,0x2b,0x43,0x4c,0x89,0x43,4 };
+		static const BYTE call[] = { 0x49,0xc1,0xe8,0x20,0xe8,0x73,0xb6,0xea,0xff };
+		static_assert(sizeof(setup) <= 32 && sizeof(useClient) <= 32, "Display signature exceeds scratch buffer");
+		SIZE_T hookId = 0;
+		if (!matches(0x698980, setup, sizeof(setup)) ||
+			!matches(0x698a6f, useClient, sizeof(useClient)) ||
+			!matches(0x7ed304, call, sizeof(call)) ||
+			cHookMgr.Hook(&hookId, (void **)&sMetroSetDisplay, base + 0x698980,
+				MetroSetDisplay) || !sMetroSetDisplay)
+			return nullptr;
+	}
 	BYTE *liveWindowed = base + 0xd044d5;
 	*liveWindowed = 1;
 	desc->Windowed = TRUE;
@@ -917,6 +965,8 @@ HRESULT __stdcall Hooked_CreateSwapChain(
 	}
 
 	IDXGISwapChain *retChain = ppSwapChain ? *ppSwapChain : nullptr;
+	if (windowed && retChain)
+		sMetroBorderlessWindow = pDesc->OutputWindow;
 	LogInfo("  CreateSwapChain returned handle = %p\n", retChain);
 	analyse_iunknown(retChain);
 

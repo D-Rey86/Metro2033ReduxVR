@@ -6,6 +6,7 @@
 #include "HookedDXGI.h"
 #include "DLLMainHook.h"
 #include "LegacyGraphicsCompatibility.h"
+#include "VRMenu.h"
 #include "../../../Tools/VRLauncher/LegacyLaunch.h"
 #include <intrin.h>
 
@@ -952,6 +953,43 @@ bool IsOpenXRAuxiliaryDeviceCaller(const void *returnAddress)
 	return extension && _wcsicmp(extension, L".dll") == 0;
 }
 
+// Metro's gamepad_preset command applies the bindings, then records the
+// requested index separately. Only substitute the live mapping. In particular,
+// never change the value Metro serializes for flat play or the next launch.
+using ApplyPadBindings = void (*)(void*, unsigned char);
+ApplyPadBindings originalApplyPadBindings = nullptr;
+void ApplyVRPadBindings(void* context, unsigned char requested) {
+    // The pending menu choice only takes effect on the next launch.
+    originalApplyPadBindings(context, VRMenu::GetSettings().gamepadMode ? requested : 0);
+}
+
+void InstallMotionPresetGuard() {
+    static volatile LONG attempted = 0;
+    if (InterlockedCompareExchange(&attempted, 1, 0)) return;
+    auto base = reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    // Validate the caller's index transfer, call target and separate string
+    // update, plus the callee's byte index and 24-byte binding table stride.
+    const unsigned char caller[] = {0x8b,0xd3,0xe8,0x6a,0x02,0,0,0x48,0x8d,0x4e,0x18};
+    const unsigned char apply[] = {0x41,0x54,0x41,0x56,0x41,0x57,0x48,0x83,0xec,0x20,
+        0x45,0x33,0xe4,0x0f,0xb6,0xc2,0x44,0x8d,0x34,0x40,0x45,0x8b,0xfc,0x41,0xc1,0xe6,0x03};
+    bool valid = false;
+    __try {
+        valid = !memcmp(base + 0x2ca7f, caller, sizeof caller)
+            && !memcmp(base + 0x2ccf0, apply, sizeof apply);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { valid = false; }
+    if (!valid) {
+        InterlockedExchange(&attempted, 0);
+        return;
+    }
+    SIZE_T hookId = 0;
+    const DWORD error = cHookMgr.Hook(&hookId, (LPVOID*)&originalApplyPadBindings,
+        base + 0x2ccf0, ApplyVRPadBindings);
+    if (error || !originalApplyPadBindings) {
+        if (hookId) cHookMgr.Unhook(hookId);
+        LogInfo("VR input: preset mapping hook failed (%u)\n", error);
+    }
+}
+
 using GraphicsExecute = void (*)(void*, const char*);
 GraphicsExecute originalGraphicsExecute = nullptr;
 LegacyGraphicsCompatibility::Target legacyGraphicsTarget{};
@@ -960,6 +998,7 @@ void GuardedGraphicsExecute(void* command, const char* argument) {
         command, legacyGraphicsTarget, argument));
 }
 void InstallLegacyGraphicsGuard() {
+    InstallMotionPresetGuard();
     static volatile LONG attempted = 0;
     if (InterlockedCompareExchange(&attempted, 1, 0)) return;
     LegacyGraphicsCompatibility::Target target;

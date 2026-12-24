@@ -19,18 +19,8 @@ inline bool ApplySide(unsigned side,float targets[4][12],const float wrist[12],c
         float inverse[12];if(!NativeVisualReplay::MountInverse(mappedPalm.m,inverse))return false;
         const Affine residual=HandFingerPose::Multiply(desired,A(inverse));
         if(!HandArmRetarget::BoundedSleeveTwist(residual,axis,previous,seconds,next,nextHeld))return false;
+        next.cuffValid=false;
         for(unsigned i=0;i<2;++i){
-            if(i==1&&OpenDominantCuff(side)){
-                // Both native meshes share this cuff ring. Skin it with the
-                // actual open palm so it cannot fold across the tracked wrist.
-                Affine inversePalm;
-                if(!NativeVisualReplay::MountInverse(bindings->palmBind[side].m,inversePalm.m))return false;
-                const auto palmSkin=HandFingerPose::Multiply(desired,inversePalm);
-                const auto cuff=HandFingerPose::Multiply(palmSkin,bindings->jointBind[side*4+i]);
-                if(!HandFingerPose::Rigid(cuff))return false;
-                memcpy(staged[i],cuff.m,sizeof(cuff.m));
-                continue;
-            }
             const auto joint=A(targets[first+i]);if(!HandFingerPose::Rigid(joint))return false;
             double amount=Dot(Subtract(P(joint),P(lower)),axis)/length;
             if(!std::isfinite(amount)||amount < -1e-5 || amount > 1+1e-5)return false;
@@ -38,6 +28,43 @@ inline bool ApplySide(unsigned side,float targets[4][12],const float wrist[12],c
             Affine turn;if(!TwistAtPivot(axis,P(joint),next.angle*amount,turn))return false;
             const Affine posed=HandFingerPose::Multiply(turn,joint);
             if(!HandFingerPose::Rigid(posed))return false;
+            if(side==1&&i==1&&family==HandArmFamily::Kind::Normal){
+                Affine cuff;
+                if(OpenDominantCuff(side)){
+                    // The normal sleeve and hand share a seam. Split the bend
+                    // from the proximal skin to the palm at the calibrated wrist.
+                    const auto skin=HandFingerPose::Multiply(A(staged[first]),bindings->inverseBind[side*4]);
+                    const auto expected=HandFingerPose::Multiply(skin,bindings->palmBind[side]);
+                    float undo[12];
+                    if(!NativeVisualReplay::MountInverse(expected.m,undo))return false;
+                    const auto q=HandFingerPose::Rotation(HandFingerPose::Multiply(A(undo),desired));
+                    const double sign=q.w<0?-1.:1.;
+                    const Vector direction={q.x*sign,q.y*sign,q.z*sign};
+                    const double sine=Length(direction);
+                    // Measured on the normal rig across the full pose sweep.
+                    constexpr double cuffShare=.38;
+                    Vector rotation=sine>1e-7?Scale(direction,cuffShare*2.*std::atan2(sine,std::fabs(q.w))/sine):Vector{};
+                    // Limit the local change when the shortest arc flips at 180 degrees.
+                    if(previous&&previous->cuffValid){
+                        const Vector change=Subtract(rotation,previous->cuffRotation);
+                        const double distance=Length(change),step=SleeveAngularStep(seconds);
+                        if(distance>step)rotation=Add(previous->cuffRotation,Scale(change,step/distance));
+                    }
+                    next.cuffRotation=rotation;
+                    next.cuffValid=true;
+                    Affine frame=expected;
+                    if(Length(rotation)>1e-7){
+                        Affine bend;
+                        if(!TwistAtPivot(rotation,{},Length(rotation),bend))return false;
+                        frame=HandFingerPose::Multiply(expected,bend);
+                    }
+                    frame.m[3]=desired.m[3];frame.m[7]=desired.m[7];frame.m[11]=desired.m[11];
+                    if(!NativeVisualReplay::MountInverse(bindings->palmBind[side].m,undo))return false;
+                    cuff=HandFingerPose::Multiply(HandFingerPose::Multiply(frame,A(undo)),bindings->jointBind[side*4+i]);
+                }else if(!StretchAtPivot(posed,stretchAxes[side][1],stretchFactors[side][1],cuff))return false;
+                memcpy(staged[first+i],cuff.m,sizeof(cuff.m));
+                continue;
+            }
             memcpy(staged[first+i],posed.m,sizeof(posed.m));
         }
     }

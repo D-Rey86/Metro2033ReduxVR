@@ -12,6 +12,26 @@ static bool Check(bool condition, const char *message)
 int main()
 {
 	bool ok = true;
+	// Borderless Metro now retains its presentation dimensions until native
+	// SSAA. These are the inputs before snapping to the verified VR canvases.
+	const unsigned borderless[][4] = {
+		{1810, 1018, 1810, 1004}, {2560, 1440, 2560, 1421},
+		{3620, 2036, 3620, 2009}, {4434, 2494, 4434, 2461},
+		{5120, 2880, 5120, 2842},
+	};
+	const unsigned desktops[][2] = {
+		{800, 600}, {1920, 1080}, {2560, 1164}, {2560, 1163},
+		{2560, 1133}, {3440, 1440}, {5120, 1440}
+	};
+	for (const auto &input : borderless) {
+		for (const auto &desktop : desktops) {
+			const auto scene = VRCompatibility::SelectMonitorIndependentSceneTarget(
+				input[0], input[1], desktop[0], desktop[1], 1.f);
+			ok &= Check(scene.monitorIndependent && scene.targetWidth == input[2] &&
+				scene.targetHeight == input[3],
+				"borderless presentation must normalize independently of desktop size");
+		}
+	}
 	const auto native = VRCompatibility::SelectMonitorIndependentSceneTarget(
 		2560, 1421, 2560, 1440, 1.0f);
 	ok &= Check(native.monitorIndependent && native.baseWidth == 2560 &&

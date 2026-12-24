@@ -6,6 +6,8 @@ static volatile PVOID sWeaponHolsterEquipment=NULL;
 static volatile LONG sWeaponHolsterTick=0;
 static volatile LONG sWeaponHolsterCompleted=0;
 static volatile LONG sWeaponFreePrimaryEmpty=0;
+// The native hand palette continues changing while Metro puts the gun away.
+static std::atomic<bool> sStableWeaponGrip{false};
 static volatile LONG sWeaponHolsterSavedKind=0xffff;
 static volatile LONG sWeaponHolsterBodyMounts=0;
 constexpr LONG kToggleSavedWeapon=1, kFirstWeaponSelection=2, kSwapBackpackWeapon=kFirstWeaponSelection+3;
@@ -57,6 +59,7 @@ static void ResetAutoHolsterGrip(){
 }
 
 static void ResetWeaponHolster(){
+    sStableWeaponGrip.store(false,std::memory_order_relaxed);
     InterlockedExchange(&sWeaponHolsterOwned,0);
     InterlockedExchange(&sWeaponHolsterPending,0);
     InterlockedExchange(&sWeaponHolsterCompleted,0);
@@ -482,6 +485,7 @@ static void DispatchWeaponHolsterLocked(){
     BYTE* e=(BYTE*)native.equipment;
     __try {
         InterlockedExchange(&sWeaponFreePrimaryEmpty,0);
+        sStableWeaponGrip.store(false,std::memory_order_relaxed);
         if(draw){
             InterlockedExchange(&sWeaponHolsterOwned,0);
             InterlockedExchange(&sWeaponHolsterCompleted,0);
@@ -537,6 +541,9 @@ static bool UpdateWeaponShoulderLocked(bool haveRight,bool grip,bool blocked,boo
             ResetWeaponHolster();InterlockedExchangePointer(&sWeaponHolsterEquipment,native.equipment);
         }
     }
+    sStableWeaponGrip.store(native.quiet && !WeaponHolsterSuppressFire()
+        && WeaponHolster::PrimaryWeapon(native.kind) && native.state==1
+        && native.kind==native.pendingKind && native.pendingState==1,std::memory_order_relaxed);
     // A fresh unarmed campaign checkpoint can retain a draw request for an
     // empty slot. It cannot furnish a gun or a transition for the free hand.
     const bool emptyWithVacantSelection=native.quiet

@@ -170,30 +170,49 @@ static bool MatchesIKHandFamilyGeometry(ID3D11DeviceContext1 *ctx,
 	return match;
 }
 
-#if defined(METRO_IK_ARMS)
 static void FitNormalOpenCuff(unsigned char* vertices, UINT vertexCount)
 {
-    // The audited normal suit has identical 20-vertex rings on the skin
-    // and sleeve. Move the short dominant cuff toward the hand's wrist
-    // plane on both meshes, with a monotonic blend back to the native fit.
-    constexpr double unit = 12.0 / 32768.0;
-    const auto smooth = [](double value) {
-        const double t = (std::max)(0.0, (std::min)(1.0, value));
-        return t * t * (3.0 - 2.0 * t);
-    };
-    for (UINT i = 0; i < vertexCount; ++i) {
-        auto* packed = vertices + i * 32;
-        int16_t coordinate;
-        memcpy(&coordinate, packed, sizeof(coordinate));
-        const double x = coordinate * unit;
-        if (x <= .655 || x >= .799) continue;
-        const double offset = .032 * smooth((x - .655) / .068)
-            * (1.0 - smooth((x - .723) / .076));
-        coordinate = static_cast<int16_t>(coordinate + std::lround(offset / unit));
-        memcpy(packed, &coordinate, sizeof(coordinate));
+    // Normal hand only. The shared seam ends at packed X 2001 and
+    // the final distal forearm influence is at 2249. Distribute the
+    // wrist bend across that band. Leave the seam and digit weights alone.
+    constexpr int seam=2001, end=2249, span=end-seam;
+    for(UINT i=0;i<vertexCount;++i){
+        auto* packed=vertices+i*32;
+        int16_t x;
+        memcpy(&x,packed,sizeof(x));
+        if(x<=seam||x>end)continue;
+        auto* rows=packed+20;
+        auto* weights=packed+24;
+        int distal=-1,palm=-1,unused=-1;
+        for(int k=0;k<4;++k){
+            if(!weights[k])unused=k;
+            else if(rows[k]==102)distal=k;
+            else if(rows[k]==105)palm=k;
+        }
+        if(distal<0)continue;
+        if(palm<0)palm=unused;
+        if(palm<0)continue;
+        const int total=weights[distal]+weights[palm];
+        rows[palm]=105;
+        weights[palm]=static_cast<unsigned char>((total*(x-seam)+span/2)/span);
+        weights[distal]=static_cast<unsigned char>(total-weights[palm]);
+        // Both hand shaders read Z, then Y, then (only if Y and X
+        // are nonzero) X and W. Never leave a hole before a weight.
+        constexpr int order[]={2,1,0,3};
+        int count=0;
+        for(int src:order){
+            if(!weights[src])continue;
+            const int dst=order[count++];
+            if(dst!=src){
+                rows[dst]=rows[src];
+                weights[dst]=weights[src];
+                weights[src]=0;
+            }
+        }
     }
 }
 
+#if defined(METRO_IK_ARMS)
 static ID3D11Buffer* FittedNormalHandVertices(ID3D11DeviceContext1* context,
     UINT start, INT base, INT& compactBase)
 {

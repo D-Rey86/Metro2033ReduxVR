@@ -61,7 +61,7 @@ namespace {
     constexpr int minTrolleyPercent = 10, maxTrolleyPercent = 200;
     constexpr int nativeRowCapacity = recoilRow + 1;
     static_assert(nativeRowCapacity >= CalibrationRows::Capacity, "Native option storage must fit calibration");
-    constexpr int scriptedSceneViewRow = 10;
+    constexpr int scriptedSceneViewRow = 10, hideScriptedArmsRow = 14;
     constexpr int handGunScaleRow = 11, gunScaleRow = 12, handScaleRow = 13;
     static float SizeSetting(float value, float low, float high) {
         if (!std::isfinite(value)) return 1.f;
@@ -72,7 +72,7 @@ namespace {
     // Presentation order only. Native labels, values and commands use stable IDs.
     constexpr int pictureOrder[] = {
         0, 1, 3, 2, 8, 7, // rendering, stereo, resolution, AA and visibility
-        5, 6, 4, handGunScaleRow, gunScaleRow, handScaleRow, scriptedSceneViewRow, 9 // lighting, scale, camera, reset
+        5, 6, 4, handGunScaleRow, gunScaleRow, handScaleRow, scriptedSceneViewRow, hideScriptedArmsRow, 9 // lighting, scale, camera, reset
     };
     constexpr int controlOrder[] = {
         7, originalLeftHandGunsRow, 2, stickJumpRow, // hands and sticks
@@ -156,9 +156,9 @@ namespace {
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[] = { 14, 13, 8, 16, 9, 3 };
+		static const int rows[] = { 15, 13, 8, 16, 9, 3 };
 #else
-		static const int rows[] = { 14, 13, 8, 16, 6, 3 };
+		static const int rows[] = { 15, 13, 8, 16, 6, 3 };
 #endif
 		return rows[sCurrentTab];
 	}
@@ -228,6 +228,7 @@ namespace {
 			else if (row == 8) s.customAA = VRSceneAA::NextMenuMode(s.customAA, direction > 0);
 			else if (row == (nativeOptions ? scriptedSceneViewRow : 9))
 				s.scriptedSceneView = NextSceneView(s.scriptedSceneView, confirm || direction >= 0);
+			else if (row == (nativeOptions ? hideScriptedArmsRow : 13)) s.hideScriptedArms = !s.hideScriptedArms;
 			else ResetCategory(tab);
 			break;
 		case 1:
@@ -432,6 +433,7 @@ namespace {
 		memset(&s, 0, sizeof(s));
 		s.renderMode = RenderMode::TrueStereo;
 		s.scriptedSceneView = ScriptedSceneView::FollowCam;
+		s.hideScriptedArms = false;
 		s.aerPhase = AERPhase::AutoCapSync;
 		s.stereoSeparationMm = 63.5f;
 		s.worldScale = 1.0f;
@@ -613,6 +615,7 @@ static bool WriteSettings(const Settings &s)
 	fprintf(f, "cosmetic_support_grip=%d\n", s.cosmeticSupportGrip ? 1 : 0);
 	fprintf(f, "reticle_style=%d\n", static_cast<int>(s.reticleStyle));
 	fprintf(f, "custom_aa=%d\n", static_cast<int>(s.customAA));
+	fprintf(f, "hide_scripted_arms=%d\n", s.hideScriptedArms ? 1 : 0);
 	fprintf(f, "scripted_scene_view=%d\n", static_cast<int>(s.scriptedSceneView));
 	fprintf(f, "equipment_turn_degrees=%.4f\n", s.equipmentTurnDegrees);
 	fprintf(f, "ik_arms=%d\n", s.ikArms ? 1 : 0);
@@ -784,6 +787,7 @@ void Initialize()
 		ReadInt(f, "custom_aa", &customAA);
 		sSettings.customAA = VRSceneAA::MenuMode(VRSceneAA::FromValue(customAA));
 		int scriptedSceneView = static_cast<int>(sSettings.scriptedSceneView);
+		ReadBool(f, "hide_scripted_arms", &sSettings.hideScriptedArms);
 		ReadInt(f, "scripted_scene_view", &scriptedSceneView);
 		sSettings.scriptedSceneView = SavedSceneView(scriptedSceneView);
 		ReadFloat(f, "brightness", &sSettings.brightness);
@@ -1140,6 +1144,7 @@ static void ResetCategory(int tab)
 		sSettings.expandedVisibility = defaults.expandedVisibility;
 		sSettings.customAA = defaults.customAA;
 		sSettings.scriptedSceneView = defaults.scriptedSceneView;
+		sSettings.hideScriptedArms = defaults.hideScriptedArms;
 		break;
 	case 1:
 		sSettings.gamepadModeNextLaunch = defaults.gamepadModeNextLaunch;
@@ -1394,6 +1399,7 @@ static constexpr NativeOptionText kNativeOptions[6][nativeRowCapacity] = {
         {"HAND AND GUN SIZE", "MOVE BOTH SIZES TOGETHER.", "THE VALUE SHOWS THEIR AVERAGE."},
         {"GUN SIZE", "RESIZE THE HELD GUN AROUND THE GRIP.", "YOUR HANDS STAY THE SAME SIZE."},
         {"HAND SIZE", "RESIZE BOTH HANDS AND ARMS.", "KEEP CLOSE TO GUN SIZE FOR A NATURAL GRIP."},
+        {"HIDE SCRIPTED ARMS AND GUNS", "HIDE YOUR ARMS AND WEAPONS DURING", "STORY SCENES IN EITHER HAND MODE."},
     },
     { // Controls
         {"TURNING", "TURN CONTINUOUSLY WITH THE STICK OR", "ROTATE IN FIXED STEPS WITH SNAP."},
@@ -1650,7 +1656,7 @@ bool AdjustNativeOption(const char *label,int direction,bool& repeatable) {
     repeatable = false;
     int tab=0,row=0;
     if (!ParseNativeOptionLabel(label,tab,row)) return false;
-    constexpr unsigned pictureRows = 0x1ff | (1u << scriptedSceneViewRow) | (1u << handGunScaleRow) | (1u << handScaleRow) | (1u << gunScaleRow);
+    constexpr unsigned pictureRows = 0x1ff | (1u << hideScriptedArmsRow) | (1u << scriptedSceneViewRow) | (1u << handGunScaleRow) | (1u << handScaleRow) | (1u << gunScaleRow);
     constexpr unsigned adjustable[]={pictureRows,0x5fe7 | (1u << smoothTurnRow) | (1u << stickJumpRow)
         | (1u << autoHolsterRow) | (1u << originalLeftHandGunsRow) | (1u << cosmeticGripRow) | (1u << headBobRow) | (1u << buttonOnlyRow) | (1u << trolleyTurnRow) | (1u << trolleySensitivityRow) | (1u << trolleyStickRow) | (1u << recoilRow),0x27f,CalibrationRows::AxisMask,0xf0,0x11b};
     if (!(adjustable[tab]&(1u<<row))) return false;
@@ -1782,6 +1788,7 @@ static void RefreshNativeOptionText() {
     toggle(0,6,s.brightnessCorrection);
     toggle(0,7,s.expandedVisibility);
     restart(0,7,ExpandedVisibilityChangePending());
+    toggle(0,hideScriptedArmsRow,s.hideScriptedArms);
     label(0,scriptedSceneViewRow,s.scriptedSceneView == ScriptedSceneView::FollowCam ? L"FOLLOW CAM" :
         s.scriptedSceneView == ScriptedSceneView::FreeLook ? L"FREE LOOK" : L"ORIGINAL");
     switch (s.customAA) {

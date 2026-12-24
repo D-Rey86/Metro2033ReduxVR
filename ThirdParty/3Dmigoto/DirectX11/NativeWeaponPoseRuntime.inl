@@ -3,6 +3,8 @@
 static SRWLOCK sNativeWeaponPalmLock=SRWLOCK_INIT;
 static SRWLOCK sNativeWeaponAffineLock=SRWLOCK_INIT;
 static float sNativeWeaponPalm[12];
+static unsigned sWeaponGripScene=~0u;
+static float sEquippedPalm[12];
 static float sNativeWeaponHandBounds[6];static bool sNativeWeaponHandBoundsValid=false;
 static unsigned sNativeWeaponPalmFrame=~0u;
 static unsigned long long sNativeWeaponPalmGeneration=0;
@@ -203,8 +205,17 @@ static bool ReadHandBasis(FitSource source,float pose[12]) {
 }
 static bool PrimaryOpenPalmBase(const float palm[12],float base[12]) {
     float aim[12];
-    return GetControllerAttachmentPoseHeadRelative(false,ControllerGripPose::Space::Aim,aim)
-        &&ControllerWeaponMount::OpenPalmBase(palm,aim,sDefaultGun,base);
+    if(!GetControllerAttachmentPoseHeadRelative(false,ControllerGripPose::Space::Aim,aim))return false;
+    // Only the shared primary palm uses this path. Independent imported
+    // empty-hand fits and the support hand retain their own references.
+    float source[12];
+    AcquireSRWLockShared(&sNativeWeaponPalmLock);
+    const bool known=sNativeWeaponPalmGeneration && sWeaponGripScene==sSceneLoadGeneration.load(std::memory_order_relaxed);
+    if(known)memcpy(source,sEquippedPalm,sizeof(source));
+    ReleaseSRWLockShared(&sNativeWeaponPalmLock);
+    if(known&&ControllerWeaponMount::MatchedOpenPalm(palm,aim,source,sDefaultGun,VRMenu::LeftHandedActive(),base))
+        return true;
+    return ControllerWeaponMount::OpenPalmBase(palm,aim,sDefaultGun,base);
 }
 static bool ApplyEmptyFit(bool support,const float pose[12],float out[12]) {
     AcquireSRWLockShared(&sGripCalibrationLock);
@@ -345,6 +356,14 @@ void NoteNativeWeaponPalm(const float nativeViewPalm[12],unsigned long long gene
         ||!ControllerGripPose::Orthogonal(nativeViewPalm,true))return;
     AcquireSRWLockExclusive(&sNativeWeaponPalmLock);
     memcpy(sNativeWeaponPalm,nativeViewPalm,sizeof(sNativeWeaponPalm));
+#if defined(METRO_WEAPON_HOLSTER)
+    // Retain the one-handed grip before the put-away animation bends the
+    // wrist. Do not change the live pose used for weapon rendering or shots.
+    if(sStableWeaponGrip.load(std::memory_order_relaxed)){
+        memcpy(sEquippedPalm,nativeViewPalm,sizeof(sEquippedPalm));
+        sWeaponGripScene=sSceneLoadGeneration.load(std::memory_order_relaxed);
+    }
+#endif
     memcpy(sPalmView.matrix,G->vrCachedView3x4,sizeof(sPalmView.matrix));
     memcpy(sPalmView.eye,G->vrCachedViewEyeOffset,sizeof(sPalmView.eye));
     sPalmView.frame=G->vrCachedViewValid ? G->frame_no : ~0u;

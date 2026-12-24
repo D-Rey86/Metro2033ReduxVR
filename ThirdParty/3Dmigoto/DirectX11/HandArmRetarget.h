@@ -134,6 +134,8 @@ inline double SleeveAngularStep(double seconds){
 struct SleeveTwist {
     double input=0;
     double angle=0;
+    Vector cuffRotation={};
+    bool cuffValid=false;
 };
 constexpr double SleeveHalfTurn=3.14159265358979323846;
 constexpr double SleeveTwistTail=SleeveHalfTurn/4;
