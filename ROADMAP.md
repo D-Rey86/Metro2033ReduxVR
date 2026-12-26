@@ -1,6 +1,16 @@
 # Roadmap
 
-Open work for Beta 12 and beyond. See the [Beta 12 handoff](docs/HANDOFF_BETA_12_2026-12-23.md) for test results, performance comparisons and rollback instructions.
+See the [Beta 13 handoff](docs/HANDOFF_BETA_13_2026-12-25.md) for the height controls, reload tests and rollback.
+
+## Height and interaction
+
+- [x] Add independent height and button-crouch adjustments for motion controls.
+- [x] Correct the Tikhar reload target and check fixed controller paths across the arsenal.
+- [ ] Check floor pickup comfort on a physical headset during seated and standing play.
+
+## Earlier releases
+
+See the [Beta 12 handoff](docs/HANDOFF_BETA_12_2026-12-23.md) for test results, performance comparisons and rollback instructions.
 
 ## Performance
 

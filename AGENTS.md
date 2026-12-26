@@ -115,7 +115,8 @@ before handing back to Dustin. Update it after substantive changes, test
 results, or installations, including work in progress. Record the working
 branch, diagnosis, affected files, what passed and what remains, the exact
 installed build and rollback when relevant, and the next concrete action.
-Start with [the Beta 12 handoff](docs/HANDOFF_BETA_12_2026-12-23.md) for local staging, performance follow-up and rollback.
+Start with [the Beta 13 handoff](docs/HANDOFF_BETA_13_2026-12-25.md) for height controls, reload alignment, local staging and rollback.
+See [the Beta 12 handoff](docs/HANDOFF_BETA_12_2026-12-23.md) for the previous release and performance follow-up.
 See [the Beta 11 handoff](docs/HANDOFF_BETA_11_2026-12-19.md) for the previous release and performance traces.
 See [the Beta 10 handoff](docs/HANDOFF_BETA_10_2026-12-18.md) for the staged update,
 performance evidence, pending checks and rollback. See [Beta 9](docs/HANDOFF_BETA_9_2026-12-16.md)

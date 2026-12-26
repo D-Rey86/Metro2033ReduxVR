@@ -102,7 +102,7 @@ release 34 and preserves the 16-bit eye output at higher render scales.
 
 ## Manual installation
 
-1. Download the Metro2033ReduxVR-v0.1.0-beta.12.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
+1. Download the Metro2033ReduxVR-v0.1.0-beta.13.zip release and prepare Steam or GOG **Legacy 1.0.0.3** and
    your headset runtime as described above. Close Metro and remove any
    previous mod installation. For a fresh game installation, run Legacy once
    to create its profile and close it again.
@@ -163,6 +163,17 @@ is your other hand. To switch sides, choose the dominant hand in the launcher,
 or change **Controls → Left Dominant** and restart. By default, the left stick
 moves and the right stick turns. **Swap Sticks** exchanges those roles and their
 clicks. Click the movement stick to sprint. Use **Seated Mode** for a seated setup.
+
+With motion controllers, open **VR Settings → Controls → Height Adjustment**
+to raise or lower your view in seated or standing play. Move left or right in
+1 cm steps, from −30 to +30 cm. The setting is saved automatically. Set it
+to **0 cm** to restore the original height. Nearby surfaces can limit the
+adjustment. Scripted cameras keep their own height.
+
+**Crouch Height** adds a separate adjustment when you use the crouch button.
+Choose −40 to +20 cm in 1 cm steps. Try −10 cm if floor pickups are hard to
+reach. This moves your view and hands together and leaves physical crouching
+unchanged. Set it to **0 cm** to keep the standard crouch depth.
 
 In **Trolley Combat**, turn both hands together as if you were rotating the
 mounted gun. You can look around freely while keeping your hands still.

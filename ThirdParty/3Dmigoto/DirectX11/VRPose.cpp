@@ -124,6 +124,7 @@
 #include "StereoCensus.h"
 #include "OpenXRBackend.h"
 #include "VRMenu.h"
+#include "PlayerHeight.h"
 #include "VRMenuRepeat.h"
 #include "HeadBob.h"
 #include "../../../Tools/VRLauncher/PracticeProfile.h"
@@ -7295,7 +7296,7 @@ static void QueueInteractionHaptic(unsigned role, GameplayHaptics::Interaction e
 			// The measured native crouch lowers the eye by about 0.54 m.
 			// Follow that animation to add a small drop to the headset and hands.
 			const float extra = nativeCameraDrop > kCrouchReleaseTolerance
-				? -(std::min)(.18f, nativeCameraDrop / 3.f) : 0.0f;
+				? -(std::min)(PlayerHeight::ManualDrop, nativeCameraDrop / 3.f) : 0.0f;
 			AtomicWriteFloat(&sPhysicalCrouchCameraCorrectionYBits, extra);
 			worldPos[1] += extra;
 			return extra != 0.f;
@@ -30387,6 +30388,10 @@ static bool ManualReloadHandsBusy(){
 			const float scaledY = delta[1] + kLegacyStandingEyeHeight * (TrackingWorldScale() - 1.f);
 			delta[1] = (std::max)(fabsf(delta[1]), fabsf(scaledY));
 		}
+		// Include the user offset in the pre-sweep visibility envelope.
+		const int heightCm = VRMenu::HeightOffsetCm();
+		if (heightCm)
+			delta[1] = fabsf(delta[1]) + fabsf(PlayerHeight::Offset(heightCm, TrackingWorldScale()));
 		const float travel = sqrtf(delta[0]*delta[0] + delta[1]*delta[1] + delta[2]*delta[2]) + blocked;
 		NativeVisibilityCoverage::FitSides(view, view+16, G->vrEyeProjection4x4,
 			G->vrEyeOffsetView, G->vrHeadRotation3x3, camera.yaw, camera.pitch, travel, wide);
@@ -30453,12 +30458,25 @@ static bool ManualReloadHandsBusy(){
 			&& !MountedTurretControllerHandsActive() && !IsCinemaFrame();
 	}
 
+	// Keep recenter and physical crouch in raw tracking space. Seated
+	// players also use this offset, independently of standing scale.
+	static float GameplayHeightOffset()
+	{
+		float cm = float(VRMenu::HeightOffsetCm());
+		const int crouch = VRMenu::CrouchHeightOffsetCm();
+		if (crouch && sPhysicalCrouchCompensationMode == ManualCamera)
+			cm += PlayerHeight::CrouchCm(crouch, AtomicReadFloat(&sPhysicalCrouchCameraCorrectionYBits));
+		if (!cm || !NativeCrouchCameraAllowed(true) || MountedTurretControllerHandsActive() || IsCinemaFrame())
+			return 0.f;
+		return PlayerHeight::Offset(cm, TrackingWorldScale());
+	}
+
 	bool GetHeadTranslationDelta(float out[3])
 	{
 		if (!GetCapsuleLimitedHeadTranslation(out))
 			return false;
 		float x, z;
-		if (WantsRoomscaleEyeCorrection(x, z) || ScaleStandingHeight()) {
+		if (WantsRoomscaleEyeCorrection(x, z) || ScaleStandingHeight() || GameplayHeightOffset() != 0.f) {
 			const auto correction = ReadRoomscaleEyeCorrection();
 			if (correction.frame == G->frame_no && correction.recenter == GetControllerRecenterGeneration()) {
 				out[0] += correction.x;
@@ -30476,7 +30494,8 @@ static bool ManualReloadHandsBusy(){
 		float x = 0, z = 0;
 		const bool lean = WantsRoomscaleEyeCorrection(x, z);
 		const bool scaleHeight = ScaleStandingHeight();
-		if (!lean && !scaleHeight)
+		const float heightOffset = GameplayHeightOffset();
+		if (!lean && !scaleHeight && heightOffset == 0.f)
 			return true;
 		const unsigned frame = G->frame_no;
 		const unsigned recenter = GetControllerRecenterGeneration();
@@ -30533,12 +30552,12 @@ static bool ManualReloadHandsBusy(){
 					}
 					// Sweep from the accepted lean, never shorten it because
 					// there is a ceiling. Reuse the result for both eyes and shots.
-					if (scaleHeight) {
+					if (scaleHeight || heightOffset != 0.f) {
 						float height = kLegacyStandingEyeHeight;
-						if (sPhysicalCrouchCompensationMode == ManualCamera)
+						if (scaleHeight && sPhysicalCrouchCompensationMode == ManualCamera)
 							height = position[1] - AtomicReadFloat(&sLocalControllerYBits);
-						const float delta = height * (TrackingWorldScale() - 1.f);
-						if (isfinite(delta) && height > 0 && height <= kLegacyStandingEyeHeight + kCrouchReleaseTolerance) {
+						const float delta = PlayerHeight::Correction(heightOffset, scaleHeight, height, TrackingWorldScale());
+						if (delta != 0.f && isfinite(delta) && height > 0 && height <= kLegacyStandingEyeHeight + kCrouchReleaseTolerance) {
 							const float sign = delta > 0 ? 1.f : -1.f;
 							// A moving NPC limb crossing the eyes is not a
 							// ceiling. This local filter is no longer used for lean.

@@ -134,6 +134,8 @@ struct Settings {
     bool reloadTriggerGrab;
     int trolleyStickPercent;
     bool aimRecoil;
+    int heightOffsetCm;
+    int crouchHeightOffsetCm;
 };
 
 void Initialize();
@@ -165,6 +167,8 @@ bool OriginalLeftHandGunsActive();
 bool WorldCollisionActive();
 bool AimRecoilActive();
 int HeadBobPercent();
+int HeightOffsetCm();
+int CrouchHeightOffsetCm();
 bool ImmersivePickupsActive();
 PickupMode ActiveWeaponAmmoMode();
 PickupMode ActiveWorldItemsMode();

@@ -18,6 +18,7 @@ $developerShell = Join-Path $installationPath 'Common7\Tools\Launch-VsDevShell.p
 & $developerShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
 
 $tests = @(
+    @{ Source = 'test_player_height.cpp'; Extra = @() },
     @{ Source = 'test_vr_menu_repeat.cpp'; Extra = @('/std:c++17') },
     @{ Source = 'test_muzzle_particle_profile.cpp'; Extra = @('/std:c++17') },
     @{ Source = 'test_native_arm_mesh.cpp'; Extra = @('/std:c++17') },

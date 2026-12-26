@@ -3,6 +3,7 @@
 #include "CalibrationRows.h"
 #include "VRTips.h"
 #include "HeadBob.h"
+#include "PlayerHeight.h"
 #include "VestHaptics.h"
 
 #include <stdio.h>
@@ -59,7 +60,9 @@ namespace {
     constexpr int originalLeftHandGunsRow = 20, cosmeticGripRow = 21, headBobRow = 22, buttonOnlyRow = 23, trolleyTurnRow = 24;
     constexpr int trolleySensitivityRow = 25, trolleyStickRow = 26, recoilRow = 27;
     constexpr int minTrolleyPercent = 10, maxTrolleyPercent = 200;
-    constexpr int nativeRowCapacity = recoilRow + 1;
+    constexpr int heightRow = recoilRow + 1;
+    constexpr int crouchHeightRow = heightRow + 1;
+    constexpr int nativeRowCapacity = crouchHeightRow + 1;
     static_assert(nativeRowCapacity >= CalibrationRows::Capacity, "Native option storage must fit calibration");
     constexpr int scriptedSceneViewRow = 10, hideScriptedArmsRow = 14;
     constexpr int handGunScaleRow = 11, gunScaleRow = 12, handScaleRow = 13;
@@ -76,7 +79,7 @@ namespace {
     };
     constexpr int controlOrder[] = {
         7, originalLeftHandGunsRow, 2, stickJumpRow, // hands and sticks
-        0, smoothTurnRow, 1, trolleyTurnRow, trolleySensitivityRow, trolleyStickRow, 5, 6, headBobRow, // turning and movement
+        0, smoothTurnRow, 1, trolleyTurnRow, trolleySensitivityRow, trolleyStickRow, 5, heightRow, crouchHeightRow, 6, headBobRow, // turning and movement
         8, 9, 10, // pickup mode and its two categories
         autoHolsterRow, cosmeticGripRow, recoilRow, buttonOnlyRow, // weapon handling
         11, 12, 14, 15, 13 // vest, gamepad, gameplay-only recenter, reset
@@ -127,6 +130,8 @@ namespace {
 	bool sAppliedSeatedMode = false;
 	bool sAppliedLeftHandedMode = false;
 	bool sAppliedOriginalLeftHandGuns = false;
+	std::atomic<int> sHeightOffsetCm{0};
+	std::atomic<int> sCrouchHeightOffsetCm{0};
 	std::atomic<int> sHeadBobPercent{100};
 	std::atomic<bool> sWorldCollisionActive{true};
 	std::atomic<bool> sAimRecoil{false};
@@ -156,9 +161,9 @@ namespace {
 		// resolution readout are deliberately absent so selection and highlight
 		// geometry always describe the same rows.
 #if defined(METRO_IK_ARMS)
-		static const int rows[] = { 15, 13, 8, 16, 9, 3 };
+		static const int rows[] = { 15, 15, 8, 16, 9, 3 };
 #else
-		static const int rows[] = { 15, 13, 8, 16, 6, 3 };
+		static const int rows[] = { 15, 15, 8, 16, 6, 3 };
 #endif
 		return rows[sCurrentTab];
 	}
@@ -173,7 +178,7 @@ namespace {
 		if (sCurrentTab == 0)
 			return (sSelectedRow >= 1 && sSelectedRow <= 5) || (sSelectedRow >= 10 && sSelectedRow <= 12);
 		if (sCurrentTab == 1)
-			return sSelectedRow == (sSettings.gamepadMode ? 3 : 10);
+			return sSettings.gamepadMode ? sSelectedRow == 3 : (sSelectedRow == 10 || sSelectedRow == 13 || sSelectedRow == 14);
 #if defined(METRO_MANUAL_RELOAD)
 		if (sCurrentTab == 5)
 			return VRPose::PracticeRangeAtBooth() && (sSelectedRow == 3 || sSelectedRow == 4);
@@ -240,7 +245,9 @@ namespace {
 				break;
 			}
 			// The overlay uses contiguous display indices, unlike native commands.
-			if (!nativeOptions && row >= 3) row += 2;
+			if (!nativeOptions && row == 13) row = heightRow;
+			else if (!nativeOptions && row == 14) row = crouchHeightRow;
+			else if (!nativeOptions && row >= 3) row += 2;
 			if (row == 0) s.turning = s.turning == TurningMode::Smooth ? TurningMode::Snap : TurningMode::Smooth;
 			else if (row == 1) { const int a[4] = {15,30,45,90}; int i=0; while (i<3 && a[i]!=s.snapAngle) ++i; s.snapAngle = a[(i + (direction > 0 ? 1 : 3)) % 4]; }
 			else if (row == 2) s.swapAnalogSticks = !s.swapAnalogSticks;
@@ -267,6 +274,8 @@ namespace {
                 percent = max(minTrolleyPercent, min(row == trolleyStickRow ? maxTrolleyPercent : 100, percent + (direction > 0 ? 5 : -5)));
             }
             else if (row == trolleyTurnRow) s.trolleyBodyTurn = !s.trolleyBodyTurn;
+			else if (row == heightRow) s.heightOffsetCm = PlayerHeight::Step(s.heightOffsetCm, direction);
+			else if (row == crouchHeightRow) s.crouchHeightOffsetCm = PlayerHeight::CrouchFromFile(float(s.crouchHeightOffsetCm + (direction > 0 ? 1 : -1)));
 			else if (row == recoilRow) s.aimRecoil = !s.aimRecoil;
 			else if (row == buttonOnlyRow) s.buttonOnlyHinges = !s.buttonOnlyHinges;
 			else if (row == cosmeticGripRow) s.cosmeticSupportGrip = !s.cosmeticSupportGrip;
@@ -554,6 +563,8 @@ static void RefreshLiveSettings()
 {
 	sNativeOptionTextDirty.store(true, std::memory_order_release);
 	if (!sInitialized) return;
+	sHeightOffsetCm.store(sSettings.heightOffsetCm, std::memory_order_relaxed);
+	sCrouchHeightOffsetCm.store(sSettings.crouchHeightOffsetCm, std::memory_order_relaxed);
 	sHeadBobPercent.store(sSettings.headBobPercent, std::memory_order_relaxed);
 	sWorldCollisionActive.store(sSettings.worldCollision, std::memory_order_relaxed);
 	sAimRecoil.store(sSettings.aimRecoil, std::memory_order_relaxed);
@@ -585,6 +596,8 @@ static bool WriteSettings(const Settings &s)
 		s.gamepadModeNextLaunch ? 1 : 0,
 		s.leftHandedMode ? 1 : 0,
 		s.swapAnalogSticks ? 1 : 0);
+	fprintf(f, "height_offset_cm=%d\n", s.heightOffsetCm);
+	fprintf(f, "crouch_height_offset_cm=%d\n", s.crouchHeightOffsetCm);
 	fprintf(f, "seated_mode=%d\nworld_collision=%d\n",
 		s.seatedMode ? 1 : 0, s.worldCollision ? 1 : 0);
 	fprintf(f, "immersive_pickups=%d\n", s.immersivePickups ? 1 : 0);
@@ -668,13 +681,21 @@ static void SaveMenuEdit(int tab, int row)
 	// both range entry routes. Never serialize practice-only overrides.
 	auto &saved = sCampaignSettings;
 	const auto &s = sSettings;
-	if (tab == 0 && (row == 2 || row == 3 || row == 7 || row == 9)) {
+	if (tab == 1 && row == crouchHeightRow) {
+		saved.crouchHeightOffsetCm = s.crouchHeightOffsetCm;
+	} else if (tab == 1 && row == heightRow) {
+		saved.heightOffsetCm = s.heightOffsetCm;
+	} else if (tab == 0 && (row == 2 || row == 3 || row == 7 || row == 9)) {
 		saved.resolutionScale = s.resolutionScale;
 		saved.resolutionPreset = s.resolutionPreset;
 		saved.expandedVisibility = s.expandedVisibility;
 	} else if (tab == 1 && (row == 5 || row == 7 || row == 14 || row == originalLeftHandGunsRow
 			|| row == buttonOnlyRow || row == recoilRow || row == trolleyTurnRow || row == trolleySensitivityRow || row == trolleyStickRow || row == 13)) {
 		saved.seatedMode = s.seatedMode;
+		if (row == 13) {
+			saved.heightOffsetCm = s.heightOffsetCm;
+			saved.crouchHeightOffsetCm = s.crouchHeightOffsetCm;
+		}
 		saved.leftHandedMode = s.leftHandedMode;
 		saved.originalLeftHandGuns = s.originalLeftHandGuns;
 		saved.gamepadModeNextLaunch = s.gamepadModeNextLaunch;
@@ -803,6 +824,12 @@ void Initialize()
             if(!std::isfinite(sSettings.reloadPouch[i])||fabsf(sSettings.reloadPouch[i])>1.f)sSettings.reloadPouch[i]=pouchDefaults[i];
 		ReadBool(f, "left_dominant_controls", &sSettings.leftHandedMode);
 		ReadBool(f, "swap_analog_sticks", &sSettings.swapAnalogSticks);
+		float heightCm = 0;
+		ReadFloat(f, "height_offset_cm", &heightCm);
+		sSettings.heightOffsetCm = PlayerHeight::FromFile(heightCm);
+		float crouchCm = 0;
+		ReadFloat(f, "crouch_height_offset_cm", &crouchCm);
+		sSettings.crouchHeightOffsetCm = PlayerHeight::CrouchFromFile(crouchCm);
 		ReadBool(f, "seated_mode", &sSettings.seatedMode);
 		ReadBool(f, "world_collision", &sSettings.worldCollision);
 		ReadBool(f, "immersive_pickups", &sSettings.immersivePickups);
@@ -886,6 +913,8 @@ void Initialize()
 	sAppliedSeatedMode = sSettings.seatedMode;
 	sAppliedLeftHandedMode = sSettings.leftHandedMode;
 	sAppliedOriginalLeftHandGuns = sSettings.originalLeftHandGuns;
+	sHeightOffsetCm.store(sSettings.heightOffsetCm, std::memory_order_relaxed);
+	sCrouchHeightOffsetCm.store(sSettings.crouchHeightOffsetCm, std::memory_order_relaxed);
 	sHeadBobPercent.store(sSettings.headBobPercent, std::memory_order_relaxed);
 	sWorldCollisionActive.store(sSettings.worldCollision, std::memory_order_relaxed);
 	sAimRecoil.store(sSettings.aimRecoil, std::memory_order_relaxed);
@@ -919,6 +948,8 @@ bool OriginalLeftHandGunsActive() { return LeftHandedActive() && sAppliedOrigina
 bool SeatedModeChangePending() { return GetSettings().seatedMode != SeatedModeActive(); }
 bool GamepadModeChangePending() { return GetSettings().gamepadModeNextLaunch != sSettings.gamepadMode; }
 int TabCount() { return GetSettings().gamepadMode ? 3 : kTabCount; }
+int HeightOffsetCm() { return sHeightOffsetCm.load(std::memory_order_relaxed); }
+int CrouchHeightOffsetCm() { return sCrouchHeightOffsetCm.load(std::memory_order_relaxed); }
 int HeadBobPercent() { return sHeadBobPercent.load(std::memory_order_relaxed); }
 bool AimRecoilActive() { return sAimRecoil.load(std::memory_order_relaxed); }
 bool WorldCollisionActive() { Initialize(); return sWorldCollisionActive.load(std::memory_order_relaxed); }
@@ -1151,6 +1182,8 @@ static void ResetCategory(int tab)
 		sSettings.leftHandedMode = defaults.leftHandedMode;
 		sSettings.swapAnalogSticks = defaults.swapAnalogSticks;
 		sSettings.seatedMode = defaults.seatedMode;
+		sSettings.heightOffsetCm = defaults.heightOffsetCm;
+		sSettings.crouchHeightOffsetCm = defaults.crouchHeightOffsetCm;
 		sSettings.worldCollision = defaults.worldCollision;
 		sSettings.immersivePickups = defaults.immersivePickups;
 			sSettings.weaponAmmoMode = defaults.weaponAmmoMode;
@@ -1407,7 +1440,7 @@ static constexpr NativeOptionText kNativeOptions[6][nativeRowCapacity] = {
         {"SWAP STICKS", "SWAP THE MOVEMENT AND TURNING STICKS.", "YOUR DOMINANT HAND STAYS THE SAME."},
         {}, // Retired command
         {}, // Retired command
-        {"SEATED MODE", "ADJUST YOUR HEIGHT FOR SEATED PLAY.", "LEAVE OFF IF YOU PLAY STANDING UP."},
+        {"SEATED MODE", "PLAY SEATED WITHOUT PHYSICAL CROUCH.", "LEAVE OFF IF YOU PLAY STANDING UP."},
         {"WORLD COLLISION", "LET NEARBY WALLS AND OBJECTS STOP", "YOUR VIRTUAL HANDS AND HELD ITEMS."},
         {"LEFT DOMINANT", "USE THE LEFT HAND AS YOUR MAIN HAND.", "SWAP STICKS IS A SEPARATE SETTING."},
         {"IMMERSIVE PICKUPS", "USE YOUR HANDS TO PICK UP LOOSE ITEMS,", "SWAP EQUIPMENT AND MOVE BODIES."},
@@ -1430,6 +1463,8 @@ static constexpr NativeOptionText kNativeOptions[6][nativeRowCapacity] = {
         {"TROLLEY TURN SENSITIVITY", "100% FOLLOWS YOUR HANDS IMMEDIATELY.", "LOWER TO SMOOTH THE SAME TURN."},
         {"TROLLEY STICK SPEED", "ADJUST HOW FAST THE STICK TURNS THE SEAT.", "100% IS THE ORIGINAL SPEED."},
         {"RECOIL CONTROL", "TWO-HANDED HALVES KICK WITH A SUPPORT GRIP.", "AIM DOWN SIGHTS HALVES IT WHEN AIMING."},
+        {"HEIGHT ADJUSTMENT", "RAISE OR LOWER YOUR VIEW WITH MOTION", "CONTROLS. 0 CM RESTORES NORMAL HEIGHT."},
+        {"CROUCH HEIGHT", "EXTRA HEIGHT WHEN USING THE CROUCH", "BUTTON. LOWER TO REACH THE FLOOR."},
     },
     { // UI
         {"RETICLE", "SHOW OR HIDE THE ON-SCREEN AIMING MARK.", nullptr},
@@ -1488,7 +1523,7 @@ static constexpr NativeOptionText kNativeOptions[6][nativeRowCapacity] = {
         {"TRIGGER RELOAD GRABS", "USE SUPPORT TRIGGER INSTEAD OF GRIP.", "HOLD GRIP FOR MILITARY AMMO."},
     },
 };
-static constexpr int kNativeOptionCounts[] = {ARRAYSIZE(pictureOrder), recoilRow+1, 9, CalibrationRows::Capacity, 10, 9};
+static constexpr int kNativeOptionCounts[] = {ARRAYSIZE(pictureOrder), nativeRowCapacity, 9, CalibrationRows::Capacity, 10, 9};
 static std::atomic<int> sNativeScrollStart[ARRAYSIZE(kNativeOptionCounts)]{};
 
 static bool ShowCaptureRow() {
@@ -1630,6 +1665,8 @@ static bool RepeatNativeAdjustment(int tab, int row, int direction) {
         if (row == 5) return room(s.brightness, 0, 1);
         break;
     case 1:
+        if (row == heightRow) return room(float(s.heightOffsetCm), -PlayerHeight::LimitCm, PlayerHeight::LimitCm);
+        if (row == crouchHeightRow) return room(float(s.crouchHeightOffsetCm), PlayerHeight::CrouchMinCm, PlayerHeight::CrouchMaxCm);
         if (row == 12) return room(float(s.vestStrength), 0, 100);
         if (row == trolleySensitivityRow || row == trolleyStickRow)
             return room(float(row == trolleyStickRow ? s.trolleyStickPercent : s.trolleyTurnPercent), minTrolleyPercent, row == trolleyStickRow ? maxTrolleyPercent : 100);
@@ -1658,7 +1695,7 @@ bool AdjustNativeOption(const char *label,int direction,bool& repeatable) {
     if (!ParseNativeOptionLabel(label,tab,row)) return false;
     constexpr unsigned pictureRows = 0x1ff | (1u << hideScriptedArmsRow) | (1u << scriptedSceneViewRow) | (1u << handGunScaleRow) | (1u << handScaleRow) | (1u << gunScaleRow);
     constexpr unsigned adjustable[]={pictureRows,0x5fe7 | (1u << smoothTurnRow) | (1u << stickJumpRow)
-        | (1u << autoHolsterRow) | (1u << originalLeftHandGunsRow) | (1u << cosmeticGripRow) | (1u << headBobRow) | (1u << buttonOnlyRow) | (1u << trolleyTurnRow) | (1u << trolleySensitivityRow) | (1u << trolleyStickRow) | (1u << recoilRow),0x27f,CalibrationRows::AxisMask,0xf0,0x11b};
+        | (1u << autoHolsterRow) | (1u << originalLeftHandGunsRow) | (1u << cosmeticGripRow) | (1u << headBobRow) | (1u << buttonOnlyRow) | (1u << trolleyTurnRow) | (1u << trolleySensitivityRow) | (1u << trolleyStickRow) | (1u << recoilRow) | (1u << heightRow) | (1u << crouchHeightRow),0x27f,CalibrationRows::AxisMask,0xf0,0x11b};
     if (!(adjustable[tab]&(1u<<row))) return false;
     Initialize();
     Adjust(tab,row,direction,false,true);
@@ -1799,6 +1836,8 @@ static void RefreshNativeOptionText() {
     label(1,0,s.turning==TurningMode::Smooth?L"SMOOTH":L"SNAP");
     format(1,1,L"%d DEG",s.snapAngle);
     toggle(1,2,s.swapAnalogSticks);
+    format(1,heightRow,s.heightOffsetCm > 0 ? L"+%d CM" : L"%d CM",s.heightOffsetCm);
+    format(1,crouchHeightRow,s.crouchHeightOffsetCm > 0 ? L"+%d CM" : L"%d CM",s.crouchHeightOffsetCm);
     toggle(1,5,s.seatedMode);
     restart(1,5,SeatedModeChangePending());
     toggle(1,6,s.worldCollision);

@@ -123,6 +123,7 @@ static unsigned EquipmentEyeCount()
 #include "D3D11Wrapper.h"
 #include "IniHandler.h"
 #include "VRMenu.h"
+#include "PlayerHeight.h"
 #include "VRTips.h"
 #include "VRTipsDraw.h"
 #include "VRWelcomeDraw.h"
@@ -6337,8 +6338,8 @@ void HackerContext::DrawVRMenu()
 		row(-0.76f,-0.08f,0.76f,0.050f);
 		sliderAt("VEST STRENGTH",-0.66f,-0.08f,1.22f,float(ms.vestStrength),0,100,true);
 	} else if(tab==1) {
-		float ys[13];
-		for (unsigned i = 0; i < ARRAYSIZE(ys); ++i) ys[i] = 0.50f - 0.077f * i;
+		float ys[15];
+		for (unsigned i = 0; i < ARRAYSIZE(ys); ++i) ys[i] = 0.50f - i / 14.f;
 		row(-0.76f,ys[0],0.76f,0.042f); menuText("TURNING",-0.66f,ys[0]+0.012f,0.0058f,ink); buttonAt("SMOOTH",-0.12f,ys[0],0.25f,ms.turning==VRMenu::TurningMode::Smooth,true); buttonAt("SNAP",0.18f,ys[0],0.22f,ms.turning==VRMenu::TurningMode::Snap,true);
 		row(-0.76f,ys[1],0.76f,0.042f); menuText("SNAP ANGLE",-0.66f,ys[1]+0.012f,0.0058f,ink); const int angles[4]={15,30,45,90}; for(int i=0;i<4;++i){char a[12];sprintf_s(a,"%d DEG",angles[i]);buttonAt(a,-0.08f+i*0.25f,ys[1],0.22f,ms.snapAngle==angles[i],true);}
 		row(-0.76f,ys[2],0.76f,0.038f); checkAt("SWAP ANALOG STICKS",-0.66f,ys[2],ms.swapAnalogSticks,true);
@@ -6366,6 +6367,10 @@ void HackerContext::DrawVRMenu()
 		row(-0.76f,ys[12],0.76f,0.038f); checkAt("GAMEPAD HEAD AIM",-0.66f,ys[12],ms.gamepadModeNextLaunch,true);
 		if (VRMenu::GamepadModeChangePending())
 			menuText("RESTART METRO TO SWITCH",-0.10f,ys[12]+0.012f,0.0042f,caption);
+		row(-0.76f,ys[13],0.76f,0.038f);
+		sliderAt("HEIGHT ADJUSTMENT (CM)",-0.66f,ys[13],1.22f,float(ms.heightOffsetCm),-PlayerHeight::LimitCm,PlayerHeight::LimitCm,true);
+		row(-0.76f,ys[14],0.76f,0.038f);
+		sliderAt("CROUCH HEIGHT (CM)",-0.66f,ys[14],1.22f,float(ms.crouchHeightOffsetCm),PlayerHeight::CrouchMinCm,PlayerHeight::CrouchMaxCm,true);
 	} else if(tab==2) {
 		const float ys[8]={0.50f,0.37f,0.23f,0.09f,-0.05f,-0.18f,-0.32f,-0.47f};
 		row(-0.76f,ys[0],0.76f,0.045f); checkAt("RETICLE",-0.66f,ys[0],ms.reticleEnabled,true);
