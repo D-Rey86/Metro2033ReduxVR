@@ -1021,7 +1021,19 @@ bool PrepareManualReloadRigid(unsigned indices,unsigned long long vertexShader,u
         if(!valid||!ManualReloadRuntime::FastOwner(reinterpret_cast<void*>(native.owner.weapon)))return false;const auto p=CurrentProfile(native.owner,native.hud);if(!p.valid||!p.tikhar)return false;
         Early e;AcquireSRWLockShared(&lock);e=early;ReleaseSRWLockShared(&lock);if(!e.affineValid||e.affineFrame!=G->frame_no||e.owner!=native.owner)return false;
         float inverse[12],nativeGun[12],submittedGun[12];__try{const auto* skin=*reinterpret_cast<const float* const*>(p.resource+0x50);if(!skin||!MountInverse(skin+4*36+12,inverse))return false;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}
-        MountMultiply(nativeParent,inverse,nativeGun);MountMultiply(e.affine,nativeGun,submittedGun);Frame next;
+        MountMultiply(nativeParent,inverse,nativeGun);
+        // The Tikhar's rigid draw reconstructs the gun in first-eye space.
+        // BeginFrame expects the submitted parent, since PublishHandlingSample
+        // applies the view correction when converting the tube back to the eye.
+        float eyeGun[12];
+        MountMultiply(e.affine,nativeGun,eyeGun);
+        const float* submittedFromEye=e.inverseCorrection;
+        if(!e.valid||e.handFrame!=G->frame_no){
+            if(!G->vrCachedViewValid||!MountInverse(G->vrViewCorrection3x4,inverse))return false;
+            submittedFromEye=inverse;
+        }
+        MountMultiply(submittedFromEye,eyeGun,submittedGun);
+        Frame next;
         if(!BeginFrame(p,phase,busy,held,detached,nativeGun,submittedGun,next))return false;AcquireSRWLockExclusive(&lock);frame=next;ReleaseSRWLockExclusive(&lock);
         if(!next.modify)return false;
         if(next.hide)memset(submittedParent,0,48);
