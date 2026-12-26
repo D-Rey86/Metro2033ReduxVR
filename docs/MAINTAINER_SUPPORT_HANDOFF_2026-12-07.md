@@ -16,7 +16,9 @@ Started on December 7, 2026, after the publication of **0.1.0 Beta 2**. This han
 
 ## Current local work
 
-**Dec 25, Beta 13 staging.** See the [Beta 13 handoff](HANDOFF_BETA_13_2026-12-25.md) for the local merge, recovery and publication checks. The installed scopeheight25d renderer matched the staging inputs, including all 444 project files in the PDB. See Builds/beta-20261225-v0.1.0-beta.13/receipt.txt for the final merge ID, ZIP digest and installation results after staging. Beta 12 remains public. Resume 1.0 from the same merged tree.
+**Dec 25, Beta 13 published.** [GitHub prerelease](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.13) · [Verified ZIP](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.13/Metro2033ReduxVR-v0.1.0-beta.13.zip). The annotated tag points to `738df0af92f38652101808e25536c95905d75887`. Public download verified against the staged 286,056,019 bytes and SHA-256 `319ef360b9c01b5f658fbdb632538442910fed692ee1c77d91331c804b6a5226`. Release notes and source tag matched. See Builds/beta-20261225-v0.1.0-beta.13/public-verification.json. Desktop mirror cropping and the resolution sweep remain open for 1.0.
+
+**Dec 25, Beta 13 staging.** See the [Beta 13 handoff](HANDOFF_BETA_13_2026-12-25.md) for the local merge, recovery and publication checks. The installed scopeheight25d renderer matched the staging inputs, including all 444 project files in the PDB. See Builds/beta-20261225-v0.1.0-beta.13/receipt.txt for the final merge ID, ZIP digest and installation results after staging. Resume 1.0 from the published tree and its documentation follow-up.
 
 **Dec 25 at 17:50, codex/beta-13-work.** Installed local Beta 13 candidate scopeheight25d in ordinary Steam. Verified all 358 payload entries, four binary and backup pairs and 11 settings paths. No personal settings changed. Roll back while closed with Builds/height25/deploy-d.ps1 scopeheight25d Rollback using Builds/height25/installed-steam-BFB6721C-rollback to restore c. No publication. Private simulator sessions closed.
 

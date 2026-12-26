@@ -6,7 +6,9 @@ See the [player changes](RELEASE_NOTES_BETA_13.md), [install and removal guide](
 
 ## Source and recovery
 
-The Beta 13 branch `codex/beta-13-work` began at `fab67f3`. Retain it after the local merge into main. Fast-forward `codex/1.0-work` to that merge so the height work is included when 1.0 resumes. Beta 12 stays public until separate publication approval.
+The Beta 13 branch `codex/beta-13-work` began at `fab67f3`. Retain it after the local merge into main. Fast-forward `codex/1.0-work` to that merge so the height work is included when 1.0 resumes.
+
+**Dec 25, Beta 13 published.** [GitHub prerelease](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.13) · [Verified ZIP](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.13/Metro2033ReduxVR-v0.1.0-beta.13.zip). The annotated tag points to `738df0af92f38652101808e25536c95905d75887`. Public download verified against the staged 286,056,019 bytes and SHA-256 `319ef360b9c01b5f658fbdb632538442910fed692ee1c77d91331c804b6a5226`. Release notes and source tag matched. See Builds/beta-20261225-v0.1.0-beta.13/public-verification.json. Desktop mirror cropping and the resolution sweep remain open for 1.0.
 
 | Item | Identity |
 | --- | --- |
@@ -44,4 +46,4 @@ See `fixed-d.csv` for 30 normal-height comparisons. Replaying identical 0 cm con
 
 Use `Builds/beta-20261225-v0.1.0-beta.13`. Only d3d11.dll changed in the 358-file runtime. All 444 project inputs recorded in the PDB matched. Check receipt.txt and package-verification.json for the merge ID, ZIP hash and installer results. Verify the embedded source archive and payload manifest both identify the clean merge. The source archive cannot include its own final ZIP digest.
 
-Before publication, resolve the existing desktop mirror crop and verify one complete eye and menus in windowed and fullscreen modes. Check standard, very low and ultrawide desktop resolutions after restarts with headset settings, VR scale and SSAA fixed. Record internal sizes, both-eye sharpness and pause scale. These remain open from Beta 12. Retain the previous public link until publication is authorized and verified.
+For the next release, resolve the existing desktop mirror crop and verify one complete eye and menus in windowed and fullscreen modes. Check standard, very low and ultrawide desktop resolutions after restarts with headset settings, VR scale and SSAA fixed. Record internal sizes, both-eye sharpness and pause scale. These remain open from Beta 12.

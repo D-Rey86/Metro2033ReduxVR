@@ -4,7 +4,7 @@ An experimental 6DOF VR mod for **Metro 2033 Redux Legacy** on Windows. It adds 
 
 ## Download and install
 
-**[Download Metro 2033 Redux VR Beta 12](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.12/Metro2033ReduxVR-v0.1.0-beta.12.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.12)
+**[Download Metro 2033 Redux VR Beta 13](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.13/Metro2033ReduxVR-v0.1.0-beta.13.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.13)
 
 You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 or 11**, and a working **SteamVR or OpenXR** setup. Select `metro_2033_redux_legacy` in your store before installing. [Steam and GOG setup instructions](Packaging/Tester/README.md#requirements)
 
@@ -15,7 +15,11 @@ You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 o
 
 For setup without the installer, use the [manual File Explorer installation and removal instructions](Packaging/Tester/README.md#manual-installation).
 
-## New in Beta 12
+## New in Beta 13
+
+Use **VR Settings → Controls** to adjust your height in seated or standing play. **Crouch Height** lets you reach lower when using the crouch button without changing your standing height. The Tikhar’s reload target now follows its visible tube when you adjust your height. [Beta 13 release notes](docs/RELEASE_NOTES_BETA_13.md)
+
+## Beta 12
 
 The [Beta 12 release notes](docs/RELEASE_NOTES_BETA_12.md) cover Radeon performance improvements, stereo alignment with Run in Background, scripted hands, wrist alignment and fixes for crouching, jumping and menu navigation.
 
