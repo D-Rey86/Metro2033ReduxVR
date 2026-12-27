@@ -18,6 +18,7 @@ $pythonTests = @(
     'test_embedded_body_defaults.py',
     'test_native_hand_rig.py',
     'test_charger_startup_assets.py',
+    'test_held_charger.py',
     'test_late_visible_hand_remap.py',
     'test_monitor_independent_resolution.py',
     'test_openvr_frame_pacing.py',
