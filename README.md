@@ -1,73 +1,48 @@
-# Metro 2033 Redux VR
+# Metro 2033 Redux VR — Next-Gen experiment
 
-An experimental 6DOF VR mod for the Windows x64 version of **Metro 2033 Redux**. It adds stereoscopic rendering, head tracking, motion-controller aiming and input, VR-aware hands and weapons, and an in-headset configuration menu.
+**For contributors. The Next-Gen port is unfinished.** Headset testing showed blur and severe object pop-in. The latest right-hand experiment also failed in gameplay. For the supported Legacy mod, use [main](https://github.com/D-Rey86/Metro2033ReduxVR) and the [published releases](https://github.com/D-Rey86/Metro2033ReduxVR/releases).
 
-This repository is the clean public source tree. It intentionally does not contain Metro game files, captured frames, shader dumps, crash dumps, private test packages, or the project's large experimental history. You must own Metro 2033 Redux to use or develop the mod.
+This branch preserves the October 2026 port. Later Legacy features and fixes are absent. You need your own Windows copy of Metro 2033 Redux. Game files, personal saves, private profiles, local builds and captured test data are excluded.
 
-## Current state
+## Get the source
 
-The mod is playable, but it is still an unfinished community project rather than a polished release.
+Run these commands in a new directory. The clone fetches both experimental branches.
 
-Working areas include:
+```sh
+git clone --branch codex/nextgen-experimental https://github.com/D-Rey86/Metro2033ReduxVR.git
+cd Metro2033ReduxVR
+git worktree add --detach ../Metro2033ReduxVR-watch origin/codex/nextgen-analog-watch-wip
+```
 
-- OpenVR/SteamVR headset tracking and true stereoscopic rendering
-- room-scale head translation and controller-driven weapon aiming
-- locomotion, snap/smooth turning, recentering, and configurable world scale
-- VR presentation for the main menu, HUD, journal, watch, lighter, charger, weapons, hands, and scopes
-- proportional grip/trigger fingers, runtime-based hand alignment and one common gun calibration
-- shoulder holster/draw, native outfit IK arms and a sleeve-mounted watch
-- movable equipment on the body or either arm, with either-controller placement
-- head-aimed native grenade/knife throws, wick ignition by trigger or lighter, and physical melee
-- world collision for hands/weapons and full-blade knife contact with a minor arm gesture
-- compatibility-oriented render resolution and frame-pacing controls
-- automatic Steam install discovery and explicit rejection of the incompatible Epic build
+The second checkout is optional. It lets you inspect the original watch implementation alongside the later renderer.
 
-Important limitations:
+| Checkpoint | What to expect |
+| --- | --- |
+| [NG55 · d10b74d](https://github.com/D-Rey86/Metro2033ReduxVR/commit/d10b74d0e0810e8b02bb6ad0cf976234f157b4e3) | Last headset-tested checkpoint. Includes the shoulder holster and lighter. Use it to reproduce the rendering problems. |
+| [NG56 · d9b1731](https://github.com/D-Rey86/Metro2033ReduxVR/commit/d9b17315acf43b7740288773b940e392ba48353d) | Right-hand work preserved in this branch. Offline tests passed, but the game recorded zero free-right-hand solves. The local test installation was rolled back to NG55. |
+| [NG32 · 6b4ac25](https://github.com/D-Rey86/Metro2033ReduxVR/tree/codex/nextgen-analog-watch-wip) | Separate Survival analog watch experiment based on NG31. Later outfits still need verification. |
 
-- Rendering both eyes is expensive. A true single-pass stereo path is not finished.
-- NVIDIA GPUs are the most-tested path; AMD compatibility still needs real hardware testing.
-- The verified executable is the Steam release of Metro 2033 Redux 1.0.0.3 with SHA-256 `183EF65212E351C55A2832C3F3C8B04616B153697913D33B1E27683163F14E15`. The tested Epic Games Store version is incompatible and is rejected by the installer.
-- After the October 22, 2026 Next-Gen update, select **Properties → Game Versions & Betas → `metro_2033_redux_legacy`** in Steam to obtain the supported version. The default public version is now 1.0.0.4 and is unsupported. OpenVR can initialize on that version while the game remains flat in the headset; a successful runtime connection alone does not establish game compatibility.
-- OpenVR is the supported runtime. The OpenXR backend is experimental and is not the normal launch path.
-- Some hardware combinations have reported distant-scene flicker, menu double vision, or unusually low performance that has not yet been reproduced consistently.
-- Known localized issues include gun-range-only aiming behavior and lower-view clipping on some water effects.
+## Build the experimental target
 
-See [project status](docs/STATUS.md), [performance work](docs/PERFORMANCE.md), and [initial source provenance](docs/PROVENANCE.md) before starting a fix.
+Follow the [Windows build prerequisites](BUILDING.md#requirements). Use Visual Studio 2022 with the C++ desktop workload and a Windows SDK. From a Developer PowerShell at the repository root, build the x64 Release target with the experimental switch.
 
-New maintainers and coding agents should begin with the [maintainer/AI handoff](docs/AI_HANDOFF.md). The sanitized [full development log](docs/DEVELOPMENT_LOG.md) preserves the chronological investigation history and failed approaches, while the [historical engineering notes](docs/history/README.md) retain deeper subsystem handoffs cited by the log.
+```powershell
+MSBuild.exe ThirdParty/3Dmigoto/StereovisionHacks.sln /t:DirectX11 /p:Configuration=Release /p:Platform=x64 /p:MetroNextGenExperimental=true
+```
 
-The [October 24 collision release handoff](docs/HANDOFF_WEAPON_COLLISION_RELEASE_2026-10-24.md)
-records accepted collision/knife behavior, diagnostic cleanup, required assets,
-verification limits and recovery for the latest local integration.
+The default build targets Legacy. Keep build outputs separate when switching targets. The original investigation used Next-Gen 1.0.0.4. Check the [experiment notes](docs/NEXTGEN_EXPERIMENT_2026-10-24.md) for the executable identity and version-specific assumptions in the archived code.
 
-The [October 21 integrated handoff](docs/HANDOFF_VR_INTERACTIONS_RELEASE_2026-10-21.md)
-records current controls, embedded defaults, local installation/recovery and
-the validation limits of the hands, IK, equipment, throwing and melee work.
+Use separate game and save directories for testing. The [isolated launcher notes](Tools/ISOLATED_LAUNCHER.md) describe the original setup. Paths to local archives, private fixtures and `Builds/` in the historical notes refer to the maintainer’s machine. The older packaging instructions describe Legacy.
 
-## Building
+## Where to start
 
-The project currently targets Windows x64 and Visual Studio 2022 with the Desktop development with C++ workload and a Windows SDK. Open [StereovisionHacks.sln](ThirdParty/3Dmigoto/StereovisionHacks.sln), select `Release | x64`, and build the `DirectX11` project.
+1. **Visibility and image quality.** Reproduce the problem on NG55 in both eyes. [NativeVisibilityCoverage.inl](ThirdParty/3Dmigoto/DirectX11/NativeVisibilityCoverage.inl) covers part of the world frustum. Some object, cluster and CPU occlusion code in [VRPose.cpp](ThirdParty/3Dmigoto/DirectX11/VRPose.cpp) still references Legacy addresses. Verify the Next-Gen paths before changing guards. The cause of the blur remains open.
+2. **Empty right hand.** Start with the [NG56 packet findings](docs/HANDOFF_NEXTGEN_PAUSED_2026-10-26.md). Compare Normal and Ranger cross-section matching in [NextGenViewmodelPacket.h](ThirdParty/3Dmigoto/DirectX11/NextGenViewmodelPacket.h). Check the empty-hand pose in gameplay after running the [packet tests](Tools/test_nextgen_viewmodel_packet.cpp) and [pose tests](Tools/test_nextgen_free_right_pose.cpp).
+3. **Survival analog watch.** See the [source changes](https://github.com/D-Rey86/Metro2033ReduxVR/commit/6b4ac254c37453de442a71aa539584d1966d52c3), [downloadable patch](https://github.com/D-Rey86/Metro2033ReduxVR/commit/6b4ac254c37453de442a71aa539584d1966d52c3.patch), [watch identification code](https://github.com/D-Rey86/Metro2033ReduxVR/blob/6b4ac254c37453de442a71aa539584d1966d52c3/ThirdParty/3Dmigoto/DirectX11/NextGenAnalogWatch.h) and [tests](https://github.com/D-Rey86/Metro2033ReduxVR/blob/6b4ac254c37453de442a71aa539584d1966d52c3/Tools/test_nextgen_analog_watch.cpp). The patch targets `9e15a38`. A direct merge conflicts in `NextGenArmRender.inl`, `Tools/run_cpp_tests.ps1` and the experiment notes. Port the changes deliberately and check the casing, live hand rotations and both eyes across Survival outfits.
 
-The output is written under `ThirdParty/3Dmigoto/builds/x64/Release/`. Detailed instructions and packaging boundaries are in [BUILDING.md](BUILDING.md).
+Read the [parking handoff](docs/HANDOFF_LEGACY_ACTIVE_NEXTGEN_PARKED_2026-10-26.md) for the final headset findings. It supersedes earlier simulator acceptance language. Historical references to local-only branches describe their status in October.
 
-## Testing
-
-Do not install a development build over the only copy of a working game setup. Use a clean Metro installation or keep separate clean/test game directories. The installer template verifies the known executable hash, rejects diagnostic-enabled runtime configurations, backs up replaced files, records hashes, applies the tested Metro graphics combination to the active `%LOCALAPPDATA%` profile, and supports safe uninstall.
-
-When reporting a problem, include:
-
-- headset, controllers, GPU, VR runtime, connection method, and refresh rate
-- SteamVR per-application render resolution and the mod's resolution scale
-- Metro executable SHA-256 and storefront
-- `d3d11_log.txt` and `vr_compatibility_log.txt` from the affected run
-- level/checkpoint and exact reproduction steps
-- a short through-the-lens video for stereo, placement, flicker, or motion issues
-
-Logs can contain system and path information. Review them before posting publicly. Crash dumps should be shared privately unless you have checked their contents.
-
-## Contributing
-
-The most valuable contributions are reproducible compatibility investigations, profiling, AMD testing, and a correct low-regression stereo optimization. Please read [CONTRIBUTING.md](CONTRIBUTING.md), [architecture](docs/ARCHITECTURE.md), and [ROADMAP.md](ROADMAP.md).
+Please target contributions at `codex/nextgen-experimental`. Include the checkpoint, game version, headset, runtime, scene and reproduction steps. Distinguish physical headset results from simulator checks. Keep saves, crash dumps and unredacted logs private.
 
 ## License and attribution
 
