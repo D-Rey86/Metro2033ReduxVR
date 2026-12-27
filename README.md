@@ -4,7 +4,7 @@ An experimental 6DOF VR mod for **Metro 2033 Redux Legacy** on Windows. It adds 
 
 ## Download and install
 
-**[Download Metro 2033 Redux VR Beta 13](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.13/Metro2033ReduxVR-v0.1.0-beta.13.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.13)
+**[Download Metro 2033 Redux VR Beta 14](https://github.com/D-Rey86/Metro2033ReduxVR/releases/download/v0.1.0-beta.14/Metro2033ReduxVR-v0.1.0-beta.14.zip)** · [Release notes](https://github.com/D-Rey86/Metro2033ReduxVR/releases/tag/v0.1.0-beta.14)
 
 You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 or 11**, and a working **SteamVR or OpenXR** setup. Select `metro_2033_redux_legacy` in your store before installing. [Steam and GOG setup instructions](Packaging/Tester/README.md#requirements)
 
@@ -14,6 +14,10 @@ You need **Metro 2033 Redux Legacy 1.0.0.3** on **Steam or GOG**, **Windows 10 o
 4. Open **Metro 2033 Redux VR.exe** in the game folder, choose **SteamVR** or **OpenXR**, and select **Play**. If you choose OpenXR, set your headset's active OpenXR runtime before starting the game.
 
 For setup without the installer, use the [manual File Explorer installation and removal instructions](Packaging/Tester/README.md#manual-installation).
+
+## New in Beta 14
+
+The flashlight charger�s gauge stays attached when you change **World Scale**. If you used 100% as a workaround, you can return to your preferred scale. [Beta 14 release notes](docs/RELEASE_NOTES_BETA_14.md)
 
 ## New in Beta 13
 

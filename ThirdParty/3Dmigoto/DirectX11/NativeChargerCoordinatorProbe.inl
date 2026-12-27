@@ -433,8 +433,8 @@ static bool ChargerCoordinatorProbe(ID3D11DeviceContext1* context,int nativeSlot
             // This path replaces geometry at Metro's own identified body draw.
             // The holstered replay needs scene targets and transparent passes,
             // but the held model inherits the current draw's materials and eyes.
-            if(!render||!cold||!cached||!assetReady||!known||!out||!current
-                ||std::abs(VRMenu::GetSettings().worldScale-1.f)>=.00001f)return false;
+            // Both the tracked mount and rendered palms already include world scale.
+            if(!render||!cold||!cached||!assetReady||!known||!out||!current)return false;
             if(!heldPoseValid)heldPoseValid=VRPose::GetPersistentChargerAttachment(heldMount,true);
             if(!heldPoseValid)return false;
             float parent[12];
